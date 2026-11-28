@@ -84,7 +84,7 @@
   body:not(.design-mode) #pages > .paper {content-visibility: auto}
 
   :is(.app-ui, .fill-layout-panel, #archiveViewer)
-    :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), select, textarea):not(.paper *) {
+    :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), select, textarea):not(.paper *, .sales-paper *) {
     background: var(--ui-field);
     color: var(--ui-field-ink);
     border-color: var(--ui-border);
@@ -95,12 +95,12 @@
     color-scheme: light;
   }
 
-  [data-palette] :is(.app-ui, .fill-layout-panel) :is(input,textarea):not(.paper *)::placeholder {
+  [data-palette] :is(.app-ui, .fill-layout-panel) :is(input,textarea):not(.paper *, .sales-paper *)::placeholder {
     color: var(--ui-muted);
     opacity: 1;
   }
 
-  [data-palette] :is(.app-ui, .fill-layout-panel) :is(input,textarea):not(.paper *):-webkit-autofill {
+  [data-palette] :is(.app-ui, .fill-layout-panel) :is(input,textarea):not(.paper *, .sales-paper *):-webkit-autofill {
     -webkit-text-fill-color: var(--ui-field-ink);
     box-shadow: inset 0 0 0 100px var(--ui-field);
   }
@@ -156,7 +156,7 @@
     border-color: var(--ui-focus);
   }
 
-  .app-ui :is(button,input,select,textarea,a,summary):not(.paper *):focus-visible {
+  .app-ui :is(button,input,select,textarea,a,summary):not(.paper *, .sales-paper *):focus-visible {
     outline: 2px solid var(--ui-focus);
     outline-offset: 2px;
   }
@@ -324,7 +324,7 @@
   .theme-font-size output {direction: ltr; font-variant-numeric: tabular-nums}
 
   [data-palette] :is(.app-ui,#toolbar,#workbench,#homeScreen,#fillPanel,#settingsDrawer,#editorPanel,dialog,.preview-controls,.fill-layout-panel)
-  :is(button,input:not([type=checkbox],[type=radio],[type=range],[type=color]),select,textarea,h2,h3,.card-heading):not(.paper *) {
+  :is(button,input:not([type=checkbox],[type=radio],[type=range],[type=color]),select,textarea,h2,h3,.card-heading):not(.paper *, .sales-paper *) {
     border:0!important;box-shadow:none!important;
     background-image:linear-gradient(145deg,color-mix(in srgb,var(--ui-zone) 34%,transparent),color-mix(in srgb,var(--ui-zone) 16%,transparent) 52%,transparent 100%)!important;
   }

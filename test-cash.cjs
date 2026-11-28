@@ -104,28 +104,29 @@ const assert = require("node:assert/strict");
       }
     }
     assert(!(await p.locator("#guarantorCard").isVisible()));
-    assert(!(await p.locator("#count").isVisible()));
-    await p.locator("#buyer").fill("مشتري تجريبي");
-    await p.locator("#buyerPhone").fill("07700000000");
-    await p.locator("#buyerAddress").fill("بغداد");
-    await p.locator("#buyerId").fill("123456789012");
-    await p.locator("#car").fill("شانجان CS75");
-    await p.locator("#model").fill("2026");
-    await p.locator("#color").fill("أبيض");
-    await p.locator("#vin").fill("TEST0000000000001");
-    await p.locator("#total").fill("12000000");
-    await p.locator("#cashReceived").fill("4000000");
-    await p.locator("#cashDueDate").fill("2027-02-01");
+    assert(!(await p.locator('#contractPaper [data-key="count"]').isVisible()));
+    await p.locator('#contractPaper [data-key="buyer"]').fill("مشتري تجريبي");
+    await p.locator('#contractPaper [data-key="buyerPhone"]').fill("07700000000");
+    await p.locator('#contractPaper [data-key="buyerAddress"]').fill("بغداد");
+    await p.locator('#contractPaper [data-key="buyerId"]').fill("123456789012");
+    await p.locator('#contractPaper [data-key="car"]').fill("شانجان CS75");
+    await p.locator('#contractPaper [data-key="model"]').fill("2026");
+    await p.locator('#contractPaper [data-key="color"]').fill("أبيض");
+    await p.locator('#contractPaper [data-key="vin"]').fill("TEST0000000000001");
+    await p.locator('#contractPaper [data-key="total"]').fill("12000000");
+    await p.locator('#contractPaper [data-key="cashReceived"]').fill("4000000");
+    await p.locator('#contractPaper [data-key="cashDueDate"]').fill("01/02/2027");
     assert.deepEqual(await p.evaluate(() => calculate(d).errors), []);
     assert.equal(await p.evaluate(() => calculate(d).remaining), 8000000);
     assert(!(await p.evaluate(() => Schedule.enabled(0))));
-    await p.locator("#cashTransferLetter").check();
+    await p.locator('#contractPaper [data-key="cashTransferLetter"]').check();
     for (let i = 0; i < 4; i++) {
-      await p.locator("#addPaymentSlot").click();
-      await p.locator("#cash-amount-" + i).fill("2000000");
-      await p.locator("#cash-date-" + i).fill("2027-0" + (i + 1) + "-12");
+      await p.locator("#contractPaper .paper-add:not(.paper-remove)").click();
+      await p.locator('#contractPaper [data-key="cashPayments.'+i+'.amount"]').fill("2000000");
+      await p.locator('#contractPaper [data-key="cashPayments.'+i+'.date"]').fill("12/0" + (i + 1) + "/2027");
     }
     assert.deepEqual(await p.evaluate(() => calculate(d).errors), []);
+    await p.locator('#contractPaper [data-key="cashPayments.3.date"]').blur();
     assert.match(
       (await p.locator('[data-node="cash-extra-date-3"]').innerText()).replace(/[\u200f\u2066-\u2069]/g,""),
       /١٢\/٠٤\/٢٠٢٧/,
@@ -134,16 +135,16 @@ const assert = require("node:assert/strict");
       await p.evaluate(() => App.displayPages.map((p) => p.id)),
       [1, 2, 4, 5, 7, 8, 9002, 0],
     );
-    await p.locator("#noWarranty").check();
+    await p.locator('#contractPaper [data-key="noWarranty"]').check();
     assert.deepEqual(
       await p.evaluate(() => App.displayPages.map((p) => p.id)),
       [1, 4, 7, 8, 9002, 0],
     );
-    await p.locator("#noWarranty").uncheck();
+    await p.locator('#contractPaper [data-key="noWarranty"]').uncheck();
     assert.equal(await p.evaluate(() => Archive.balances(d).paid), 4000000);
     assert.deepEqual(await positions(), blankLayout);
-    await p.locator("#cash-amount-1").fill("");
-    await p.locator("#cash-date-1").fill("");
+    await p.locator('#contractPaper [data-key="cashPayments.1.amount"]').fill("");
+    await p.locator('#contractPaper [data-key="cashPayments.1.date"]').fill("");
     assert.equal(
       await p.locator('[data-node="cash-extra-money-1"]').count(),
       0,
@@ -153,23 +154,23 @@ const assert = require("node:assert/strict");
       /١٢\/٠٣\/٢٠٢٧/,
     );
     assert.deepEqual(await positions(), blankLayout);
-    await p.locator("#cash-amount-1").fill("2000000");
-    await p.locator("#cash-date-1").fill("2027-02-12");
+    await p.locator('#contractPaper [data-key="cashPayments.1.amount"]').fill("2000000");
+    await p.locator('#contractPaper [data-key="cashPayments.1.date"]').fill("12/02/2027");
     assert.equal(
       await p
         .locator('#pages [data-node="cash-clause-12"]')
         .getAttribute("data-clause-number"),
       "-",
     );
-    await p.locator("#cash-amount-3").fill("2500000");
-    await p.locator("#cash-amount-3").blur();
+    await p.locator('#contractPaper [data-key="cashPayments.3.amount"]').fill("2500000");
+    await p.locator('#contractPaper [data-key="cashPayments.3.amount"]').blur();
     assert.match(await p.locator("#validation").innerText(), /الواصل والدفعات تتجاوز/);
-    await p.locator("#cash-amount-3").fill("2000000");
+    await p.locator('#contractPaper [data-key="cashPayments.3.amount"]').fill("2000000");
     await p
-      .locator("#cashTransferNote")
+      .locator('#contractPaper [data-key="cashTransferNote"]')
       .fill("تراجع معاملة نقل الملكية لدى الفرع.");
-    await p.locator("#notes").fill("تسلّم المشتري نسخة العقد.");
-    await p.locator("#pagePreview").selectOption("0");
+    await p.locator('#contractPaper [data-key="notes"]').fill("تسلّم المشتري نسخة العقد.");
+    await p.locator('#pageRail [data-page="0"] button').click();
     assert.equal(await p.evaluate(() => App.page), 0);
     const letter = p.locator('#pages .paper[data-page="0"]');
     await letter.scrollIntoViewIfNeeded();
@@ -196,7 +197,7 @@ const assert = require("node:assert/strict");
       assert.equal(await cells.count(), 10);
       assert.equal(await cells.last().textContent(), "أبيض");
     }
-    const companySelect = p.locator("#companySelect");
+    const companySelect = p.locator('#contractPaper [data-key="companyId"]');
     const initialCompany = await companySelect.inputValue();
     const nextCompany = await companySelect
       .locator("option")
@@ -211,9 +212,9 @@ const assert = require("node:assert/strict");
       new RegExp(await p.evaluate(() => co().name)),
     );
     await companySelect.selectOption(initialCompany);
-    await p.locator("#cashTransferLetter").uncheck();
+    await p.locator('#contractPaper [data-key="cashTransferLetter"]').uncheck();
     assert.equal(await p.evaluate(() => Schedule.enabled(0)), false);
-    await p.locator("#cashTransferLetter").check();
+    await p.locator('#contractPaper [data-key="cashTransferLetter"]').check();
     assert.match(
       await p.locator('[data-node="cash-clause-12"]').textContent(),
       /عداد المسافات/,
@@ -254,18 +255,18 @@ const assert = require("node:assert/strict");
     });
     const shortNote = await noteMetrics();
     const longNote = "ش".repeat(160);
-    await p.locator("#cashTransferNote").fill(longNote);
-    await p.locator("#cashTransferNote").blur();
+    await p.locator('#contractPaper [data-key="cashTransferNote"]').fill(longNote);
+    await p.locator('#contractPaper [data-key="cashTransferNote"]').blur();
     const wrapped = await noteMetrics();
     assert.equal(wrapped.size, shortNote.size);
     assert(wrapped.height > shortNote.height && wrapped.scroll <= wrapped.width + 1);
     assert(wrapped.value.includes(longNote));
     await p
-      .locator("#cashTransferNote")
+      .locator('#contractPaper [data-key="cashTransferNote"]')
       .fill("تراجع معاملة نقل الملكية لدى الفرع.");
     await selectDocument(p,"archiveContractType","exchange");
-    await p.locator("#cashTransferLetter").check();
-    assert(await p.locator("#cashTransferNote").isVisible());
+    await p.locator('#contractPaper [data-key="exchangeTransferLetter"]').check();
+    assert(await p.locator('#contractPaper [data-key="cashTransferNote"]').isVisible());
     assert.equal(
       await p.locator('[data-node="transfer-note"]').textContent(),
       "تراجع معاملة نقل الملكية لدى الفرع.",
@@ -279,11 +280,11 @@ const assert = require("node:assert/strict");
         ),
       ),
     );
-    await p.locator("#cashTransferNote").fill("");
-    await p.locator("#cashTransferNote").blur();
+    await p.locator('#contractPaper [data-key="cashTransferNote"]').fill("");
+    await p.locator('#contractPaper [data-key="cashTransferNote"]').blur();
     assert.equal(await p.locator('[data-node="transfer-note"]').count(), 0);
     await p
-      .locator("#cashTransferNote")
+      .locator('#contractPaper [data-key="cashTransferNote"]')
       .fill("تراجع معاملة نقل الملكية لدى الفرع.");
     await selectDocument(p,"archiveContractType","cash");
     await p.emulateMedia({ media: "print" });
@@ -326,17 +327,17 @@ const assert = require("node:assert/strict");
     );
     await p.emulateMedia({ media: "screen" });
     await p.locator("#cancelPrinted").click();
-    await p.locator("#cashReceived").fill("12000000");
-    await p.locator("#cashReceived").blur();
+    await p.locator('#contractPaper [data-key="cashReceived"]').fill("12000000");
+    await p.locator('#contractPaper [data-key="cashReceived"]').blur();
     assert.deepEqual(await p.evaluate(() => calculate(d).errors), []);
     assert.equal(
       await p.locator('[data-node="cash-extra-money-0"]').count(),
       0,
     );
-    await p.locator("#cashReceived").fill("4000000");
+    await p.locator('#contractPaper [data-key="cashReceived"]').fill("4000000");
     await selectDocument(p,"archiveContractType","installment");
-    assert(await p.locator("#guarantorCard").isVisible());
-    assert(await p.locator("#count").isVisible());
+    assert(await p.locator('#contractPaper [data-key="guarantor"]').isVisible());
+    assert(await p.locator('#contractPaper [data-key="count"]').isVisible());
     assert.equal(await p.locator('[data-node="cash-title"]').count(), 0);
     await selectDocument(p,"archiveContractType","cash");
     await p.evaluate(async () => {

@@ -1,0 +1,197 @@
+// Persistent shell. Menus move with the active register; only the scanner is framed.
+const WorkspaceShell={
+  reader(){
+    const dlg=document.createElement("dialog"),frame=document.createElement("iframe");
+    dlg.className="reader-window";dlg.ariaLabel="قارئ الباركود";frame.title=dlg.ariaLabel;frame.allow="camera";frame.src="./reader/index.html";
+    const close=document.createElement("button");close.textContent="عودة";close.onclick=()=>dlg.close();
+    const receive=async e=>{
+      if(e.origin!==location.origin||e.source!==frame.contentWindow)return;
+      if(e.data?.type==="close-document-reader"){dlg.close();return;}
+      if(e.data?.type!=="read-document-code"||!DocumentQR.uuid.test(e.data.id))return;
+      let message;try{const info=await Cloud.request("qr_verify",{id:e.data.id},false);message={info};}
+      catch(error){message={error:error.message};}
+      if(dlg.open)frame.contentWindow.postMessage({type:"document-verification",id:e.data.id,...message},location.origin);
+    };
+    window.addEventListener("message",receive);dlg.onclose=()=>{window.removeEventListener("message",receive);dlg.remove();};
+    dlg.append(close,frame);document.body.append(dlg);dlg.showModal();close.focus();
+  },
+  menu(){
+    if(this.menuNode)return this.menuNode;
+    const box=document.createElement("details");box.className="workspace-menu";
+    const toggle=document.createElement("summary");toggle.title="قائمة الأدوات";toggle.ariaLabel=toggle.title;
+    toggle.innerHTML='<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg>';
+    const list=document.createElement("div");box.append(toggle,list);
+    const item=(name,icon,fn)=>{const b=document.createElement("button");b.type="button";b.innerHTML=Archive.icon(icon);const label=document.createElement("span");label.textContent=name;b.append(label);b.onclick=()=>{box.open=false;Promise.resolve().then(fn).catch(e=>Feedback.notice(e.message));};list.append(b);return b;};
+    if(!Cloud.restricted){
+      const save=item("حفظ بيانات المستند","download",()=>$("exportShortcut").click());
+      const load=item("استيراد ملف JSON","upload",()=>$("loadContract").click());
+      box.addEventListener("toggle",()=>{if(!box.open)return;const editing=!(Services.home||Cloud.formsReady&&SalesForms.panel&&!SalesForms.panel.hidden||!$("settingsDrawer").hidden);save.hidden=!editing;load.hidden=false;});
+
+    }
+    if(Cloud.enabled)item("تثبيت التطبيق","download",()=>FormInbox.install());
+    if(Cloud.enabled&&!Cloud.agent)item("ماسح الباركود","scan",()=>this.reader());
+    if(!Cloud.agent){
+      item("المظهر","settings",()=>UIPreferences.showOfflineAppearance());
+      if(!seed.offline&&!Cloud.restricted)item("تنزيل نسخة دون اتصال","download",()=>$("offlineEdition").click());
+    }
+    if(Cloud.enabled)item("تسجيل الخروج","logout",()=>Cloud.logout());
+    document.addEventListener("pointerdown",e=>{if(box.open&&!box.contains(e.target))box.open=false;});
+    box.onkeydown=e=>{if(e.key==="Escape"){box.open=false;toggle.focus();}};
+    this.menuNode=box;return box;
+  },
+  init(){
+    $("settingsShortcut").after(this.menu());$("themeToggle").hidden=true;
+    if($("offlineEdition"))$("offlineEdition").hidden=true;
+    if(seed.offline)return;
+    this.settings();
+  },
+  settings(){
+    const drawer=$("settingsDrawer"),nav=$("settingsTabs"),content=$("settingsContent");
+    drawer.classList.add("settings-screen");nav.hidden=true;
+    const group=name=>{const g=document.createElement("section"),h=document.createElement("h3");h.textContent=name;g.className="settings-group";g.append(h);content.append(g);return g;};
+    const general=group("العامة"),templates=group("القوالب");
+    const section=(g,key,title,nodes,onOpen)=>{
+      const p=document.createElement("details"),summary=document.createElement("summary");p.className="settings-option";summary.textContent=title;
+      p.append(summary,...nodes.filter(Boolean));g.append(p);
+      for(const n of nodes.filter(Boolean)){n.hidden=false;n.removeAttribute("role");if(n.tagName==="DETAILS"){n.open=true;n.classList.add("settings-inner");}}
+      p.ontoggle=()=>{if(!p.open)return;for(const peer of content.querySelectorAll(".settings-option[open]"))if(peer!==p)peer.open=false;Workspace.activeTab=key;onOpen?.();};
+      return p;
+    };
+    this.options=new Map();
+    const add=(g,key,title,nodes,fn)=>this.options.set(key,section(g,key,title,nodes,fn));
+    add(general,"vehicle","المركبات والأسعار",[$("vehicleSettings")],()=>Images.vehiclePanel());
+    add(general,"company","الشركات",[$("companySettings")],()=>Services.companyPanel());
+    if(!Cloud.formsReady||SalesForms.managesBranches)add(general,"device","وكلاء المحافظات",[],()=>this.agentSettings());
+    add(general,"staff","المستخدمون والصلاحيات",[content.querySelector('[data-settings-panel=staff]')],()=>StaffConsole.refresh());
+    add(general,"appearance","المظهر",[$("appearanceSettings")]);
+    add(general,"storage","الحفظ والنسخ السابقة",[$("storageSettings")],()=>refreshBackups());
+    const variable=$("fieldActions")?.querySelector("button");
+    add(templates,"fill","المتغيرات",[variable,$("formulaDetails"),$("requiredChoices")?.closest("details")],()=>Workspace.requiredSettings());
+    const pick=document.createElement("select");pick.ariaLabel="اختر عقداً أو كتاباً أو ورقة";
+    const drawPicker=()=>{const selected=pick.value;pick.replaceChildren();
+      for(const [scope,title] of SheetLibrary.sources())pick.add(new Option((scope.startsWith("book:")?"كتاب · ":"عقد · ")+title,scope));
+      const codes=new Set();for(const [scope] of SheetLibrary.sources()){
+        for(const page of SheetLibrary.pages(scope,{displayPages:App.displayPages||[]})){
+          const code=ContractTemplates.code(page,scope,scope==="contract:external");if(!code||codes.has(code))continue;codes.add(code);
+          const opt=new Option(page.name+" · "+code,scope+"/"+page.id);pick.add(opt);
+        }
+      }
+      pick.value=[...pick.options].some(o=>o.value===selected)?selected:ContractTemplates.scopeKey();};
+    const action=(title,fn)=>{const b=document.createElement("button");b.textContent=title;b.onclick=()=>Promise.resolve().then(fn).catch(e=>Feedback.notice(e.message));return b;};
+    const start=async form=>{
+      const [scope,page]=pick.value.split("/"),[kind,id]=scope.split(":");
+      if(form&&kind==="contract"){this.editPaper(scope);return;}
+      await Services.flush();
+      if(ContractTemplates.scopeKey()!==scope||Services.home){
+        // Use a disposable, unnumbered document for template editing.
+        this.previewContext||={data:d,home:Services.home};
+        d=fresh();if(kind==="book"){d.standaloneBook=id;d.contractType=id==="0"?"cash":"installment";}
+        else{const t=ContractTemplates.find(id);d.contractType=t?.baseType||id;d.templateId=t?id:"";}
+        Services.home=false;document.body.classList.remove("home-mode");$("homeScreen").hidden=true;App.scene=null;buildInputs();render();
+      }
+      this.launchingEditor=true;$("closeSettings").click();
+      try{if(form){FillLayout.open();return;}
+      await App.enter();if(page!==undefined){App.page=Number(page);App.render();$("pagePreview").value=page;App.changePage();}}finally{this.launchingEditor=false;}
+    };
+    add(templates,"design","التصاميم والملء",[pick,action("تصميم المستند",()=>start(false)),action("تعديل خانات الملء",()=>start(true))],drawPicker);
+    add(templates,"new-contract","إضافة قالب عقد",[action("إنشاء قالب من عقد موجود",()=>ContractTemplates.open())]);
+    add(templates,"new-book","إضافة قالب كتاب",[action("إنشاء قالب كتاب",()=>FieldStudio.book())]);
+    for(const id of ["deviceSettings","designSettings","fillSettings"])$(id).hidden=true;
+    for(const panel of this.options.values())panel.name="workspace-settings-category";
+    Workspace.tab=name=>{const panel=this.options.get(name)||this.options.get("vehicle");panel.open=true;panel.scrollIntoView({block:"nearest"});};
+    const close=$("closeSettings").onclick,button=$("closeSettings"),slot=document.createComment("settings exit");
+    button.before(slot);
+    button.onclick=$("shade").onclick=()=>{close();this.options.get("device")?.querySelectorAll("form").forEach(form=>form.remove());slot.after(button);if(Cloud.formsReady&&SalesForms.panel)SalesForms.settingsClosed();else if(!Services.home)$("settingsShortcut").focus();};
+  },
+  restorePreview(){
+    const prior=this.previewContext;if(!prior)return;
+    this.previewContext=null;d=prior.data;Services.home=prior.home;App.scene=null;
+    document.body.classList.toggle("home-mode",prior.home&&!Cloud.formsReady);$("homeScreen").hidden=Cloud.formsReady||!prior.home;buildInputs();render();
+    if(prior.home&&Cloud.formsReady)SalesForms.open("archive").catch(e=>Feedback.notice(e.message));
+  },
+  async agentSettings(){
+    const host=this.options.get("device");
+    if(!host||host.querySelector("form"))return;
+    const form=document.createElement("form"),area=document.createElement("div"),status=document.createElement("output");
+    form.className="agent-directory";status.setAttribute("role","status");form.append(area,status);host.append(form);
+    if(!Cloud.formsReady){status.textContent="تُدار بيانات الوكالة من حساب الإدارة المتصل.";return;}
+    const admin=Cloud.company.role==="administrator";
+    const fields=[["province","المحافظة",80],["name","اسم الوكيل",120],["agencyNo","رقم الوكالة",80],["agencyDate","تاريخ الإصدار"],["agencyFrom","صادرة من",160]];
+    let previous=[],entries=[];
+    const draw=rows=>{
+      previous=rows;area.replaceChildren();entries=[];
+      for(const row of rows.filter(row=>row.canEdit&&branchHasAgent(row.branch))){
+        const line=document.createElement("fieldset"),legend=document.createElement("legend"),inputs={};
+        legend.textContent=row.branch;line.append(legend);
+        for(const [key,title,max] of fields){
+          const label=document.createElement("label"),input=document.createElement("input");label.textContent=title;label.append(input);
+          input.type=key==="agencyDate"?"date":"text";input.value=row[key]||"";if(max)input.maxLength=max;
+          if(key==="province"){input.required=true;input.readOnly=!admin;}
+          inputs[key]=input;line.append(label);
+        }
+        area.append(line);entries.push({row,inputs});
+      }
+      if(admin)for(const entry of entries){
+        for(const [key] of fields)if(key!=="province")entry.inputs[key].oninput=()=>{
+          for(const other of entries)if(other!==entry&&other.inputs.province.value.trim()===entry.inputs.province.value.trim()){
+            for(const [field] of fields)if(field!=="province")other.inputs[field].value=entry.inputs[field].value;
+          }
+        };
+        entry.inputs.province.onchange=()=>{
+          const peer=entries.find(e=>e!==entry&&e.inputs.province.value.trim()===entry.inputs.province.value.trim());
+          if(peer)for(const [key] of fields)if(key!=="province")entry.inputs[key].value=peer.inputs[key].value;
+        };
+      }
+    };
+    const reload=async()=>{const rows=await Cloud.call("agent_directory");cfg.provinceAgents=rows;draw(rows);};
+    if(admin){
+      const add=document.createElement("form"),name=document.createElement("input"),label=document.createElement("label"),submit=document.createElement("button"),result=document.createElement("output");
+      add.className="province-create";label.textContent="اسم المحافظة";name.required=true;name.maxLength=80;name.minLength=2;label.append(name);
+      submit.textContent="إضافة محافظة";result.setAttribute("role","status");add.append(label,submit,result);host.insertBefore(add,form);
+      add.onsubmit=async event=>{event.preventDefault();submit.disabled=true;
+        try{const province=await Cloud.call("province_create",{name:name.value.trim()});
+          Cloud.account=Cloud.profile(await Cloud.call("session"));Cloud.prepare(cfg);await reload();name.value="";
+          result.textContent="المحافظة "+province+" جاهزة لإسناد الموظفين من المستخدمين والصلاحيات.";
+        }catch(error){result.textContent=error.message;}finally{submit.disabled=false;}};
+    }
+    try{
+      await reload();if(!entries.length){status.textContent="لا توجد فروع مخوّلة للتعديل.";return;}
+      status.textContent=admin?"تسري بيانات الوكالة على فروع المحافظة.":"تُحفظ بيانات الوكالة للفرع المحدد.";
+      const save=document.createElement("button");save.textContent="حفظ بيانات الوكالة";form.append(save);
+      form.onsubmit=async event=>{
+        event.preventDefault();const agents=entries.map(({row,inputs})=>{
+          const data={branch:row.branch};for(const [key] of fields)data[key]=inputs[key].value.trim();
+          return fields.some(([key])=>data[key]!==row[key])?data:null;
+        }).filter(Boolean);
+        if(!agents.length)return;
+        save.disabled=true;
+        try{const rows=await Cloud.call("agent_directory_save",{previous,agents});cfg.provinceAgents=rows;draw(rows);
+          if(!Services.home&&App.mode==="fill")render();status.textContent="حُفظت بيانات الوكالة.";
+        }catch(error){status.textContent=error.message;}finally{save.disabled=false;}
+      };
+    }catch(error){status.textContent=error.message;const retry=document.createElement("button");retry.type="button";retry.textContent="إعادة المحاولة";
+      retry.onclick=()=>{host.querySelectorAll("form").forEach(f=>f.remove());this.agentSettings();};form.append(retry);}
+  },
+  editPaper(scope){
+    const scene=ContractTemplates.scoped(cfg.design,scope),type=scope.slice(9),data=fresh();data.contractType=ContractTemplates.find(type)?.baseType||type;data.templateId=ContractTemplates.find(type)?type:"";
+    const fields=FormPaper.layout({data,branch:cfg.fixed.branch},{interactive:true,contract:true}).flat().filter(f=>f.kind==="field");
+    const dialog=document.createElement("dialog"),form=document.createElement("form"),select=document.createElement("select"),label=document.createElement("input"),width=document.createElement("input");
+    dialog.className="template-dialog";form.innerHTML="<h3>خانات الاستمارة والملء</h3>";width.type="number";width.min="0";width.max="60";width.step="1";
+    const opts=clone(scene.paperFields||{});for(const f of fields)if(![...select.options].some(o=>o.value===f.key))select.add(new Option(f.label,f.key));
+    const row=(title,el)=>{const l=document.createElement("label");l.append(title,el);form.append(l);};
+    const size=document.createElement("input"),ink=document.createElement("input"),weight=document.createElement("input");
+    size.type=weight.type="number";size.min="12";size.max="26";weight.min="0.3";weight.max="12";weight.step="0.1";ink.type="color";
+    row("الخانة",select);row("العنوان",label);row("عرض العنوان من الخانة (%)",width);row("حصة الخانة من عرض السطر",weight);row("حجم خط المحتوى",size);row("لون المحتوى",ink);
+    const load=()=>{const spec=opts[select.value]||{};label.value=spec.label||fields.find(f=>f.key===select.value)?.label||"";width.value=spec.band??"";size.value=spec.size??18;ink.value=spec.ink||FormPaper.ink;weight.value=spec.weight??"";};load();
+    select.onchange=load;label.maxLength=60;
+    for(const input of [label,width,weight,size,ink])input.oninput=()=>{const spec=opts[select.value]||={};spec.label=label.value.trim();spec.ink=ink.value;spec.size=Number(size.value)||18;
+      if(width.value)spec.band=Number(width.value);else delete spec.band;
+      if(weight.value)spec.weight=Number(weight.value);else delete spec.weight;};
+    const btn=document.createElement("button"),cancel=document.createElement("button"),out=document.createElement("output");btn.textContent="اعتماد";cancel.textContent="إلغاء";cancel.type="button";cancel.onclick=()=>dialog.close();form.append(btn,cancel,out);
+    form.onsubmit=async e=>{e.preventDefault();btn.disabled=true;const before=cfg.design;
+      try{SharedDefaults.requirePublisher();const layout={...cfg.design.documentLayouts?.[scope],approvedLayout:true,pages:scene.pages,paperFields:opts};
+        cfg.design={...before,documentLayouts:{...before.documentLayouts,[scope]:layout}};await saveConfig(scope);ContractPaper.refresh(true);dialog.close();
+      }catch(err){cfg.design=before;out.textContent=err.message;}finally{btn.disabled=false;}};
+    dialog.append(form);document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
+  }
+};

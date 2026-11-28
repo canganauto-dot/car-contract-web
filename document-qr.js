@@ -24,7 +24,7 @@ const DocumentQR={
   },
   options(page){
     const all={...this.labels},names={...cfg.variableLabels,...App.scene?.variableLabels};
-    for(const key of documentVariables(page))if(/^[A-Za-z][A-Za-z0-9_]{0,64}$/.test(key)&&!Object.hasOwn(all,key))all[key]=names[key]||key;
+    for(const key of documentVariables(page))if(/^[A-Za-z][A-Za-z0-9_]{0,64}$/.test(key)&&!Object.hasOwn(all,key))all[key]=FieldStudio.label(key,names[key]);
     return all;
   },
   dialog(title){
@@ -56,9 +56,14 @@ const DocumentQR={
   },
   mark(el,code){const img=new Image();img.alt="باركود تحقق";img.src=this.picture(code);img.style.cssText="width:100%;height:100%;object-fit:contain;image-rendering:pixelated";el.replaceChildren(img);el.dataset.issued=code.id;
     if(code.pending){const status=document.createElement("small");status.className="qr-pending";status.textContent="بانتظار التسجيل";el.append(status);}},
-  draw(el,n,pageId,values,frozen){
-    const labels=this.labels,keys=n.qrFields||["buyer","vin"],fields=keys.map(key=>({key,label:String(labels[key]||cfg.variableLabels?.[key]||key).slice(0,80),value:String(values[key]??"").replace(/[\u2066-\u2069]/g,"")}));
+  draw(el,n,pageId,values,frozen,page){
+    const labels=this.labels,keys=n.qrFields||["buyer","vin"],fields=keys.map(key=>({key,label:String(FieldStudio.label(key,labels[key])).slice(0,80),value:String(values[key]??"").replace(/[\u2066-\u2069]/g,"")}));
     const payload={company:d.companyId,branch:d.numberBranch||cfg.fixed.branch,record:d.recordId,sheet:ContractTemplates.scopeKey()+"/"+pageId,fields};
+    if(page&&this.mandatory(page)){
+      if(![0,12001].includes(pageId))payload.ownership=true;
+      const titles={...labels,transferAddressee:"الوكيل المخاطب",cashTransferNote:"ملاحظة نقل الملكية"};
+      payload.letter=Object.entries(titles).filter(([key])=>!keys.includes(key)).map(([key,label])=>({key,label,value:String(values[key]??"").replace(/[\u2066-\u2069]/g,"").slice(0,2000)}));
+    }
     el.dataset.qrPayload=JSON.stringify(payload);el.dataset.qrPage=pageId;
     const code=d.verificationCodes?.[pageId];if(code&&(frozen||code.signature===el.dataset.qrPayload)){this.mark(el,code);return;}
     const placeholder=document.createElement("span");placeholder.className="qr-placeholder";placeholder.textContent="QR · عند الإصدار";el.append(placeholder);
@@ -103,25 +108,6 @@ const DocumentQR={
     if(elements.some(el=>!el.isConnected)){render();if(this.needsIssue())throw Error("تغيّرت بيانات الكتاب أثناء الإصدار. راجعها وأعد الطباعة.");}
     Services.saveCurrent(data);await Services.flush();await Promise.all(this.selected().flatMap(el=>[...el.querySelectorAll("img")].map(img=>img.decode())));
     $("saveStatus").textContent=data.pendingQr?.length?"الباركود بانتظار استيراد ملف JSON في الموقع":"باركود التحقق جاهز";
-  },
-  manage(codes){
-    const dlg=this.dialog("حالة باركود التحقق"),id=document.createElement("input"),out=document.createElement("output"),footer=document.createElement("footer");
-    id.dir="ltr";id.placeholder="رابط التحقق أو رقم الإصدار";id.ariaLabel=id.placeholder;
-    const existing=this.selected().find(el=>el.dataset.issued);id.value=Object.values(codes||{})[0]?.id||existing?.dataset.issued||"";let state=null,lookup=0;
-    const chooser=document.createElement("select"),grid=document.createElement("div");grid.className="qr-choices";chooser.ariaLabel="باركود الصفحة";
-    for(const [page,v] of Object.entries(codes||d?.verificationCodes||{}))chooser.add(new Option("صفحة "+(App.displayPages?.find(p=>p.id===Number(page))?.name||page),v.id));
-    chooser.hidden=chooser.options.length<2;chooser.onchange=()=>{id.value=chooser.value;read();};
-    const save=this.button("حفظ الحقول الظاهرة",async()=>{if(!state)return;save.disabled=true;const record=state;try{const updated=await Cloud.call("qr_visibility",{id:state.id,revision:state.revision,hidden:[...grid.querySelectorAll("input:not(:checked)")].map(i=>i.value)});if(record===state){state=updated;show();}}catch(e){if(record===state)out.textContent=e.message;}finally{save.disabled=false;}});save.hidden=true;
-    const change=this.button("",()=>{
-      if(!state)return;const record=state,label=record.approved?"إلغاء اعتماد الرمز":"اعتماد الرمز";
-      ReviewDialog.open({title:"مراجعة رمز التحقق",subject:record.id,choices:[{name:label,apply:async()=>{
-        const updated=await Cloud.call("qr_change",{id:record.id,revision:record.revision,approved:!record.approved});
-        if(state===record){state=updated;show();}
-      }}]});
-    });
-    const show=()=>{grid.replaceChildren();for(const f of state.fields){const l=document.createElement("label"),i=document.createElement("input");i.type="checkbox";i.value=f.key;i.checked=!state.hidden.includes(f.key);l.append(i,document.createTextNode(f.label));grid.append(l);}save.hidden=!state.fields.length;out.textContent=state.approved?"الرمز معتمد":"الرمز غير معتمد";change.hidden=false;change.textContent=state.approved?"إلغاء اعتماد الرمز":"اعتماد الرمز";};change.hidden=true;
-    const read=async()=>{const ticket=++lookup;state=null;grid.replaceChildren();save.hidden=change.hidden=true;try{const raw=id.value.trim();let key=raw;if(!this.uuid.test(key)){const u=new URL(raw);key=u.searchParams.get("id")||u.searchParams.get("verify");}if(!this.uuid.test(key))throw Error("أدخل رقم إصدار صالح.");const result=await Cloud.call("qr_review",{id:key});if(ticket===lookup){state=result;show();}}catch(e){if(ticket===lookup)out.textContent=e.message;}};
-    id.oninput=()=>{lookup++;state=null;grid.replaceChildren();save.hidden=change.hidden=true;out.textContent="";};footer.append(this.button("استعلام",read),change,save,this.button("إغلاق",()=>dlg.close()));dlg.append(chooser,id,out,grid,footer);dlg.showModal();if(id.value)read();
   },
   async verifyLocal(){
     const cover=$("startupThread");document.body.inert=false;cover.classList.add("cloud-signin");const card=document.createElement("form");cover.replaceChildren(card);

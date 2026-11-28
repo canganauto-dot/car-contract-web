@@ -215,6 +215,7 @@ const Schedule = {
       && [6,8].includes(Number(id)) && !String(data.guarantor || "").trim();
   },
   enabled(id) {
+    if(id===0&&!TransferLetter.visibleToIssuer(d))return false;
     if (this.requiresGuarantor(id,d)) return false;
     if (SmartTables.parents.has(id))
       return this.enabled(SmartTables.parents.get(id));

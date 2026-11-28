@@ -182,7 +182,7 @@ const FillLayout = {
           if(!host)continue;
           node=document.createElement("label");
           const caption=document.createElement("span"),input=document.createElement("input");
-          caption.textContent=spec.title || key;
+          caption.textContent=FieldStudio.label(spec.binding||key,spec.title);
           input.type=spec.type || "text";input.id=key;
           input.value=this.addedValue(key,spec);
           input.onchange=()=>{
@@ -366,7 +366,7 @@ const FillLayout = {
     const last=this.lastApplied;
     const structural=this.layoutChanged(this.observer.takeRecords());
     if (!force && !this.panel && !structural && last?.scope===scope && last.layout===saved &&
-        last.width===root.clientWidth && last.fontSize===UIPreferences.value?.fontSize) {
+        last.width===root.clientWidth && last.scale===UIPreferences.value?.scale) {
       // Data edits don't change placement. Keep only the values in user-added controls in sync.
       for (const [key, spec] of Object.entries(layout || {})) {
         const control = spec.kind === "field" && this.elements.get(key)?.control;
@@ -385,7 +385,7 @@ const FillLayout = {
     if(notes && notesHost && notes.parentElement!==notesHost)notesHost.append(notes);
     if (!layout && !this.panel) {
       this.elements.clear();
-      this.lastApplied={scope,layout:saved,width:root.clientWidth,fontSize:UIPreferences.value?.fontSize};
+      this.lastApplied={scope,layout:saved,width:root.clientWidth,scale:UIPreferences.value?.scale};
       this.observer.takeRecords();
       return true;
     }
@@ -436,7 +436,7 @@ const FillLayout = {
       }
       if (spec.title && (!item.button || spec.kind==="button")) {
         this.record(title).title=title.textContent;
-        title.textContent=spec.title;
+        title.textContent=spec.kind==="field"||control?FieldStudio.label(spec.binding||key.replace(/^bookInput-/,""),spec.title):spec.title;
       }
       const titleSize=EditorSettings.number(spec.titleSize,EditorSettings.fill.titleSize);
       if (titleSize!==null) this.style(title,"font-size",titleSize+"px");
@@ -506,7 +506,7 @@ const FillLayout = {
       extents.set(inner,Math.max(extents.get(inner)||0,bottom));
     }
     for(const [inner,bottom] of extents)if(bottom>inner.offsetHeight)this.style(inner,"min-height",Math.ceil(bottom)+"px");
-    if (!this.panel) this.lastApplied={scope,layout:saved,width:root.clientWidth,fontSize:UIPreferences.value?.fontSize};
+    if (!this.panel) this.lastApplied={scope,layout:saved,width:root.clientWidth,scale:UIPreferences.value?.scale};
     this.observer.takeRecords();
     if(this.panel)for(const key of this.selection){
       const entry=this.elements.get(key);
@@ -521,7 +521,7 @@ const FillLayout = {
     this.draft=clone(cfg.design.fillAppearance?.[this.scope] || {});
     this.panel=document.createElement("aside");
     this.panel.className="fill-layout-panel app-ui";
-    this.panel.dir="rtl";
+    this.panel.dir="rtl";ContractPaper.refresh();
     this.panel.innerHTML='<strong>تعديل واجهة الملء</strong><select aria-label="الحافظة أو الخانة"></select><section></section><footer></footer>';
     document.body.append(this.panel);
     this.pick=this.panel.querySelector("select");
@@ -535,8 +535,8 @@ const FillLayout = {
       handle.setPointerCapture(event.pointerId);
       handle.onpointermove=e=>{
         const left=Math.max(0,Math.min(innerWidth-bounds.width,bounds.left+e.clientX-x));
-        const top=Math.max(0,Math.min(innerHeight-handle.offsetHeight,bounds.top+e.clientY-y));
-        Object.assign(this.panel.style,{left:left+"px",top:top+"px",right:"auto"});
+        const top=Math.max(0,Math.min(innerHeight-handle.getBoundingClientRect().height,bounds.top+e.clientY-y));
+        Object.assign(this.panel.style,{left:left/UIPreferences.zoom+"px",top:top/UIPreferences.zoom+"px",right:"auto"});
       };
       handle.onlostpointercapture=()=>{handle.onpointermove=null;};
     };
@@ -671,11 +671,16 @@ const FillLayout = {
     });
     FieldStudio.button(footer,"اعتماد",async e=>{
       const button=e.currentTarget;button.disabled=true;
-      const layouts=cfg.design.fillAppearance ||= {};
-      const old=layouts[this.scope];
-      layouts[this.scope]=clone(this.draft);
-      try { await saveConfig(); }
-      catch(error){if(old) layouts[this.scope]=old;else delete layouts[this.scope];button.disabled=false;await Feedback.notice(error.message);return;}
+      const scope=this.scope,before=cfg.design,fields=clone(this.draft);
+      cfg.design={...before,fillAppearance:{...before.fillAppearance,[scope]:fields}};
+      try {
+        if(scope.startsWith("book:")){
+          SharedDefaults.requirePublisher();
+          const current=before.documentLayouts?.[scope]||{};
+          cfg.design.documentLayouts={...before.documentLayouts,[scope]:{...current,approvedLayout:true,pages:current.pages||before.pages,bookFieldsLayout:fields}};
+          await saveConfig(scope);
+        }else await saveConfig();
+      }catch(error){cfg.design=before;button.disabled=false;await Feedback.notice(error.message);return;}
       this.close();
       if(!d.standaloneBook)buildInputs();
       render();
@@ -867,6 +872,6 @@ const FillLayout = {
     this.grip?.remove();this.restorePositions();
     for(const node of FillDesigner.root()?.querySelectorAll("[data-fill-added]") || [])node.remove();
     this.events?.abort();this.panel?.remove();this.panel=null;this.lastApplied=null;
-    this.selection.clear();this.selected=null;this.reset();this.refresh();
+    this.selection.clear();this.selected=null;this.reset();this.refresh();ContractPaper.refresh(true);WorkspaceShell.restorePreview();
   }
 };

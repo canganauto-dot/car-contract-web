@@ -1,4 +1,14 @@
 const FieldStudio = {
+  label(key,preferred,config=cfg,scene=App.scene){
+    this.baseLabels??=Object.fromEntries([...Object.values(dataDefs).flat(),...fixedDefs].map(([k,title])=>[k,title]));
+    const named=[preferred,scene?.variableLabels?.[key],config.variableLabels?.[key],config.design?.fieldRegistry?.[key]?.label,
+      config.companyFields?.find(f=>f.key===key)?.label,config.formulas?.find(f=>f.key===key)?.label,this.baseLabels[key],this.titles[key]];
+    const title=named.find(value=>typeof value==="string"&&value.trim()&&value.trim().toLowerCase()!==String(key).toLowerCase());
+    if(title)return title;
+    const parts=/^(.+?)(\d+)$/.exec(key);
+    return parts&&this.titles[parts[1]]?this.titles[parts[1]]+" "+(Number(parts[2])+1):"حقل إضافي";
+  },
+  titles:{cashTransferNote:"ملاحظة نقل الملكية",transferAddressee:"الوكيل المخاطب",number:"العدد",date:"التاريخ",day:"اليوم",contractDate:"تاريخ العقد",contractTime:"وقت العقد",bookBody:"محتوى الكتاب",bookTitle:"عنوان الكتاب",cashStatus:"حالة السداد",cashReceived:"المبلغ الواصل",cashDueDate:"تاريخ السداد",exchangePaymentText:"تفاصيل دفع الفرق",company:"اسم الشركة",shortCompany:"الشركة",manager:"المدير المفوض",phone:"هاتف الشركة",address:"عنوان الشركة",headerCompany:"اسم الشركة في الترويسة",remainingWords:"المتبقي كتابةً",depositWords:"الواصل كتابةً",totalWords:"المبلغ الكلي كتابةً",paymentWords:"القسط كتابةً",lastWords:"القسط الأخير كتابةً",last:"القسط الأخير",remaining:"المبلغ المتبقي",duration:"مدة الأقساط",firstDate:"تاريخ أول قسط",lastDate:"تاريخ آخر قسط",phaseFirstLine:"أقساط المرحلة الأولى",phaseSecondLine:"أقساط المرحلة الثانية",externalKeys:"بصمة / مفتاح",externalPurchaseDate:"تاريخ الشراء",externalWaiverDate:"تاريخ التنازل",externalWaiverPerson:"المتنازل",externalBuyer:"المشتري",externalBuyerName:"اسم المشتري",externalBuyerAddress:"عنوان المشتري",externalBuyerIdentity:"هوية المشتري",externalBuyerPhone:"هاتف المشتري",externalSeller:"البائع",externalSellerName:"اسم البائع",externalSellerAddress:"عنوان البائع",externalSellerIdentity:"هوية البائع",externalSellerPhone:"هاتف البائع",oldCar:"المركبة القديمة",oldColor:"لون المركبة القديمة",oldMileage:"عداد المركبة القديمة",oldModel:"موديل المركبة القديمة",oldPlate:"لوحة المركبة القديمة",oldVin:"شاصي المركبة القديمة",note:"الملاحظة",warrantyText:"الضمان والصيانة",bill:"مبلغ الكمبيالة",billWords:"مبلغ الكمبيالة كتابةً",cashDate:"تاريخ الدفعة",cashValue:"مبلغ الدفعة",cashWords:"الدفعة كتابةً",extraDate:"تاريخ الدفعة",extraMoney:"مبلغ الدفعة",extraWords:"الدفعة كتابةً",scheduleLabel:"تسلسل القسط",scheduleDate:"تاريخ القسط",scheduleValue:"مبلغ القسط",scheduleCheck:"تأشير التسديد",schedulePage:"صفحة الأقساط",scheduleIntro:"تفاصيل جدول الأقساط",field_5e73409a8a:"تاريخ انتهاء الاستخدام"},
   fields() { return cfg.design?.fieldRegistry || {}; },
   groups: {buyerInputs:"الزبون",guarantorInputs:"الكفيل",carInputs:"المركبة",oldVehicleInputs:"المركبة القديمة",paymentInputs:"الدفع",installmentInputs:"الأقساط",financialNotes:"الملاحظات",noteInputs:"الضمان"},
   sorted(keys) { return [...keys].sort((a,b)=>(this.fields()[a]?.order??999)-(this.fields()[b]?.order??999)); },
@@ -35,7 +45,7 @@ const FieldStudio = {
         const page=ContractTemplates.resolve(scene,ref);
         for(const key of documentVariables(page)){
           if((!Object.hasOwn(known,key) || Object.hasOwn(d.bookValues||{},key)) && !Object.hasOwn(fields,key) && !(key in {}))
-            fields[key]={label:cfg.variableLabels?.[key]||key,source:"input",group:"buyerInputs",order:999};
+            fields[key]={label:this.label(key),source:"input",group:"buyerInputs",order:999};
         }
       }
     }
@@ -56,7 +66,7 @@ const FieldStudio = {
       }
       if(!label || !label.closest("#cards") && label.isConnected) continue;
       if(f.hidden){label.hidden=true;continue;}
-      if(label.querySelector("span")) label.querySelector("span").textContent=f.label;
+      if(label.querySelector("span")) label.querySelector("span").textContent=this.label(key,f.label);
       label.hidden=false;
       const before=[...host.children].filter(n=>n!==label)[Math.max(0,(f.order||1)-1)];
       host.insertBefore(label,before||null);
@@ -116,7 +126,7 @@ const FieldStudio = {
     const used=[...JSON.stringify(cfg.design).matchAll(/\{\{(\w+)\}\}/g)].map(m=>m[1]);
     const keys=()=>[...new Set([...used,...Object.keys(contextCache).filter(k=>typeof contextCache[k]!=="object"),...defs.map(f=>f.key),...Object.keys(this.fields())])];
     const contextCache=context();
-    const labelFor=k=>this.fields()[k]?.label||cfg.variableLabels?.[k]||defs.find(f=>f.key===k)?.label||k;
+    const labelFor=k=>this.label(k,this.fields()[k]?.label||defs.find(f=>f.key===k)?.label);
     const refresh=()=>{const s=q("search").value.toLowerCase();list.replaceChildren(...keys().filter(k=>(k+" "+labelFor(k)).toLowerCase().includes(s)).map(k=>new Option(labelFor(k)+" · "+k,k)));};
     let current="";
     const companyProps={company:"fullName",shortCompany:"name",manager:"manager",address:"address",phone:"phone",transferAddressee:"transferAddressee"};
@@ -152,6 +162,7 @@ const FieldStudio = {
     if(seed.offline)return;
     this.button($("templateActions"),"قالب كتاب جديد",()=>this.book());
     this.button($("fieldActions"),"خانات الملء والمتغيرات",()=>this.open());
+    if(Cloud.formsReady)return;
     const b=this.button($("draftCount").parentElement,"",async()=>{
       if(Archive.busy)return;
       const ids=new Set(Archive.selectedRows().filter(e=>e.kind==="draft").map(e=>e.id));
@@ -160,7 +171,7 @@ const FieldStudio = {
       if(Cloud.enabled){try{for(const e of Services.library.entries.filter(e=>ids.has(e.id)))await Cloud.write("remove",e.data);}catch(error){Services.library=await Cloud.archive();Archive.refresh();await Feedback.notice(error.message);return;}}
       if(ids.has("draft:"+d.recordId)){d=fresh();await putDB("draft",clone(d));}
       Services.library.entries=Services.library.entries.filter(e=>e.kind!=="draft" || !ids.has(e.id));
-      await Services.persistLibrary();Archive.refresh();Workbench.paint();
+      await Services.persistLibrary();Archive.refresh();
     });
     b.id="deletePickedDrafts";b.className="danger";b.title="حذف المعلّقات المحددة";
     b.setAttribute("aria-label",b.title);b.innerHTML=Archive.icon("trash");

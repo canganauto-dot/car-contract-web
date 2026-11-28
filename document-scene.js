@@ -1,6 +1,6 @@
 // Shared A4 output for the editor, preview, archive, offline edition and printing.
 class DocumentSceneRenderer {
-  documentPages(scene, design, include = () => true, archived = false, balance = calculate(d), frozenCodes = false) {
+  documentPages(scene, design, include = () => true, archived = false, balance = calculate(d), frozenCodes = false, letterValues = null) {
     if(scene.documentLayouts)scene=ContractTemplates.scoped(scene);
     ctx = context(balance);
     const cash = d.contractType === "cash";
@@ -21,6 +21,7 @@ class DocumentSceneRenderer {
       ctx["bill" + i] = money(v);
       ctx["billWords" + i] = words(v);
     });
+    if(letterValues)for(const [key,value] of Object.entries(letterValues))if(Object.hasOwn(ctx,key))ctx[key]=value;
     const papers = document.createDocumentFragment();
     let displayPages = External.active()
       ? External.pages(scene)
@@ -68,6 +69,14 @@ class DocumentSceneRenderer {
       !Schedule.requiresGuarantor(p.id,d) &&
       (p.id !== 0 || !paymentTransfer || TransferLetter.applies(d)),
     );
+    if(!archived){
+      const published=ContractTemplates.sheetHeads(cfg.design||{});
+      for(const page of displayPages){
+        const code=ContractTemplates.code(page,ContractTemplates.scopeKey(),External.active());
+        const head=published.get(code);
+        if(head&&head.sheetVersion>(page.sheetVersion||0))ContractTemplates.applySheet(page,head);
+      }
+    }
     Workbench.pages(displayPages, scene);
     displayPages = SmartTables.expand(displayPages, design);
     const baseCtx = ctx;
@@ -120,7 +129,7 @@ class DocumentSceneRenderer {
             : n.condition === "transfer-note"
               ? !!ctx.cashTransferNote?.trim()
               : n.condition === "agent"
-                ? branchHasAgent(d.numberBranch||cfg.fixed.branch)&&cfg.fixed.hasAgent
+                ? contractAgent().hasAgent
                 : amount(d.extras[Number(n.condition.split("-")[1])]?.amount) >
                   0);
         if (show || design) {
@@ -133,7 +142,7 @@ class DocumentSceneRenderer {
             ["company", "companySlot"].includes(n.binding)
           )
             continue;
-          const element = this.renderNode(n,page.id,frozenCodes);
+          const element = this.renderNode(n,page.id,frozenCodes,page);
           const ordinal =
             n.clauseNumber ||
             (!archived && page.id === 1 && /^البند (\d+)$/.exec(n.name)?.[1]);
@@ -153,7 +162,7 @@ class DocumentSceneRenderer {
     ctx = baseCtx;
     return { papers, displayPages };
   }
-  renderNode(n,pageId,frozenCodes=false) {
+  renderNode(n,pageId,frozenCodes=false,page=null) {
     n = SmartTables.model(n);
     const el = document.createElement("div");
     el.className = "scene-node";
@@ -187,7 +196,7 @@ class DocumentSceneRenderer {
       );
     }
     if (n.decorationColor) el.style.textDecorationColor = n.decorationColor;
-    if(n.binding==="documentQR"){DocumentQR.draw(el,n,pageId,ctx,frozenCodes);return el;}
+    if(n.binding==="documentQR"){DocumentQR.draw(el,n,pageId,ctx,frozenCodes,page);return el;}
     if (n.type === "text") {
       el.dataset.valign = n.verticalAlign || (n.vehicleCell ? "middle" : "top");
       el.append(documentTextContent(n, ctx));

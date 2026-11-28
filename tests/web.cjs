@@ -116,8 +116,8 @@ fs.mkdirSync(output, { recursive: true });
     }
     await page.locator("#workNew").click();
     await page.waitForFunction(() => !Services.home);
-    await page.locator("#buyer").fill("مشتري تجريبي");
-    await page.locator("#vin").fill("TESTVIN00000000001");
+    await page.locator('#contractPaper [data-key="buyer"]').fill("مشتري تجريبي");
+    await page.locator('#contractPaper [data-key="vin"]').fill("TESTVIN00000000001");
     await test("Arabic amounts, month anchors, and installment phases", async () => {
       const result = await page.evaluate(() => {
         Object.assign(d, {
@@ -205,14 +205,8 @@ fs.mkdirSync(output, { recursive: true });
       assert.match(result.words, /مليون/);
     });
     await test("JSON contract export, import, and persistent drafts", async () => {
-      assert(await page.evaluate(() => {
-        const active = document.querySelector(".work-tile.active button.work-name");
-        Workbench.paint();
-        return !!active && active === document.querySelector(".work-tile.active button.work-name");
-      }), "Refreshing the sidebar should preserve existing document controls");
-      const event = page.waitForEvent("download");
-      await page.locator(".work-tile.active").hover();
-      await page.locator(".work-tile.active button[aria-label^='تصدير JSON']").click();
+      const event=page.waitForEvent("download");
+      await page.locator("#exportShortcut").click();
       const download = await event;
       const contract = JSON.parse(
         fs.readFileSync(await download.path(), "utf8"),

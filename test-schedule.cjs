@@ -20,32 +20,18 @@ const { chromium } = require("playwright"),
     }
     await page.locator("#workNew").click();
     await page.waitForFunction(() => !Services.home);
-    assert(await page.locator("#carCard #companySelect").isVisible());
+    assert(await page.locator('#contractPaper [data-key="companyId"]').isVisible());
     await page.evaluate(() => {cfg.requiredFields = ["buyer"];render();});
     for (const theme of ["light","dark"]) {
       await page.evaluate(theme=>UIPreferences.set("theme",theme),theme);
-      const buyer = page.locator("#buyer");
+      const buyer = page.locator('#contractPaper [data-key="buyer"]');
       // Missing-value colors are shown after focus leaves the field.
       await buyer.blur();
-      const border = () =>
-        buyer.evaluate((el) => getComputedStyle(el.closest("label")).getPropertyValue("--entry-edge"));
-      const emptyBorder = await border();
-      assert.equal(await buyer.getAttribute("aria-invalid"), "true");
-      assert(
-        await buyer.evaluate(
-          (el) =>
-            getComputedStyle(el).backgroundColor !==
-            getComputedStyle(el.closest(".card")).backgroundColor,
-        ),
-      );
-      await buyer.fill("اسم الزبون");
-      await buyer.blur();
-      assert.notEqual(await border(), emptyBorder);
-      await buyer.fill("");
-      await buyer.blur();
-      assert.equal(await border(), emptyBorder);
+      assert.equal(await buyer.getAttribute("aria-invalid"),"true");
+      await buyer.fill("اسم الزبون");await buyer.blur();assert.equal(await buyer.getAttribute("aria-invalid"),null);
+      await buyer.fill("");await buyer.blur();assert.equal(await buyer.getAttribute("aria-invalid"),"true");
       assert.equal(
-        await page.locator("#notes").getAttribute("aria-invalid"),
+        await page.locator('#contractPaper [data-key="notes"]').getAttribute("aria-invalid"),
         null,
       );
     }
@@ -97,17 +83,17 @@ const { chromium } = require("playwright"),
       assert(actual.every(p => Math.abs(p.center - (p.counts.length === 3 ? approvedCenter : 105)) < 0.1));
     }
     for (const i of [1, 2]) {
-      await page.locator("#car").click();
-      await page.locator("#carChoices button").nth(i).click();
+      const car=page.locator('#contractPaper [data-key=car]');
+      await car.fill(await page.evaluate(i=>[...cfg.cars].sort((a,b)=>a.order-b.order)[i].name,i));await car.blur();
       assert.equal(
-        await page.locator("#car").inputValue(),
+        await page.locator('#contractPaper [data-key="car"]').inputValue(),
         await page.evaluate(
           (i) => [...cfg.cars].sort((a, b) => a.order - b.order)[i].name,
           i,
         ),
       );
     }
-    await page.locator("#noWarranty").check();
+    await page.locator('#contractPaper [data-key="noWarranty"]').check();
     assert.equal(
       await page
         .locator(
@@ -116,8 +102,8 @@ const { chromium } = require("playwright"),
         .count(),
       0,
     );
-    assert(!(await page.locator("#warrantyYears").isVisible()));
-    await page.locator("#noWarranty").uncheck();
+    assert(!(await page.locator('#contractPaper [data-key="warrantyYears"]').isVisible()));
+    await page.locator('#contractPaper [data-key="noWarranty"]').uncheck();
     assert.equal(
       await page
         .locator(
@@ -166,7 +152,7 @@ const { chromium } = require("playwright"),
           ),
       ),
     );
-    await page.locator("#pagePreview").selectOption("-2");
+    await page.locator('#pageRail [data-page="-2"] button').click();
     assert(await page.locator('.schedule-page[data-page="-2"]').isVisible());
     await page.evaluate(() => {
       d.pages = [];

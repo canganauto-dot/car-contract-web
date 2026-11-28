@@ -72,11 +72,12 @@ document.addEventListener("click",event=>{
 const Cloud = {
   get enabled(){return !seed.offline && !!document.querySelector('meta[name="contract-cloud"]');},
   get endpoint(){return document.querySelector('meta[name="contract-cloud"]').content;},
-  get company(){return this.account?.companies.find(c=>c.sharedBrand && c.id==="bakheet") || this.account?.companies.find(c=>c.id===sessionStorage.getItem("contract-company")) || this.account?.companies[0];},
+  get company(){return this.account?.companies?.find(c=>c.sharedBrand && c.id==="bakheet") || this.account?.companies.find(c=>c.id===sessionStorage.getItem("contract-company")) || this.account?.companies[0];},
   get brands(){return this.company?.sharedBrand?this.account.companies.filter(c=>c.sharedBrand):[this.company];},
   async saveBrand(brand){await this.call("brand_save",{brand});this.account=await this.call("session");},
   call(action,data={},authenticated=true,signal){return Activity.run(()=>this.request(action,data,authenticated,signal));},
   readTimeout(signal,ms){
+    if(typeof AbortSignal.timeout!=="function")return signal;
     const timeout=AbortSignal.timeout(ms);
     if(!signal)return timeout;
     return AbortSignal.any?AbortSignal.any([signal,timeout]):signal;
@@ -92,14 +93,21 @@ const Cloud = {
       if(authenticated && response.status===401){this.clearLogin();location.reload();}
       throw Object.assign(Error(result?.error || "تعذّر الاتصال بالخادم."),{status:response.status});
     }
+    if(/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|update|move_contract|qr_change)$/.test(action))SalesForms.registerCache?.clear();
     return result;
   },
   get formsReady(){return this.enabled && this.account?.formsWorkspace===true;},
-  get restricted(){return ["sales","finance"].includes(this.company?.department) && this.company?.role==="employee";},
+  canTransfer(company){
+    if(!this.formsReady)return !Array.isArray(seed.transferCompanies)||seed.transferCompanies.includes(company);
+    const membership=this.account.companies.find(c=>c.id===company);
+    return !!membership&&(membership.role==="administrator"||membership.canTransfer===true&&!["sales","finance","agent"].includes(membership.department));
+  },
+  get agent(){return this.company?.department==="agent"&&this.company.role==="employee";},
+  get restricted(){return ["agent","sales","finance"].includes(this.company?.department) && this.company?.role==="employee";},
   clearLogin(){sessionStorage.removeItem("contract-auth");if(this.remember)localStorage.removeItem("contract-auth");this.tokens=null;},
   accept(s){
     this.tokens={userId:s.account.userId,access_token:s.access_token,refresh_token:s.refresh_token,expires_at:s.expires_at};
-    (this.remember?localStorage:sessionStorage).setItem("contract-auth",JSON.stringify(this.tokens));this.account=s.account;
+    (this.remember?localStorage:sessionStorage).setItem("contract-auth",JSON.stringify(this.tokens));this.account=this.profile(s.account);
   },
   renew(){
     if(!this.refreshing){
@@ -121,7 +129,7 @@ const Cloud = {
     this.remember=!sessionStorage.getItem("contract-auth") && !!localStorage.getItem("contract-auth");
     window.addEventListener("storage",event=>{if(this.remember && event.key==="contract-auth" && (!event.newValue || JSON.parse(event.newValue).userId!==this.tokens?.userId))location.reload();});
     try{this.tokens=JSON.parse((this.remember?localStorage:sessionStorage).getItem("contract-auth")||"null");
-      if(this.tokens){this.account=await this.call("session");if(this.company)return;}
+      if(this.tokens){this.account=this.profile(await this.call("session"));if(this.company)return;}
     }catch(error){if(this.tokens && ![400,401,403].includes(error.status))throw error;}
     this.clearLogin();
     const host=$("startupThread"),old=[...host.childNodes];
@@ -155,6 +163,25 @@ const Cloud = {
     const c=this.company;
     return "contracts-online-"+JSON.stringify([this.account.userId,c.id,c.role,...(this.restricted?[c.department]:[]),[...c.branches.map(b=>b.id)].sort()]);
   },
+  profile(account){
+    if(!account?.userId||!Array.isArray(account.companies)||!account.companies.length)throw Error("لا توجد عضوية شركة نشطة لهذا الحساب.");
+    return {...account,companies:account.companies.map(c=>({...c,branches:Array.isArray(c.branches)?c.branches:[]}))};
+  },
+  async paperSettings(config){
+    const forms=await this.request("paper_fields");if(config!==cfg)return;
+    for(const [key,paperFields] of Object.entries(forms||{}))if(key.startsWith("contract:")){
+      const layouts=config.design.documentLayouts??={};layouts[key]={...layouts[key],paperFields};
+    }
+  },
+  async loadDirectory(){
+    const config=cfg;
+    if(this.directoryConfig===config&&Date.now()-this.directoryTime<60000)return config.provinceAgents;
+    if(!this.pendingDirectory)this.pendingDirectory=this.request("agent_directory").then(rows=>{
+      if(cfg===config){config.provinceAgents=rows;this.directoryConfig=config;this.directoryTime=Date.now();}
+      return rows;
+    }).finally(()=>{this.pendingDirectory=null;});
+    return this.pendingDirectory;
+  },
   prepare(cfg){
     const c=this.company;
     if(!c)throw Error("الحساب بلا شركة.");
@@ -162,13 +189,14 @@ const Cloud = {
     const options=c.branches.map(b=>new Option(b.name,b.name));
     $("setupBranches").replaceChildren(...options);
     if(!c.branches.some(b=>b.name===cfg.fixed.branch))cfg.fixed.branch=c.branches[0]?.name||"";
+    cfg.setupComplete=true;cfg.offlineAgentConfigured=false;
     cfg.fixed.organizer=this.account.name;
-    cfg.fixed.staffTitle=c.role==="administrator"?"المدير العام":c.role==="branch_manager"?"مسؤول الفرع":({sales:"موظف المبيعات",finance:"موظف المالية",contracts:"موظف العقود"}[c.department]||"موظف");
+    cfg.fixed.staffTitle=c.role==="administrator"?"المدير العام":c.branchRoles?.[c.branches.find(b=>b.name===cfg.fixed.branch)?.id]==="branch_manager"?"مسؤول الفرع":({sales:"موظف المبيعات",finance:"موظف المالية",contracts:"موظف العقود"}[c.department]||"موظف");
     if(!branchHasAgent(cfg.fixed.branch))cfg.fixed.hasAgent=false;
   },
   versions:new Map(), writes:Promise.resolve(),
   serialize(fn){const task=this.writes.then(fn);this.writes=task.catch(()=>{});return task;},
-  async archive(signal){
+  async archive(signal,rememberVersions=true){
     const entries=[], versions=new Map();let after="";
     for(;;){
       const batch=await this.call("list",{after},true,signal);
@@ -180,7 +208,7 @@ const Cloud = {
       if(batch.length<16)break;
       after=batch[batch.length-1].record;
     }
-    this.versions=versions;
+    if(rememberVersions)this.versions=versions;
     return {entries:entries.sort((a,b)=>b.updatedAt-a.updatedAt),configs:{},version:1};
   },
   write(action,data,extra={}){
@@ -223,7 +251,7 @@ const Cloud = {
     const entry={kind:"printed",id:"printed:"+data.recordId,data,cloudRevision:revision,config:cfg};
     if(!await this.file(entry,"generated_pdf")){
       const pinned=await this.call("read",{company:data.companyId,record:data.recordId,revision});
-      entry.config=pinned.config;
+      entry.config=pinned.config;entry.data={...data,transferExcluded:pinned.transferExcluded===true};
       await this.file(entry,"generated_pdf",await ArchiveOutput.build([entry],false));
     }
   },

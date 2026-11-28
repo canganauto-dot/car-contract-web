@@ -24,9 +24,9 @@ const { chromium } = require("playwright"),
     }
     await p.locator("#workNew").click();
     await p.waitForFunction(() => !Services.home);
-    await p.locator("#buyer").fill("عميل السكان");
-    await p.locator("#vin").fill("LS5123456789012345");
-    await p.locator("#vin").blur();
+    await p.locator('#contractPaper [data-key="buyer"]').fill("عميل السكان");
+    await p.locator('#contractPaper [data-key="vin"]').fill("LS5123456789012345");
+    await p.locator('#contractPaper [data-key="vin"]').blur();
     const packed = await p.evaluate(() => ContractFiles.pack(d));
     assert(packed.length < 10000);
     const item = JSON.parse(packed);

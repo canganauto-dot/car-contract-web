@@ -1,7 +1,7 @@
 // Keep the form's native ISO values for schedules, JSON and archive comparisons.
 const EntryDates = {
   sync(root = document) {
-    const scope=root===document ? "#toolbar .entry-date, #fillPanel .entry-date" : ".entry-date";
+    const scope=root===document ? "#toolbar .entry-date, .document-meta .entry-date, #fillPanel .entry-date" : ".entry-date";
     for(const wrap of root.querySelectorAll(scope)) {
       const original=wrap.lastElementChild;
       if(!original || original.type==="date") continue;
@@ -12,7 +12,7 @@ const EntryDates = {
       wrap.replaceWith(original);
       this.bindings?.delete(original);
     }
-    const selector=root===document ? '#toolbar input[type=date], #fillPanel input[type=date]' : 'input[type=date]';
+    const selector=root===document ? '#toolbar input[type=date], .document-meta input[type=date], #fillPanel input[type=date]' : 'input[type=date]';
     for (const native of root.querySelectorAll(selector)) {
       if (!native.parentElement.classList.contains("entry-date")) this.attach(native);
       const text=native.parentElement.querySelector(".date-text");

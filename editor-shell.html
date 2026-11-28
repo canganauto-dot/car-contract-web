@@ -53,14 +53,6 @@
         </button>
       </nav>
       <div class="fill-tools">
-        <label>العدد<input id="contractNumber" type="text" dir="ltr" maxlength="50" placeholder="تلقائي" autocomplete="off" /></label
-        ><label>التاريخ<input id="contractDate" type="date" /></label>
-        <label
-          >الساعة<input
-            id="contractTime"
-            type="time"
-            title="امسح القيمة لاعتماد وقت الطباعة"
-        /></label>
         <label
           >نوع العقد<select id="archiveContractType">
             <option value="installment">أقساط</option>
@@ -69,14 +61,7 @@
             <option value="exchange">استبدال</option>
           </select></label
         >
-        <select
-          id="printSides"
-          title="اختر نفس الوضع من إعدادات الطابعة"
-          aria-label="طريقة الطباعة"
-        >
-          <option value="simplex">وجه واحد</option>
-          <option value="duplex">وجهان</option>
-        </select>
+
       </div>
       <div class="design-tools">
         <button data-action="leave" title="حفظ المسودة والعودة للملء">
@@ -97,7 +82,7 @@
 
       <span id="saveStatus" role="status"></span>
       <div class="bar-group bar-files" role="group" aria-label="ملفات المستند">
-        <button id="printShortcut" title="طباعة العقد">⎙</button>
+
         <button id="exportShortcut" title="تصدير بيانات العقد JSON">↓</button>
         <button
           id="loadContract"
@@ -120,7 +105,20 @@
       <aside id="pageRail" data-build></aside>
       <section id="canvas">
         <div class="preview-controls">
-          <label class="page-control"
+          <div class="output-controls">
+            <div class="document-meta" role="group" aria-label="بيانات الإصدار">
+              <input id="contractNumber" type="text" maxlength="50" dir="ltr" aria-label="العدد" title="عدد المستند" placeholder="تلقائي" autocomplete="off">
+              <input id="contractDate" type="date" aria-label="التاريخ" title="تاريخ المستند">
+              <input id="contractTime" type="time" aria-label="الوقت" title="امسح القيمة لاعتماد وقت الطباعة">
+            </div>        <select
+          id="printSides"
+          title="اختر نفس الوضع من إعدادات الطابعة"
+          aria-label="طريقة الطباعة"
+        >
+          <option value="simplex">وجه واحد</option>
+          <option value="duplex">وجهان</option>
+        </select>        <button id="printShortcut" title="طباعة العقد">⎙</button>
+          </div><label hidden class="page-control"
             >الصفحة<select id="pagePreview">
               <option value="all">كل الصفحات</option>
             </select></label

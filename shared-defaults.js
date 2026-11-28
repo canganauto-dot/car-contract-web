@@ -43,7 +43,7 @@ const SharedDefaults = {
       this.channel=new BroadcastChannel("contract-shared-defaults");
       this.channel.onmessage=check;
     }
-    window.setInterval(check,5000);
+    window.setInterval(check,Cloud.formsReady?45000:5000);
     return current;
   },
   accept(base,local) {
@@ -60,6 +60,7 @@ const SharedDefaults = {
       }
     }
     const current=normalizeConfig(clone(source));
+    if(current.design&&seed.config.design?.sharedLetterDefaults)current.design.sharedLetterDefaults=1;
     if(local?.fixed)Object.assign(current.fixed,local.fixed);
     current.setupComplete=!!local?.setupComplete;
     if(!this.unavailable)current.sharedHostVersion=1;

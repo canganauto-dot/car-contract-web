@@ -3,6 +3,7 @@ const PrintPlan = {
     return $("printSides")?.value || "simplex";
   },
   arrange(papers, data, face = false, mode = this.mode(), scene = App.scene, layoutEditor = false) {
+    if(String(data.standaloneBook)==="0"&&!TransferLetter.visibleToIssuer(data))return [];
     if (data.standaloneBook)
       return [...papers]
         .filter(
@@ -16,7 +17,7 @@ const PrintPlan = {
     const original = [...papers].filter(p => {
       const id = Number(p.dataset.page);
       return (!face || id === 1) && !Schedule.requiresGuarantor(id, data) && !(data.noWarranty && id === 2) &&
-        (id !== 0 || includeTransfer);
+        (id !== 0 || includeTransfer&&TransferLetter.visibleToIssuer(data));
     });
     const byId = new Map(original.map(p => [Number(p.dataset.page), p]));
     const ordered = [],

@@ -42,11 +42,11 @@ const { pathToFileURL } = require("node:url");
       count: "16",
       payment: "500000",
     }))
-      await p.locator("#" + key).fill(val);
-    await p.locator("#payment").blur();
-    const oldCard = await p.locator("#oldVehiclePanel").boundingBox();
-    const newCard = await p.locator("#carCard").boundingBox();
-    assert(oldCard.y + oldCard.height <= newCard.y);
+      await p.locator('#contractPaper [data-key="' + key + '"]').fill(val);
+    await p.locator('#contractPaper [data-key="payment"]').blur();
+    const oldCard=await p.locator('#contractPaper [data-key=oldCar]').boundingBox();
+    const newCard=await p.locator('#contractPaper [data-key=car]').boundingBox();
+    assert(oldCard.x>newCard.x);
     assert((await p.locator('[data-node^="exchange-clause-"]').count()) > 0);
     const renumbered=await p.evaluate(()=>{
       const page=clone(App.displayPages.find(p=>p.id===1));

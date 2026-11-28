@@ -43,20 +43,22 @@ const Archive = {
   init() {
     for (const el of document.querySelectorAll("[data-archive-icon]"))
       el.innerHTML = this.icon(el.dataset.archiveIcon);
-    $("filterToggle").onclick = () => {
-      const form = $("archiveFilters");
-      form.hidden = !form.hidden;
-      $("filterToggle").setAttribute("aria-expanded", String(!form.hidden));
-    };
-    const refresh = () => this.refresh();
-    $("archiveSearch").oninput = refresh;
-    $("archiveFilters").oninput = refresh;
-    $("archiveFilters").onreset = () => setTimeout(refresh, 0);
-    $("archiveFilters").onsubmit = (event) => event.preventDefault();
-    $("allArchive").onchange = (e) =>
-      this.selectRows(this.visible, e.target.checked);
-    for (const b of document.querySelectorAll("[data-output]"))
-      b.onclick = () => this.run(this.selectedRows(), b.dataset.output);
+    if(!Cloud.formsReady){
+      $("filterToggle").onclick = () => {
+        const form = $("archiveFilters");
+        form.hidden = !form.hidden;
+        $("filterToggle").setAttribute("aria-expanded", String(!form.hidden));
+      };
+      const refresh = () => this.refresh();
+      $("archiveSearch").oninput = refresh;
+      $("archiveFilters").oninput = refresh;
+      $("archiveFilters").onreset = () => setTimeout(refresh, 0);
+      $("archiveFilters").onsubmit = (event) => event.preventDefault();
+      $("allArchive").onchange = (e) =>
+        this.selectRows(this.visible, e.target.checked);
+      for (const b of document.querySelectorAll("[data-output]"))
+        b.onclick = () => this.run(this.selectedRows(), b.dataset.output);
+    }
     $("viewClose").onclick = () => $("archiveViewer").close();
     $("archiveViewer").onclose = () => {if(!$("archiveViewer").open)ArchiveOutput.clearViewer();};
     $("viewEdit").onclick = () => {
@@ -165,8 +167,9 @@ const Archive = {
     );
   },
   refresh() {
+    if(Cloud.formsReady)return;
     const entries = Services.library.entries.filter(
-      (e) => (!Cloud.formsReady || e.kind==="printed") && !!e.data.standaloneBook === (Workbench.archiveKind === "books"),
+      (e) => !!e.data.standaloneBook === (Workbench.archiveKind === "books"),
     );
     const form = $("archiveFilters"),
       select = form.elements.company,
@@ -330,6 +333,7 @@ const Archive = {
     this.selectionState();
   },
   selectionState() {
+    if(Cloud.formsReady)return;
     const setState = (box, count, total) => {
       box.checked = count > 0 && count === total;
       box.indeterminate = count > 0 && count < total;

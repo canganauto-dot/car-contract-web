@@ -141,7 +141,7 @@ const EditorEnhancements = {
           .toLowerCase()
           .includes(match[1].toLowerCase()),
       )
-      .map((k) => ({ key: k, label: labels[k] || k }))
+      .map((k) => ({ key: k, label: FieldStudio.label(k,labels[k]) }))
       .sort((a, b) => (a.key === match[1] ? -1 : b.key === match[1] ? 1 : 0));
     if (!this.matches.length) {
       this.menu.hidden = true;
@@ -151,11 +151,9 @@ const EditorEnhancements = {
     this.range.setStart(node, r.startOffset - match[0].length);
     this.index = 0;
     const box = r.getBoundingClientRect();
-    this.menu.style.left =
-      Math.min(Math.max(8, box.left), innerWidth - 290) + "px";
-    this.menu.style.top = Math.min(box.bottom + 5, innerHeight - 260) + "px";
     this.menu.hidden = false;
     this.paint();
+    UIPreferences.placeOverlay(this.menu,box);
   },
   paint() {
     this.menu.replaceChildren();

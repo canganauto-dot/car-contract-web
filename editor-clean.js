@@ -148,6 +148,7 @@ class ContractEditor extends DocumentSceneRenderer {
     $("settingsDrawer").hidden = true;
     $("shade").hidden = true;
     this.render();
+    this.sheetBaseline=clone(useDraft?this.approved:this.scene);
     $("saveStatus").textContent = useDraft && stored.recovered ? "استُرجع تعديلك المحلي. اضغط اعتماد لنشره لكل المستخدمين." : "تعديلاتك مسودة حتى الاعتماد";
   }
   leave() {
@@ -164,11 +165,12 @@ class ContractEditor extends DocumentSceneRenderer {
     document.body.classList.remove("design-mode");
     $("editorPanel").hidden = true;
     this.render();
+    WorkspaceShell.restorePreview();
   }
   async approve() {
     if(this.approving || this.mode!=="design")return;
     this.approving=true;
-    const controls=[...document.querySelectorAll("#toolbar,#workbench,.workspace,#editorPanel")].filter(el=>!el.inert);
+    const controls=[...document.querySelectorAll("#toolbar,.workspace,#editorPanel")].filter(el=>!el.inert);
     this.commitText();
     for(const el of controls)el.inert=true;
     try {await this.publishDesign();}
@@ -187,6 +189,8 @@ class ContractEditor extends DocumentSceneRenderer {
     });
     const scene = clone(this.scene);
     const originalDesign=cfg.design;
+    try{ContractTemplates.stamp(scene,this.sheetBaseline||this.approved,originalDesign,ContractTemplates.scopeKey());}
+    catch(error){await Feedback.notice(error.message);return;}
     const originalExtraPages = cfg.extraPages;
     const layout={approvedLayout:true};
     for(const key of ContractTemplates.layoutKeys)if(scene[key]!==undefined)layout[key]=clone(scene[key]);
@@ -216,6 +220,7 @@ class ContractEditor extends DocumentSceneRenderer {
     $("editorPanel").hidden = true;
     this.render();
     $("saveStatus").textContent = "حُفظت مراجعة التصميم";
+    WorkspaceShell.restorePreview();
   }
 
   undo(redo = false) {
@@ -310,6 +315,7 @@ class ContractEditor extends DocumentSceneRenderer {
     ContractFiles.rail();
     for (const [index, p] of this.displayPages.entries()) {
       const row = document.createElement("div");
+      row.dataset.page=String(p.id);
       row.className = "page-item" + (p.id === this.page ? " active" : "");
       const button = document.createElement("button");
       button.innerHTML =
@@ -631,11 +637,7 @@ class ContractEditor extends DocumentSceneRenderer {
         )
           vars.add(
             new Option(
-              (cfg.companyFields?.find((f) => f.key === key)?.label ||
-                cfg.formulas?.find((f) => f.key === key)?.label ||
-                this.scene.variableLabels?.[key] ||
-                cfg.variableLabels?.[key] ||
-                key) +
+              FieldStudio.label(key,undefined,cfg,this.scene) +
                 " · " +
                 key,
               key,
@@ -643,9 +645,7 @@ class ContractEditor extends DocumentSceneRenderer {
           );
       const token = String(n.html || "").match(/\{\{(\w+)\}\}/)?.[1];
       $("variableLabel").value = token
-        ? this.scene.variableLabels?.[token] ||
-          cfg.variableLabels?.[token] ||
-          token
+        ? FieldStudio.label(token,undefined,cfg,this.scene)
         : "";
       $("variableLabel").disabled = !token;
     }
@@ -1208,10 +1208,9 @@ class ContractEditor extends DocumentSceneRenderer {
     if (name === "shapes") {
       const button = document.querySelector("[data-action=shapes]"),
         r = button.getBoundingClientRect();
-      $("shapePicker").style.top = r.bottom + 6 + "px";
-      $("shapePicker").style.left =
-        Math.max(8, Math.min(innerWidth - 280, r.left - 100)) + "px";
-      $("shapePicker").hidden = !$("shapePicker").hidden;
+      const picker=$("shapePicker");
+      picker.hidden=!picker.hidden;
+      if(!picker.hidden)UIPreferences.placeOverlay(picker,r);
       return;
     }
     this.commitText();

@@ -21,12 +21,12 @@ const { pathToFileURL } = require("url");
     await p.locator("#workNew").click();
     await p.waitForFunction(() => !Services.home);
     await selectDocument(p,"archiveContractType","external");
-    assert.equal(await p.locator("#externalSeller").inputValue(), "");
-    assert.equal(await p.locator("#externalBuyer").inputValue(), "");
+    assert.equal(await p.locator('#contractPaper [data-key="externalSeller"]').inputValue(), "");
+    assert.equal(await p.locator('#contractPaper [data-key="externalBuyer"]').inputValue(), "");
     assert.equal(await p.locator("#pages .paper").count(), 2);
-    await p.locator("#externalBuyerCompany").selectOption({ index: 1 });
+    await p.locator('#contractPaper [data-key="externalBuyerCompany"]').selectOption({ index: 1 });
     assert.equal(
-      await p.locator("#externalBuyer").inputValue(),
+      await p.locator('#contractPaper [data-key="externalBuyer"]').inputValue(),
       "عبدالله مظهر عبدالحسن",
     );
     for (const [k, v] of Object.entries({
@@ -44,8 +44,8 @@ const { pathToFileURL } = require("url");
       total: "25000000",
       cashReceived: "20000000",
     }))
-      await p.locator("#" + k).fill(v);
-    await p.locator("#cashReceived").blur();
+      await p.locator('#contractPaper [data-key="' + k + '"]').fill(k.endsWith("Date")?v.split("-").reverse().join("/"):v);
+    await p.locator('#contractPaper [data-key="cashReceived"]').blur();
     await p.screenshot({
       path: "development/work/legacy-results/external-form.png",
     });

@@ -505,10 +505,10 @@ const StaffConsole = {
                 .join("، ");
         li.append(
           identity,
-          staffElement("span", staffRoles[m.role] + " · " + scope),
+          staffElement("span", (m.department==="agent"?"وكيل نقل الملكية":staffRoles[m.role]) + " · " + scope),
           staffElement("span", m.active ? "نشط" : "موقوف"),
         );
-        if (m.id !== c.memberId)
+        if (m.id !== c.memberId || Cloud.formsReady&&c.role==="administrator")
           li.append(staffButton("تعديل", () => this.edit(c, m)));
         list.append(li);
       }
@@ -521,7 +521,8 @@ const StaffConsole = {
     draw();
   },
   edit(c, member, request) {
-    if (!staffCan(c, "memberships") || member?.id === c.memberId) return;
+    const self=!!member&&member.id===c.memberId;
+    if (!staffCan(c,"memberships") || self&&!(Cloud.formsReady&&c.role==="administrator"))return;
     const dialog = staffElement("dialog"),
       form = staffElement("form");
     dialog.className = "app-ui staff-dialog";
@@ -536,14 +537,18 @@ const StaffConsole = {
     name.value = member?.name || request?.name || "";
     email.value = member?.email || request?.subject || "";
     const pass=staffElement("input");
-    if(Cloud.enabled){email.type="text";email.readOnly=!!member||!!request;
+    if(Cloud.enabled){email.type="text";email.readOnly=!!request;
       pass.type="password";pass.autocomplete="new-password";pass.minLength=12;pass.maxLength=128;pass.required=!member;}
     const role = staffSelect(
       "الدور",
       Object.entries(staffRoles),
       member?.role || "employee",
     );
-    const department=staffSelect("القسم",[["contracts","العقود"],["sales","المبيعات"],["finance","المالية"]],member?.department||"contracts");
+    const department=staffSelect("القسم",[["contracts","العقود"],["sales","المبيعات"],["finance","المالية"],["agent","وكيل نقل الملكية"]],member?.department||"contracts");
+    const transfer=staffElement("input");transfer.type="checkbox";transfer.checked=member?.canTransfer!==false;
+    const transferField=staffField("إصدار كتاب نقل الملكية",transfer);
+    const showTransfer=()=>{transferField.hidden=role.value==="administrator"||role.value==="employee"&&department.value!=="contracts";};
+    role.addEventListener("change",showTransfer);department.addEventListener("change",showTransfer);showTransfer();
     const nameCaption=staffField("الاسم",name);
     const updateNameCaption=()=>{
       const full=department.value==="sales"||["administrator","branch_manager"].includes(role.value);
@@ -614,12 +619,16 @@ const StaffConsole = {
       staffField(Cloud.enabled ? "اسم المستخدم" : "البريد الإلكتروني", email),
       ...(Cloud.enabled ? [staffField(member?"كلمة مرور جديدة (اختياري)":"كلمة المرور",pass)] : []),
       staffField("الدور", role),
-      ...(Cloud.formsReady ? [staffField("القسم",department),...(c.sharedBrand?[]:[scopes])] : []),
+      ...(Cloud.formsReady ? [staffField("القسم",department),transferField,...(c.sharedBrand?[]:[scopes])] : []),
       staffField("حالة العضوية", status),
       branches,
       msg,
       actions,
     );
+    if(self){
+      pass.required=true;pass.minLength=1;pass.autocomplete="current-password";
+      form.replaceChildren(staffElement("h3","تعديل بيانات حسابي"),nameCaption,staffField("اسم المستخدم",email),staffField("كلمة المرور الحالية",pass),msg,actions);
+    }
     form.onsubmit = async (e) => {
       e.preventDefault();
       const selected = branches.hidden
@@ -648,10 +657,14 @@ const StaffConsole = {
       }
       save.disabled = cancel.disabled = true;
       try {
+        if(self){
+          await Cloud.call("rename_self",{company:c.id,name:name.value.trim(),username:email.value.trim(),version:member.version,current:pass.value});
+          dialog.close();await this.refresh("حُفظ اسم الحساب.");cfg.fixed.organizer=Cloud.account.name;return;
+        }
         await this.api.save(c, member, {
           name: name.value.trim(),
           email: email.value.trim(),
-          ...(Cloud.enabled ? {password:pass.value,requestId:request?.id,department:role.value==="employee"?department.value:"contracts",companies:choices.filter(x=>x.checked).map(x=>x.value)} : {}),
+          ...(Cloud.enabled ? {canTransfer:transfer.checked,password:pass.value,requestId:request?.id,department:role.value==="employee"?department.value:"contracts",companies:choices.filter(x=>x.checked).map(x=>x.value)} : {}),
           role: role.value,
           branchIds,
           branchRoles,

@@ -1,0 +1,128 @@
+:is(#salesWorkspace,#contractPaper) .sales-paper{position:relative;isolation:isolate;container-type:inline-size;width:min(100%,210mm);aspect-ratio:210/297;margin:0 auto 18px;background:white;box-shadow:0 2px 4px #18313a18,0 12px 34px #102e3819;overflow:hidden;color:#172f43}
+:is(#salesWorkspace,#contractPaper) .sales-paper canvas{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+:is(#salesWorkspace,#contractPaper) .paper-group{display:contents}
+:is(#salesWorkspace,#contractPaper) .paper-group>h2,:is(#salesWorkspace,#contractPaper) .paper-field>span:first-child{display:none}
+:is(#salesWorkspace,#contractPaper) .sales-paper .paper-field{display:block;position:absolute}
+:is(#salesWorkspace,#contractPaper) .paper-field :is(input,select,textarea),:is(#salesWorkspace,#contractPaper) .paper-date{
+  display:block;position:static;width:100%;height:100%;min-height:0;min-width:0;margin:0;
+  padding:0 2px;background:transparent;border:0;border-radius:0;box-shadow:none;color:var(--paper-ink,#162e40);color-scheme:light;
+  font:700 var(--paper-size,2.26cqw)/1.12 Alyamama,sans-serif;text-align:center;text-align-last:center
+}
+:is(#salesWorkspace,#contractPaper) .paper-field input[dir=ltr]{direction:ltr}
+:is(#salesWorkspace,#contractPaper) .paper-field input[dir=rtl]{direction:rtl}
+:is(#salesWorkspace,#contractPaper) .paper-field textarea{resize:none;line-height:1.24;text-align:start;text-align-last:auto}
+:is(#salesWorkspace,#contractPaper) .paper-field input[type=checkbox]{appearance:auto;display:block;margin:auto;width:16px}
+:is(#salesWorkspace,#contractPaper) .paper-field :is(input,select,textarea):focus-visible{outline:2px solid #1e8292;outline-offset:-2px;background:#f4fbfa}
+:is(#salesWorkspace,#contractPaper) .paper-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+:is(#salesWorkspace,#contractPaper) .paper-date input[type=date]{display:none}
+:is(#salesWorkspace,#contractPaper) .paper-date input.date-text{direction:ltr}
+:is(#salesWorkspace,#contractPaper) .paper-field input::placeholder{color:#65747d;font-weight:400}
+
+@media(max-width:760px){
+ :is(#salesWorkspace,#contractPaper) .sales-paper.paper-editable{aspect-ratio:auto;container-type:normal;background:transparent;box-shadow:none;overflow:visible}
+ :is(#salesWorkspace,#contractPaper) .paper-editable canvas{display:none}
+ :is(#salesWorkspace,#contractPaper) .paper-editable .paper-group{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:1px;background:#ccd5d9;margin-bottom:10px;border:1px solid #ccd5d9;border-radius:8px;overflow:hidden}
+ :is(#salesWorkspace,#contractPaper) .paper-group>h2{display:block;grid-column:1/-1;background:var(--section-ink,#283f59);color:white;padding:2px 10px;font-size:18px;line-height:1.2}
+ :is(#salesWorkspace,#contractPaper) .paper-editable .paper-field{grid-column:span 3;position:static;display:grid;grid-template-rows:auto 38px;width:auto!important;height:auto!important;min-width:0;background:white}
+ :is(#salesWorkspace,#contractPaper) .paper-editable .paper-wide,:is(#salesWorkspace,#contractPaper) .paper-field:has(:is([type=tel],[data-key=branch],[data-key$=IdFrom],[data-key$=Address])){grid-column:1/-1}
+ :is(#salesWorkspace,#contractPaper) .paper-field:has(:is([data-key=buyerId],[data-key=guarantorId])){grid-column:span 4}
+ :is(#salesWorkspace,#contractPaper) .paper-field:has(:is([data-key$=IdDate],[data-key=district],[data-key=street],[data-key=house],[data-key=guarantorDistrict],[data-key=guarantorStreet],[data-key=guarantorHouse])){grid-column:span 2}
+ :is(#salesWorkspace,#contractPaper) .paper-editable .paper-field>span:first-child{display:block;color:#405767;padding:3px 10px 0;font:400 16px/1.2 Alyamama,sans-serif}
+ :is(#salesWorkspace,#contractPaper) .paper-editable .paper-field :is(input,select,textarea){font-size:var(--mobile-paper-size,20px)}
+ :is(#salesWorkspace,#contractPaper) .paper-editable .paper-field:has(textarea){grid-template-rows:auto 72px}
+}
+
+:is(#salesWorkspace,#contractPaper) .paper-add{position:absolute;min-height:0;padding:0;background:#ecf4f4;color:#244e5b;border:1px dashed #91b1b8;font:600 2.2cqw/1 Alyamama,sans-serif;cursor:pointer}
+#fillPanel.has-contract-paper #cards{display:none!important}
+
+#contractPaper{display:block;min-width:0;width:100%;direction:rtl}
+#contractPaper .sales-paper{width:100%;height:auto}
+@media(max-width:760px){:is(#salesWorkspace,#contractPaper) .paper-add{position:static;width:100%!important;height:32px!important;grid-column:1/-1;font-size:18px}}
+
+#contractPaper[hidden]{display:none!important}
+
+:is(#salesWorkspace,#contractPaper) .paper-remove{display:grid;place-items:center;color:#923c42;background:#fff6f5;border:0}
+@media(max-width:760px){:is(#salesWorkspace,#contractPaper) .paper-remove{grid-column:span 6;justify-self:end;width:32px!important}}
+#contractOptionsToggle{margin:2px 0 6px;padding:.16em .7em;color:var(--ui-ink);background:var(--ui-surface);border:0}
+
+@media(max-width:760px){
+ :is(#salesWorkspace,#contractPaper) .sales-paper.paper-editable{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:4px;align-items:start}
+ :is(#salesWorkspace,#contractPaper) .paper-group{grid-column:1/-1;min-width:0}
+ :is(#salesWorkspace,#contractPaper) .paper-group[data-section="الدفعات"],:is(#salesWorkspace,#contractPaper) .paper-group[data-section="الملاحظة"]{grid-column:span 1}
+ :is(#salesWorkspace,#contractPaper) .paper-group[data-section="الدفعات"] .paper-field{grid-column:1/-1}
+}
+
+#contractPaper .paper-field .missing-value{box-shadow:inset 0 0 0 1px #b54048}
+
+/* Shared chrome stays outside the printed page. */
+.workspace-menu{position:relative;display:inline-block;color:var(--ui-ink);z-index:10}
+.workspace-menu summary{display:grid;place-items:center;list-style:none;cursor:pointer;min-width:36px;min-height:34px;border-radius:6px;background:var(--ui-surface,#e8eef1)}
+.workspace-menu summary::-webkit-details-marker{display:none}
+.workspace-menu>div{position:absolute;inset-block-start:100%;inset-inline-end:0;min-width:13em;padding:5px;background:var(--ui-surface,#fff);color:var(--ui-ink,#173046);border:1px solid #899aa5;box-shadow:0 6px 22px #0002;border-radius:8px}
+.workspace-menu>div button{display:flex!important;justify-content:flex-start!important;align-items:center;gap:8px;width:100%!important;height:auto!important;padding:.4em .65em!important;text-align:start;white-space:nowrap}
+.workspace-menu button svg,.document-create svg{width:18px;height:18px}
+.reader-window{width:min(38rem,96vw);height:min(48rem,90dvh);padding:.5rem;border:0;border-radius:12px}
+.reader-window iframe{display:block;width:100%;height:calc(100% - 40px);border:0}
+body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important}
+#canvas .preview-controls{display:flex;align-items:center;flex-wrap:wrap;gap:4px;justify-content:space-between;height:auto;max-width:100%;box-sizing:border-box}
+.preview-controls .page-control,#themeToggle[hidden],#offlineEdition[hidden]{display:none!important}
+.output-controls,.document-meta,.document-create{display:flex;align-items:center;flex-wrap:wrap;gap:3px}
+.preview-controls .output-controls :is(input,select,button){box-sizing:border-box;min-width:0;width:auto;max-width:100%;height:30px;padding:1px 5px;font:inherit}
+.preview-controls #contractNumber{width:7ch}.preview-controls #contractDate{width:15ch}.preview-controls #contractTime{width:12ch}
+.preview-controls #zoom{margin-inline-start:auto}
+.document-create{margin:2px 0 6px;gap:6px}.document-create button{height:30px;padding:1px 10px}
+.home-mode .output-controls,.design-mode .output-controls,.design-mode .document-create{display:none}
+#settingsDrawer.settings-screen:not([hidden]){position:fixed!important;inset:0!important;width:100%!important;max-width:none!important;height:100dvh!important;transform:none!important;z-index:10000;overflow:auto;display:block!important;background:var(--ui-surface,#f8fafb);box-sizing:border-box;padding:clamp(12px,3vw,32px)}
+.settings-screen>header,.settings-screen #settingsContent{max-width:880px;margin:auto}
+.settings-screen #settingsContent{display:block;overflow:visible;height:auto;padding:0}
+.settings-screen #settingsTabs,.settings-screen [hidden]{display:none!important}
+.settings-group{margin-block:1rem}.settings-group>h3{font-size:1.2em}
+.settings-option{border-block-end:1px solid #8296a355;padding:6px 10px}
+.settings-option>summary{cursor:pointer;font-weight:700;padding:.5em 0}
+.settings-option>.settings-inner>summary{display:none}
+.settings-option>button,.settings-option>select{margin:.35em}
+.settings-option form>div>label{display:flex;justify-content:space-between;gap:1em}
+.staff-directory li>div:first-child{display:grid;text-align:start;justify-items:start;direction:rtl}
+.staff-directory li>div:first-child small{direction:ltr;text-align:right}
+:is(#salesWorkspace,#contractPaper) .sales-paper label.paper-field{padding:0;border:0;border-radius:0;box-shadow:none;background:transparent}
+#salesWorkspace .inbox-toggle,.workspace-utilities button.inbox-toggle{display:inline-flex;gap:2px;align-items:center;justify-content:center}
+[data-alert-count]:empty{display:none}
+@media(max-width:760px){
+ .preview-controls .output-controls{flex:1 1 80%;gap:2px}
+ .preview-controls .output-controls :is(button,input,select){font-size:13px;padding-inline:2px}
+ #salesWorkspace .register-bar .workspace-utilities{margin-inline-start:0}
+ :is(#salesWorkspace,#contractPaper) .paper-field:has(:is([data-key=buyerId],[data-key=guarantorId],[data-key$=IdDate])){grid-column:span 3}
+ :is(#salesWorkspace,#contractPaper) .paper-editable .paper-field{background:white!important}
+ :is(#salesWorkspace,#contractPaper) .paper-editable .paper-field>span:first-child{background:#40596b;color:white;padding:2px 6px}
+ .workspace-menu>div{position:fixed;inset-inline:auto 8px;inset-block-start:auto;max-width:calc(100vw - 16px)}
+}
+@media print{.workspace-menu,.document-create,.output-controls,.reader-window,.settings-screen{display:none!important}}
+
+.document-meta .entry-date{width:13ch;min-width:0}.document-meta .entry-date>.date-text{width:100%}.document-meta .entry-date input[type=date]{display:none}
+.ownership-table{width:100%;border-collapse:collapse}.ownership-table :is(th,td){text-align:start;padding:6px 8px;border-block-end:1px solid #a0afba66}
+
+.letter-picker{width:min(24rem,calc(100vw - 32px));box-sizing:border-box;background:var(--ui-surface,#fff);color:var(--ui-ink,#203544);border:0;border-radius:12px;padding:20px}
+.letter-picker h3{margin:0 0 12px}
+.letter-picker .letter-options{display:grid;grid-template-columns:1fr;gap:5px;max-height:60dvh;overflow:auto}
+.letter-picker .letter-options button{min-height:40px;text-align:start;padding:5px 12px}
+.letter-picker .close{margin-block-start:12px}
+.agent-directory fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:8px}
+.agent-directory fieldset label{display:grid;gap:3px;min-width:0}
+.agent-directory fieldset input{width:100%;min-width:0;box-sizing:border-box}
+
+.register-more-tools{position:relative;display:inline-block}.register-more-tools summary{display:grid;place-items:center;cursor:pointer;list-style:none;min-height:34px}.register-more-tools summary::-webkit-details-marker{display:none}
+.register-more-tools>button{position:absolute;z-index:6;inset-inline-end:0;top:100%;white-space:nowrap;min-width:110px;box-shadow:0 4px 12px #0002}
+
+@media screen{
+  .report-picker{inline-size:min(480px,calc(100vw - 24px));box-sizing:border-box;max-height:90dvh;overflow:auto}
+  .report-picker form>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
+  .report-picker label{display:grid;gap:3px}.report-picker :is(input,select){width:100%;min-width:0;box-sizing:border-box}
+  .report-picker footer{display:flex;gap:8px;align-items:end;margin-block:12px;flex-wrap:wrap}
+}
+
+/* Scale interface panels once. Document canvases and print pages keep their own geometry. */
+@media screen{
+  :where(body>.app-ui,body>dialog,#salesWorkspace,#startupThread,#accountInbox,#shapePicker,#boxColorPalette,#tokenSuggestions,.workspace>#fillPanel,.workspace>#editorPanel,.workspace>#pageRail,#canvas>.preview-controls){zoom:var(--ui-scale,1)}
+  body>#settingsDrawer.settings-screen:not([hidden]){height:auto!important;max-height:none}
+  body>dialog{max-inline-size:calc((100vw - 16px) / var(--ui-scale,1));max-block-size:calc((100dvh - 16px) / var(--ui-scale,1))}
+}

@@ -46,6 +46,7 @@ function timeNow() {
 function fresh() {
   return {
     recordId: "",
+    formFees: "",
     customerPhoto: "",
     contractType: "installment",
     templateId: "",
@@ -153,6 +154,8 @@ function fresh() {
     updatedAt: Date.now(),
   };
 }
+// A hosted session can still reach its server when a browser denies IndexedDB.
+let sessionStore=null;
 function openDB() {
   return new Promise((resolve, reject) => {
     const r = indexedDB.open(Cloud.enabled ? Cloud.storageKey() : KEY, 1);
@@ -165,6 +168,7 @@ function openDB() {
 }
 function getDB(key) {
   return new Promise((resolve, reject) => {
+    if(sessionStore)return resolve(sessionStore.get(key)??null);
     if (!db) return resolve(null);
     const r = db.transaction("store").objectStore("store").get(key);
     r.onsuccess = () => resolve(r.result);
@@ -173,6 +177,7 @@ function getDB(key) {
 }
 function putDB(key, value) {
   return new Promise((resolve, reject) => {
+    if(sessionStore){sessionStore.set(key,clone(value));resolve();return;}
     if (!db) return reject(Error("التخزين المحلي غير متاح"));
     const tx = db.transaction("store", "readwrite");
     tx.objectStore("store").put(value, key);

@@ -1,14 +1,11 @@
 const Workbench = {
   archiveKind: "contracts",
   ready: false,
-  tiles: new Map(),
   async init() {
-    document.body.classList.add("has-workbench");
-    const rail = document.createElement("aside");
-    rail.id = "workbench";
-    rail.innerHTML =
-      '<div class="work-create" role="group" aria-label="إنشاء مستند"><button id="workNew">إضافة عقد</button><button id="workLetter">إضافة كتاب</button></div><h2 id="workListTitle">المستندات المفتوحة</h2><div id="workItems" role="group" aria-labelledby="workListTitle"></div>';
-    document.body.append(rail);
+    const rail = document.createElement("div");
+    rail.className="document-create";
+    rail.innerHTML='<button id="workNew">إضافة عقد</button><button id="workLetter">إضافة كتاب</button>';
+    $("fillPanel").prepend(rail);
     $("workNew").onclick = () => Services.startContract();
     $("workLetter").onclick = () => this.choose();
     rail.setAttribute("aria-label", "مساحة العمل");
@@ -26,16 +23,22 @@ const Workbench = {
         }
       };
     }
+    if(!Cloud.formsReady)this.initLocalArchive();
+    this.ready = true;
+    this.form();
+    Archive.refresh();
+    EntryDates.sync();
+  },
+  initLocalArchive(){
     const refresh = Archive.refresh.bind(Archive);
     Archive.refresh = () => {
       refresh();
       this.labels();
-      this.paint();
     };
     const tabs = document.createElement("div");
     tabs.id = "archiveKinds";
     tabs.innerHTML =
-      '<button data-kind="contracts">أرشيف العقود</button><button data-kind="books">أرشيف الكتب</button><button id="exportExcel">تصدير كشف Excel</button>';
+      '<button data-kind="contracts">أرشيف العقود</button><button data-kind="books">أرشيف الكتب</button>';
     $("archiveSearch").closest("div").before(tabs);
     for (const b of tabs.querySelectorAll("[data-kind]"))
       b.onclick = () => {
@@ -43,19 +46,11 @@ const Workbench = {
         Archive.selected.clear();
         Archive.refresh();
       };
-    $("exportExcel").onclick = () =>
-      ExcelExport.save(
-        Archive.selected.size ? Archive.selectedRows() : Archive.visible,
-      );
-    this.ready = true;
-    this.paint();
-    this.form();
-    Archive.refresh();
-    EntryDates.sync();
+    tabs.append(SalesForms.reportMenu());
   },
   lockForm(locked){
     if(!locked)this.switching=false;
-    $("cards").inert=locked;
+    $("cards").inert=locked;if($("contractPaper"))$("contractPaper").inert=locked;
     $("archiveContractType").disabled=locked;
     if($("bookType"))$("bookType").disabled=locked;
   },
@@ -72,111 +67,27 @@ const Workbench = {
     for (const b of document.querySelectorAll("[data-kind]"))
       b.classList.toggle("active", b.dataset.kind === this.archiveKind);
   },
-  paint() {
-    const host = $("workItems");
-    if (!host) return;
-    const entries = Services.library.entries.filter(e => e.kind === "draft");
-    const current = !Services.home && d.recordId ? "draft:" + d.recordId : "";
-    if (current && Services.pendingData?.recordId === d.recordId && !entries.some(e => e.id === current)) {
-      const printed = Services.library.entries.find(e => e.kind === "printed" && e.data.recordId === d.recordId);
-      if (!printed || Services.fingerprint(printed.data) !== Services.fingerprint(d))
-        entries.unshift({id:current,kind:"draft",data:d});
-    }
-    const ids = new Set(entries.map(entry => entry.id));
-    for (const [id, tile] of this.tiles) {
-      if (ids.has(id)) continue;
-      tile.node.remove();
-      this.tiles.delete(id);
-    }
-    entries.forEach((entry, index) => {
-      const active = entry.id === current;
-      const data = active ? d : entry.data;
-      let tile = this.tiles.get(entry.id);
-      if (!tile) {
-        tile = this.makeTile();
-        this.tiles.set(entry.id, tile);
-      }
-      tile.entry = entry;
-      tile.active = active;
-      tile.node.classList.toggle("active", active);
-      const title = [data.standaloneBook ? data.bookTitle : ContractTemplates.find(data.templateId)?.name || "عقد",
-        ContractFiles.customer(data) || "جديد", data.number, entry.note].filter(Boolean).join(" · ");
-      if (tile.open.title !== title) tile.open.title = tile.open.textContent = title;
-      if (tile.number !== data.number) {
-        tile.number = data.number;
-        for (const button of tile.actions.children)
-          button.setAttribute("aria-label", button.title + " · " + data.number);
-      }
-      if (host.children[index] !== tile.node) host.insertBefore(tile.node, host.children[index] || null);
-    });
-  },
-  makeTile() {
-    const node = document.createElement("div");
-    node.className = "work-tile";
-    const open = document.createElement("button");
-    open.className = "work-name";
-    const actions = document.createElement("div");
-    actions.className = "work-actions";
-    const tile = {node, open, actions};
-    const historical = () => tile.entry.id.startsWith("revision:");
-    open.onclick = () => historical() ? Archive.run([tile.entry], "view") : Services.openEntry(tile.entry);
-    const add = (icon, label, run) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.title = label;
-      button.innerHTML = Archive.icon(icon);
-      button.onclick = run;
-      actions.append(button);
-    };
-    add("print", "طباعة", async () => {
-      const entry = tile.entry;
-      if (historical()) return Archive.run([entry], "print");
-      if (!tile.active && !(await Services.openEntry(entry))) return;
-      $("printAll").click();
-    });
-    add("download", "تصدير JSON", () => ContractFiles.save(tile.active ? d : tile.entry.data));
-    add("trash", "حذف", () => Archive.remove(tile.entry));
-    node.append(open, actions);
-    return tile;
-  },
   start(id) { return Services.createContract(id); },
+  picker(title, choices) {
+    const dialog=document.createElement("dialog");
+    dialog.className="letter-picker";dialog.dir="rtl";dialog.ariaLabel=title;
+    const heading=document.createElement("h3"),options=document.createElement("div"),close=document.createElement("button");
+    heading.textContent=title;options.className="letter-options";close.className="close";close.textContent="رجوع";
+    for(const [label,action] of choices){
+      const button=document.createElement("button");button.type="button";button.textContent=label;
+      button.onclick=()=>{dialog.close();Activity.run(action).catch(error=>Feedback.notice(error.message));};
+      options.append(button);
+    }
+    close.onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();
+    dialog.append(heading,options,close);document.body.append(dialog);dialog.showModal();
+  },
   choose() {
-    const dialog = document.createElement("dialog");
-    dialog.className = "letter-picker";
-    dialog.innerHTML =
-      '<h3>إضافة كتاب</h3><div class="letter-options"></div><h4>كتب معلقة</h4><div class="letter-pending"></div><button class="close">إغلاق</button>';
-    document.body.append(dialog);
-    for (const t of [
-      { id: 4, name: "تخويل قيادة" },
-      { id: 0, name: "نقل ملكية" },
-      ...(cfg.letterTemplates || []),
-    ]) {
-      const b = document.createElement("button");
-      b.textContent = t.name;
-      b.onclick = async () => {
-        dialog.close();
-        await this.start(t.id);
-      };
-      dialog.querySelector(".letter-options").append(b);
-    }
-    const entries = Services.library.entries.filter(
-      (e) => e.kind === "draft" && e.data.standaloneBook,
-    );
-    for (const entry of entries) {
-      const b = document.createElement("button");
-      b.textContent =
-        (entry.data.bookTitle || "كتاب") +
-        " · " +
-        (entry.data.buyer || entry.data.number);
-      b.onclick = async () => {
-        dialog.close();
-        await Services.openEntry(entry);
-      };
-      dialog.querySelector(".letter-pending").append(b);
-    }
-    dialog.querySelector(".close").onclick = () => dialog.close();
-    dialog.onclose = () => dialog.remove();
-    dialog.showModal();
+    const books=[{id:4,name:"تخويل قيادة"},{id:0,name:"نقل ملكية"},...(cfg.letterTemplates||[])];
+    this.picker("إضافة كتاب",books.filter(t=>t.id!==0||Cloud.canTransfer(d.companyId)).map(t=>[t.name,async()=>{
+      const tab=Cloud.formsReady&&!SalesForms.panel.hidden?SalesForms.currentTab:null;
+      if(tab)await SalesForms.leave(false);
+      try{await this.start(t.id);}catch(error){if(tab)await SalesForms.open(tab);throw error;}
+    }]));
   },
   pages(pages, scene) {
     for (const page of pages) {
@@ -229,6 +140,11 @@ const Workbench = {
       "تم تغيير الكتاب؛ البيانات الأخرى محفوظة عند الرجوع إليه";
   },
   form() {
+    if(Cloud.formsReady&&SalesForms.bar?.parentElement===$("toolbar")){
+      const heading=SalesForms.bar.querySelector("h1");if(heading)heading.textContent=d.standaloneBook?"تعبئة كتاب":"تعبئة عقد";
+    }
+    const buttons=$("workNew")?.parentElement,target=Services.home&&!Cloud.formsReady?$("homeScreen"):$("fillPanel");
+    if(buttons&&buttons.parentElement!==target)target.prepend(buttons);
     const isBook = !!d.standaloneBook;
     $("archiveContractType").closest("label").hidden = isBook;
     let bookType = $("bookType");
@@ -254,6 +170,7 @@ const Workbench = {
         { id: 0, name: "نقل ملكية" },
         ...(cfg.letterTemplates || []),
       ];
+      if(!Cloud.canTransfer(d.companyId))types.splice(types.findIndex(t=>t.id===0),1);
       if (bookType.length !== types.length || types.some((t,i) =>
           bookType.options[i].value !== String(t.id) || bookType.options[i].text !== t.name))
         bookType.replaceChildren(...types.map(t => new Option(t.name, t.id)));
@@ -299,8 +216,7 @@ const Workbench = {
         ["companyId", "standaloneBook"].includes(key)
       )
         continue;
-      fields.push({ key, spec, dynamic, label:spec?.label || (key==="cashTransferNote"?"ملاحظة نقل الملكية":labels[key]) ||
-        {number:"العدد",contractDate:"التاريخ",bookBody:"محتوى الكتاب"}[key] || key });
+      fields.push({ key, spec, dynamic, label:FieldStudio.label(key,spec?.label||labels[key]) });
     }
     const schema = JSON.stringify([scope, d.bookTitle, cfg.companies.map(c => [c.id,c.name]),
       fields.map(({key,label,spec,dynamic}) => [key,label,spec?.source,dynamic])]);
@@ -323,11 +239,7 @@ const Workbench = {
     company.add(new Option("بدون شركة", "none"));
     for (const c of cfg.companies) company.add(new Option(c.name, c.id));
     company.value = d.bookNoCompany ? "none" : d.companyId;
-    company.onchange = () => {
-      d.bookNoCompany = company.value === "none";
-      if (!d.bookNoCompany) d.companyId = company.value;
-      render();saveDraft();
-    };
+    company.onchange=()=>Services.selectCompany(company.value==="none"?d.companyId:company.value,company.value==="none");
     const title = document.createElement("h3");
     title.textContent = d.bookTitle;
     const companyLabel=document.createElement("label"), companyCaption=document.createElement("span");

@@ -31,30 +31,12 @@ fs.mkdirSync(output, { recursive: true });
       await page.locator("#setupTitle").fill("موظف العقود");
       await page.locator("#setupForm button").click();
     }
-    await test("right sidebar reflows the complete home, then only the fill area", async () => {
-      const result = await page.evaluate(async () => {
-        const rect = (id) => $(id).getBoundingClientRect().toJSON();
-        const home = rect("homeScreen");
-        $("workspaceToggle").click();
-        const closed = rect("homeScreen");
-        $("workspaceToggle").click();
-        await Services.createContract();
-        const canvas = rect("canvas"),
-          form = rect("fillPanel");
-        $("workspaceToggle").click();
-        return {
-          home,
-          closed,
-          canvas,
-          form,
-          canvasClosed: rect("canvas"),
-          formClosed: rect("fillPanel"),
-        };
-      });
-      assert(result.closed.width > result.home.width + 200);
-      assert(Math.abs(result.canvas.width - result.canvasClosed.width) < 1);
-      assert(result.formClosed.width > result.form.width + 200);
-      await page.evaluate(() => $("workspaceToggle").click());
+    await test("document actions belong to the form and the preview owns print controls",async()=>{
+      await page.locator("#workNew").click();
+      await page.locator("#contractPaper").waitFor();
+      assert(await page.locator("#fillPanel .document-create #workLetter").isVisible());
+      assert(await page.locator(".preview-controls #printShortcut").isVisible());
+      assert.equal(await page.locator("#workbench").count(),0);
     });
     await test("Soul theme tiles persist, keep controls legible and preserve the document", async () => {
       const snapshot = () => page.evaluate(() => {
@@ -65,7 +47,7 @@ fs.mkdirSync(output, { recursive: true });
           getComputedStyle(paper).backgroundColor];
       });
       const before = await snapshot();
-      await page.locator("#themeToggle").click();
+      await page.locator("#settingsShortcut").click();await page.locator(".settings-option>summary").filter({hasText:"المظهر"}).click();
       const panel = page.locator("#appearanceSettings");
       const tiles = panel.locator(".theme-tile");
       assert.deepEqual(await tiles.allTextContents(), [
@@ -91,7 +73,7 @@ fs.mkdirSync(output, { recursive: true });
               .map(channel => channel.toString(16).padStart(2, "0")).join("");
             return UIPreferences.luminance("#" + rgb);
           };
-          const selections = ["#toolbar", "#buyer", "#companySelect", "#closeSettings", "#tab-appearance", "#workbench",
+          const selections = ["#toolbar", "#buyer", "#companySelect", "#closeSettings", "#workNew", "#workLetter",
             "#pageRail .page-item.active button"];
           return selections.map(selector => {
             const element = document.querySelector(selector);
@@ -111,7 +93,11 @@ fs.mkdirSync(output, { recursive: true });
       }
       assert.equal(new Set(colors).size, 14); // Cloud and Pure White share white keys.
       assert(new Set(tabs).size > 1);
-      await panel.locator("#ui-fontSize").fill("22");
+      const measure=()=>page.locator("#appearanceSettings .theme-tile").first().evaluate(el=>el.getBoundingClientRect().height);
+      const normalHeight=await measure();
+      await panel.getByRole("slider",{name:"حجم الواجهة"}).fill("120");
+      assert.ok(Math.abs((await measure())/normalHeight-1.2)<.06);
+      assert.equal(await panel.locator("output").innerText(),"120%");
       assert.deepEqual(await snapshot(), before);
       assert.equal(await page.locator("#buyer").evaluate(el => getComputedStyle(el).fontWeight), "700");
       await page.getByText("Plum", {exact:true}).click();
@@ -123,7 +109,7 @@ fs.mkdirSync(output, { recursive: true });
       await page.reload();
       await page.waitForFunction(() => startReady);
       const preferences = await page.evaluate(() => UIPreferences.value);
-      assert.deepEqual(preferences, {version:2, theme:selected, fontSize:22});
+      assert.deepEqual(preferences, {version:3, theme:selected, scale:120});
     });
     await test("offline download preserves fill layout and light field interiors", async () => {
       const snapshot = p => p.evaluate(() => {
@@ -150,7 +136,7 @@ fs.mkdirSync(output, { recursive: true });
       try {
         await page.evaluate(async () => {
           UIPreferences.set("theme", "deep-ocean");
-          UIPreferences.set("fontSize", 20);
+          UIPreferences.set("scale", 110);
           await Services.createContract();
           const fields = cfg.design.fillAppearance[FillDesigner.scope()];
           (fields.buyer ||= {}).ink = "#154a30";
@@ -165,7 +151,7 @@ fs.mkdirSync(output, { recursive: true });
           "rgb(21, 74, 48)", "rgb(103, 53, 124)", "rgb(17, 17, 17)", "rgb(17, 17, 17)",
         ]);
         const download = page.waitForEvent("download");
-        await page.locator("#offlineEdition").click();
+        await page.locator(".workspace-menu summary").click();await page.getByRole("button",{name:"تنزيل نسخة دون اتصال"}).click();
         const file = path.join(temp, "contracts.html");
         await (await download).saveAs(file);
         await offline.addInitScript(() => {
@@ -243,7 +229,7 @@ fs.mkdirSync(output, { recursive: true });
         await page.evaluate(previous => {
           cfg.design.fillAppearance = previous.fill;
           UIPreferences.set("theme", previous.appearance.theme);
-          UIPreferences.set("fontSize", previous.appearance.fontSize);
+          UIPreferences.set("scale", previous.appearance.scale);
           FillDesigner.apply();
         }, previous);
       }
@@ -674,10 +660,10 @@ fs.mkdirSync(output, { recursive: true });
         [768, 1024],
         [390, 844],
       ])
-        for (const size of [12, 22]) {
+        for (const size of [80, 130]) {
           await page.setViewportSize({ width, height });
           await page.evaluate(
-            (size) => UIPreferences.set("fontSize", size),
+            (size) => UIPreferences.set("scale", size),
             size,
           );
           assert(
@@ -686,10 +672,10 @@ fs.mkdirSync(output, { recursive: true });
             ),
             `page overflow ${width}/${size}`,
           );
-          await page.locator("#buyer").scrollIntoViewIfNeeded();
-          await page.locator("#buyer").fill("اختبار الوصول");
+          await page.locator('#contractPaper [data-key="buyer"]').scrollIntoViewIfNeeded();
+          await page.locator('#contractPaper [data-key="buyer"]').fill("اختبار الوصول");
           assert.equal(
-            await page.locator("#buyer").inputValue(),
+            await page.locator('#contractPaper [data-key="buyer"]').inputValue(),
             "اختبار الوصول",
           );
           await page.screenshot({
@@ -698,7 +684,7 @@ fs.mkdirSync(output, { recursive: true });
         }
       await page.setViewportSize({ width: 1366, height: 900 });
       await page.evaluate(() => {
-        UIPreferences.set("fontSize", 13);
+        UIPreferences.set("scale", 85);
         UIPreferences.set("theme", "light");
       });
       await page.screenshot({ path: path.join(output, "fill-light.png") });

@@ -46,6 +46,9 @@ const PagesTemplates = {
     }
     if(this.endpoint!==endpoint){this.endpoint=endpoint;this.latest=null;}
     if(Cloud.enabled){
+      if(previous&&this.latest&&previous===build+":"+this.latest.revision){
+        const head=await Cloud.request("layout_revision");if(String(head)===String(this.latest.revision))return null;
+      }
       this.latest=await Cloud.call("layouts");
     }else if(endpoint){
       const headers=this.latest?{"If-None-Match":'"'+this.latest.revision+'"'}:{};

@@ -57,7 +57,6 @@ const ContractFiles = {
   },
   paintTransferQrAction() {
     const action = $("transferQrAction");
-    $("manageQr").hidden=!Cloud.enabled||!SalesForms.managesBranches;
     if(action)action.hidden=App.mode!=="fill"||!App.displayPages.some(p=>p.nodes.some(n=>n.binding==="documentQR"));
   },
   async save(data = d) {
@@ -82,6 +81,10 @@ const ContractFiles = {
         await Feedback.ask("هل أُنشئ ملف JSON القديم باستخدام النسخة غير المتصلة؟ يُضاف -F إلى عدد مستندات النسخة غير المتصلة."));
       await BranchNumbers.imported(data,offline);
       await DocumentQR.registerPending(data);
+      if(Cloud.formsReady&&SalesForms.panel){
+        if(!$("settingsDrawer").hidden){SalesForms.settingsReturn=null;$("closeSettings").click();}
+        if(!SalesForms.panel.hidden)await SalesForms.leave(false);
+      }
       if(await Services.openEntry({data})){
         Services.saveCurrent(d);
         await Services.flush();
@@ -101,7 +104,6 @@ const ContractFiles = {
     };
     $("fillPrint").onclick = () => $("printAll").click();
     $("issueTransferQr").onclick = () => DocumentQR.issueSelected().catch(e=>Feedback.notice(e.message));
-    $("manageQr").onclick=()=>DocumentQR.manage();
     $("signedFolder").onclick = async () => {
       try {
         this.folder = await showDirectoryPicker({ mode: "readwrite" });

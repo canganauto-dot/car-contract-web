@@ -53,7 +53,7 @@ BEGIN
  x:=public.sales_forms(clerk,'form_convert',p||'{"version":8}');key:=x->>'record';
  ASSERT NOT(public.sales_forms(money,'form_read',p)?'contract_key');
  ASSERT key IS NOT NULL AND public.sales_forms(clerk,'form_convert',p)->>'record'=key;
- ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.contract_archive(clerk,'list',p)) e WHERE e->>'record'=key AND e#>>'{draft,buyer}'='زبون اختبار' AND NOT ((e->'draft') ?| ARRAY['formFees','formInstallmentNote']));
+ ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.contract_archive(clerk,'list',p)) e WHERE e->>'record'=key AND e#>>'{draft,buyer}'='زبون اختبار' AND e#>>'{draft,formFees}'='50' AND e#>>'{draft,total}'='300' AND NOT ((e->'draft') ? 'formInstallmentNote'));
  ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.contract_archive(boss,'list',p)) e WHERE e->>'record'=key);
  BEGIN PERFORM public.contract_number(boss,jsonb_build_object('company','bakheet','branch','الدورة','record',key,'mode','claim'));RAISE EXCEPTION 'private reservation';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  BEGIN PERFORM public.contract_archive(sales,'list',p);RAISE EXCEPTION 'sales contract archive';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
@@ -124,8 +124,10 @@ BEGIN
  ASSERT NOT EXISTS(SELECT FROM contract_private.form_devices WHERE recipient=money);
  ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(sales,'alerts',p)) n WHERE n->>'kind'='rejected');
  ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(money,'alerts',p)) n WHERE n->>'kind'='rejected');
+ ASSERT (public.sales_forms(sales,'alerts',p)#>>'{0,unread_count}')::integer>0;
  PERFORM public.sales_forms(money,'alerts_seen',p||jsonb_build_object('through',99999999));
  ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(money,'alerts',p)) n WHERE (n->>'seen')::boolean=false);
+ ASSERT coalesce((public.sales_forms(money,'alerts',p)#>>'{0,unread_count}')::int,0)=0;
  SELECT br.id INTO STRICT other_branch FROM app.branches br WHERE br.company_id=company AND br.active AND br.id<>b ORDER BY br.id LIMIT 1;
  p:=jsonb_build_object('company','bakheet','branch',(SELECT name FROM app.branches WHERE branches.id=other_branch),'id',gen_random_uuid(),'version',0,'data',jsonb_build_object('contractType','cash','buyer','فرع ثان'));
  PERFORM public.sales_forms(boss,'form_save',p);

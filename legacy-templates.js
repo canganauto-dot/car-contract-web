@@ -125,7 +125,7 @@ function contract() {
       ) +
       "</section>" +
       '<section class="block" style="visibility:' +
-      ((branchHasAgent(d.numberBranch||cfg.fixed.branch)&&cfg.fixed.hasAgent) ? "visible" : "hidden") +
+      ((contractAgent().hasAgent) ? "visible" : "hidden") +
       '">' +
       line(F("agent", "اسم الوكيل:")) +
       line(F("agencyNo", "رقم الوكالة:"), F("agencyDate", "تاريخ الإصدار:")) +

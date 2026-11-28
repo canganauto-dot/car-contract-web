@@ -1,3 +1,9 @@
+if(window.top===window){
+  const applyScale=()=>{try{const value=JSON.parse(localStorage.getItem("contract-ui-v1"));
+    if(value?.version===3&&Number.isFinite(value.scale))document.querySelector("main").style.zoom=Math.max(80,Math.min(130,value.scale))/100;
+  }catch{}};
+  applyScale();window.addEventListener("storage",e=>{if(e.key==="contract-ui-v1")applyScale();});
+}
 const get = (s) => document.querySelector(s),
   video = get("video"),
   out = get("output"),
@@ -36,7 +42,8 @@ function decode(image, w, h, maxSize = 2048) {
     return false;
   }
   stop();
-  location.assign("../?verify=" + id);
+  if(window.parent===window)location.assign("../?verify="+id);
+  else{out.dataset.pending=id;out.textContent="جارٍ التحقق…";window.parent.postMessage({type:"read-document-code",id},location.origin);}
   return true;
 }
 get("#camera").onclick = async () => {
@@ -80,30 +87,6 @@ get("#camera").onclick = async () => {
     out.textContent = "تعذر فتح الكاميرا. تحقق من إذن الكاميرا أو اختر صورة.";
   }
 };
-get("#photo").onclick = () => {
-  stop();
-  get("#file").click();
-};
-get("#file").onchange = async (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
-  stop();
-  const ticket = generation;
-  const url = URL.createObjectURL(file);
-  try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    if (ticket !== generation) return;
-    out.textContent = "لم نعثر على رمز مستند في الصورة.";
-    decode(img, img.width, img.height);
-  } catch {
-    out.textContent = "تعذر فتح الصورة.";
-  } finally {
-    URL.revokeObjectURL(url);
-    e.target.value = "";
-  }
-};
 addEventListener("pagehide", stop);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) stop();
@@ -144,3 +127,14 @@ get("#install").onclick = async () => {
   out.textContent = "احفظ ملف الاختصار على سطح المكتب.";
 };
 navigator.serviceWorker?.register("../sw.js").catch(() => {});
+
+if(window.parent!==window)get('a[href="../"]').onclick=event=>{
+  event.preventDefault();stop();window.parent.postMessage({type:"close-document-reader"},location.origin);
+};
+
+window.addEventListener("message",e=>{
+  if(e.origin!==location.origin||e.source!==window.parent||e.data?.type!=="document-verification"||e.data.id!==out.dataset.pending)return;
+  delete out.dataset.pending;
+  out.textContent=e.data.error||(e.data.info?.approved?"مستند معتمد":"مستند غير معتمد");
+  for(const field of e.data.info?.fields||[]){const row=document.createElement("p");row.textContent=field.label+" · "+field.value;out.append(row);}
+});

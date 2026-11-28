@@ -31,7 +31,7 @@ Deno.serve(async req => {
     if (authError || !user) return reply(401,{error:"انتهت جلسة الدخول."});
     const {data:profile,error:accessError} = await db.rpc("contract_portal",{actor:user.id,action:"session",payload:{}});
     if (accessError) throw accessError;
-    if (!profile?.companies?.some((c:{id:string,department:string}) => c.id===p.company && ["contracts","management"].includes(c.department)))
+    if (!profile?.companies?.some((c:{id:string,department:string,canTransfer:boolean}) => c.id===p.company && c.canTransfer && ["contracts","management"].includes(c.department)))
       return reply(403,{error:"لا تملك صلاحية إصدار كتاب لهذه الشركة."});
     if (typeof p.buyer !== "string" || !p.buyer.trim() || p.buyer.length>85 || typeof p.vin!=="string" || !/^[A-Z0-9-]{5,30}$/.test(p.vin))
       return reply(400,{error:"راجع الاسم والشاصي."});

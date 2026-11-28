@@ -9,9 +9,71 @@ const ContractTemplates = {
       const own = layout.contractTemplates.find(template => scope === "contract:" + template.id);
       result.contractTemplates = base.contractTemplates.map(template => template.id === own?.id ? own : template);
     }
-    return clone(result);
+    const copy=clone(result), heads=this.sheetHeads(scene);
+    for(const {page,code} of this.sheets(copy,scope)){
+      const head=heads.get(code);
+      if(head && Number(head.sheetVersion)>Number(page.sheetVersion||0))this.applySheet(page,head);
+    }
+    if(!copy.transferLetter && heads.has("ownership"))copy.transferLetter={...clone(heads.get("ownership")),id:0,addedFor:undefined,sourcePage:undefined,sourceScope:undefined};
+    return copy;
   },
-  layoutKeys: ["pages","cashTemplate","exchangeTemplate","externalPages","transferLetter","scheduleTemplate","companySheets","printLayouts","contractTemplates","variableLabels"],
+  code(page,scope,external=false){
+    if(page.sheetCode)return page.sheetCode;
+    const id=page.sourcePage??page.id;
+    if(id===1)return null;
+    if(id===0)return "ownership";
+    if(id===4)return "driving";
+    if(id===3&&(external||page.sourceScope==="contract:external"))return "external-waiver";
+    return "sheet-"+id;
+  },
+  sheets(scene,scope){
+    const result=[];
+    const add=(page,slot,external=false)=>{if(page?.nodes)result.push({page,slot,code:this.code(page,scope,external)});};
+    for(const key of ["pages","externalPages","companySheets"])for(const page of scene[key]||[])add(page,key+"/"+page.id,key==="externalPages");
+    for(const key of ["transferLetter","scheduleTemplate"])add(scene[key],key);
+    for(const template of scene.contractTemplates||[])for(const ref of template.pages||[])add(ref.page,"template/"+template.id+"/"+ref.id,ref.source==="external");
+    return result;
+  },
+  sheetHeads(scene){
+    if(this.cachedDesign===scene&&this.cachedLayouts===scene.documentLayouts)return this.cachedHeads;
+    const heads=new Map();
+    if(scene.sharedLetterDefaults){
+      const layouts=scene.documentLayouts||{};
+      // The accepted installment layout supplies common inserts, while standalone books
+      // and the cash ownership letter take precedence for their own sheets.
+      const sources=[["contract:installment",layouts["contract:installment"]||scene],
+        ["contract:external",{externalPages:layouts["contract:external"]?.externalPages}],
+        ["contract:cash",{transferLetter:layouts["contract:cash"]?.transferLetter}]];
+      for(const [scope,layout] of sources)for(const {page,code} of this.sheets(layout,scope))
+        if(code&&!page.addedFor)heads.set(code,{...page,sheetCode:code,sheetVersion:1});
+      for(const [scope,layout] of Object.entries(layouts))if(scope.startsWith("book:")){
+        const own=this.sheets(layout,scope).find(s=>s.page.id===Number(scope.slice(5)));
+        if(own?.code)heads.set(own.code,{...own.page,sheetCode:own.code,sheetVersion:1});
+      }
+    }
+    for(const [scope,layout] of [["",scene],...Object.entries(scene.documentLayouts||{})]){
+      for(const {page,code} of this.sheets(layout,scope))if(code&&page.sheetVersion>(heads.get(code)?.sheetVersion||0))heads.set(code,page);
+    }
+    this.cachedDesign=scene;this.cachedLayouts=scene.documentLayouts;this.cachedHeads=heads;return heads;
+  },
+  applySheet(target,source){
+    const place={id:target.id,addedFor:target.addedFor,sourcePage:target.sourcePage,sourceScope:target.sourceScope};
+    Object.assign(target,clone(source),place);
+  },
+  stamp(scene,before,base,scope){
+    const heads=this.sheetHeads(base);
+    const old=new Map(this.sheets(before,scope).map(v=>[v.slot,v.page]));
+    const items=this.sheets(scene,scope),changed=new Map();
+    for(const {page,slot,code} of items){
+      if(!code||JSON.stringify(page)===JSON.stringify(old.get(slot)))continue;
+      if(!old.has(slot)&&page.sourcePage!=null&&heads.has(code)&&JSON.stringify(page.nodes)===JSON.stringify(heads.get(code).nodes))continue;
+      const prior=changed.get(code);
+      if(prior&&JSON.stringify(prior.nodes)!==JSON.stringify(page.nodes))throw Error("عُدّلت نسختان مختلفتان للرمز "+code+"؛ أعطِ إحداهما رمزاً مستقلاً.");
+      page.sheetVersion=(heads.get(code)?.sheetVersion||0)+1;page.sheetCode=code;changed.set(code,page);
+    }
+    for(const {code,page} of items)if(changed.has(code)&&changed.get(code)!==page)this.applySheet(page,changed.get(code));
+  },
+  layoutKeys: ["pages","cashTemplate","exchangeTemplate","externalPages","transferLetter","scheduleTemplate","companySheets","printLayouts","contractTemplates","variableLabels","paperFields","bookFieldsLayout"],
 
   find(id = d?.templateId, scene = cfg.design) {
     return !id ? null : scene?.contractTemplates?.find(t => t.id === id);

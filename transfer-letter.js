@@ -8,7 +8,11 @@ const TransferLetter = {
     const received = data.contractType === "cash" ? cashTerms(data).cashReceived : data.deposit;
     return total > 0 && amount(received) === total;
   },
+  visibleToIssuer(data){
+    return !data.transferExcluded&&(this.archivedData===data||Cloud.canTransfer(data.companyId));
+  },
   applies(data) {
+    if(!this.visibleToIssuer(data))return false;
     if (data.standaloneBook) return Number(data.standaloneBook) === 0;
     if (this.paymentContract(data))
       return this.paidInFull(data) || !!data[data.contractType + "TransferLetter"];
@@ -26,7 +30,7 @@ const TransferLetter = {
     const paymentContract = this.paymentContract(data);
     const paid = this.paidInFull(data);
     const enabled = this.applies(data);
-    $("cashTransferOption").hidden = !paymentContract;
+    $("cashTransferOption").hidden = !paymentContract||!Cloud.canTransfer(data.companyId);
     $("cashTransferLetter").checked = paymentContract && enabled;
     $("cashTransferLetter").disabled = paid;
     $("cashTransferLetter").title = paid ? "يطبع تلقائياً عند اكتمال السداد" : "";

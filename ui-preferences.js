@@ -1,6 +1,6 @@
 const UIPreferences = {
   key: "contract-ui-v1",
-  defaults: {version:2, theme:"cloud", fontSize:18},
+  defaults: {version:3, theme:"cloud", scale:100},
   // Soul Keyboard presets, in the same display order.
   themes: {
     "pure-white": ["Pure White", "light", "#ffffff", "#ffffff", "#202124", "#62666b", "#d5dae0", "#eceef1"],
@@ -33,11 +33,14 @@ const UIPreferences = {
     if (theme === "system") theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
     if (Object.hasOwn(this.previousThemes, theme)) theme = this.previousThemes[theme];
     if (!Object.hasOwn(this.themes, theme)) theme = fallback.theme;
-    let size = raw?.fontSize;
-    if (Number.isFinite(size) && raw.version === 1)
-      size = (size + 4) * (Number.isFinite(raw.scale) ? raw.scale : 100) / 100;
-    const fontSize = Number.isFinite(size) ? Math.max(12, Math.min(26, Math.round(size))) : fallback.fontSize;
-    return {version:2, theme, fontSize};
+    let scale=raw?.scale;
+    if(raw?.version!==3){
+      let size=raw?.fontSize;
+      if(raw?.version===1&&Number.isFinite(size))size=(size+4)*(Number.isFinite(scale)?scale:100)/100;
+      scale=Number.isFinite(size)?100*size/18:fallback.scale;
+    }
+    scale=Number.isFinite(scale)?Math.min(130,Math.max(80,Math.round(scale/5)*5)):fallback.scale;
+    return {version:3,theme,scale};
   },
   read() {
     try {
@@ -50,7 +53,11 @@ const UIPreferences = {
   },
   apply(value = this.value) {
     const root = document.documentElement;
-    root.style.setProperty("--ui-font", value.fontSize + "px");
+    root.style.setProperty("--ui-scale",value.scale/100);
+    for(const input of document.querySelectorAll("input[data-interface-scale]")){
+      input.value=value.scale;
+      input.previousElementSibling.textContent=value.scale+"%";
+    }
     if (root.dataset.palette === value.theme) return;
     const [, mode, background, key, text, secondary, pressed, zone] = this.themes[value.theme];
     root.dataset.palette = value.theme;
@@ -71,12 +78,15 @@ const UIPreferences = {
       $("saveStatus").textContent = "تعذّر حفظ تفضيلات المظهر على هذا الجهاز";
     }
   },
-  toggleWorkbench() {
-    const workbench = $("workbench");
-    workbench.hidden = !workbench.hidden;
-    document.body.classList.toggle("workbench-closed", workbench.hidden);
-    $("workspaceToggle").setAttribute("aria-expanded", String(!workbench.hidden));
-    if (startReady) FillDesigner.apply();
+
+  controlId:0,
+  get zoom(){return (this.value?.scale||100)/100;},
+  placeOverlay(el,anchor){
+    const zoom=this.zoom,box=el.getBoundingClientRect(),pad=8;
+    const x=Math.max(pad,Math.min(anchor.left,innerWidth-box.width-pad));
+    const below=anchor.bottom+5,above=anchor.top-box.height-5;
+    const y=below+box.height<=innerHeight-pad?below:Math.max(pad,above);
+    Object.assign(el.style,{left:x/zoom+"px",top:y/zoom+"px"});
   },
   controls() {
     const grid = document.createElement("div");
@@ -113,19 +123,13 @@ const UIPreferences = {
     const sizeLabel = document.createElement("label");
     const size = document.createElement("input");
     const output = document.createElement("output");
-    size.id = "ui-fontSize";
-    size.type = "range";
-    size.dir = "ltr";
-    size.min = "12";
-    size.max = "26";
-    size.value = this.value.fontSize;
-    output.htmlFor = size.id;
-    output.textContent = size.value + " px";
-    size.oninput = () => {
-      this.set("fontSize", Number(size.value));
-      output.textContent = size.value + " px";
-    };
-    sizeLabel.append("حجم خط الملء", output, size);
+    size.id="ui-scale-"+(++this.controlId);
+    size.dataset.interfaceScale="";
+    size.type="range";size.dir="ltr";size.min="80";size.max="130";size.step="5";
+    size.value=this.value.scale;size.setAttribute("aria-label","حجم الواجهة");
+    output.htmlFor=size.id;output.dir="ltr";output.textContent=size.value+"%";
+    size.oninput=()=>this.set("scale",Number(size.value));
+    sizeLabel.append("حجم الواجهة",output,size);
     sizeLabel.className = "theme-font-size";
     grid.append(picker, sizeLabel);
     return grid;
@@ -152,15 +156,6 @@ const UIPreferences = {
     this.value = this.read();
     this.apply();
 
-    const toggle = document.createElement("button");
-    toggle.id = "workspaceToggle";
-    toggle.title = "إظهار / إخفاء المستندات المفتوحة";
-    toggle.setAttribute("aria-label", toggle.title);
-    toggle.setAttribute("aria-expanded", "true");
-    toggle.innerHTML = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16m3-11v6"/></svg>';
-    toggle.onclick = () => this.toggleWorkbench();
-    $("homeButton").after(toggle);
-    if (seed.offline && seed.workspaceCollapsed) this.toggleWorkbench();
     $("themeToggle").innerHTML = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1.3-3.5 1 1 0 0 1 .7-1.7h2.5a3.5 3.5 0 0 0 3.5-3.5A9 9 0 0 0 12 3Z"/><path stroke-linecap="round" stroke-width="2.4" d="M7.5 11h.01M10 7.5h.01M14 7.5h.01M17 10.5h.01"/></svg>';
     $("themeToggle").title = "المظهر";
     $("themeToggle").setAttribute("aria-label", "المظهر");
@@ -189,7 +184,6 @@ const UIPreferences = {
       "#toolbar",
       "#fillPanel",
       "#editorPanel",
-      "#workbench",
       "#homeScreen",
       "#settingsDrawer",
       "#pageRail",

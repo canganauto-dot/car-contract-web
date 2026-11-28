@@ -50,7 +50,7 @@ function formFields(source:Record<string,unknown>){
  return data;
 }
 function cleanLayout(p:Record<string,any>){
- const allowed=new Set("approvedLayout pages cashTemplate exchangeTemplate externalPages transferLetter scheduleTemplate companySheets printLayouts contractTemplates variableLabels".split(" "));
+ const allowed=new Set("approvedLayout pages cashTemplate exchangeTemplate externalPages transferLetter scheduleTemplate companySheets printLayouts contractTemplates variableLabels paperFields".split(" "));
  if(!p.layout || typeof p.layout!=="object" || Array.isArray(p.layout) || Object.keys(p.layout).some(k=>!allowed.has(k)))throw new Failure(400,"تصميم غير صالح.");
  const groups=[p.layout.pages,...["externalPages","companySheets"].filter(k=>p.layout[k]).map(k=>p.layout[k]),
  ...["cashTemplate","exchangeTemplate","scheduleTemplate","transferLetter"].filter(k=>p.layout[k]).map(k=>[p.layout[k]])];
@@ -95,6 +95,7 @@ async function upload(req:Request){
  if(bytes.byteLength>15000000||new TextDecoder().decode(bytes.slice(0,5))!=="%PDF-")throw new Failure(400,"اختر PDF بحجم لا يتجاوز ١٥ ميغابايت.");
  try{if(!(await PDFDocument.load(bytes)).getPageCount())throw Error();}catch{throw new Failure(400,"تعذّرت قراءة صفحات PDF.");}
  const meta={...p,hash:await digest(bytes),size:bytes.byteLength};
+ if(await rpc("workspace_tools",{actor:user.id,action:"agent_gate",p:meta}))throw new Failure(403,"رفع المستندات غير متاح للوكيل.");
  const job=await archive(user.id,"reserve_file",meta);
  if(!job.done){
   const result=await fetch(storage(job.path),{method:"POST",headers:{...fileHeaders,"Content-Type":"application/pdf","x-upsert":"false"},body:bytes});
@@ -106,7 +107,7 @@ async function upload(req:Request){
  }
  return reply(200,true);
 }
-// Device notifications carry an event kind and an inbox id. Customer and contract data stay inside the signed-in app.
+// Restrict outbound Web Push traffic to browser-operated delivery services.
 function pushDestination(raw:string){
  const url=new URL(raw);
  if(url.protocol!=="https:"||url.port||url.username||url.password||url.hash||!(
@@ -130,25 +131,33 @@ function publicPushKey(key:JsonWebKey){
  const decode=(v:string)=>Uint8Array.from(atob(v.replaceAll("-","+").replaceAll("_","/")),s=>s.charCodeAt(0));
  return encode64(new Uint8Array([4,...decode(key.x!),...decode(key.y!)]));
 }
-async function drainPush(){
+async function sendDevice(device:{endpoint:string,auth:string,p256dh:string},payload:object){
  const key=await signingKey();
  const vapidDetails={subject:Deno.env.get("FORM_VAPID_SUBJECT")||origin+"/car-contract-web/",publicKey:publicPushKey(key),privateKey:key.d!};
+ const url=pushDestination(device.endpoint);
+ const request=webpush.generateRequestDetails({endpoint:url.href,keys:{auth:device.auth,p256dh:device.p256dh}},
+  JSON.stringify(payload),{TTL:86400,urgency:"high",vapidDetails});
+ return fetch(url,{method:"POST",redirect:"error",signal:AbortSignal.timeout(8000),headers:request.headers,body:new Uint8Array(request.body)});
+}
+async function drainPush(){
  const jobs=await rpc("form_devices",{actor:null,action:"claim",p:{}});
  await Promise.all(jobs.map(async(job:{endpoint:string,lease:string,id:number,kind:string,details?:Record<string,string>,auth:string,p256dh:string})=>{
   let outcome="retry";
   try{
-   const url=pushDestination(job.endpoint);
-   const request=webpush.generateRequestDetails({endpoint:url.href,keys:{auth:job.auth,p256dh:job.p256dh}},
-    JSON.stringify({kind:job.kind,id:job.id,details:job.details}),{TTL:86400,vapidDetails});
-   const response=await fetch(url,{method:"POST",redirect:"error",signal:AbortSignal.timeout(8000),headers:request.headers,body:new Uint8Array(request.body)});
+   const response=await sendDevice(job,{kind:job.kind,id:job.id,details:job.details});
    outcome=response.ok?"sent":[404,410].includes(response.status)?"gone":"retry";await response.body?.cancel();
-  }catch{}
+   if(outcome==="retry")console.warn("Push service deferred notification",response.status);
+  }catch(error){console.warn("Push transport unavailable",error instanceof Error?error.name:"Error");}
   await rpc("form_devices",{actor:null,action:"finish",p:{endpoint:job.endpoint,id:job.id,lease:job.lease,outcome}});
  }));
+ return jobs.length;
+}
+async function drainAvailablePush(){
+ for(let batch=0;batch<6;batch++){if(await drainPush()<40)break;}
 }
 function queuePush(){
  const runtime=(globalThis as typeof globalThis & {EdgeRuntime?:{waitUntil:(promise:Promise<void>)=>void}}).EdgeRuntime;
- const job=drainPush().catch(()=>console.warn("Push delivery pending"));if(runtime)runtime.waitUntil(job);
+ const job=drainAvailablePush().catch(()=>console.warn("Push delivery pending"));if(runtime)runtime.waitUntil(job);
 }
 Deno.serve(async(req)=>{
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
@@ -161,8 +170,10 @@ Deno.serve(async(req)=>{
   const input=await req.text();if(input.length>18000000)return reply(413,{error:"الملف كبير."});
   const p=JSON.parse(input);const action=p.action;
   if(action==="push_retry"){
-   if(!Deno.env.get("FORM_PUSH_JOB_TOKEN")||req.headers.get("authorization")!=="Bearer "+Deno.env.get("FORM_PUSH_JOB_TOKEN"))throw new Failure(403,"غير مخوّل.");
-   await drainPush();return reply(200,true);
+   const token=req.headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1];
+   const configured=Deno.env.get("FORM_PUSH_JOB_TOKEN");
+   if(!token||!(configured&&token===configured)&&(!/^[a-f0-9]{64}$/.test(token)||!await rpc("contract_push_job_valid",{candidate:token})))throw new Failure(403,"غير مخوّل.");
+   await drainAvailablePush();return reply(200,true);
   }
   if(action==="push_key")return reply(200,{key:publicPushKey(await signingKey())});
   if(action==="qr_verify"){const v=await rpc("document_qr",{actor:null,action:"verify",p:{id:p.id}});return v?reply(200,v):reply(404,{error:"الرمز غير موجود."});}
@@ -187,7 +198,10 @@ Deno.serve(async(req)=>{
   if(!bearer)throw new Failure(401,"سجّل الدخول.");
   const user=await upstream("/auth/v1/user","GET",anon,undefined,bearer);
   if(!user?.id)throw new Failure(401,"سجّل الدخول.");
-  if(["qr_issue","qr_review","qr_change","qr_visibility"].includes(action))return reply(200,await rpc("document_qr",{actor:user.id,action:action.slice(3),p}));
+  const workspace=(op:string,args=p)=>rpc("workspace_tools",{actor:user.id,action:op,p:args});
+  if(["ownership_list","ownership_correct","ownership_remove","agent_directory","agent_directory_save","province_create","paper_fields","layout_revision"].includes(action))return reply(200,await workspace(action));
+  if(!["session","logout"].includes(action)&&await workspace("agent_gate"))throw new Failure(403,"تقتصر صلاحية الوكيل على أرشيف نقل الملكية والتحقق من الباركود.");
+  if(["qr_issue","qr_change"].includes(action))return reply(200,await rpc("document_qr",{actor:user.id,action:action.slice(3),p}));
   if(action==="logout"){await fetch(root+"/auth/v1/logout?scope=local",{method:"POST",headers:{apikey:anon,Authorization:"Bearer "+bearer}});return reply(200,true);}
   if(action==="create")return reply(200,await createAccount(user.id,"create",p));
   if(action==="reset"||action==="password"){
@@ -197,7 +211,7 @@ Deno.serve(async(req)=>{
    await upstream("/auth/v1/admin/users/"+encodeURIComponent(target),"PUT",service,{password:password(p.password)});
    return reply(200,true);
   }
-  if(["list","read","draft","remove","issue"].includes(action)){
+  if(["list","read","draft","remove","remove_issued","issue"].includes(action)){
    let body=p;
    if(action==="issue"){
     if(!p.config || typeof p.config!=="object"||!p.data)throw new Failure(400,"بيانات الإصدار ناقصة.");
@@ -213,11 +227,22 @@ Deno.serve(async(req)=>{
    if(!file.ok)throw new Failure(503,"تعذّر استرجاع الملف.");
    return new Response(file.body,{headers:{...headers,"Content-Type":"application/pdf"}});
   }
+  if(action==="rename_self"){
+   const proof=await upstream("/auth/v1/token?grant_type=password","POST",anon,{email:user.email,password:p.current});
+   if(proof.user?.id!==user.id)throw new Failure(403,"راجع كلمة المرور الحالية.");
+   return reply(200,await rpc("contract_staff_assignment",{actor:user.id,action,p:{company:p.company,target:user.id,username:username(p.username),name:p.name,version:p.version}}));
+  }
   if(action==="update")return reply(200,await rpc("contract_staff_assignment",{actor:user.id,action,p}));
 
   if(action==="push_subscribe"||action==="push_unsubscribe"){
    const endpoint=pushDestination(p.endpoint).href;
    return reply(200,await rpc("form_devices",{actor:user.id,action:action==="push_subscribe"?"subscribe":"unsubscribe",p:{endpoint,auth:p.auth,p256dh:p.p256dh}}));
+  }
+  if(action==="push_test"){
+   const device=await rpc("contract_test_device",{actor:user.id,destination:pushDestination(p.endpoint).href});
+   const response=await sendDevice(device,{kind:"test"});await response.body?.cancel();
+   if(!response.ok)throw new Failure(503,"لم تقبل خدمة الإشعارات رسالة الاختبار. أعد تفعيل الجهاز وحاول مجدداً.");
+   return reply(200,true);
   }
   if(action==="form_sellers")return reply(200,await rpc("form_sellers",{actor:user.id,p}));
   if(["forms_list","form_read","form_save","form_publish","form_delete","form_withdraw","form_correct","form_reject","form_remove_published","form_history","alerts","alerts_seen","form_approve","form_convert","move_contract"].includes(action)){

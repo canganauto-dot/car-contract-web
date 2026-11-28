@@ -568,8 +568,10 @@ class ContractServices {
     );
   }
   saveCurrent(data) {
+    if(this.creatingData===data)return false;
     if ((!data.number && !data.recordId) || !this.initialized || App.mode === "design") return;
     if (!data.recordId) data.recordId = "contract-" + crypto.randomUUID();
+    if (this.emptyRecord?.id===data.recordId && this.emptyRecord.signature===this.fingerprint(data))return false;
     this.pendingData = clone(data);
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.flush().catch(error=>{$("saveStatus").textContent=error.message;}), 450);
@@ -630,10 +632,13 @@ class ContractServices {
     if(!Cloud.enabled && this.archiveSaveFailed){await this.persistLibrary();}
     await this.queue;
     if(Cloud.enabled)await Cloud.writes;
-    if (Workbench.ready) Workbench.paint();
   }
   async showHome(useLoaded=false) {
-    if(Cloud.formsReady&&SalesForms.panel)return SalesForms.open("archive",useLoaded);
+    if(Cloud.formsReady){
+      $("homeScreen").hidden=true;
+      if(SalesForms.panel)return SalesForms.open("archive",useLoaded);
+      this.home=true;return;
+    }
     if (App.mode === "design") App.leave();
     App.commitText();
     this.saveCurrent(d);
@@ -643,9 +648,36 @@ class ContractServices {
     document.body.classList.add("home-mode");
     $("homeScreen").hidden = false;
     this.archivePanel();
+    if(Workbench.ready)Workbench.form();
   }
-  startContract(){return Cloud.formsReady?SalesForms.chooseForContract():this.createContract();}
+  selectCompany(next,withoutBrand=false){
+    if(!this.changingCompany)this.changingCompany=this.applyCompanyChange(d,next,withoutBrand).finally(()=>{this.changingCompany=null;});
+    return this.changingCompany;
+  }
+  async applyCompanyChange(record,next,withoutBrand){
+    const previous=record.companyId;
+    const selectors=[$("companySelect"),$("bookCompany")].filter(el=>el&&!el.disabled);
+    for(const el of selectors)el.disabled=true;
+    try{
+      if(!withoutBrand&&String(record.standaloneBook)==="0"&&!Cloud.canTransfer(next))throw Error("هذه الشركة غير مخوّلة لك لإصدار نقل ملكية.");
+      if(Cloud.enabled&&record.recordId&&next!==previous){
+        this.saveCurrent(record);await this.flush();
+        if(!Cloud.versions.get(record.recordId))await Cloud.write("draft",clone(record));
+        const version=Cloud.versions.get(record.recordId);
+        await Cloud.call("move_contract",{company:previous,record:record.recordId,version,destination:next});
+        Cloud.versions.set(record.recordId,version+1);
+      }
+      record.companyId=next;record.bookNoCompany=withoutBrand;
+      if(d===record){$("companySelect").value=next;$("settingsCompany").value=next;fillCompany();render();saveDraft();}
+      return true;
+    }catch(error){
+      if(d===record){$("companySelect").value=previous;if($("bookCompany"))$("bookCompany").value=record.bookNoCompany?"none":previous;}
+      await Feedback.notice(error.message);return false;
+    }finally{for(const el of selectors)el.disabled=false;}
+  }
+  startContract(){return Cloud.formsReady?SalesForms.chooseContract():this.createContract();}
   async createContract(bookId) {
+    if(bookId===0&&!Cloud.canTransfer(d.companyId))throw Error("لا تملك صلاحية إصدار كتاب نقل الملكية.");
     await BranchNumbers.migration;
     if (App.mode === "design") App.leave();
     this.saveCurrent(d);
@@ -667,11 +699,14 @@ class ContractServices {
     $("homeScreen").hidden = true;
     App.scene = null;
     App.configRef = cfg;
-    buildInputs();
-    const painting=DocumentInk.progressive(render);
+    this.creatingData=next;
+    let painting;
+    try{buildInputs();painting=DocumentInk.progressive(render);}
+    finally{this.creatingData=null;}
     Workbench.lockForm(false);
+    this.emptyRecord={id:next.recordId,signature:this.fingerprint(next)};
     saveDraft();
-    if(!next.standaloneBook)$("buyer").focus({ preventScroll: true });
+    if(!next.standaloneBook)($("contractPaper")?.querySelector('[data-key="buyer"]')||$("buyer")).focus({preventScroll:true});
     await painting;
     return d===next;
   }
@@ -735,7 +770,7 @@ class ContractServices {
     if(Cloud.enabled){
       try{
         await Cloud.issue(candidate.data);
-        this.library=await Cloud.archive();this.archivePanel();Workbench.paint();
+        this.library=await Cloud.archive();this.archivePanel();
         if($("printResultDialog").open)$("printResultDialog").close();
         $("saveStatus").textContent="تم إصدار المستند وحفظ نسخته في أرشيف الفرع.";
       }catch(error){this.printCandidate=candidate;await Feedback.notice(error.message);}
@@ -865,6 +900,7 @@ class ContractServices {
     canvas.scrollTop = (y * next) / old - (e.clientY - r.top);
   }
   async setup() {
+    if(Cloud.enabled&&Cloud.account)return;
     if (cfg.setupComplete && cfg.fixed.staffTitle && cfg.fixed.organizer && cfg.fixed.branch) {
       cfg.setupComplete = true;
       return;
@@ -891,7 +927,9 @@ class ContractServices {
   async init() {
     this.ensureSchemas();
     Images.scan();
-    const stored = Cloud.enabled ? await Cloud.archive() : await getDB("contractArchive");
+    // The register loads its authorized records when it opens. A temporary archive outage
+    // must not lock the employee out of the entire application.
+    const stored = Cloud.formsReady ? null : Cloud.enabled ? await Cloud.archive() : await getDB("contractArchive");
     this.library = stored || this.library;
     if (!Array.isArray(this.library.entries))
       this.library = { version: 1, entries: [], configs: {}, updatedAt: 0 };
@@ -907,6 +945,7 @@ class ContractServices {
       await this.persistLibrary();
     }
     this.initialized = true;
+    if(Cloud.formsReady)d=fresh();
     if(Cloud.enabled && d.recordId){
       const match=this.library.entries.find(e=>e.data.recordId===d.recordId && e.kind==="draft") || this.library.entries.find(e=>e.data.recordId===d.recordId);
       d=match?normalizeData(clone(match.data)):fresh();

@@ -5,17 +5,10 @@ const OfflineEdition = {
       const home = $("homeScreen");
       const title = document.createElement("h2");
       title.textContent = "إنشاء مستند";
-      const actions = document.createElement("div");
-      for (const [name,id] of [["إضافة عقد","workNew"],["إضافة كتاب","workLetter"]]) {
-        const button = document.createElement("button");
-        button.textContent = name;
-        button.onclick = () => $(id).click();
-        actions.append(button);
-      }
       // Keep archive elements mounted for existing internal refresh handlers.
       const panel = document.createElement("section");
       panel.className = "offline-home";
-      panel.append(title,actions);
+      panel.append(title,$("workNew").parentElement);
       home.prepend(panel);
       return;
     }
@@ -40,10 +33,12 @@ const OfflineEdition = {
   },
   async download() {
     // Export the settings that actually produced the open form, including its fill layout.
+    if(Cloud.formsReady)await Cloud.loadDirectory();
     const config = clone(cfg);
-    const workspaceCollapsed = $("workbench").hidden;
+    const workspaceCollapsed = false;
     const appearanceId = crypto.randomUUID();
-    config.fixed = {...cfg.fixed, organizer:"", staffTitle:"", prefix:"", branch:"", nextNumber:1};
+    const transferCompanies=Cloud.formsReady?Cloud.brands.filter(c=>Cloud.canTransfer(c.id)).map(c=>c.id):undefined;
+    config.fixed = {...cfg.fixed,...contractAgent(), organizer:"", staffTitle:"", prefix:"", branch:"", nextNumber:1};
     config.setupComplete = false;
     config.design.uiDefaults = clone(UIPreferences.value);
     const html = await (await this.resource("index.html")).text();
@@ -61,7 +56,7 @@ const OfflineEdition = {
       if (!path.split("?")[0].endsWith("/seed.js")) return code;
       const at = code.indexOf("\nconst ContractAssets=");
       if (at < 0) throw Error("تعذرت قراءة موارد القوالب.");
-      return "const ContractSeed=" + JSON.stringify({offline:true,appearanceId,workspaceCollapsed,localQr:Cloud.enabled&&new URL(Cloud.endpoint).hostname==="127.0.0.1",config}) + ";" + code.slice(at);
+      return "const ContractSeed=" + JSON.stringify({offline:true,appearanceId,workspaceCollapsed,transferCompanies,localQr:Cloud.enabled&&new URL(Cloud.endpoint).hostname==="127.0.0.1",config}) + ";" + code.slice(at);
     }));
     // Package the same resources used by the running site. Keep executable code
     // intact and resolve its media URLs against the exported asset directory.

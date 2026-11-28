@@ -6,68 +6,126 @@ const FormInbox={
     if("serviceWorker" in navigator){
       this.registration=navigator.serviceWorker.register("./sw.js").catch(()=>null);
       const prior=localStorage.getItem("form-device-owner");
+      if(prior&&!localStorage.getItem(this.preference(prior)))localStorage.setItem(this.preference(prior),"on");
       if(prior&&prior!==Cloud.account.userId){const reg=await this.registration;const sub=await reg?.pushManager?.getSubscription();if(sub)await sub.unsubscribe();localStorage.removeItem("form-device-owner");}
-      navigator.serviceWorker.addEventListener("message",e=>{if(e.data==="refresh-inbox")this.refresh().catch(()=>{});if(e.data==="open-inbox")this.open().catch(e=>ui.status.textContent=e.message);});
+      const renew=()=>{if(window.Notification?.permission==="granted"&&localStorage.getItem(this.preference())!=="off")
+        this.device(false).catch(error=>{this.deliveryError=error.message;});};
+      renew();
+      window.addEventListener("online",renew);
+      navigator.serviceWorker.addEventListener("message",e=>{if(e.data==="renew-device")renew();if(e.data==="refresh-inbox")this.refresh().catch(()=>{});if(e.data==="open-inbox")this.open().catch(e=>ui.status.textContent=e.message);});
     }
-    const refresh=()=>{if(!document.hidden)this.refresh().catch(()=>{});};
+    const refresh=()=>{if(!document.hidden||this.deliveryError&&window.Notification?.permission==="granted")this.refresh().catch(()=>{});};
     document.addEventListener("visibilitychange",refresh);this.timer=setInterval(refresh,45000);refresh();
-    if(new URL(location.href).searchParams.has("inbox")){const url=new URL(location.href);url.searchParams.delete("inbox");history.replaceState(null,"",url);await this.open();}
+    if(new URL(location.href).searchParams.has("inbox")){const url=new URL(location.href);url.searchParams.delete("inbox");history.replaceState(null,"",url);if(ui.bar?.isConnected)await this.open();else this.openWhenReady=true;}
   },
   button(ui){
-    const btn=ui.tool("الإشعارات","bell",()=>this.open());btn.classList.add("inbox-toggle");
+    const btn=ui.tool("الإشعارات","bell",()=>this.open());btn.classList.add("inbox-toggle");btn.setAttribute("aria-expanded","false");btn.setAttribute("aria-controls","accountInbox");
     const badge=ui.el("span");badge.dataset.alertCount="";btn.append(badge);badge.textContent=this.badgeText();return btn;
   },
-  badgeText(){const n=(this.rows||[]).filter(r=>!r.seen).length;return n?" "+n:"";},
+  badgeText(){const n=this.rows?.[0]?.unread_count??(this.rows||[]).filter(r=>!r.seen).length;return n?" "+n:"";},
   updateBadge(){for(const badge of document.querySelectorAll("[data-alert-count]"))badge.textContent=this.badgeText();},
-  async refresh(){const rows=await Cloud.request("alerts");this.rows=rows;this.updateBadge();},
-  async device(){
+  refresh(){
+    if(!this.pendingRefresh)this.pendingRefresh=this.readInbox().finally(()=>{this.pendingRefresh=null;});
+    return this.pendingRefresh;
+  },
+  async readInbox(){
+    const owner=Cloud.account.userId,rows=await Cloud.request("alerts");
+    if(Cloud.account?.userId!==owner)return;
+    const previous=this.lastAlert;
+    this.rows=rows;this.updateBadge();
+    this.lastAlert=Math.max(previous||0,Number(rows[0]?.id)||0);
+    if(previous===undefined||!this.deliveryError||window.Notification?.permission!=="granted"||
+       localStorage.getItem(this.preference(owner))==="off")return;
+    const reg=await this.registration;
+    for(const alert of rows.filter(r=>!r.seen&&Number(r.id)>previous).reverse()){
+      if(!reg?.active||this.delivered?.has(alert.id))continue;
+      this.delivered??=new Set();if(this.delivered.size>=100)this.delivered.delete(this.delivered.values().next().value);
+      this.delivered.add(alert.id);
+      reg.active.postMessage({type:"inbox-notification",id:alert.id,kind:alert.kind,details:alert.details?{...alert.details,branch:alert.branch,created_at:alert.created_at}:null});
+    }
+  },
+  preference(owner=Cloud.account.userId){return "form-device-enabled:"+owner;},
+  device(prompt=true){
+    if(this.connecting)return this.connecting;
+    this.connecting=this.registerDevice(prompt).finally(()=>{this.connecting=null;});
+    return this.connecting;
+  },
+  async registerDevice(prompt){
     if(!this.registration||!("PushManager" in window)||!("Notification" in window))throw Error("على iPhone أضف الموقع للشاشة الرئيسية أولاً، ثم افتحه منها لتفعيل الإشعارات.");
-    const permission=await Notification.requestPermission();
+    const permission=prompt&&Notification.permission!=="granted"?await Notification.requestPermission():Notification.permission;
     if(permission!=="granted")throw Error("يمكنك السماح بالإشعارات من إعدادات الموقع في المتصفح.");
+    if(prompt)localStorage.setItem(this.preference(),"on");
     const {key}=await Cloud.call("push_key");
     if(!key)throw Error("إشعارات الحساب فعّالة. يحتاج الخادم إلى إعداد مفاتيح إشعارات الجهاز.");
-    const reg=await this.registration;if(!reg)throw Error("تعذّر تشغيل إشعارات الجهاز.");await navigator.serviceWorker.ready;
+    if(!await this.registration)throw Error("تعذّر تشغيل إشعارات الجهاز.");
+    const reg=await navigator.serviceWorker.ready;
+    const bytes=Uint8Array.from(atob(key.replaceAll("-","+").replaceAll("_","/")),c=>c.charCodeAt(0));
     let sub=await reg.pushManager.getSubscription();
-    if(sub&&localStorage.getItem("form-device-owner")!==Cloud.account.userId){await sub.unsubscribe();sub=null;}
-    if(!sub){const bytes=Uint8Array.from(atob(key.replaceAll("-","+").replaceAll("_","/")),c=>c.charCodeAt(0));
-      sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});}
+    const previousKey=sub?.options?.applicationServerKey;
+    if(sub&&(localStorage.getItem("form-device-owner")!==Cloud.account.userId||!previousKey||
+      previousKey.byteLength!==bytes.length||!bytes.every((v,i)=>v===new Uint8Array(previousKey)[i]))){
+      await Cloud.request("push_unsubscribe",{endpoint:sub.endpoint}).catch(()=>{});
+      if(!await sub.unsubscribe())throw Error("تعذّر تجديد اشتراك الجهاز. أعد المحاولة.");
+      sub=null;
+    }
+    if(!sub){
+      try{sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});}
+      catch(error){
+        this.deliveryError="تعذّر تسجيل الجهاز لدى خدمة الإشعارات في المتصفح. ستصلك التحديثات أثناء فتح الموقع. راجع إعدادات الإشعارات الفورية ثم أعد التفعيل.";
+        throw new Error(this.deliveryError,{cause:error});
+      }}
     await Cloud.call("push_subscribe",{endpoint:sub.endpoint,...sub.toJSON().keys});localStorage.setItem("form-device-owner",Cloud.account.userId);
+    localStorage.setItem(this.preference(),"on");this.deliveryError="";
   },
-  async detach(){
+  async detach(disable=false){
+    await this.connecting?.catch(()=>{});
+    if(disable)localStorage.setItem(this.preference(),"off");
     if(!this.registration)return;
     const reg=await this.registration,sub=await reg?.pushManager?.getSubscription();
     if(sub){try{await Cloud.request("push_unsubscribe",{endpoint:sub.endpoint});}finally{await sub.unsubscribe();}}
     localStorage.removeItem("form-device-owner");
   },
+  async install(){
+    if(this.installPrompt){const prompt=this.installPrompt;this.installPrompt=null;await prompt.prompt();await prompt.userChoice;return;}
+    await Feedback.notice("من قائمة المتصفح اختر تثبيت التطبيق، أو من قائمة المشاركة اختر إضافة إلى الشاشة الرئيسية.");
+  },
+  close(){this.dismiss?.();},
   async open(){
-    if(this.dialog?.open)return;const ui=this.ui;
-    const dlg=ui.el("dialog");this.dialog=dlg;dlg.className="form-alert-dialog";dlg.dir="rtl";
-    const list=ui.el("div"),status=ui.el("output");status.setAttribute("role","status");
-    const run=(name,fn)=>ui.button(name,async()=>{try{await fn();}catch(e){status.textContent=e.message;}});
-    const on=run("تفعيل إشعارات الجهاز",async()=>{await this.device();status.textContent="إشعارات هذا الجهاز مفعّلة.";});
-    const off=run("إيقاف إشعارات الجهاز",async()=>{await this.detach();status.textContent="أُوقفت إشعارات هذا الجهاز.";});
-    const install=run("تثبيت التطبيق",async()=>{
-      if(this.installPrompt){const prompt=this.installPrompt;this.installPrompt=null;await prompt.prompt();await prompt.userChoice;}
-      else status.textContent="من قائمة المتصفح اختر تثبيت التطبيق، أو من قائمة المشاركة اختر إضافة إلى الشاشة الرئيسية.";
-    });
+    if(this.dismiss){this.close();return;}
+    const ui=this.ui;if(!ui)return;if(WorkspaceShell.menuNode)WorkspaceShell.menuNode.open=false;
+    const bell=document.querySelector(".inbox-toggle"),box=ui.el("section");box.id="accountInbox";box.className="inbox-list";box.dir="rtl";
+    box.setAttribute("aria-label","تحديثات الاستمارات");box.setAttribute("popover","manual");
+    const tools=ui.el("nav"),list=ui.el("div"),status=ui.el("output");status.setAttribute("role","status");
+    const action=(title,fn)=>ui.button(title,async()=>{try{await fn();}catch(e){status.textContent=e.message;}});
+    const on=action("تفعيل إشعارات الجهاز",async()=>{await this.device();status.textContent="تم تفعيل إشعارات الجهاز.";});
+    const off=action("إيقاف إشعارات الجهاز",async()=>{await this.detach(true);status.textContent="أُوقفت إشعارات الجهاز.";});
+    tools.append(on,off);box.append(tools,status,list);document.body.append(box);
+    const abort=new AbortController(),events={signal:abort.signal};
+    const place=()=>{const r=bell?.getBoundingClientRect(),z=UIPreferences.zoom,w=Math.min(innerWidth-16,420*z),y=Math.min((r?.bottom||42)+6,innerHeight-80);
+      Object.assign(box.style,{width:w/z+"px",left:Math.max(8,Math.min(r?.left||8,innerWidth-w-8))/z+"px",top:y/z+"px",maxHeight:(innerHeight-y-8)/z+"px"});};
+    const dismiss=()=>{abort.abort();box.remove();bell?.setAttribute("aria-expanded","false");if(this.dismiss===dismiss)this.dismiss=null;};
+    this.dismiss=dismiss;bell?.setAttribute("aria-expanded","true");place();
+    if(typeof box.showPopover==="function"){box.showPopover();box.addEventListener("toggle",e=>{if(e.newState==="closed")dismiss();},events);}
+    document.addEventListener("pointerdown",e=>{if(!box.contains(e.target)&&!bell?.contains(e.target))dismiss();},events);
+    document.addEventListener("keydown",e=>{if(e.key==="Escape"){dismiss();bell?.focus();}},events);
+    window.addEventListener("resize",place,events);window.addEventListener("scroll",place,{...events,capture:true});
     let entries=[],more=false;
-    const draw=()=>{list.replaceChildren();for(const r of entries){
-      const text=this.names[r.kind]+" · "+r.branch+" · "+ui.time(r.created_at);
-      const item=r.form_id?run(text,async()=>{await ui.flush();if(ui.active?.revising&&!await Feedback.ask("هل تريد مغادرة التصحيح قبل حفظه؟"))return;status.replaceChildren(Activity.indicator("جارٍ فتح الاستمارة"));if(ui.panel.hidden)await ui.open("forms");await ui.view({id:r.form_id,company:r.company});dlg.close();}):ui.el("p",text);
-      if(r.details){const d=r.details,info=ui.el("small");info.textContent=["الناشر "+(d.publisher||"—"),[d.car,d.model].filter(Boolean).join(" · ")||"—","السعر "+(d.price||"—")].join("  |  ");item.append(info);}
-      item.className=r.seen?"":"alert-unread";list.append(item);}
-      if(more)list.append(run("إظهار المزيد",async()=>{const last=entries.at(-1)?.id;const page=await Cloud.request("alerts",{beforeId:last});if(last!==entries.at(-1)?.id)return;entries.push(...page);more=page.length===25;draw();}));
+    const draw=()=>{list.replaceChildren();
+      for(const r of entries){const d=r.details||{},who=d.publisher||"";
+        const first=r.kind==="published"&&who?"نشر "+who+" استمارة":(this.names[r.kind]||"تحديث استمارة")+(who?" · "+who:"");
+        const item=r.form_id?action("",async()=>{await ui.flush();if(ui.active?.revising&&!await Feedback.ask("مغادرة التصحيح قبل حفظه؟"))return;
+          dismiss();if(!$("settingsDrawer").hidden){ui.settingsReturn=null;$("closeSettings").click();}if(ui.panel.hidden)await ui.open("forms");await ui.view({id:r.form_id,company:r.company});}):ui.el("article");
+        item.className="inbox-entry";const heading=ui.el("div");heading.append(ui.el("strong",first),ui.el("time",[r.branch,ui.time(r.created_at)].filter(Boolean).join(" · ")));item.append(heading);
+        if(r.details){const details=ui.el("small");details.append([d.car,d.model].filter(Boolean).join(" ")||"—"," · الشاصي ");
+          const vin=ui.el("bdi",d.vin||"—");vin.dir="ltr";details.append(vin," · السعر "+(d.price?money(amount(d.price))+" د.ع":"—"));item.append(details);}
+        list.append(item);}
+      if(more)list.append(action("إظهار المزيد",async()=>{const last=entries.at(-1)?.id;const batch=await Cloud.request("alerts",{beforeId:last},true,abort.signal);
+        if(box.isConnected&&last===entries.at(-1)?.id){entries.push(...batch);more=batch.length===25;draw();}}));
       if(!entries.length)list.append(ui.el("p","لا توجد إشعارات بعد."));};
-    const all=run("تأشير كمقروءة",async()=>{this.rows=await Cloud.call("alerts_seen",{through:entries[0]?.id||0});entries.forEach(r=>r.seen=true);this.updateBadge();draw();});
-    const head=ui.el("header"),tools=ui.el("nav"),close=ui.button("إغلاق",()=>dlg.close());
-    for(const [b,icon] of [[on,"bell"],[off,"mute"],[install,"download"],[all,"check"],[close,"close"]]){Archive.labelButton(b,icon,b.textContent);tools.append(b);}
-    head.append(ui.el("h2","الإشعارات"),tools);dlg.append(head,status,list);
-    document.body.append(dlg);dlg.onclose=()=>dlg.remove();dlg.showModal();
-    const load=async()=>{
-      all.disabled=true;list.replaceChildren(Activity.indicator("جارٍ تحميل الإشعارات"));
-      try{await this.refresh();if(!dlg.open)return;entries=this.rows.slice();more=entries.length===25;draw();all.disabled=false;}
-      catch(error){if(dlg.open){status.textContent=error.message;list.replaceChildren(run("إعادة المحاولة",load));}}
-    };
+    const load=async()=>{list.replaceChildren(Activity.indicator("جارٍ التحميل"));
+      try{await this.refresh();if(!box.isConnected)return;entries=this.rows.slice();more=entries.length===25;draw();status.textContent=this.deliveryError||"";
+        if(this.badgeText()&&entries.length){this.rows=await Cloud.request("alerts_seen",{through:entries[0].id});this.updateBadge();}
+      }catch(error){if(box.isConnected){status.textContent=error.message;list.replaceChildren(action("إعادة المحاولة",load));}}};
     await load();
   }
 };

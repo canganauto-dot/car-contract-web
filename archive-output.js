@@ -9,6 +9,7 @@ const ArchiveOutput = {
       cfg,
       d,
       ctx,
+      archivedData:TransferLetter.archivedData,
       entries: Schedule.entries,
       errors: Services.formulaErrors,
       tableParents: new Map(SmartTables.parents),
@@ -16,6 +17,7 @@ const ArchiveOutput = {
     try {
       cfg = Archive.config(entry);
       d = normalizeData(entry.data);
+      TransferLetter.archivedData=entry.kind==="printed"?d:null;
       if (printing && entry.kind === "draft" && !entry.configKey)
         Services.stamp(d);
       // Before cash templates existed, “cash” was an archive tag on the
@@ -42,7 +44,7 @@ const ArchiveOutput = {
         scene,
         false,
         (id) => (face ? id === (d.standaloneBook ? Number(d.standaloneBook) : 1) : Schedule.enabled(id)),
-        !!(entry.configKey || entry.config?.design),undefined,entry.kind!=="draft",
+        !!(entry.configKey || entry.config?.design),undefined,entry.kind!=="draft",entry.letterValues,
       );
       if (!papers.childElementCount)
         throw Error("لم تُحدّد صفحات للعقد " + d.number);
@@ -58,6 +60,7 @@ const ArchiveOutput = {
         );
       return papers;
     } finally {
+      TransferLetter.archivedData=live.archivedData;
       SmartTables.parents = live.tableParents;
       cfg = live.cfg;
       d = live.d;

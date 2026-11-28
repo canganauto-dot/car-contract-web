@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from branch_numbers import normalize_branch, reserve
 
-LAYOUT_KEYS = set("approvedLayout pages cashTemplate exchangeTemplate externalPages transferLetter scheduleTemplate companySheets printLayouts contractTemplates variableLabels".split())
+LAYOUT_KEYS = set("approvedLayout pages cashTemplate exchangeTemplate externalPages transferLetter scheduleTemplate companySheets printLayouts contractTemplates variableLabels paperFields bookFieldsLayout".split())
 
 
 def valid_pages(pages):

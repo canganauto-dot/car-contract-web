@@ -299,11 +299,11 @@ function migrateLegacy(config) {
           "{{extra" + ex[1][0].toUpperCase() + ex[1].slice(1) + ex[2] + "}}";
       add(el, "text", {
         name:
-          o.name ||
+          (o.name && (/^\{\{(\w+)\}\}$/.test(template) ? FieldStudio.label(template.slice(2,-2),o.name,config) : o.name)) ||
           template
             .replace(
               /\{\{(\w+)\}\}/g,
-              (_, k) => config.variableLabels?.[k] || k,
+              (_, k) => FieldStudio.label(k,undefined,config),
             )
             .slice(0, 45),
         html: o.rich

@@ -69,17 +69,20 @@ const ExcelExport = {
         "الحالة",
       ],
       ...entries.map((e) => [
-        e.data.standaloneBook ? e.data.bookTitle : ContractTemplates.find(e.data.templateId, Archive.config(e).design)?.name || e.data.contractType,
+        e.data.standaloneBook ? e.data.bookTitle : ContractTemplates.find(e.data.templateId, Archive.config(e)?.design)?.name || e.data.contractType,
         e.data.buyer,
         e.data.number,
         e.data.contractDate,
-        cfg.companies.find((c) => c.id === e.data.companyId)?.name || "",
-        Number(e.data.total) || 0,
+        Archive.config(e)?.companies?.find((c) => c.id === e.data.companyId)?.name || "",
+        amount(e.data.total),
         calculate(e.data).remaining,
         e.signedFile || e.data.signedFile ? "نعم" : "لا",
         e.kind === "printed" ? "مطبوع" : "معلق",
       ]),
     ];
+    this.write(rows);
+  },
+  write(rows){
     const xml = (s) =>
       String(s ?? "").replace(
         /[<>&"']/g,
@@ -107,16 +110,16 @@ const ExcelExport = {
                   String.fromCharCode(65 + j) +
                   (i + 1) +
                   '" ' +
-                  (typeof value === "number"
+                  (Number.isFinite(value)
                     ? 't="n"><v>' + value + "</v>"
-                    : 't="inlineStr"><is><t>' + xml(value) + "</t></is>") +
+                    : 't="inlineStr"><is><t>' + xml(typeof value === "number" ? "" : value) + "</t></is>") +
                   "</c>",
               )
               .join("") +
             "</row>",
         )
         .join("") +
-      '</sheetData><autoFilter ref="A1:I' +
+      '</sheetData><autoFilter ref="A1:'+String.fromCharCode(64+rows[0].length) +
       rows.length +
       '"/></worksheet>';
     const files = {

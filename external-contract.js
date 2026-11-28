@@ -75,7 +75,7 @@ const External = {
       }
     }
     const transferLabel = document.createElement("label"), transferToggle = document.createElement("input");
-    transferLabel.className = "check";
+    transferLabel.className = "check";transferLabel.hidden=!Cloud.canTransfer(d.companyId);
     transferToggle.type = "checkbox"; transferToggle.id = "externalTransferLetter";
     transferToggle.checked = !!d.externalTransferLetter;
     transferToggle.onchange = () => {

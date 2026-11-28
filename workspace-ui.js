@@ -148,6 +148,7 @@ class WorkspaceUI {
       if (missing) input.setAttribute("aria-invalid", "true");
       else input.removeAttribute("aria-invalid");
     }
+    ContractPaper.markRequired();
   }
   bindCar(input) {
     input.setAttribute("role", "combobox");
@@ -389,9 +390,11 @@ class WorkspaceUI {
     if (name === "staff") StaffConsole.refresh();
     $("settingsContent").scrollTop = 0;
   }
-  open(name = this.activeTab || "device") {
+  open(name) {
     $("openSettings").click();
-    this.tab(name);
+    if(Cloud.formsReady&&SalesForms.panel)SalesForms.settingsOpened();
+    if(name||!WorkspaceShell.options)this.tab(name||this.activeTab||"device");
+    else for(const section of WorkspaceShell.options.values())section.open=false;
     if (name === "vehicle") Images.vehiclePanel();
     if (name === "company") Services.companyPanel();
   }

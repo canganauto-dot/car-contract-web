@@ -1,4 +1,11 @@
 function branchHasAgent(branch){return !["الدورة","الجادرية","البياع"].includes(String(branch||"").trim().replace(/^فرع\s+/u,""));}
+function contractAgent(data=d,config=cfg){
+  const branch=data?.numberBranch||config.fixed.branch;
+  const row=config.provinceAgents?.find(item=>item.branch===branch);
+  const useDirectory=!config.offlineAgentConfigured&&(row||Cloud.formsReady);
+  const fields=useDirectory?{agent:row?.name||"",agencyNo:row?.agencyNo||"",agencyDate:row?.agencyDate||"",agencyFrom:row?.agencyFrom||"",hasAgent:!!row?.name}:config.fixed;
+  return {...fields,hasAgent:branchHasAgent(branch)&&!!fields.hasAgent};
+}
 const Plate={
   clean(value){return normalizeDigits(value).replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,"");},
   direction(value){return /\p{Script=Arabic}/u.test(this.clean(value))?"rtl":"ltr";},
@@ -15,7 +22,7 @@ const Plate={
 };
 function context(r = calculate(d)) {
   const c = co(),
-    f = branchHasAgent(d.numberBranch||cfg.fixed.branch)?cfg.fixed:{...cfg.fixed,hasAgent:false};
+    f = {...cfg.fixed,...contractAgent()};
   const result = {
     ...d,
     ...FieldStudio.inputValues(),
@@ -27,7 +34,7 @@ function context(r = calculate(d)) {
           c.name +
           " للتجارة العامة والوكالات التجارية محدودة المسؤولية",
     shortCompany: c.name,
-    transferAddressee: c.transferAddressee || "وكيل شركة " + c.name,
+    transferAddressee: (branchHasAgent(d.numberBranch||cfg.fixed.branch)&&(cfg.provinceAgents||[]).find(a=>a.branch===(d.numberBranch||cfg.fixed.branch))?.name) || c.transferAddressee || "وكيل شركة " + c.name,
     manager: c.manager,
     address: c.address || "بغداد - الدورة",
     phone: c.phone || "",
@@ -78,10 +85,10 @@ function interpolate(template) {
 }
 function saveDraft() {
   if (!d.number && !d.recordId) return;
-  Services.saveCurrent(d);
-  d.updatedAt = Date.now();
-  putDB("draft", clone(d))
-    .then(() => ($("saveStatus").textContent = "المسودة محفوظة"))
+  if(Services.saveCurrent(d)===false){$("saveStatus").textContent="مستند جديد";return;}
+  const current=d;current.updatedAt=Date.now();
+  putDB("draft",clone(current))
+    .then(()=>{if(d===current)$("saveStatus").textContent="حُفظت المسودة محلياً";})
     .catch(
       () =>
         ($("saveStatus").textContent =
@@ -437,6 +444,9 @@ function normalizeConfig(c) {
   c.cars = c.cars || clone(seed.config.cars);
   c.clauses = c.clauses || clone(seed.config.clauses);
   c.assets = { ...seed.config.assets, ...c.assets };
+  if(c.design)for(const [scope,layout] of Object.entries(c.design.documentLayouts||{})){
+    if(scope.startsWith("book:")&&layout?.bookFieldsLayout)(c.design.fillAppearance||={})[scope]=clone(layout.bookFieldsLayout);
+  }
   FillLayout.upgrade(c.design);
   if (c.design?.version === 6) arrangeBillPages(c.design);
   return c;
@@ -452,6 +462,7 @@ function normalizeData(raw) {
     } else if (typeof raw[k] === "string" || typeof raw[k] === "number")
       result[k] = raw[k];
   }
+  if(raw.transferExcluded===true)result.transferExcluded=true;
   result.verificationCodes=DocumentQR.clean(raw.verificationCodes);
   if(Array.isArray(raw.pendingQr))result.pendingQr=raw.pendingQr.filter(v=>DocumentQR.uuid.test(v?.id)&&typeof v.signature==="string"&&v.signature.length<80000);
   result.plate=Plate.clean(result.plate);result.oldPlate=Plate.clean(result.oldPlate);
@@ -730,7 +741,8 @@ function unchangedPrintFields() {
   const external = !book && d.contractType === "external";
   const exchange = !book && d.contractType === "exchange";
   const company = book ? "bookCompany" : "companySelect";
-  const root = $(book ? "bookFields" : "cards");
+  const paper=!book&&$("fillPanel").classList.contains("has-contract-paper")&&!$("fillPanel").classList.contains("show-contract-options");
+  const root = $(book ? "bookFields" : paper?"contractPaper":"cards");
   const visible = input => input && root?.contains(input) && input.getClientRects().length &&
     !input.closest("[hidden],[inert]") && getComputedStyle(input).visibility === "visible";
   const candidates = external
@@ -746,10 +758,10 @@ function unchangedPrintFields() {
   const names = new Set();
   for (const [key, label] of candidates) {
     if (external && ["externalBuyer","externalSeller"].includes(key) && d[key + "Company"]) continue;
-    const field = $(book ? "bookInput-" + key : key);
+    const field = paper?root.querySelector('[data-key="'+key+'"]'):$(book ? "bookInput-" + key : key);
     if (visible(field) && !field.value.trim()) names.add(label);
   }
-  const companyInput = $(company);
+  const companyInput = paper?root.querySelector('[data-key="companyId"]'):$(company);
   const initialCompany = d.initialCompanyId || cfg.companies[0]?.id;
   if (visible(companyInput) && (companyInput.value === initialCompany || !companyInput.value) &&
       !(external && (d.externalBuyerCompany || d.externalSellerCompany))) names.add("الشركة");
@@ -767,21 +779,7 @@ function bindEvents() {
     d.contractTime = $("contractTime").value || timeNow();
     render();
   };
-  $("companySelect").onchange = async () => {
-    if(Cloud.enabled && d.recordId && $("companySelect").value!==d.companyId){
-      const next=$("companySelect").value,previous=d.companyId;
-      try{
-        Services.saveCurrent(d);await Services.flush();
-        await Cloud.call("move_contract",{company:previous,record:d.recordId,version:Cloud.versions.get(d.recordId),destination:next});
-        Services.library=await Cloud.archive();
-        $("companySelect").value=next;d.initialCompanyId=next;
-      }catch(error){$("companySelect").value=previous;await Feedback.notice(error.message);return;}
-    }
-    d.companyId = $("companySelect").value;
-    $("settingsCompany").value = d.companyId;
-    fillCompany();
-    render();
-  };
+  $("companySelect").onchange=()=>Services.selectCompany($("companySelect").value);
   $("settingsCompany").onchange = fillCompany;
   $("previewToggle").onclick = () => {
     document.body.classList.toggle("preview-only");
@@ -976,14 +974,26 @@ function bindEvents() {
     const b = ((await getDB("backups")) || []).find(
       (x) => x.id === $("backupList").value,
     );
-    if (!b || !(await Feedback.ask("استعادة الإعدادات والعقد من هذه النسخة؟")))
-      return;
-    cfg = normalizeConfig(clone(b.config));
-    d = normalizeData(b.data);
-    reserveNumber(d.number);
-    await putDB("config", cfg);
-    buildInputs();
-    render();
+    if (!b) return;
+    const scope=ContractTemplates.scopeKey(),shared=SharedDefaults.enabled&&SharedDefaults.pages;
+    const restored=normalizeConfig(clone(b.config));
+    const name=SheetLibrary.sources().find(([key])=>key===scope)?.[1]||"المستند الحالي";
+    if (!await Feedback.ask(shared?"استعادة التصميم السابق لـ «"+name+"» واعتماده للمستخدمين؟":"استعادة الإعدادات المحفوظة مع إبقاء بيانات المستند المفتوح؟"))return;
+    const prior=cfg;
+    try{
+      if(shared){
+        SharedDefaults.requirePublisher();
+        const source=ContractTemplates.scoped(restored.design,scope);
+        if(!restored.design?.documentLayouts?.[scope])throw Error("لا تحتوي النسخة على تصميم محفوظ لهذا المستند.");
+        const previous=ContractTemplates.scoped(prior.design,scope);
+        ContractTemplates.stamp(source,previous,prior.design,scope);
+        const layout={approvedLayout:true};
+        for(const key of ContractTemplates.layoutKeys)if(source[key]!==undefined)layout[key]=source[key];
+        cfg={...prior,design:{...prior.design,documentLayouts:{...prior.design.documentLayouts,[scope]:layout}}};
+      }else cfg={...restored,fixed:prior.fixed,setupComplete:prior.setupComplete};
+      await saveConfig(shared?scope:undefined);
+      App.scene=null;buildInputs();render();$("backupStatus").textContent="استُعيدت النسخة السابقة.";
+    }catch(error){cfg=prior;Feedback.notice(error.message);}
   };
   $("downloadBackup").onclick = async () => {
     const b = ((await getDB("backups")) || []).find(
@@ -1001,6 +1011,11 @@ function bindEvents() {
 
 async function prepareDocumentOutput(issueOnly){
     const selected=d;
+    if(Services.changingCompany && !(await Services.changingCompany))return;
+    if(d!==selected)return;
+    if(Cloud.formsReady&&!Cloud.restricted){
+      try{await Cloud.loadDirectory();}catch(error){await Feedback.notice("تعذّر تحميل بيانات الوكالة. "+error.message);return;}
+    }
     await Activity.documentReady();
     if(d!==selected)return Feedback.notice("تغيّر المستند المفتوح. اختر الطباعة من المستند المطلوب.");
     DocumentInk.drain();
@@ -1015,7 +1030,8 @@ async function prepareDocumentOutput(issueOnly){
     if (!d.standaloneBook) {
       if (Array.isArray(cfg.requiredFields)) {
         Workspace.markMissing(r);
-        const required = [...$("cards").querySelectorAll(".missing-value")].filter(el =>
+        const root=$("fillPanel").classList.contains("has-contract-paper")&&!$("contractPaper")?.hidden?$("contractPaper"):$("cards");
+        const required = [...root.querySelectorAll(".missing-value")].filter(el =>
           !el.closest("[hidden],[inert]") && el.getClientRects().length);
         if (required.length) {
           const labels = new Set(required.map(el => el.getAttribute("aria-label") ||

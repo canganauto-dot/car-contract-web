@@ -21,6 +21,7 @@ const run = (command, args, cwd, env = process.env) =>
 (async () => {
   await run("py", ["-3", "-B", "tests/test_build.py"], source);
   await run("py", ["-3", "-B", "tests/branch_numbers_test.py"], source);
+  await run(process.execPath, ["tests/linked-sheets.cjs"], source);
   await run(process.execPath, ["tests/shared-templates.cjs"], source);
   await run(process.execPath, ["tests/pages-templates.cjs"], source);
   await run(process.execPath, ["tests/document-editing.cjs"], source);

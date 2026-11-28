@@ -428,13 +428,7 @@ const BoxAppearance = {
     this.popup.hidden = false;
     this.setHex(parsed.hex);
     const rect = button.getBoundingClientRect();
-    this.popup.style.left =
-      Math.max(8, Math.min(innerWidth - 300, rect.left)) + "px";
-    this.popup.style.top =
-      Math.max(
-        8,
-        Math.min(innerHeight - this.popup.offsetHeight - 8, rect.bottom + 5),
-      ) + "px";
+    UIPreferences.placeOverlay(this.popup,rect);
     this.popup.querySelector(".palette-close").focus();
   },
   setHex(hex) {

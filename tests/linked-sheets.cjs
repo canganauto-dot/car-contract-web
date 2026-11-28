@@ -1,0 +1,17 @@
+const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
+const context={clone:structuredClone};vm.createContext(context);
+vm.runInContext(fs.readFileSync(path.join(__dirname,"../contract-templates.js"),"utf8")+";this.templates=ContractTemplates",context);
+const T=context.templates, make=(id,text)=>({id,name:text,nodes:[{id:"n",html:text}]}), base={sharedLetterDefaults:1,pages:[make(1,"face"),make(4,"driving")],documentLayouts:{}};
+const cash="contract:cash",book="book:4",inst="contract:installment";
+base.documentLayouts[cash]={pages:[make(1,"cash"),make(4,"old driving")],transferLetter:make(0,"ownership")};
+const before=T.scoped(base,cash),edit=structuredClone(before);
+assert.equal(edit.pages[1].name,"driving");edit.pages[1].nodes[0].html="updated";edit.transferLetter.nodes[0].html="new transfer";
+T.stamp(edit,before,base,cash);const next={...base,documentLayouts:{...base.documentLayouts,[cash]:edit}};
+assert.equal(T.scoped(next,book).pages[1].nodes[0].html,"updated");assert.equal(T.scoped(next,inst).transferLetter.nodes[0].html,"new transfer");
+assert.equal(T.scoped(next,inst).pages[0].name,"face");assert.equal(T.scoped(next,cash).pages[0].name,"cash");
+const original=structuredClone(next),beforeBook=T.scoped(next,book),fork=structuredClone(beforeBook);
+fork.pages[1].sheetCode="driving-private";fork.pages[1].nodes[0].html="private";
+T.stamp(fork,beforeBook,next,book);
+const withFork={...next,documentLayouts:{...next.documentLayouts,[book]:fork}};
+assert.equal(T.scoped(withFork,cash).pages[1].nodes[0].html,"updated");assert.equal(T.scoped(withFork,book).pages[1].nodes[0].html,"private");
+assert.deepEqual(next,original);console.log("PASS linked letters, ownership projection, independent faces, code forks and immutable source snapshots");
