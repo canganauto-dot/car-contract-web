@@ -207,7 +207,7 @@ class ImageLibrary {
     title.textContent = slot.label;
     const img = document.createElement("img");
     img.alt = slot.label;
-    if (src) img.src = safeImage(src);
+    if (src) img.src = WebResources.image(safeImage(src));
     else img.hidden = true;
     const status = document.createElement("small");
     status.textContent = inherited

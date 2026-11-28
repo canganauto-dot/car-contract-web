@@ -392,3 +392,13 @@
   @media(max-width:760px){#toolbar .workspace-navigation button,#salesWorkspace .workspace-navigation button{padding:.3em .5em}#salesWorkspace>header .workspace-navigation{justify-self:start}}
 }
 .review-dialog{width:min(26rem,92vw);max-height:85dvh;overflow:auto;background:var(--ui-surface,white);color:var(--ui-ink,#193749);border:0;border-radius:12px;padding:1.2rem}.review-dialog form,.review-dialog label{display:grid;gap:.5rem}.review-dialog [hidden]{display:none!important}.review-dialog h2,.review-dialog p{margin:0}.review-dialog select,.review-dialog textarea{width:100%;font:inherit}.review-dialog footer{display:flex;align-items:center;gap:.4rem}.review-dialog footer button{display:inline-flex;align-items:center;justify-content:center}
+
+@media screen {
+  dialog.draft-picker {position:fixed;inset:0;margin:auto;z-index:10000;height:fit-content;width:min(54rem,94vw);max-height:85vh;overflow:auto}
+  .draft-picker header,.draft-picker header + div {display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+  .draft-picker header {justify-content:space-between}
+  .draft-picker header + div input {flex:1;min-width:9rem}
+  .draft-picker table {width:100%;border-collapse:collapse;text-align:start}
+  .draft-picker td,.draft-picker th {padding:.4rem;text-align:start}
+  .draft-picker output {display:block}
+}

@@ -57,7 +57,7 @@ const DocumentInk = {
     const face=Array.from($("contractFontStyles").sheet.cssRules).find(rule=>rule.style?.getPropertyValue("src"));
     const encoded=face.style.getPropertyValue("src").match(/base64,([\w+/=]+)/)[1];
     this.fonts=k.TypefaceFontProvider.Make();
-    this.fonts.registerFont(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)),"Alyamama");
+    this.fonts.registerFont(Uint8Array.fromBase64 ? Uint8Array.fromBase64(encoded) : Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)),"Alyamama");
     this.k=k;
   },
   runs(element,base) {

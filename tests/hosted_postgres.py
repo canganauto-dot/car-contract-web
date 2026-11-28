@@ -14,26 +14,7 @@ import psycopg
 
 HERE = Path(__file__).resolve().parent
 BIN = Path(os.environ['PG_TEST_BIN'])
-BOOTSTRAP = """
-CREATE ROLE anon;
-CREATE ROLE authenticated;
-CREATE ROLE service_role BYPASSRLS;
-CREATE SCHEMA auth;
-CREATE TABLE auth.users(id uuid PRIMARY KEY, email text);
-CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
- SELECT (nullif(current_setting('request.jwt.claims', true),'')::jsonb->>'sub')::uuid
-$$;
-CREATE SCHEMA storage;
-CREATE TABLE storage.buckets(id text PRIMARY KEY,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
-CREATE TABLE storage.objects(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),bucket_id text REFERENCES storage.buckets,name text);
-ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
-ALTER TABLE storage.buckets ENABLE ROW LEVEL SECURITY;
-GRANT USAGE ON SCHEMA storage TO anon,authenticated;
-GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA storage TO anon,authenticated;
--- A broad permission on unrelated buckets tests the restrictive policy's composition.
-CREATE POLICY fixture_permit ON storage.objects FOR ALL TO authenticated USING(true) WITH CHECK(true);
-CREATE POLICY fixture_permit ON storage.buckets FOR ALL TO authenticated USING(true) WITH CHECK(true);
-"""
+BOOTSTRAP = (HERE/'hosted-bootstrap.sql').read_text(encoding='utf-8')
 def invoke(program,*args):
     subprocess.run([str(BIN / program),*map(str,args)],check=True,
                    creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))

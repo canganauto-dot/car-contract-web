@@ -852,7 +852,7 @@ function bindEvents() {
       const imported=normalizeData(v.data);
       imported.numberBranch ||= nextConfig.fixed.branch;
       await BranchNumbers.imported(imported,v.origin==="offline");
-      await DocumentQR.registerPending(imported);
+      await DocumentQR.registerPending(imported,nextConfig);
       cfg=nextConfig;
       d=v.layout ? normalizeData({...v.data,recordId:imported.recordId,number:imported.number,
         numberBranch:imported.numberBranch,offlineNumber:imported.offlineNumber,verificationCodes:imported.verificationCodes,pendingQr:imported.pendingQr}) : imported;
@@ -1071,7 +1071,7 @@ async function prepareDocumentOutput(issueOnly){
       if(d!==selected)throw Error("تغيّر المستند المفتوح. اختر طباعة من المستند المطلوب.");
       await BranchNumbers.verify(d);
       if(d!==selected)throw Error("تغيّر المستند المفتوح. اختر طباعة من المستند المطلوب.");
-      render(); await DocumentQR.issueSelected();
+      await DocumentQR.issueSelected();
       if(d!==selected)throw Error("تغيّر المستند المفتوح.");
       if(issueOnly){
         Services.printCandidate={data:SmartTables.snapshot(d)};

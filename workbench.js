@@ -24,6 +24,7 @@ const Workbench = {
       };
     }
     if(!Cloud.formsReady)this.initLocalArchive();
+    $("homeDraft").onclick=()=>this.chooseDraft();
     this.ready = true;
     this.form();
     Archive.refresh();
@@ -80,6 +81,109 @@ const Workbench = {
     }
     close.onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();
     dialog.append(heading,options,close);document.body.append(dialog);dialog.showModal();
+  },
+  async readDraftRows(signal){
+    const ui=SalesForms;
+    const company=id=>(Cloud.enabled?Cloud.brands:cfg.companies).find(c=>c.id===id)?.name||id;
+    const fromEntry=entry=>{
+      const v=entry.data,book=v.standaloneBook;
+      const kind=book!=null && book!==false && book!==""?(cfg.letterTemplates?.find(t=>String(t.id)===String(book))?.name||({"0":"نقل ملكية","4":"تخويل قيادة"}[book])||"كتاب"):
+        cfg.design.contractTemplates?.find(t=>t.id===v.templateId)?.name||Archive.types[v.contractType]||"عقد";
+      return {entry,kind,number:v.number,buyer:v.externalBuyer||v.buyer||v.externalSeller,company:company(v.companyId),branch:v.numberBranch,when:entry.updatedAt};
+    };
+    const readForms=async()=>{
+      const result=[];
+      if(!Cloud.formsReady)return result;
+      let cursor={};
+      for(;;){
+        const batch=await Cloud.request("forms_list",{scope:"active",...cursor},true,signal);
+        signal.throwIfAborted();
+        for(const form of batch){
+          if(!form.mine||form.published||form.removed_at)continue;
+          result.push({form,kind:"استمارة "+(ui.types[form.kind]||""),number:form.number||form.id,
+            buyer:form.buyer,company:company(form.company),branch:form.branch,when:form.changed});
+        }
+        if(batch.length<100)return result;
+        const last=batch.at(-1);cursor={before:last.changed,cursor:last.id};
+      }
+    };
+    const contracts=Cloud.restricted?{entries:[]}:Cloud.enabled?Cloud.archive(signal,false):Services.library;
+    const [library,forms]=await Promise.all([contracts,readForms()]);
+    return library.entries.filter(entry=>entry.kind==="draft").map(fromEntry).concat(forms);
+  },
+  chooseDraft(){
+    if(Cloud.agent || Cloud.restricted && Cloud.company.department!=="sales")return;
+    if(this.draftDialog?.open)return;
+    const dialog=this.draftDialog=document.createElement("dialog"), ui=SalesForms;
+    dialog.className="letter-picker draft-picker";dialog.dir="rtl";dialog.ariaLabel="تعديل مسودة";
+    const cancel=ui.el("button","إلغاء"),search=ui.el("input"),type=ui.select("نوع المستند",[["","كل الأنواع"]],"");
+    search.type="search";search.placeholder=search.ariaLabel="بحث في المسودات";
+    const sort=ui.select("ترتيب المسودات",[["new","الأحدث أولاً"],["old","الأقدم أولاً"],["number","حسب العدد"]],"new");
+    const head=ui.el("header"),controls=ui.el("div"),status=ui.el("output"),list=ui.el("div");
+    head.append(ui.el("h3","تعديل مسودة"),cancel);controls.append(search,type,sort);
+    status.setAttribute("role","status");dialog.append(head,controls,status,list);
+    const controller=new AbortController(),signal=controller.signal;
+    const scope=Cloud.enabled?Cloud.accessScope():null;
+    let rows=scope && this.draftCache?.scope===scope?this.draftCache.rows:[], ready=false,opening=false;
+    const active=()=>dialog.open && !signal.aborted && (!scope||scope===Cloud.accessScope());
+    const paint=()=>{
+      const term=normalizeDigits(search.value.trim()).toLowerCase();
+      const shown=rows.filter(r=>(!type.value||type.value===r.kind)&&[r.kind,r.number,r.buyer,r.company,r.branch,ui.time(r.when)].some(v=>normalizeDigits(String(v||"")).toLowerCase().includes(term)));
+      shown.sort((a,b)=>sort.value==="number"?String(a.number||"").localeCompare(String(b.number||""),"ar",{numeric:true}):(sort.value==="old"?1:-1)*(new Date(a.when)-new Date(b.when)));
+      list.replaceChildren();
+      if(!shown.length){if(ready||rows.length)list.append(ui.el("p",rows.length?"لا توجد مسودات مطابقة.":"لا توجد مسودات محفوظة."));return;}
+      const table=ui.el("table"),titles=table.createTHead().insertRow();
+      for(const label of ["نوع المستند","العدد","الزبون","الشركة","الفرع","آخر تعديل",""])titles.append(ui.el("th",label));
+      const body=table.createTBody();
+      for(const row of shown){
+        const tr=body.insertRow();
+        for(const value of [row.kind,row.number,row.buyer,row.company,row.branch,ui.time(row.when)])tr.insertCell().textContent=value||"—";
+        const button=ui.el("button","فتح");button.disabled=!ready||opening;
+        button.onclick=async()=>{
+          if(!active()||!ready||opening)return;
+          opening=true;paint();
+          try{
+            if(row.form){dialog.close();await ui.view(row.form);return;}
+            if(Cloud.formsReady && !ui.panel.hidden){if(await ui.leave(false,active)===false || !active())return;}
+            const navigation=ui.listTicket;
+            await Services.openEntry(row.entry,()=>active()&&ui.listTicket===navigation);
+            if(active())dialog.close();
+          }catch(error){if(active())status.textContent=error.message;else if(row.form && ui.panel&&!ui.panel.hidden)ui.status.textContent=error.message;}
+          finally{opening=false;if(active())paint();}
+        };
+        tr.insertCell().append(button);
+      }
+      list.append(table);
+    };
+    const update=()=>{
+      const selected=type.value;type.replaceChildren(new Option("كل الأنواع",""));
+      for(const kind of new Set(rows.map(r=>r.kind)))type.add(new Option(kind,kind));
+      type.value=[...type.options].some(o=>o.value===selected)?selected:"";paint();
+    };
+    const load=async()=>{
+      status.replaceChildren(Activity.indicator("جارٍ تحميل المسودات"));
+      try{
+        const loaded=await this.readDraftRows(signal);
+        if(!active())return;
+        rows=loaded;
+        if(scope)this.draftCache={scope,rows:rows.map(({entry,form,...metadata})=>metadata)};
+        ready=true;status.replaceChildren();update();
+      }catch(error){
+        if(!active())return;
+        if([401,403].includes(error.status)){rows=[];this.draftCache=null;}
+        const retry=ui.el("button","إعادة المحاولة");retry.onclick=load;
+        status.replaceChildren(document.createTextNode(error.message),retry);update();
+      }
+    };
+    search.oninput=type.onchange=sort.onchange=paint;
+    dialog.onclose=()=>{controller.abort();dialog.remove();if(this.draftDialog===dialog)this.draftDialog=null;};
+    const trigger=document.activeElement;
+    document.body.append(dialog);dialog.show();search.focus();
+    document.addEventListener("pointerdown",e=>{if(active()&&!dialog.contains(e.target))dialog.close();},{capture:true,signal});
+    document.addEventListener("focusin",e=>{if(active()&&!dialog.contains(e.target))dialog.close();},{signal});
+    dialog.onkeydown=e=>{if(e.key==="Escape"){e.preventDefault();dialog.close();trigger?.focus();}};
+    cancel.onclick=()=>{dialog.close();trigger?.focus();};
+    update();load();
   },
   choose() {
     const books=[{id:4,name:"تخويل قيادة"},{id:0,name:"نقل ملكية"},...(cfg.letterTemplates||[])];
@@ -143,8 +247,10 @@ const Workbench = {
     if(Cloud.formsReady&&SalesForms.bar?.parentElement===$("toolbar")){
       const heading=SalesForms.bar.querySelector("h1");if(heading)heading.textContent=d.standaloneBook?"تعبئة كتاب":"تعبئة عقد";
     }
-    const buttons=$("workNew")?.parentElement,target=Services.home&&!Cloud.formsReady?$("homeScreen"):$("fillPanel");
-    if(buttons&&buttons.parentElement!==target)target.prepend(buttons);
+    const buttons=$("workNew")?.parentElement,target=Services.home&&!Cloud.formsReady?(document.querySelector(".offline-home")||$("homeScreen")):$("fillPanel");
+    if(buttons&&buttons.parentElement!==target){
+      if(target.matches(".offline-home"))$("homeDraft").before(buttons);else target.prepend(buttons);
+    }
     const isBook = !!d.standaloneBook;
     $("archiveContractType").closest("label").hidden = isBook;
     let bookType = $("bookType");

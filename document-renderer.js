@@ -148,7 +148,7 @@ function migrateLegacy(config) {
             .forEach((t) => (t.innerHTML = esc(templateOf(t, config))));
           el.innerHTML = safeMarkup(tmp.innerHTML, true);
         }
-        if (old.src && el.matches("img")) el.src = safeImage(old.src);
+        if (old.src && el.matches("img")) el.src = WebResources.image(safeImage(old.src));
       }
     });
     const rect = p.getBoundingClientRect(),
@@ -235,7 +235,7 @@ function migrateLegacy(config) {
               : binding === "maintenance"
                 ? "صورة الصيانة"
                 : "صورة",
-        src: safeImage(img.src),
+        src: safeImage(img.getAttribute("src")),
         binding,
         fit: header ? "fill" : getComputedStyle(img).objectFit || "contain",
         cropHeight: header ? 297 : null,

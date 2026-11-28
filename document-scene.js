@@ -210,7 +210,7 @@ class DocumentSceneRenderer {
           if (asset && src.length === asset.length && src.endsWith(asset.tail))
             stock = asset.image;
         }
-        img.src = safeImage(stock || src);
+        img.src = WebResources.image(safeImage(stock || src));
         img.alt = n.name;
         img.draggable = false;
         img.style.objectFit = n.fit || "contain";

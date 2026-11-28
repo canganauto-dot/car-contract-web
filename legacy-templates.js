@@ -56,7 +56,7 @@ function vehicleTable(prefix) {
   );
 }
 function formLayer(mode) {
-  const bg = safeImage(co().background);
+  const bg = WebResources.image(safeImage(co().background));
   if (!bg) return "";
   return mode === "header"
     ? '<div class="header-crop"><img src="' + bg + '" alt=""></div>'
@@ -218,7 +218,7 @@ function imageSheet(n, key, full) {
       (full ? "full-image" : "") +
       '">' +
       (img
-        ? '<img src="' + esc(img) + '" alt="">'
+        ? '<img src="' + esc(WebResources.image(img)) + '" alt="">'
         : '<span class="blank-image">لم تُضف صورة ' +
           (full ? "الصيانة" : "الضمان") +
           " بعد<br>يمكن إضافتها من الإعدادات</span>") +

@@ -337,7 +337,7 @@ class ContractServices {
     const img = $("customerPhotoPreview");
     $("customerPhotoRemove").disabled=!d.customerPhoto;
     img.hidden = !d.customerPhoto;
-    if (d.customerPhoto) img.src = safeImage(d.customerPhoto);
+    if (d.customerPhoto) img.src = WebResources.image(safeImage(d.customerPhoto));
     else img.removeAttribute("src");
   }
   async openCamera() {
@@ -609,7 +609,8 @@ class ContractServices {
       const id = "draft:" + data.recordId;
       let at = this.library.entries.findIndex(e => e.id === id);
       const fingerprint = this.fingerprint(data);
-      if(Cloud.enabled && (!printed || this.fingerprint(printed.data)!==fingerprint || at>=0) &&
+      const matchesPrint = printed && this.fingerprint(printed.data) === fingerprint;
+      if(Cloud.enabled && (!matchesPrint || at>=0) &&
           (at<0 || this.fingerprint(this.library.entries[at].data)!==fingerprint)){
         try{
           if(!data.number){data.number=await BranchNumbers.send(data,"claim");if(d.recordId===data.recordId){d.number=data.number;d.numberBranch=data.numberBranch;}}
@@ -617,7 +618,7 @@ class ContractServices {
           at=this.library.entries.findIndex(e=>e.id===id);
         }catch(error){this.pendingData ||= data;throw error;}
       }
-      if (printed && this.fingerprint(printed.data) === fingerprint) {
+      if (matchesPrint) {
         if (at >= 0) {
           this.library.entries.splice(at, 1);
           await this.persistLibrary();
@@ -710,10 +711,17 @@ class ContractServices {
     await painting;
     return d===next;
   }
-  async openEntry(entry) {
+  async openEntry(entry, current=()=>true) {
+    if(!current())return false;
     if (App.mode === "design") App.leave();
     this.saveCurrent(d);
     await this.flush();
+    if(!current())return false;
+    if(entry.cloudVersion!=null){
+      Cloud.versions.set(entry.data.recordId,entry.cloudVersion);
+      const at=this.library.entries.findIndex(item=>item.id===entry.id);
+      if(at<0)this.library.entries.unshift(entry);else this.library.entries[at]=entry;
+    }
     const opened=normalizeData(clone(entry.data));
     d=opened;
     if (!d.recordId) d.recordId = "contract-" + crypto.randomUUID();

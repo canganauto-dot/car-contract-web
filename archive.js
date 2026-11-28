@@ -249,6 +249,16 @@ const Archive = {
       all.dataset.group = kind;
       all.setAttribute("aria-label", printed ? "تحديد كل العقود المطبوعة" : "تحديد كل العقود المعلقة");
       all.onchange = () => this.selectRows(table.rows, all.checked);
+      table.body.onchange = ({ target }) => {
+        if (target.matches(".tickcol input")) this.selectRows([target.closest("tr").entry], target.checked);
+      };
+      table.body.onclick = ({ target }) => {
+        const row = target.closest("tr");
+        if (!row) return;
+        if (target.closest(".upload-signed")) ContractFiles.open(row.entry);
+        else if (target.closest(".archive-open")) this.run([row.entry], "view");
+        else if (!target.closest("button,.tickcol,.remove-draft")) row.querySelector(".archive-open").click();
+      };
       this.tables.set(kind, table);
     }
     table.rows = rows;
@@ -293,7 +303,6 @@ const Archive = {
     check.checked = this.selected.has(entry.id);
     row.classList.toggle("is-picked", check.checked);
     check.setAttribute("aria-label", "تحديد عقد " + data.number);
-    check.onchange = () => this.selectRows([entry], check.checked);
     open.textContent = (data.contractType === "external"
       ? [data.externalSeller, data.externalBuyer].filter(Boolean).join(" / ") : data.buyer) || "عقد غير مكتمل";
     row.querySelector("bdi").textContent = data.number;
@@ -312,13 +321,8 @@ const Archive = {
       upload.setAttribute("aria-label", upload.title);
       upload.innerHTML =
         '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 2h10l6 6v14H4zM14 2v6h6M12 18v-7m-3 3 3-3 3 3"/></svg>';
-      upload.onclick = () => ContractFiles.open(entry);
       status.append(upload);
     }
-    open.onclick = () => this.run([entry], "view");
-    row.onclick = event => {
-      if (!event.target.closest("button,.tickcol,.remove-draft")) open.click();
-    };
     const metrics = this.entryMetrics(data), b = metrics.balance ??= this.balances(data);
     row.title = this.types[this.type(entry)] || "";
     if (b.valid) row.title += " · الواصل " + money(b.paid) + " · الباقي " + money(b.remaining) + " د.ع";

@@ -97,20 +97,7 @@ function render() {
   FieldStudio.init();
   FillDesigner.init();
   WorkspaceShell.init();
-  if(Cloud.formsReady){
-    await SalesForms.init();
-    const key=sessionStorage.getItem("open-company-draft");
-    if(key){
-      sessionStorage.removeItem("open-company-draft");
-      try{
-        Services.library=await Cloud.archive();
-        const entry=Services.library.entries.find(e=>e.id==="draft:"+key);
-        if(entry)await Services.openEntry(entry);else await SalesForms.open("drafts",true);
-      }catch(error){
-        await SalesForms.open("drafts");SalesForms.status.textContent=error.message;
-      }
-    }
-  }
+  if(Cloud.formsReady)await SalesForms.init();
   document.documentElement.removeAttribute("data-starting");
   document.body.inert = false;
   startReady = true;

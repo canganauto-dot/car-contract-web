@@ -8,7 +8,7 @@ const OfflineEdition = {
       // Keep archive elements mounted for existing internal refresh handlers.
       const panel = document.createElement("section");
       panel.className = "offline-home";
-      panel.append(title,$("workNew").parentElement);
+      panel.append(title,$("workNew").parentElement,$("homeDraft"));
       home.prepend(panel);
       return;
     }
@@ -49,6 +49,7 @@ const OfflineEdition = {
       style.textContent = await (await this.resource(link.getAttribute("href"))).text();
       link.replaceWith(style);
     }));
+    for(const link of page.querySelectorAll('link[rel="manifest"],link[rel="apple-touch-icon"]'))link.remove();
     const scripts = [...page.querySelectorAll("script[src]")];
     const contents = await Promise.all(scripts.map(async script => {
       const path = script.getAttribute("src");
@@ -86,7 +87,7 @@ const OfflineEdition = {
       });
       resources.set(path,encoded);
     }));
-    const urls = Object.fromEntries([...resources].filter(([path])=>path.startsWith("assets/vendor/")));
+    const urls = Object.fromEntries(resources);
     if(!urls["assets/vendor/canvaskit.wasm"]?.startsWith("data:application/wasm;base64,") ||
        !urls["assets/vendor/canvaskit.js"] || !contents.some(code=>code.startsWith('const ContractSeed={"offline":true,')))
       throw Error("ملفات المحرّك أو القوالب غير مكتملة. حدّث الصفحة ثم نزّل النسخة مجدداً.");
@@ -96,12 +97,13 @@ const OfflineEdition = {
     scripts.forEach((script,i)=>{
       script.removeAttribute("src");
       script.removeAttribute("defer");
-      // Media references in template data and static sheet definitions can
-      // also be consumed directly by images and CSS, outside safeImage().
-      script.textContent=contents[i].replace(/assets\/media\/[a-f0-9]{64}\.(?:png|jpg|webp)/g,path=>{
-        if(!resources.has(path)) throw Error("صورة القالب مفقودة: "+path);
-        return resources.get(path);
-      }).replace(/<\/script/gi,"<\\/script");
+      // Keep stock paths short in saved data. Inline paths inside custom markup
+      // still need their actual image because the browser resolves that markup.
+      const code=contents[i].replace(/assets\/media\/[a-f0-9]{64}\.(?:png|jpg|webp)/g,(path,at,source)=>{
+        if(!resources.has(path))throw Error("صورة القالب مفقودة: "+path);
+        return source[at-1]==='"' && source[at+path.length]==='"' ? path : resources.get(path);
+      });
+      script.textContent=code.replace(/<\/script/gi,"<\\/script");
     });
     const file = new Blob(["<!doctype html>\n",page.documentElement.outerHTML],{type:"text/html;charset=utf-8"});
     const link = document.createElement("a");

@@ -152,8 +152,8 @@ const ArchiveOutput = {
       if(entry!==parent){$("viewEdit").hidden=true;$("viewCopy").hidden=true;}
     }
   },
-  async raster(paper) {
-    await WebResources.embedImages(paper);
+  async raster(paper, images) {
+    await WebResources.embedImages(paper, images);
     // Compose the preview's shaped text images, page artwork and tables onto A4.
     const w = 210 * MM,
       h = 297 * MM,
@@ -238,10 +238,11 @@ const ArchiveOutput = {
         else {
           const papers = Array.from(this.papers(entry, face, true, mode).children);
           await DocumentQR.issue(papers.flatMap(p=>[...p.querySelectorAll("[data-qr-payload]")]),entry.data);
+          const images = new Map();
           for (const paper of papers) {
             const page = pdf.addPage(PDFLib.PageSizes.A4);
             if (paper.dataset.blank) continue;
-            const image = await pdf.embedJpg(await this.raster(paper));
+            const image = await pdf.embedJpg(await this.raster(paper, images));
             page.drawImage(image, {
               x: 0,
               y: 0,

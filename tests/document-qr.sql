@@ -27,6 +27,48 @@ BEGIN
  v:=public.document_qr(admin_id,'issue',q);ASSERT v->>'id'=q->>'reserved';
  ASSERT public.document_qr(admin_id,'issue',q)=v;
  BEGIN PERFORM public.document_qr(admin_id,'issue',q||'{"record":"different"}');RAISE EXCEPTION 'rebound printed UUID';EXCEPTION WHEN unique_violation THEN NULL;END;
+ -- Two printed letters may share public buyer/VIN while their private contents differ.
+ q:=q||jsonb_build_object('record','offline-revision','reserved',gen_random_uuid(),
+   'letter','[{"key":"color","label":"color","value":"red"}]'::jsonb);
+ v:=public.document_qr(admin_id,'issue',q);
+ ASSERT v->>'id'=q->>'reserved';
+ BEGIN
+   PERFORM public.document_qr(admin_id,'issue',jsonb_set(q,'{letter,0,value}','"blue"'));
+   RAISE EXCEPTION 'changed private fields accepted for the same printed UUID';
+ EXCEPTION WHEN unique_violation THEN NULL; END;
+ q:=jsonb_set(q,'{letter,0,value}','"blue"')||jsonb_build_object('reserved',gen_random_uuid());
+ ASSERT public.document_qr(admin_id,'issue',q)->>'id'=q->>'reserved';
+ ASSERT public.document_qr(admin_id,'issue',q)->>'id'=q->>'reserved';
+ ASSERT public.document_qr(NULL,'verify',v)->'fields'=q->'fields';
+ -- A previously registered, revoked offline letter survives retry and cannot be reapproved by import.
+ UPDATE public.ownership_qr SET fingerprint=encode(sha256(convert_to(details::text,'UTF8')),'hex'),approved=false
+ WHERE id=(q->>'reserved')::uuid;
+ ASSERT public.document_qr(admin_id,'issue',q)->>'id'=q->>'reserved';
+ ASSERT public.document_qr(admin_id,'issue',q)->>'approved'='false';
+ -- A public-only legacy print has no evidence for newly supplied private content.
+ DELETE FROM contract_private.ownership_letter_content WHERE id=(q->>'reserved')::uuid;
+ BEGIN
+   PERFORM public.document_qr(admin_id,'issue',q);
+   RAISE EXCEPTION 'filled historical private data from an unverified import';
+ EXCEPTION WHEN unique_violation THEN NULL; END;
+ q:=q||'{"acceptPublicOnly":true}';
+ v:=public.document_qr(admin_id,'issue',q);
+ ASSERT v->>'id'=q->>'reserved' AND v->'privateUnverified'='true'::jsonb AND v->'approved'='false'::jsonb;
+ BEGIN
+   PERFORM public.document_qr(admin_id,'issue',jsonb_set(q,'{fields,0,value}','"changed"'));
+   RAISE EXCEPTION 'accepted different public fields';
+ EXCEPTION WHEN unique_violation THEN NULL; END;
+ BEGIN
+   PERFORM public.document_qr(seller,'issue',q);
+   RAISE EXCEPTION 'accepted unauthorized import';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ ASSERT NOT EXISTS(SELECT FROM contract_private.ownership_letter_content WHERE id=(q->>'reserved')::uuid);
+ ASSERT (public.document_qr(NULL,'verify',jsonb_build_object('id',q->>'reserved'))->>'approved')::boolean=false;
+ BEGIN
+   PERFORM public.document_qr(admin_id,'issue',q||jsonb_build_object('historicalOnly',true,'reserved',legacy_id));
+   RAISE EXCEPTION 'recreated missing historical print';
+ EXCEPTION WHEN unique_violation THEN NULL; END;
+ ASSERT NOT EXISTS(SELECT FROM public.ownership_qr WHERE id=legacy_id);
  INSERT INTO public.ownership_qr(id,buyer,vin,company) VALUES(legacy_id,'مثال','LEGACY','bakheet');
  ASSERT public.document_qr(NULL,'verify',jsonb_build_object('id',legacy_id))#>>'{fields,1,value}'='LEGACY';
  ASSERT NOT has_function_privilege('authenticated','public.document_qr(uuid,text,jsonb)','execute');

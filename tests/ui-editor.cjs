@@ -170,10 +170,46 @@ fs.mkdirSync(output, { recursive: true });
           await offline.locator("#setupForm button").click();
           await offline.locator("#setupDialog").waitFor({state:"hidden"});
         }
+        const drafts=offline.locator(".draft-picker");
+        await offline.getByRole("button",{name:"تعديل مسودة"}).click();
+        await drafts.getByText("لا توجد مسودات محفوظة.").waitFor();
+        await drafts.getByRole("button",{name:"إلغاء"}).click();
+        await offline.evaluate(async()=>{
+          for(const [id,buyer,book] of [["offline-one","مثال أول",""],["offline-two","مثال ثان","0"]]){
+            Services.library.entries.push({kind:"draft",id:"draft:"+id,updatedAt:book?2:1,data:{...fresh(),recordId:id,buyer,number:id,numberBranch:"الدورة",standaloneBook:book}});
+          }
+          await Services.persistLibrary();
+        });
+        await offline.getByRole("button",{name:"تعديل مسودة"}).click();
+        await drafts.locator("tbody tr").nth(1).waitFor();
+        assert.match(await drafts.locator("tbody tr").first().innerText(),/مثال ثان/);
+        await drafts.getByLabel("ترتيب المسودات").selectOption("old");
+        assert.match(await drafts.locator("tbody tr").first().innerText(),/مثال أول/);
+        await drafts.getByLabel("نوع المستند").selectOption("نقل ملكية");
+        assert.equal(await drafts.locator("tbody tr").count(),1);
+        await drafts.getByRole("searchbox").fill("missing");
+        await drafts.getByText("لا توجد مسودات مطابقة.").waitFor();
+        await drafts.getByRole("searchbox").fill("offline-two");
+        await drafts.getByRole("button",{name:"فتح"}).click();
+        await offline.waitForFunction(()=>d.recordId==="offline-two"&&!Workbench.switching);
+        await offline.evaluate(()=>Services.showHome());
         await offline.locator(".offline-home button").first().click();
         await offline.waitForFunction(() => !Services.home && !Workbench.switching);
         const exported = await offline.evaluate(() => JSON.parse(ContractFiles.pack(d)));
         assert.equal(exported.origin,"offline");
+        const packaged = await offline.evaluate(async () => {
+          const sources=[...$("pages").querySelectorAll(".scene-node img:not(.document-ink)")];
+          await Promise.all(sources.map(image=>image.decode()));
+          const stock=Object.keys(contractPack).filter(key=>key.startsWith("assets/media/"));
+          return stock.length>0 && sources.length>0 && sources.every(image=>image.src.startsWith("data:"));
+        });
+        assert(packaged, "Offline document artwork must decode without a network");
+        await assert.rejects(offline.evaluate(async () => {
+          const el=document.createElement("div");
+          el.dataset.qrPayload=JSON.stringify({branch:"",record:"dummy",fields:[]});
+          el.dataset.qrPage="0";
+          await DocumentQR.issue([el],{recordId:"dummy"});
+        }), /اختر فرع/);
         assert.match(exported.data.number,/^[0-9]+-F$/);
         await offline.evaluate(async () => {
           document.activeElement.blur();

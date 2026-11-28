@@ -22,26 +22,18 @@ let cfg = clone(seed.config),
   saveTimer = null,
   writeQueue = Promise.resolve(),
   startReady = false;
+const baghdadDate = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Baghdad", year: "numeric", month: "2-digit", day: "2-digit",
+});
+const baghdadTime = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Baghdad", hour: "2-digit", minute: "2-digit", hour12: false,
+});
 function today() {
-  const p = Object.fromEntries(
-    new Intl.DateTimeFormat("en-GB", {
-      timeZone: "Asia/Baghdad",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    })
-      .formatToParts(new Date())
-      .map((x) => [x.type, x.value]),
-  );
+  const p = Object.fromEntries(baghdadDate.formatToParts(new Date()).map(x => [x.type, x.value]));
   return p.year + "-" + p.month + "-" + p.day;
 }
 function timeNow() {
-  return new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Baghdad",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(new Date());
+  return baghdadTime.format(new Date());
 }
 function fresh() {
   return {

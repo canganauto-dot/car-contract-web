@@ -65,7 +65,7 @@ const SharedDefaults = {
     current.setupComplete=!!local?.setupComplete;
     if(!this.unavailable)current.sharedHostVersion=1;
     if(Cloud.enabled)Cloud.prepare(current);
-    this.baseline=clone(current);
+    if(!this.pages)this.baseline=clone(current);
     this.revision=base.sharedRevision;
     return current;
   },

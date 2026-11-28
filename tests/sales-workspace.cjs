@@ -18,13 +18,14 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     printed:{companyId:"bakheet",recordId:"printed-demo",number:"T-100",buyer:"عقد تجريبي مطبوع",contractType:"cash",numberBranch:"الدورة"}};
   const ownership={id:"00000000-0000-4000-8000-000000000001",record:"printed-demo",company:"bakheet",branch:"الدورة",issued_at:issued,approved:true,can_change:true,editable:false,revision:1,fields:[{key:"buyer",label:"المشتري",value:"مشتري النقل"},{key:"vin",label:"الشاصي",value:"TEST-TRANSFER"}]};
   const sample=await PDFDocument.create();sample.addPage();const signedPdf=Buffer.from(await sample.save());
-  let failRead=false;
+  let failRead=false,denyDrafts=false;
   const account=()=>({formsWorkspace:true,name:"موظف",userId:dept,companies:[{id:"bakheet",sharedBrand:true,name:"لؤلؤة البخيت",role:dept==="contracts"?"administrator":"employee",department:dept,branches:[{name:"الدورة",id:"b"}],branchRoles:{b:"employee"}},...(dept==="contracts"?[{id:"imad",sharedBrand:true,name:"عماد الأرض",role:"administrator",department:"contracts",branches:[{name:"الدورة",id:"i"}],branchRoles:{}}]:[])]});
   await ctx.route("**/functions/v1/contract-access",async route=>{
    const p=route.request().postDataJSON();let data;
    const rejectRead=p.action==="read"&&failRead;
    if(rejectRead)failRead=false;
    if(held.has(p.action)){const wait=held.get(p.action);held.delete(p.action);await wait;}
+   if(denyDrafts&&p.action==="list")return route.fulfill({status:403,json:{error:"غير مخول"}});
    if(p.action==="login")data={access_token:"a",refresh_token:"r",expires_at:Date.now()/1000+3000,account:account()};
    else if(p.action==="layout_revision")data="0";
    else if(p.action==="paper_fields")data={};
@@ -53,9 +54,23 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   });
   const page=await ctx.newPage();page.on("pageerror",e=>errors.push(e.message));await page.goto(server.url);
   const login=async(remember)=>{const form=page.locator("#startupThread form");await form.locator("[name=username]").fill(dept);await form.locator("[name=password]").fill("fixture");if(remember)await form.locator("[name=remember]").check();await form.getByRole("button",{name:"تسجيل الدخول"}).click();};
+  const firstRegister=hold("forms_list");
   await login(true);
   const panel=page.locator("#salesWorkspace");await panel.getByRole("button",{name:"إضافة استمارة"}).waitFor();
+  await page.waitForFunction(()=>startReady&&!document.body.inert);
+  assert(await panel.getByRole("button",{name:"تعديل مسودة"}).isEnabled());firstRegister();
   assert.equal(await page.locator("#homeScreen #archiveSearch").count(),0);
+  const ownDraft={id:"sales-private",mine:true,kind:"cash",company:"bakheet",branch:"الدورة",version:1,changed:issued,
+    data:await page.evaluate(()=>({...fresh(),buyer:"مسودة مبيعات تجريبية"}))};
+  forms.set(ownDraft.id,ownDraft);
+  await panel.getByRole("button",{name:"تعديل مسودة"}).click();
+  const salesDraft=page.locator(".draft-picker tr").filter({hasText:ownDraft.data.buyer});
+  await salesDraft.getByRole("button",{name:"فتح"}).click();
+  await page.waitForFunction(()=>SalesForms.active?.id==="sales-private");
+  assert.equal(await panel.getByLabel("المشتري",{exact:true}).inputValue(),ownDraft.data.buyer);
+  forms.delete(ownDraft.id);await page.evaluate(()=>SalesForms.open("forms"));
+  console.log("PASS authenticated shell is navigable during startup and sales opens its own form draft");
+
   for(const buyer of ["زبون أول","زبون ثان"]){
    await panel.getByRole("button",{name:"إضافة استمارة"}).click();
    const note=panel.locator('[data-key="notes"]');
@@ -95,6 +110,32 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   dept="contracts";await login(false);await page.waitForFunction(()=>startReady);
   assert.equal(await page.locator("#setupDialog").isVisible(),false);
   const archiveRow=panel.getByRole("button",{name:"عقد تجريبي مطبوع",exact:true}),viewer=page.locator("#archiveViewer");
+  await archiveRow.waitFor();
+  contractDraft={record:"picker-demo",version:7,changed:issued,draft:{companyId:"bakheet",recordId:"picker-demo",number:"P-12",buyer:"مسودة اختبار",contractType:"cash",numberBranch:"الدورة"}};
+  {
+  const editDraft=panel.getByRole("button",{name:"تعديل مسودة"}),picker=page.locator(".draft-picker");
+  const own={id:"own-draft",mine:true,branch:"الدورة",kind:"cash",company:"bakheet",version:1,changed:issued,data:{buyer:"مسودتي"}};
+  forms.set(own.id,own);forms.set("foreign",{...own,id:"foreign",mine:false,data:{buyer:"غير متاح"}});
+  await editDraft.click();await picker.getByText("P-12").waitFor();
+  assert.equal(await picker.getByText("غير متاح").count(),0);
+  await picker.getByText("مسودتي",{exact:true}).waitFor();
+  forms.delete(own.id);forms.delete("foreign");
+  await picker.getByRole("button",{name:"إلغاء"}).click();
+  const resumeDrafts=hold("list");
+  const requestedDrafts=page.waitForRequest(r=>r.method()==="POST"&&r.postDataJSON()?.action==="list");
+  await editDraft.click();await requestedDrafts;
+  await picker.getByText("P-12").waitFor();assert(await picker.getByRole("button",{name:"فتح"}).first().isDisabled());
+  await picker.getByRole("button",{name:"إلغاء"}).click();resumeDrafts();
+  await archiveRow.waitFor();assert.equal(await page.evaluate(()=>d.recordId==="picker-demo"),false);
+  denyDrafts=true;await editDraft.click();await picker.getByRole("button",{name:"إعادة المحاولة"}).waitFor();
+  assert.equal(await picker.locator("tbody tr").count(),0);
+  denyDrafts=false;await picker.getByRole("button",{name:"إعادة المحاولة"}).click();
+  await picker.getByText("P-12").waitFor();
+  await picker.getByRole("button",{name:"فتح"}).click();
+  await page.waitForFunction(()=>d.recordId==="picker-demo"&&!Workbench.switching);
+  contractDraft=null;await page.evaluate(()=>SalesForms.open("archive"));
+  console.log("PASS scoped draft cache, slow navigation, cancellation, denial, retry and explicit selection");
+  }
   const releasePreview=hold("read");
   const reading=page.waitForRequest(req=>req.method()==="POST"&&req.postDataJSON()?.action==="read");
   await archiveRow.click();await reading;await viewer.getByText("جارٍ فتح المستند").waitFor();

@@ -5,7 +5,7 @@ const DocumentQR={
   clean(source){
     const result={};
     for(const [key,v] of Object.entries(source||{}))if(/^[-\d]{1,12}$/.test(key)&&this.uuid.test(v?.id)&&typeof v.signature==="string"&&v.signature.length<80000)
-      result[key]={id:v.id,signature:v.signature,local:v.local===true,pending:v.pending===true};
+      result[key]={id:v.id,signature:v.signature,local:v.local===true,pending:v.pending===true,...(v.privateUnverified===true?{privateUnverified:true}:{})};
     return result;
   },
   mandatory(page){return page.id===0||page.sourcePage===0||page.id===12001||page.sourcePage===12001||/نقل\s+(?:ال)?ملكية/.test(page.name||"");},
@@ -76,6 +76,7 @@ const DocumentQR={
 
       const p=JSON.parse(el.dataset.qrPayload);p.record=data.recordId||p.record;
       if(!Cloud.enabled&&!p.record)p.record=data.recordId="contract-"+crypto.randomUUID();
+      if(!p.branch?.trim())throw Error("اختر فرع المستند قبل إصدار الباركود.");
       if(!p.record)throw Error("احفظ المستند قبل إصدار الباركود.");
       if(p.fields.some(f=>f.value.length>2000))throw Error("إحدى قيم الباركود تتجاوز 2000 حرف.");
       const id=el.dataset.qrPage,signature=JSON.stringify(p),existing=data.verificationCodes?.[id];
@@ -90,16 +91,39 @@ const DocumentQR={
       (data.verificationCodes||={})[id]=code;this.mark(el,code);
     }
   },
-  async registerPending(data){
-    if(!Cloud.enabled||!data.pendingQr?.length)return;
-    const local=new URL(Cloud.endpoint).hostname==="127.0.0.1";
-    for(const code of data.pendingQr){
+  publicMatch(a,b){
+    return a.record===b.record && a.company===b.company && a.branch===b.branch && a.sheet===b.sheet &&
+      a.fields.length===b.fields.length && a.fields.every((f,i)=>
+        ["key","label","value"].every(k=>f[k]===b.fields[i][k]));
+  },
+  async registerPending(data,config){
+    const savedCodes=Object.values(data.verificationCodes||{});
+    let warn=savedCodes.some(code=>code.privateUnverified);
+    const local=Cloud.enabled && new URL(Cloud.endpoint).hostname==="127.0.0.1";
+    const pending=data.pendingQr||[];
+    const retries=savedCodes.filter(v=>v.privateUnverified&&!pending.some(q=>q.id===v.id));
+    let rendered;
+    for(const code of Cloud.enabled ? pending.concat(retries) : []){
       if(!!code.local!==local)throw Error("ملف الباركود تابع لبيئة مختلفة. استورده في الموقع الذي صدرت منه نسخته.");
       const p=JSON.parse(code.signature);if(!p.record||p.record!==data.recordId)throw Error("بيانات الباركود لا تطابق رقم المستند.");
-      const registered=await Cloud.call("qr_issue",{...p,reserved:code.id});if(registered.id!==code.id)throw Error("تعذّر تسجيل الرمز المطبوع.");
-      for(const saved of Object.values(data.verificationCodes))if(saved.id===code.id)saved.pending=false;
+      const registered=await Cloud.call("qr_issue",{...p,reserved:code.id,acceptPublicOnly:true,historicalOnly:savedCodes.some(saved=>saved.id===code.id&&saved.privateUnverified)});if(registered.id!==code.id)throw Error("تعذّر تسجيل الرمز المطبوع.");
+      if(registered.privateUnverified){
+        warn=true;
+        rendered??=ArchiveOutput.papers({kind:"draft",data,config},false);
+        const match=[...rendered.querySelectorAll("[data-qr-payload]")].find(el=>
+          this.publicMatch(p,JSON.parse(el.dataset.qrPayload)));
+        if(!match)throw Error("الحقول العامة للمستند لا تطابق السجل التاريخي للرمز المطبوع.");
+        const previous=data.verificationCodes[match.dataset.qrPage];
+        if(previous && previous.id!==code.id)throw Error("رمز المستند لا يطابق الرمز التاريخي المطبوع.");
+        // Reuse this UUID for the imported print. Future edits still invalidate its signature.
+        data.verificationCodes[match.dataset.qrPage]={id:code.id,signature:match.dataset.qrPayload,local,pending:false,privateUnverified:true};
+      }
+      for(const saved of savedCodes)if(saved.id===code.id){
+        saved.pending=false;
+      }
     }
-    data.pendingQr=[];
+    if(Cloud.enabled)data.pendingQr=[];
+    if(warn)await Feedback.notice("تنبيه: السجل التاريخي لهذا الرمز يتضمن الحقول العامة فقط. تعذّر التحقق تاريخياً من الحقول الخاصة الواردة في الملف. تبقى حالة الرمز كما هي.");
   },
   async issueSelected(){
     document.activeElement?.blur();App.commitText();const data=d,elements=this.selected();if(!elements.length)return;

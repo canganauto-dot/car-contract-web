@@ -200,8 +200,9 @@ Deno.serve(async(req)=>{
   if(!user?.id)throw new Failure(401,"سجّل الدخول.");
   const workspace=(op:string,args=p)=>rpc("workspace_tools",{actor:user.id,action:op,p:args});
   if(["ownership_list","ownership_correct","ownership_remove","agent_directory","agent_directory_save","province_create","paper_fields","layout_revision"].includes(action))return reply(200,await workspace(action));
-  if(!["session","logout"].includes(action)&&await workspace("agent_gate"))throw new Failure(403,"تقتصر صلاحية الوكيل على أرشيف نقل الملكية والتحقق من الباركود.");
+  // document_qr checks agent, company and branch permissions inside the transaction.
   if(["qr_issue","qr_change"].includes(action))return reply(200,await rpc("document_qr",{actor:user.id,action:action.slice(3),p}));
+  if(!["session","logout"].includes(action)&&await workspace("agent_gate"))throw new Failure(403,"تقتصر صلاحية الوكيل على أرشيف نقل الملكية والتحقق من الباركود.");
   if(action==="logout"){await fetch(root+"/auth/v1/logout?scope=local",{method:"POST",headers:{apikey:anon,Authorization:"Bearer "+bearer}});return reply(200,true);}
   if(action==="create")return reply(200,await createAccount(user.id,"create",p));
   if(action==="reset"||action==="password"){

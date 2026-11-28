@@ -1,4 +1,8 @@
 const WebResources = {
+  image(path) {
+    if (globalThis.contractPack && path.startsWith("assets/media/")) return contractPack[path] || path;
+    return path;
+  },
   url(path) {
     return globalThis.contractPack?.[path] || new URL(path,document.baseURI).href;
   },
@@ -31,9 +35,8 @@ const WebResources = {
       if (!faces.length) throw Error("تعذّر تحميل خط العقد. أعد فتح النسخة.");
     }
   },
-  async embedImages(paper) {
+  async embedImages(paper, images = new Map()) {
     await document.fonts.ready;
-    const images = new Map();
     for (const image of paper.querySelectorAll("img")) {
       const url = image.getAttribute("src");
       if (!url || url.startsWith("data:")) continue;

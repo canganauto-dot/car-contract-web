@@ -412,6 +412,22 @@ fs.mkdirSync(output, { recursive: true });
         Archive.refresh();
         return !!button && button === $("printedArchive").querySelector(".archive-open");
       }), "Refining a search should keep the controls of unchanged rows");
+      const actions = await page.evaluate(() => {
+        const row = $("printedArchive").querySelector("tbody tr"), calls = [];
+        const view = Archive.run, upload = ContractFiles.open;
+        Archive.run = ([entry], mode) => calls.push([mode, entry.id]);
+        ContractFiles.open = entry => calls.push(["upload", entry.id]);
+        try {
+          row.querySelector("time").click();
+          row.querySelector(".archive-open").click();
+          row.querySelector(".upload-signed svg").dispatchEvent(new MouseEvent("click", {bubbles:true}));
+          row.checkbox.click();
+          const picked = Archive.selected.has(row.entry.id);
+          row.checkbox.click();
+          return {picked, clear:!Archive.selected.has(row.entry.id), correct:calls.every(([, id])=>id===row.entry.id), modes:calls.map(([mode])=>mode)};
+        } finally { Archive.run = view; ContractFiles.open = upload; }
+      });
+      assert.deepEqual(actions,{picked:true,clear:true,correct:true,modes:["view","view","upload"]});
       await page.locator("#archiveSearch").fill("");
     });
     await test("signed scans, private local attachment, and lazy PDF reader", async () => {

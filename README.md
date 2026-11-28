@@ -125,6 +125,20 @@ The supported runner checks build ownership, seed cleanliness, asset integrity, 
 
 The performance script records five fresh browser contexts using a loopback HTTP server, including app readiness, resource bytes, and retained JavaScript heap after garbage collection. This measures JavaScript heap rather than total browser process memory. Locally generated results are excluded from Git.
 
+### Offline ownership QR regression on Windows
+
+Run from the repository root with Node 24, Python 3, Edge, Deno 2.9.6 and Poppler's `pdftoppm` on PATH. Set `DENO_BIN` to the Deno executable if it is installed elsewhere. The first run needs package-registry access to populate the npm and Deno caches. PGlite 0.6.1 is a development dependency in the npm lockfile. The test uses a frozen Deno dependency lock.
+
+```powershell
+npm ci --include=dev --ignore-scripts
+$env:CONTRACT_HOSTED = '1'
+py -3 rebuild.py --out work/forms-hosted
+Remove-Item Env:CONTRACT_HOSTED
+node tests/offline-ownership.cjs
+```
+
+The test launches both Edge Functions on loopback, applies the migrations in a fresh PGlite database, and decodes the QR from a printed dummy PDF. Set `QR_VERIFIER_HTML` to a local copy of the public scan page before running to include its UI. Set `QR_OFFLINE_HTML` to an earlier dummy offline edition to exercise its original export against the current importer. Test output goes to a new directory under `work`. No Supabase credentials are needed.
+
 ## Hosted form notifications and installation
 
 Build with `CONTRACT_HOSTED=1` and serve the full output on HTTPS or loopback. The manifest and service worker use relative URLs so a GitHub Pages repository subpath works. The worker does not cache authenticated pages or documents. The register shows 25 matching records at a time. “Select all” selects the currently displayed records.

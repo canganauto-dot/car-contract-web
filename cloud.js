@@ -93,7 +93,7 @@ const Cloud = {
       if(authenticated && response.status===401){this.clearLogin();location.reload();}
       throw Object.assign(Error(result?.error || "تعذّر الاتصال بالخادم."),{status:response.status});
     }
-    if(/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|update|move_contract|qr_change)$/.test(action))SalesForms.registerCache?.clear();
+    if(/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|update|move_contract|qr_change)$/.test(action)){SalesForms.registerCache?.clear();Workbench.draftCache=null;}
     return result;
   },
   get formsReady(){return this.enabled && this.account?.formsWorkspace===true;},
@@ -159,6 +159,10 @@ const Cloud = {
     try{document.activeElement?.blur();if(SalesForms.active || this.restricted)await SalesForms.flush();else await Services.flush();sessionStorage.setItem("contract-company",id);location.reload();}
     catch(error){await Feedback.notice(error.message);}
   },
+  accessScope(){
+    return JSON.stringify([this.account.userId,this.company.id,this.account.companies.map(c=>
+      [c.id,c.role,c.department,c.sharedBrand,c.canTransfer,c.branchRoles,c.branches.map(b=>b.id)])]);
+  },
   storageKey(){
     const c=this.company;
     return "contracts-online-"+JSON.stringify([this.account.userId,c.id,c.role,...(this.restricted?[c.department]:[]),[...c.branches.map(b=>b.id)].sort()]);
@@ -197,18 +201,19 @@ const Cloud = {
   versions:new Map(), writes:Promise.resolve(),
   serialize(fn){const task=this.writes.then(fn);this.writes=task.catch(()=>{});return task;},
   async archive(signal,rememberVersions=true){
-    const entries=[], versions=new Map();let after="";
+    const entries=[], versions=rememberVersions ? new Map() : null;let after="";
     for(;;){
       const batch=await this.call("list",{after},true,signal);
       for(const row of batch){
-        versions.set(row.record,row.version);
-        if(row.draft)entries.push({kind:"draft",id:"draft:"+row.record,data:row.draft,seller:row.seller,updatedAt:Date.parse(row.changed)});
+        versions?.set(row.record,row.version);
+        if(row.draft)entries.push({kind:"draft",id:"draft:"+row.record,cloudVersion:row.version,data:row.draft,seller:row.seller,updatedAt:Date.parse(row.changed)});
         if(row.printed)entries.push({kind:"printed",id:"printed:"+row.record,data:row.printed,seller:row.seller,updatedAt:Date.parse(row.issuedAt),cloudRevision:row.revision,cloudSigned:row.signed});
       }
       if(batch.length<16)break;
       after=batch[batch.length-1].record;
     }
-    if(rememberVersions)this.versions=versions;
+    signal?.throwIfAborted();
+    if(versions)this.versions=versions;
     return {entries:entries.sort((a,b)=>b.updatedAt-a.updatedAt),configs:{},version:1};
   },
   write(action,data,extra={}){
