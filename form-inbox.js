@@ -86,10 +86,14 @@ const FormInbox={
     const sub=await this.device();
     if(!sub)throw Error("تعذّر تسجيل اشتراك الجهاز.");
     const receipt=crypto.randomUUID(),worker=navigator.serviceWorker;
-    let receive,timer;
+    const registration=await worker.ready;
+    let receive,timer,poll;
     const arrived=new Promise(resolve=>{
       receive=e=>{if(e.source?.scriptURL===new URL("./sw.js",document.baseURI).href&&e.data?.type==="push-confirmed"&&e.data.receipt===receipt)resolve(true);};
       worker.addEventListener("message",receive);
+      if(registration.getNotifications)poll=setInterval(async()=>{
+        try{if((await registration.getNotifications({tag:"form-device-"+receipt})).length)resolve(true);}catch{}
+      },1000);
       timer=setTimeout(()=>resolve(false),20000);
     });
     try{
@@ -99,7 +103,7 @@ const FormInbox={
     }catch(error){
       if(error.status===410){await this.detach().catch(()=>{});}
       this.deliveryError=error.message;throw error;
-    }finally{clearTimeout(timer);worker.removeEventListener("message",receive);}
+    }finally{clearTimeout(timer);clearInterval(poll);worker.removeEventListener("message",receive);}
   },
   async detach(disable=false){
     await this.connecting?.catch(()=>{});

@@ -32,7 +32,7 @@ const serve=require("./server.cjs");
     }
     await start();
     assert.equal(await page.evaluate(()=>window.confirmed),null);
-    await deliver("another-tab");await page.waitForFunction(async()=>(await (await navigator.serviceWorker.ready).getNotifications({tag:"form-alert-inbox"})).length>0);
+    await deliver("another-tab");await page.waitForFunction(async()=>(await (await navigator.serviceWorker.ready).getNotifications({tag:"form-device-another-tab"})).length>0);
     assert.equal(await page.evaluate(()=>window.confirmed),null);
     await deliver(await page.evaluate(()=>window.receipt));await page.waitForFunction(()=>window.confirmed===true);
     await page.evaluate(()=>{const timeout=window.setTimeout;window.setTimeout=(fn,ms,...args)=>timeout(fn,ms===20000?200:ms,...args);});

@@ -14,7 +14,8 @@ async function displayAlert(info){
     else if(d.publisher)body+=" · "+d.publisher;
     body+=[d.branch,when].filter(Boolean).map(v=>" · "+v).join("")+"\n"+[[d.car,d.model].filter(Boolean).join(" "),d.vin&&"الشاصي "+d.vin,d.price&&"السعر "+d.price+" د.ع"].filter(Boolean).join(" · ");
   }
-  await self.registration.showNotification("منظومة العقود",{body,lang:"ar",dir:"rtl",icon:"./icon-192.png",tag:"form-alert-"+(info.id||"inbox")});
+  const tag=info.kind==="test"&&info.receipt?"form-device-"+info.receipt:"form-alert-"+(info.id||"inbox");
+  await self.registration.showNotification("منظومة العقود",{body,lang:"ar",dir:"rtl",icon:"./icon-192.png",tag});
   }catch(error){if(id)displayedIds.delete(id);throw error;}
 }
 self.addEventListener("message",event=>{

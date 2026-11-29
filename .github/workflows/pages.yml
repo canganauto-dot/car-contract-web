@@ -34,10 +34,10 @@ jobs:
           python3 -m unittest discover -s tests
       - name: Verify contract and letter selection in Chromium
         run: |
-          npx --no-install playwright install --with-deps chromium --only-shell
+          npx --no-install playwright install --with-deps chromium
           node tests/linked-sheets.cjs
           node tests/template-picker.cjs
-          node tests/device-delivery.cjs
+          TEST_BROWSER_CHANNEL=chromium node tests/device-delivery.cjs
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
