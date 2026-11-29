@@ -55,7 +55,8 @@
 #salesWorkspace .forms-lists th:first-child{width:57px}
 #salesWorkspace .forms-lists td:first-child{padding-inline:4px;text-overflow:clip}
 #salesWorkspace .forms-lists th:nth-child(2){width:18%}
-#salesWorkspace .forms-lists th:nth-child(3){width:17%}
+#salesWorkspace .forms-lists th:nth-child(3){width:calc(6em + 16px)}
+#salesWorkspace .forms-lists td:nth-child(3)[dir=ltr]{font-family:ui-monospace,Consolas,monospace;white-space:nowrap}
 #salesWorkspace .forms-lists th:nth-child(6){width:16%}
 #salesWorkspace .forms-lists th:last-child{width:112px}
 #salesWorkspace .forms-lists table:has(.form-contract-action) th:last-child{width:12em}
@@ -91,10 +92,11 @@
  #salesWorkspace .register-range input{width:100%}
  #salesWorkspace .forms-lists table,#salesWorkspace .forms-lists tbody{display:block;min-width:0}
  #salesWorkspace .forms-lists thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
- #salesWorkspace .forms-lists tbody tr{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr) auto;grid-template-areas:"buyer seller actions" "vin date actions" "price number actions" "select number actions";align-items:center;padding:6px 8px;border-top:1px solid var(--reg-line);gap:1px 6px}
+ #salesWorkspace .forms-lists tbody tr{display:grid;grid-template-columns:max-content minmax(0,1fr) minmax(0,1.2fr) auto;grid-template-areas:"select buyer buyer number" "vin vin seller actions" "price price date actions";align-items:center;padding:6px 8px;border-top:1px solid var(--reg-line);gap:1px 6px}
  #salesWorkspace .forms-lists tbody td{border:0;padding:0;white-space:normal;min-width:0;overflow-wrap:anywhere;text-align:start;line-height:1.17}
- #salesWorkspace .forms-lists td:first-child{grid-area:select;display:flex;align-items:center}
- #salesWorkspace .forms-lists td:nth-child(2){grid-area:buyer}
+ #salesWorkspace .forms-lists td:first-child{grid-area:select;display:flex;align-self:start;align-items:center;min-height:34px;gap:4px;padding-inline:0;white-space:nowrap}
+ #salesWorkspace .forms-lists td:first-child :is(input,small){margin:0}
+ #salesWorkspace .forms-lists td:nth-child(2){grid-area:buyer;align-self:start}
  #salesWorkspace .forms-lists td:nth-child(3){grid-area:vin}
  #salesWorkspace .forms-lists td:nth-child(4){grid-area:price}
  #salesWorkspace .forms-lists td:nth-child(5){grid-area:seller}

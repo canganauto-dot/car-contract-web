@@ -17,7 +17,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   };
   const issued=new Date().toISOString();
   const archived={record:"printed-demo",revision:"revision-demo",signed:true,changed:issued,issuedAt:issued,version:1,
-    printed:{companyId:"bakheet",recordId:"printed-demo",number:"T-100",buyer:"عقد تجريبي مطبوع",contractType:"cash",numberBranch:"الدورة"}};
+    printed:{companyId:"bakheet",recordId:"printed-demo",number:"T-100",buyer:"عقد تجريبي مطبوع",vin:"TESTCAR1XAB123456",contractType:"cash",numberBranch:"الدورة"}};
   const ownership={id:"00000000-0000-4000-8000-000000000001",record:"printed-demo",company:"bakheet",branch:"الدورة",issued_at:issued,approved:true,can_change:true,editable:false,revision:1,fields:[{key:"buyer",label:"المشتري",value:"مشتري النقل"},{key:"vin",label:"الشاصي",value:"TEST-TRANSFER"}]};
   const sample=await PDFDocument.create();sample.addPage();const signedPdf=Buffer.from(await sample.save());
   let storedPdf=signedPdf;
@@ -212,6 +212,19 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   const previousSize=page.viewportSize();await page.setViewportSize({width:390,height:844});
   const signedRow=archiveRow.locator("xpath=ancestor::tr"),signedButton=signedRow.locator(".register-upload");
   await signedRow.getByRole("button",{name:/النسخة الموقّعة مرفوعة/}).waitFor();
+  const vinCell=signedRow.locator("td").nth(2),search=panel.getByRole("searchbox",{name:"بحث"});
+  for(const term of [archived.printed.vin,"TESTCAR1","XAB123456"]){
+    await search.fill(term);assert.equal(await vinCell.innerText(),"XAB123456");
+  }
+  await search.fill("");
+  for(const width of [320,390]){
+    await page.setViewportSize({width,height:844});
+    assert(await signedRow.evaluate(row=>{
+      const box=el=>el.getBoundingClientRect(),check=box(row.querySelector("input")),ordinal=box(row.querySelector("td small")),name=box(row.querySelector(".forms-name"));
+      const mid=rect=>rect.top+rect.height/2;
+      return check.left>=ordinal.right&&ordinal.left>=name.right&&Math.abs(mid(check)-mid(name))<=2&&Math.abs(mid(ordinal)-mid(name))<=2;
+    }),"the checkbox, row number and buyer read right to left on one line at "+width);
+  }
   async function assertUploadState(signed){
     assert.deepEqual(await signedButton.locator("svg path").evaluateAll(nodes=>nodes.map(node=>node.getAttribute("d"))),
       [await page.evaluate(s=>Archive.paths[s?"check":"upload"],signed)]);
