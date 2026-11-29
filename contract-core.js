@@ -83,11 +83,11 @@ function interpolate(template) {
     (_, k) => '<span class="v">' + esc(ctx[k] ?? "") + "</span>",
   );
 }
-function saveDraft() {
+function saveDraft({schedule = true} = {}) {
   if (!d.number && !d.recordId) return;
-  if(Services.saveCurrent(d)===false){$("saveStatus").textContent="مستند جديد";return;}
+  if(schedule && Services.saveCurrent(d)===false){$("saveStatus").textContent="مستند جديد";return;}
   const current=d;current.updatedAt=Date.now();
-  putDB("draft",clone(current))
+  putDB("draft",current)
     .then(()=>{
       if(d!==current)return;
       const conflict=Services.draftConflict;
@@ -172,9 +172,10 @@ const fixedDefs = [
   ["agencyDate", "تاريخ الإصدار", "date"],
   ["agencyFrom", "صادرة من", "text", true],
 ];
-function updateInputPreview() {
-  render();
-  saveDraft();
+function commitDocumentInput() {
+  const input = document.activeElement;
+  if (input?.matches("input,select,textarea") && input.closest("#fillPanel, #toolbar")) input.blur();
+  flushInputPreview();
 }
 function copyPartyAddress(key, target, input) {
   if (!["buyerAddress", "guarantorAddress"].includes(key) || input.value.trim() !== "=") return;
@@ -1024,8 +1025,8 @@ async function prepareDocumentOutput(issueOnly){
     }
     await Activity.documentReady();
     if(d!==selected)return Feedback.notice("تغيّر المستند المفتوح. اختر الطباعة من المستند المطلوب.");
+    commitDocumentInput();
     DocumentInk.drain();
-    if (document.activeElement?.closest("#fillPanel, #toolbar")) document.activeElement.blur();
     Services.refreshPrintClock();
     App.commitText();
     const unchanged = unchangedPrintFields();

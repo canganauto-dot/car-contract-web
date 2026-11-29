@@ -442,8 +442,7 @@ const Workbench = {
         if (spec?.source === "toggle") (d.bookValues ||= {})[key]=input.checked;
         else if (dynamic) (d.bookValues ||= {})[key] = input.value;
         else d[key] = input.value;
-        render();
-        saveDraft();
+        updateInputPreview();
       };
       l.append(input);
       if(key==="number")BranchNumbers.bind(input);

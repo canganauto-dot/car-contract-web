@@ -432,7 +432,7 @@ const ContractPaper={
           if(list==="extras")renderExtraInputs();
           else Cash.buildInputs();
         }
-        this.refresh(true);render();saveDraft();
+        this.refresh(true);render();
       },
       commit:(field,input)=>this.commit(data,field,input).catch(e=>Feedback.notice(e.message))
     }));
@@ -448,7 +448,8 @@ const ContractPaper={
     if(key==="contractType"||key==="companyId"){
       const native=$(key==="companyId"?"companySelect":"archiveContractType");native.value=value;
       await native.onchange({target:native});
-      if(d===data){this.refresh(true);saveDraft();}return;
+      if(d===data)this.refresh(true);
+      return;
     }
     const parts=/^(extras|cashPayments)\.(\d)\.(amount|date)$/.exec(key);
     const native=key==="exchangeTransferLetter"?$("cashTransferLetter"):$(this.nativeId(key));
@@ -461,11 +462,10 @@ const ContractPaper={
       if(native.type==="checkbox")native.checked=!!value;else native.value=value;
       if(key==="car")resolveCar();
       else native.dispatchEvent(new Event("change",{bubbles:true}));
-    }else{SalesForms.set(d,key,value);render();}
-    saveDraft();
+    }else{SalesForms.set(d,key,value);updateInputPreview();}
     for(const el of this.host.querySelectorAll("[data-key]")){
       const k=el.dataset.key;
-      if(el.type==="checkbox"||el.classList.contains("date-text")||["contractType","companyId","branch","formSellerId"].includes(k))continue;
+      if((el!==input && el===document.activeElement)||el.type==="checkbox"||el.classList.contains("date-text")||["contractType","companyId","branch","formSellerId"].includes(k))continue;
       const next=SalesForms.value(d,k)??"";if(String(next)!==el.value)el.value=next;
     }
   }

@@ -595,6 +595,7 @@ class ContractServices {
     return this.queue;
   }
   flush() {
+    flushInputPreview();
     clearTimeout(this.timer);
     const next=(this.flushQueue||Promise.resolve()).catch(()=>{}).then(()=>this.flushPending());
     this.flushQueue=next;
@@ -605,18 +606,21 @@ class ContractServices {
       const data = this.pendingData;
       if(this.draftConflict?.record===data.recordId)throw this.draftConflict.error;
       this.pendingData = null;
+      const fingerprint = this.fingerprint(data);
+      const clean = this.cleanDraft?.id === data.recordId ? this.cleanDraft : null;
+      if (clean?.signature === fingerprint) return Cloud.writes;
       const printed = this.library.entries.find(
         (e) => e.kind === "printed" && e.data.recordId === data.recordId,
       );
       const id = "draft:" + data.recordId;
       let at = this.library.entries.findIndex(e => e.id === id);
-      const fingerprint = this.fingerprint(data);
       const matchesPrint = printed && this.fingerprint(printed.data) === fingerprint;
       if(Cloud.enabled && (!matchesPrint || at>=0) &&
           (at<0 || this.fingerprint(this.library.entries[at].data)!==fingerprint)){
         try{
           if(!data.number){data.number=await BranchNumbers.send(data,"claim");if(d.recordId===data.recordId){d.number=data.number;d.numberBranch=data.numberBranch;}}
           await Cloud.write("draft",data);
+          if (clean) clean.signature = fingerprint;
           at=this.library.entries.findIndex(e=>e.id===id);
         }catch(error){
           if(error.status===409){
@@ -644,6 +648,7 @@ class ContractServices {
     if(Cloud.enabled)await Cloud.writes;
   }
   async showHome(useLoaded=false) {
+    commitDocumentInput();
     if(Cloud.formsReady){
       $("homeScreen").hidden=true;
       if(SalesForms.panel)return SalesForms.open("archive",useLoaded);
@@ -678,7 +683,7 @@ class ContractServices {
         Cloud.versions.set(record.recordId,version+1);
       }
       record.companyId=next;record.bookNoCompany=withoutBrand;
-      if(d===record){$("companySelect").value=next;$("settingsCompany").value=next;fillCompany();render();saveDraft();}
+      if(d===record){$("companySelect").value=next;$("settingsCompany").value=next;fillCompany();render();}
       return true;
     }catch(error){
       if(d===record){$("companySelect").value=previous;if($("bookCompany"))$("bookCompany").value=record.bookNoCompany?"none":previous;}
@@ -687,6 +692,7 @@ class ContractServices {
   }
   startContract(){return Cloud.formsReady?SalesForms.chooseContract():this.createContract();}
   async createContract(bookId, copyCurrent=false) {
+    commitDocumentInput();
     if(copyCurrent){
       if(this.home || App.mode!=="fill" || Cloud.restricted)throw Error("افتح المستند المطلوب نسخه أولاً.");
       bookId=d.standaloneBook!=="" && d.standaloneBook!=null ? Number(d.standaloneBook) : undefined;
@@ -712,6 +718,7 @@ class ContractServices {
     }
     await BranchNumbers.begin(next);
     d = next;
+    this.cleanDraft = null;
     this.home = false;
     document.body.classList.remove("home-mode");
     $("homeScreen").hidden = true;
@@ -730,6 +737,7 @@ class ContractServices {
   }
   async openEntry(entry, current=()=>true, empty=false) {
     if(!current())return false;
+    commitDocumentInput();
     if (App.mode === "design") App.leave();
     this.saveCurrent(d);
     await this.flush();
@@ -746,12 +754,14 @@ class ContractServices {
     document.body.classList.remove("home-mode");
     $("homeScreen").hidden = true;
     App.scene = null;
-    if(empty)this.creatingData=opened;
-    let painting;
-    try{buildInputs();painting=DocumentInk.progressive(render);}
-    finally{if(empty){this.creatingData=null;this.emptyRecord={id:opened.recordId,signature:this.fingerprint(opened)};}}
+    buildInputs();
+    const savedDraft = Cloud.enabled && entry.kind === "draft" && entry.cloudVersion != null;
+    const painting = DocumentInk.progressive(() => render({persist: false}), {firstPage: savedDraft});
+    // Opening an authorized draft can expand legacy defaults without editing it.
+    this.cleanDraft = savedDraft ? {id: opened.recordId, signature: this.fingerprint(opened)} : null;
+    if (empty) this.emptyRecord = {id: opened.recordId, signature: this.fingerprint(opened)};
     Workbench.lockForm(false);
-    saveDraft();
+    saveDraft({schedule: !savedDraft});
     await painting;
     return d===opened;
   }

@@ -236,13 +236,14 @@ class ContractEditor extends DocumentSceneRenderer {
     this.render();
     this.persist();
   }
-  render() {
+  render({persist = true} = {}) {
     if (!d) return;
     if (!this.scene) {
       this.scene = ContractTemplates.scoped(cfg.design || migrateLegacy(cfg));
     } else if (this.mode === "fill" && cfg.design)
       this.scene = ContractTemplates.scoped(cfg.design);
     if (!this.scene) return;
+    if (persist && startReady && this.mode === "fill") saveDraft();
     Services.upgradeScene(this.scene);
     const scroll = $("canvas").scrollTop;
     this.scale = this.zoomScale();
@@ -277,7 +278,6 @@ class ContractEditor extends DocumentSceneRenderer {
       "\n",
     );
     $("canvas").scrollTop = scroll;
-    if (startReady && this.mode === "fill") saveDraft();
   }
   zoomScale() {
     const value = $("zoom").value;
@@ -1778,10 +1778,10 @@ class ContractEditor extends DocumentSceneRenderer {
     window.addEventListener(
       "beforeprint",
       () => {
+        commitDocumentInput();
         if(!BranchNumbers.readyToPrint(d) || DocumentQR.needsIssue()){
           document.body.classList.add("number-print-blocked");return;
         }
-        if (document.activeElement?.closest("#fillPanel, #toolbar")) document.activeElement.blur();
         this.commitText();
         Services.beforePrint();
         this.printing = true;

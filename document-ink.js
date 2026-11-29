@@ -2,7 +2,7 @@
 // Native text remains available for accessibility, copying and the editing caret.
 const DocumentInk = {
   cache:new Map(), bytes:0,
-  async progressive(draw){
+  async progressive(draw,{firstPage=false}={}){
     // Only interactive previews yield. Printing and exported pages use the same ink synchronously.
     const work=[];this.collect=work;
     try{draw();}finally{this.collect=null;}
@@ -13,21 +13,32 @@ const DocumentInk = {
     }
     for(const [paper,last] of lastOnPage){paper.dataset.inking="";last.endsPage=paper;}
     const batch=this.batch={work,index:0};
-    try{
-      while(this.batch===batch && batch.index<work.length){
+    const paint=async limit=>{
+      while(this.batch===batch && batch.index<limit){
         await Activity.afterPaint();
-        if(this.batch===batch)this.drain(performance.now()+10);
+        if(this.batch===batch)this.drain(performance.now()+10,limit);
       }
-    }finally{
+    };
+    const finish=()=>{
       if(this.batch===batch){
         this.batch=null;
         for(const paper of $("pages").querySelectorAll("[data-inking]"))paper.removeAttribute("data-inking");
       }
+    };
+    const activePage=firstPage && $("pages").querySelector('.paper[data-page="'+App.page+'"]');
+    const first=firstPage && (lastOnPage.get(activePage) || lastOnPage.values().next().value);
+    if(first && first!==work.at(-1)){
+      // Make the draft editable once its current sheet is ready. Output still drains
+      // all remaining text before reading or printing the pages.
+      try{await paint(work.indexOf(first)+1);}catch(error){finish();throw error;}
+      paint(work.length).catch(error=>{void Feedback.notice(error.message);}).finally(finish);
+    }else{
+      try{await paint(work.length);}finally{finish();}
     }
   },
-  drain(until=Infinity){
+  drain(until=Infinity,limit=Infinity){
     const batch=this.batch;if(!batch)return;
-    while(batch.index<batch.work.length){
+    while(batch.index<Math.min(batch.work.length,limit)){
       const job=batch.work[batch.index++];
       if(job.element.isConnected)job.paint();
       job.endsPage?.removeAttribute("data-inking");

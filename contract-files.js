@@ -60,6 +60,7 @@ const ContractFiles = {
     if(action)action.hidden=App.mode!=="fill"||!DocumentQR.needsIssue();
   },
   async save(data = d) {
+    if (data === d) commitDocumentInput();
     App.commitText();
     try{await Services.flush();}
     catch(error){

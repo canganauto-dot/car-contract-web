@@ -221,7 +221,7 @@ async function main() {
     await off.evaluate(async () => {
       await Services.createContract(0);
       Object.assign(d, {
-        buyer: "مشتري تجريبي",
+        buyer: "اسم قبل التعديل",
         vin: "TESTVIN12345678901",
         companyId: "bakheet",
         model: "2025",
@@ -240,6 +240,7 @@ async function main() {
         window.printRequested = true;
       };
     });
+    await off.locator("#bookInput-buyer").fill("مشتري تجريبي");
     await off.evaluate(() => prepareDocumentOutput(false));
     assert(await off.evaluate(() => window.printRequested));
     await off.evaluate(

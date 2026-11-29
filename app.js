@@ -1,11 +1,35 @@
 const App = new ContractEditor();
-window.addEventListener("beforeprint",()=>DocumentInk.drain(),true);
-function render() {
+let pendingInputPreview;
+function updateInputPreview() {
+  if (pendingInputPreview) return;
+  const data = d;
+  const paint = () => {
+    if (pendingInputPreview?.paint !== paint) return;
+    if (d === data) render();
+    else cancelInputPreview();
+  };
+  pendingInputPreview = {
+    paint,
+    frame: requestAnimationFrame(paint),
+    fallback: setTimeout(paint, 80),
+  };
+}
+function cancelInputPreview() {
+  if (!pendingInputPreview) return;
+  cancelAnimationFrame(pendingInputPreview.frame);
+  clearTimeout(pendingInputPreview.fallback);
+  pendingInputPreview = null;
+}
+function flushInputPreview() {
+  pendingInputPreview?.paint();
+}
+function render({persist = true} = {}) {
+  cancelInputPreview();
   if (App.mode === "fill" && App.configRef !== cfg) {
     App.scene = null;
     App.configRef = cfg;
   }
-  App.render();
+  App.render({persist});
   if (Workbench.ready) {
     Workbench.form();
     EntryDates.sync();

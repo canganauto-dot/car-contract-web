@@ -6,7 +6,7 @@ const {chromium,firefox}=require("playwright");
 const serve=require("./server.cjs");
 
 (async()=>{
-  const host=await serve(path.resolve(__dirname,"../dist"),{sampleFaces:"missing"});
+  const host=await serve(process.env.CONTRACT_TEST_BUILD || path.resolve(__dirname,"../dist"),{sampleFaces:"missing"});
   async function sample(engine,options){
     const browser=await engine.launch(options);
     try{

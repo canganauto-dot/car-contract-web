@@ -11,11 +11,15 @@ const WorkspacePosition={
         if(saved?.scope===this.scope)this.saved=saved.place;
       }
     }catch{}
-    const capture=()=>{
+    const capture=(leaving=false)=>{
       if(!startReady||!this.scope||this.restoring)return;
+      if(!Cloud.restricted && !Services.home && App.mode==="fill") {
+        if (leaving) commitDocumentInput();
+        else flushInputPreview();
+      }
       try{sessionStorage.setItem(this.key,JSON.stringify({scope:this.scope,place:this.capture()}));}catch{}
     };
-    window.addEventListener("pagehide",capture);
+    window.addEventListener("pagehide",()=>capture(true));
     document.addEventListener("visibilitychange",()=>{if(document.hidden)capture();});
   },
   forget(){

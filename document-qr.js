@@ -131,7 +131,7 @@ const DocumentQR={
     if(warn)await Feedback.notice("تنبيه: السجل التاريخي لهذا الرمز يتضمن الحقول العامة فقط. تعذّر التحقق تاريخياً من الحقول الخاصة الواردة في الملف. تبقى حالة الرمز كما هي.");
   },
   async issueSelected(){
-    document.activeElement?.blur();App.commitText();const data=d,elements=this.selected();if(!elements.length)return;
+    document.activeElement?.blur();flushInputPreview();App.commitText();const data=d,elements=this.selected();if(!elements.length)return;
     await this.issue(elements,data);
     if(d!==data)throw Error("تغيّر المستند المفتوح أثناء الإصدار.");
     if(elements.some(el=>!el.isConnected)){render();if(this.needsIssue())throw Error("تغيّرت بيانات الكتاب أثناء الإصدار. راجعها وأعد الطباعة.");}
