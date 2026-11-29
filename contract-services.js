@@ -810,7 +810,12 @@ class ContractServices {
   beforePrint() {
     if (this.home || !d.number) return;
     if(!BranchNumbers.printing)this.refreshPrintClock();
-    if (!seed.offline) this.printCandidate = { data: SmartTables.snapshot(d) };
+    if (!seed.offline) this.printCandidate = this.issueSnapshot();
+  }
+  issueSnapshot(){
+    const ownershipPages=(App.displayPages||[]).filter(page=>DocumentQR.mandatory(page)&&Schedule.enabled(page.id))
+      .map(({id,name})=>({id,name:name||"نقل ملكية"}));
+    return {data:SmartTables.snapshot(d),ownershipPages};
   }
   afterPrint() {
     if (seed.offline) { this.printCandidate = null; return; }
@@ -845,7 +850,7 @@ class ContractServices {
     try{await this.flush();}catch(error){this.printCandidate=candidate;throw error;}
     if(Cloud.enabled){
       try{
-        const data=candidate.data, result=await Cloud.issue(data);
+        const data=candidate.data, result=await Cloud.issue(data,candidate.ownershipPages);
         const previous=this.library.entries.find(e=>e.kind==="printed"&&e.data.recordId===data.recordId);
         const same=!!previous&&previous.cloudRevision===result.revision;
         const entry={kind:"printed",id:"printed:"+data.recordId,data:result.transferExcluded?{...data,transferExcluded:true}:data,

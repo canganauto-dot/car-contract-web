@@ -208,6 +208,11 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   console.log("PASS scoped draft cache, slow navigation, cancellation, denial, retry and explicit selection");
   }
   const releasePreview=hold("read");
+  const previousSize=page.viewportSize();await page.setViewportSize({width:390,height:844});
+  const signedRow=archiveRow.locator("xpath=ancestor::tr");await signedRow.getByRole("img",{name:"النسخة الموقّعة مرفوعة"}).waitFor();
+  const uploadBox=await signedRow.locator(".register-upload").boundingBox();assert(uploadBox.height>=44&&uploadBox.width>=44);
+  assert.equal(await signedRow.locator("td").nth(2).evaluate(el=>getComputedStyle(el,"::before").content),"none");
+  await page.setViewportSize(previousSize);
   const reading=page.waitForRequest(req=>req.method()==="POST"&&req.postDataJSON()?.action==="read");
   await archiveRow.click();await reading;await viewer.getByText("جارٍ فتح المستند").waitFor();
   assert(await page.locator("#viewPrint").isDisabled());await page.locator("#viewClose").click();releasePreview();
@@ -269,12 +274,21 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await tabs.getByRole("button",{name:"نقل الملكية"}).click();
   const transferRow=panel.getByRole("row").filter({hasText:"مشتري النقل"});
   await transferRow.waitFor();
+  assert.equal(await tabs.getByRole("button",{name:"نقل الملكية",exact:true}).getAttribute("aria-current"),"true");
+  assert(await tabs.evaluate(nav=>{const active=nav.querySelector('[aria-current=true]'),inactive=nav.querySelector('[aria-current=false]');return getComputedStyle(active).backgroundColor!==getComputedStyle(inactive).backgroundColor;}));
   assert.equal(await panel.getByRole("columnheader").count(),8);
   const archivedTransfer=await page.evaluate(()=>{
     const row=SalesForms.displayedRows.find(r=>r.ownership),papers=ArchiveOutput.papers(row.entry,false);
     return {pages:[...papers.children].map(p=>p.dataset.page),qr:papers.querySelector("[data-issued]")?.dataset.issued};
   });
   assert.deepEqual(archivedTransfer,{pages:["0"],qr:ownership.id});
+  const variant=await page.evaluate(()=>{
+    const source={data:{companyId:"bakheet",recordId:"variant",standaloneBook:"12001",bookTitle:"نقل ملكية من زبون لآخر"},qrIds:["variant-qr"]};
+    const row=SalesForms.ownershipRow({id:"variant-qr",sheet_key:"book:12001/12001",record:"variant",company:"bakheet",branch:"الدورة",fields:[]},source);
+    return [row.source===source,DocumentQR.transferBook(source.data),DocumentQR.transferBook({standaloneBook:"12345",bookTitle:"نقل ملكية تجار"}),
+      [...ArchiveOutput.papers(row.entry,false).children].map(p=>p.dataset.page)];
+  });
+  assert.deepEqual(variant,[true,true,true,["12001"]]);
   await panel.getByRole("searchbox",{name:"بحث"}).fill("TEST-TRANSFER");
   await page.reload();await transferRow.waitFor();
   assert.equal(await panel.getByRole("searchbox",{name:"بحث"}).inputValue(),"TEST-TRANSFER");
@@ -392,12 +406,15 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await copyCurrent("");
 
   await ctx.grantPermissions(["notifications"],{origin:new URL(server.url).origin});
-  let sendAlert=false,readThrough=0;
+  let sendAlert=false,readThrough=0,alertReads=0,alertHead=9001;
   await ctx.route("**/functions/v1/contract-access",async route=>{
     const msg=route.request().postDataJSON();
     if(msg.action==="alerts_seen"){readThrough=msg.through;return route.fulfill({json:[]});}
     if(msg.action!=="alerts")return route.fallback();
-    return route.fulfill({json:sendAlert?[{id:9001,kind:"approved",seen:readThrough>=9001,branch:"الدورة",created_at:"2026-11-28T11:00:00Z",details:{publisher:"موظف تجريبي",car:"مركبة الاختبار",vin:"LABVIN772",price:"10000"}}]:[]});
+    alertReads++;
+    const head=Math.min(alertHead,Number(msg.beforeId||Infinity)-1);
+    const list=Array.from({length:Math.max(0,Math.min(25,head-8969))},(_,i)=>({id:head-i,kind:"approved",seen:head-i<=readThrough||head-i<9001,branch:"الدورة",created_at:"2026-11-28T11:00:00Z",details:{publisher:"موظف تجريبي",car:"مركبة "+(head-i),vin:"X1234567LABVIN772",price:"10000"}}));
+    return route.fulfill({json:sendAlert?list:[]});
   });
   await page.evaluate(async()=>{await navigator.serviceWorker.ready;FormInbox.deliveryError="اختبار انقطاع مزود الإشعارات";await FormInbox.refresh();});
   const worker=ctx.serviceWorkers().find(w=>new URL(w.url()).pathname.endsWith("/sw.js"));
@@ -419,7 +436,17 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   assert.equal(await worker.evaluate(()=>self.shownForTest),1);
   await page.evaluate(()=>FormInbox.open());assert.equal(readThrough,9001);
   assert(await page.locator("[data-alert-count]").evaluateAll(items=>items.every(i=>!i.textContent.trim())));
-  assert(await page.locator("#accountInbox").getByText("LABVIN772",{exact:true}).isVisible());
+  const inbox=page.locator("#accountInbox");
+  assert.equal(await inbox.locator(".inbox-entry").count(),10);
+  assert(await inbox.getByText("LABVIN772",{exact:true}).first().isVisible());
+  assert(!(await inbox.innerText()).includes("الشاصي"));assert(!(await inbox.innerText()).includes("السعر"));
+  await inbox.getByRole("button",{name:"إظهار المزيد"}).click();assert.equal(await inbox.locator(".inbox-entry").count(),20);
+  await inbox.getByRole("button",{name:"إظهار المزيد"}).click();await inbox.locator(".inbox-entry").nth(29).waitFor();assert.equal(await inbox.locator(".inbox-entry").count(),30);
+  await page.evaluate(()=>window.firstCard=document.querySelector("#accountInbox .inbox-entry"));
+  alertHead++;await page.evaluate(()=>FormInbox.refresh());
+  assert(await page.evaluate(()=>document.querySelectorAll("#accountInbox .inbox-entry")[1]===window.firstCard));
+  const reads=alertReads;await page.keyboard.press("Escape");await page.evaluate(()=>FormInbox.open());
+  assert.equal(alertReads,reads);assert.equal(await inbox.locator(".inbox-entry").count(),10);
   assert.equal(await page.locator("#accountInbox h2,#accountInbox dialog").count(),0);
   await page.keyboard.press("Escape");assert.equal(await page.locator("#accountInbox").count(),0);
   console.log("PASS device notification during provider failure, with no repeat after dismissal");

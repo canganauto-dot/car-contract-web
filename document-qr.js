@@ -9,6 +9,10 @@ const DocumentQR={
     return result;
   },
   mandatory(page){return page.id===0||page.sourcePage===0||page.id===12001||page.sourcePage===12001||/نقل\s+(?:ال)?ملكية/.test(page.name||"");},
+  transferBook(data){
+    const key=data?.standaloneBook;
+    return key!=null && key!=="" && key!==false && this.mandatory({id:Number(key),name:data.bookTitle});
+  },
   make(page){
     const n={id:"verification-"+page.id,type:"image",name:"رمز التحقق",binding:"documentQR",w:30,h:30,x:12,y:101,z:50,fit:"contain",lockAspect:true,qrFields:["buyer","vin"]};
     const obstacles=page.nodes.filter(o=>o.w<200&&o.h<275&&!o.firstFormHeader);

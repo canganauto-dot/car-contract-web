@@ -26,15 +26,29 @@ const FormInbox={
   },
   badgeText(){const n=this.rows?.[0]?.unread_count??(this.rows||[]).filter(r=>!r.seen).length;return n?" "+n:"";},
   updateBadge(){for(const badge of document.querySelectorAll("[data-alert-count]"))badge.textContent=this.badgeText();},
+  clear(){
+    this.close();this.rows=undefined;this.more=false;this.lastAlert=undefined;this.readThrough=0;this.delivered?.clear();
+    this.epoch=(this.epoch||0)+1;this.pendingRefresh=null;this.seeing=null;this.updateBadge();
+  },
   refresh(){
-    if(!this.pendingRefresh)this.pendingRefresh=this.readInbox().finally(()=>{this.pendingRefresh=null;});
+    if(!this.pendingRefresh){const epoch=this.epoch;
+      this.pendingRefresh=this.readInbox().catch(error=>{
+        if(epoch===this.epoch&&[401,403].includes(error.status))this.clear();
+        throw error;
+      }).finally(()=>{if(epoch===this.epoch)this.pendingRefresh=null;});}
     return this.pendingRefresh;
   },
   async readInbox(){
-    const owner=Cloud.account.userId,rows=await Cloud.request("alerts");
-    if(Cloud.account?.userId!==owner)return;
+    const owner=Cloud.account.userId,epoch=this.epoch,rows=await Cloud.request("alerts");
+    if(Cloud.account?.userId!==owner||epoch!==this.epoch)return;
     const previous=this.lastAlert;
-    this.rows=rows;this.updateBadge();
+    const floor=Number(rows.at(-1)?.id),old=this.rows||[];
+    const overlap=old.some(r=>Number(r.id)>=floor);
+    const tail=rows.length===25&&overlap?old.filter(r=>Number(r.id)<floor):[];
+    this.more=rows.length===25&&(!tail.length||this.more);
+    for(const r of rows)if(Number(r.id)<=this.readThrough)r.seen=true;
+    if(rows[0]&&Number(rows[0].id)<=this.readThrough)rows[0].unread_count=0;
+    this.rows=rows.concat(tail);this.updateBadge();this.redraw?.();
     this.lastAlert=Math.max(previous||0,Number(rows[0]?.id)||0);
     if(previous===undefined||window.Notification?.permission!=="granted"||
        localStorage.getItem(this.preference(owner))!=="on"&&!this.deliveryError)return;
@@ -133,29 +147,69 @@ const FormInbox={
     const abort=new AbortController(),events={signal:abort.signal};
     const place=()=>{const r=bell?.getBoundingClientRect(),z=UIPreferences.zoom,w=Math.min(innerWidth-16,420*z),y=Math.min((r?.bottom||42)+6,innerHeight-80);
       Object.assign(box.style,{width:w/z+"px",left:Math.max(8,Math.min(r?.left||8,innerWidth-w-8))/z+"px",top:y/z+"px",maxHeight:(innerHeight-y-8)/z+"px"});};
-    const dismiss=()=>{abort.abort();box.remove();bell?.setAttribute("aria-expanded","false");if(this.dismiss===dismiss)this.dismiss=null;};
+    const dismiss=()=>{abort.abort();box.remove();bell?.setAttribute("aria-expanded","false");if(this.dismiss===dismiss){this.dismiss=null;this.redraw=null;}};
     this.dismiss=dismiss;bell?.setAttribute("aria-expanded","true");place();
     if(typeof box.showPopover==="function"){box.showPopover();box.addEventListener("toggle",e=>{if(e.newState==="closed")dismiss();},events);}
     document.addEventListener("pointerdown",e=>{if(!box.contains(e.target)&&!bell?.contains(e.target))dismiss();},events);
     document.addEventListener("keydown",e=>{if(e.key==="Escape"){dismiss();bell?.focus();}},events);
     window.addEventListener("resize",place,events);window.addEventListener("scroll",place,{...events,capture:true});
-    let entries=[],more=false;
-    const draw=()=>{list.replaceChildren();
-      for(const r of entries){const d=r.details||{},who=d.publisher||"";
+    let limit=10;
+    const card=r=>{const d=r.details||{},who=d.publisher||"";
         const first=r.kind==="published"&&who?"نشر "+who+" استمارة":(this.names[r.kind]||"تحديث استمارة")+(who?" · "+who:"");
         const item=r.form_id?action("",async()=>{await ui.flush();if(ui.active?.revising&&!await Feedback.ask("مغادرة التصحيح قبل حفظه؟"))return;
           dismiss();if(!$("settingsDrawer").hidden){ui.settingsReturn=null;$("closeSettings").click();}if(ui.panel.hidden)await ui.open("forms");await ui.view({id:r.form_id,company:r.company});}):ui.el("article");
         item.className="inbox-entry";const heading=ui.el("div");heading.append(ui.el("strong",first),ui.el("time",[r.branch,ui.time(r.created_at)].filter(Boolean).join(" · ")));item.append(heading);
-        if(r.details){const details=ui.el("small");details.append([d.car,d.model].filter(Boolean).join(" ")||"—"," · الشاصي ");
-          const vin=ui.el("bdi",d.vin||"—");vin.dir="ltr";details.append(vin," · السعر "+(d.price?money(amount(d.price))+" د.ع":"—"));item.append(details);}
-        list.append(item);}
-      if(more)list.append(action("إظهار المزيد",async()=>{const last=entries.at(-1)?.id;const batch=await Cloud.request("alerts",{beforeId:last},true,abort.signal);
-        if(box.isConnected&&last===entries.at(-1)?.id){entries.push(...batch);more=batch.length===25;draw();}}));
-      if(!entries.length)list.append(ui.el("p","لا توجد إشعارات بعد."));};
-    const load=async()=>{list.replaceChildren(Activity.indicator("جارٍ التحميل"));
-      try{await this.refresh();if(!box.isConnected)return;entries=this.rows.slice();more=entries.length===25;draw();status.textContent=this.deliveryError||"";
-        if(this.badgeText()&&entries.length){this.rows=await Cloud.request("alerts_seen",{through:entries[0].id});this.updateBadge();}
-      }catch(error){if(box.isConnected){status.textContent=error.message;list.replaceChildren(action("إعادة المحاولة",load));}}};
+        if(r.details){
+          const details=ui.el("small"),values=[[d.car,d.model].filter(Boolean).join(" "),String(d.vin||"").trim().slice(-9),d.price!=null&&d.price!==""?money(amount(d.price))+" د.ع":""];
+          values.forEach((value,i)=>{if(!value)return;const part=ui.el("bdi",value);part.dir=i===1?"ltr":"auto";details.append(part);});item.append(details);
+        }
+        return item;
+    };
+    const more=action("إظهار المزيد",async()=>{
+      const last=this.rows.at(-1)?.id;
+      if(this.rows.length<limit+10&&this.more&&last!=null){
+        const batch=await Cloud.request("alerts",{beforeId:last},true,abort.signal);
+        if(!box.isConnected||last!==this.rows.at(-1)?.id)return;
+        const ids=new Set(this.rows.map(r=>r.id));this.rows.push(...batch.filter(r=>!ids.has(r.id)));this.more=batch.length===25;
+      }
+      limit+=10;draw();
+    });
+    const empty=ui.el("p","لا توجد إشعارات بعد.");box.append(more);more.hidden=true;
+    const cards=new Map();
+    const draw=()=>{
+      if(!box.isConnected||!this.rows)return;
+      const shown=this.rows.slice(0,limit),ids=new Set(shown.map(r=>r.id));
+      for(const [id,c] of cards)if(!ids.has(id)){c.node.remove();cards.delete(id);}
+      if(!shown.length){list.replaceChildren(empty);}else{
+        if(!cards.size)list.replaceChildren();
+        shown.forEach((r,i)=>{
+          const key=JSON.stringify([r.kind,r.details,r.branch,r.created_at,r.company,r.form_id]);let c=cards.get(r.id);
+          if(c?.key!==key){c?.node.remove();c={key,node:card(r)};cards.set(r.id,c);}
+          if(c.node!==list.children[i])list.insertBefore(c.node,list.children[i]||null);
+        });
+      }
+      more.hidden=this.rows.length<=limit&&!this.more;
+    };
+    const mark=async()=>{
+      const through=this.rows?.[0]?.id;
+      if(!through||!this.badgeText()||this.seeing)return;
+      const epoch=this.epoch;this.seeing=through;
+      try{
+        await Cloud.request("alerts_seen",{through});
+        if(epoch!==this.epoch)return;
+        this.readThrough=Math.max(this.readThrough||0,Number(through));
+        for(const r of this.rows)if(Number(r.id)<=Number(through))r.seen=true;
+        if(this.rows[0])this.rows[0].unread_count=this.rows.filter(r=>!r.seen).length;
+        this.updateBadge();
+      }finally{if(epoch===this.epoch)this.seeing=null;}
+      if(box.isConnected&&Number(this.rows?.[0]?.id)>Number(through))await mark();
+    };
+    this.redraw=()=>{draw();mark().catch(e=>{if(box.isConnected)status.textContent=e.message;});};
+    const load=async()=>{
+      try{if(!this.rows){list.replaceChildren(Activity.indicator("جارٍ التحميل"));await this.refresh();}
+        if(box.isConnected){draw();status.textContent=this.deliveryError||"";await mark();}
+      }catch(error){if(box.isConnected){status.textContent=error.message;if(!this.rows)list.replaceChildren(action("إعادة المحاولة",load));}}
+    };
     await load();
   }
 };

@@ -183,7 +183,7 @@ const Workbench = {
       const table=ui.el("table"),titles=table.createTHead().insertRow();
       for(const label of ["نوع المستند","العدد","الزبون","الشركة","الفرع","آخر تعديل",""])titles.append(ui.el("th",label));
       const body=table.createTBody();
-      for(const row of paged?shown.slice(0,limit):shown){
+      for(const row of paged&&!needsAll()?shown.slice(0,limit):shown){
         const tr=body.insertRow();
         for(const value of [row.kind,row.number,row.buyer,row.company,row.branch,ui.time(row.when)])tr.insertCell().textContent=value||"—";
         const button=ui.el("button","فتح");button.disabled=!ready||opening;
@@ -210,7 +210,7 @@ const Workbench = {
         tr.insertCell().append(button);
       }
       if(shown.length)list.append(table);
-      if(paged&&(cursor||limit<shown.length)){
+      if(paged&&!needsAll()&&(cursor||limit<shown.length)){
         const more=ui.el("button","إظهار المزيد");more.type="button";more.disabled=loading;
         more.onclick=()=>{limit+=25;if(cursor&&limit>shown.length)load(true);else paint();};
         list.append(more);

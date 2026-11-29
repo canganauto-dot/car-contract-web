@@ -43,12 +43,12 @@ const ArchiveOutput = {
       const { papers } = App.documentPages(
         scene,
         false,
-        (id) => (face ? id === (d.standaloneBook ? Number(d.standaloneBook) : 1) : Schedule.enabled(id)),
+        (id) => entry.onlyPage!=null?id===entry.onlyPage:(face ? id === (d.standaloneBook ? Number(d.standaloneBook) : 1) : Schedule.enabled(id)),
         !!(entry.configKey || entry.config?.design),undefined,entry.kind!=="draft",entry.letterValues,
       );
       if (!papers.childElementCount)
         throw Error("لم تُحدّد صفحات للعقد " + d.number);
-      if (printing)
+      if (printing && entry.onlyPage==null)
         papers.replaceChildren(
           ...PrintPlan.arrange(
             papers.children,

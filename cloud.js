@@ -186,6 +186,7 @@ const Cloud = {
     this.clearRegisterAccess();
     WorkspacePosition.forget();sessionStorage.removeItem("contract-auth");if(this.remember)localStorage.removeItem("contract-auth");this.tokens=null;},
   clearRegisterAccess(){
+    FormInbox.clear();
     Workbench.draftCache=null;
     Workbench.draftDialog?.close();
     this.pendingLists.clear();
@@ -387,8 +388,8 @@ const Cloud = {
       entry.signedFile=url;
     }
   },
-  issue(data){
-    return this.write("issue",data,{config:cfg});
+  issue(data,ownershipPages){
+    return this.write("issue",data,{config:{...cfg,issuedOwnershipPages:ownershipPages||[]}});
   },
   staff(){
     return {session:async()=>Cloud.setAccount(await Cloud.call("session")),logout:()=>Cloud.logout(),

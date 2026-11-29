@@ -1083,7 +1083,7 @@ async function prepareDocumentOutput(issueOnly){
       await DocumentQR.issueSelected();
       if(!current())throw Error("تغيّر المستند أو الشركة. اختر الطباعة من المستند المطلوب.");
       if(issueOnly){
-        Services.printCandidate={data:SmartTables.snapshot(d)};
+        Services.printCandidate=Services.issueSnapshot();
         await Services.confirmPrint();
       }else{
         BranchNumbers.printing=BranchNumbers.signature(d);

@@ -116,6 +116,8 @@ async function run(browser, directory, paged, size, verify){
       assert.equal(trace.length,1);assert.equal(await register.locator("tbody tr").count(),25);
       assert.equal(trace[0].p.mode,"archive");
       const search=register.getByRole("searchbox",{name:"بحث",exact:true});
+      await search.fill("DUMMY");await page.waitForFunction(n=>document.querySelectorAll("#salesWorkspace .forms-lists tbody tr").length===n,size);
+      assert.equal(await register.getByRole("button",{name:"إظهار المزيد"}).count(),0);
       await search.fill("DUMMY"+(size-1));
       const late=register.getByRole("button",{name:buyer(size-1),exact:true});
       await late.waitFor();
