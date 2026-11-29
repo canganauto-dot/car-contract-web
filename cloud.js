@@ -84,7 +84,7 @@ const Cloud = {
   get endpoint(){return document.querySelector('meta[name="contract-cloud"]').content;},
   get company(){return this.account?.companies?.find(c=>c.sharedBrand && c.id==="bakheet") || this.account?.companies.find(c=>c.id===sessionStorage.getItem("contract-company")) || this.account?.companies[0];},
   get brands(){return this.company?.sharedBrand?this.account.companies.filter(c=>c.sharedBrand):[this.company];},
-  async saveBrand(brand){await this.call("brand_save",{brand});this.account=await this.call("session");},
+  async saveBrand(brand){await this.call("brand_save",{brand});this.setAccount(await this.call("session"));},
   call(action,data={},authenticated=true,signal){return Activity.run(()=>this.request(action,data,authenticated,signal));},
   readTimeout(signal,ms){
     if(typeof AbortSignal.timeout!=="function")return signal;
@@ -93,12 +93,30 @@ const Cloud = {
     return AbortSignal.any?AbortSignal.any([signal,timeout]):signal;
   },
   pendingLists:new Map(),
+  refreshJobs:new Map(),
+  watchRefresh(name,run,hidden){
+    this.refreshJobs.set(name,{run,hidden,due:this.refreshDue||Date.now()+45000});
+    if(this.refreshDue)return;
+    this.refreshDue=Date.now()+45000;
+    const tick=()=>{
+      const now=Date.now();
+      if(now>=this.refreshDue)this.refreshDue=now+45000;
+      for(const job of this.refreshJobs.values()){
+        if(now<job.due||document.hidden&&!job.hidden?.())continue;
+        job.due=now+45000;
+        job.run();
+      }
+    };
+    addEventListener("focus",tick);
+    document.addEventListener("visibilitychange",tick);
+    setInterval(tick,45000);
+  },
   async request(action,data={},authenticated=true,signal){
     if(authenticated && this.tokens && this.tokens.expires_at*1000 < Date.now()+60000)await this.renew();
     signal?.throwIfAborted();
     const token=authenticated?this.tokens?.access_token:undefined;
     const body=JSON.stringify({...data,company:data.company || this.company?.id,action});
-    if(token&&(action==="list"||action==="forms_list"))return this.sharedList(body,token,signal);
+    if(token&&(action==="list"||action==="forms_list"||action==="document_page"))return this.sharedList(body,token,signal);
     const changes=/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|update|move_contract|qr_change|logout)$/.test(action);
     if(changes)this.pendingLists.clear();
     const result=await this.send(body,token,authenticated,signal);
@@ -147,6 +165,7 @@ const Cloud = {
     }
   },
   get formsReady(){return this.enabled && this.account?.formsWorkspace===true;},
+  get documentPages(){return this.formsReady && this.account?.documentPages===true;},
   canTransfer(company){
     if(!this.formsReady)return !Array.isArray(seed.transferCompanies)||seed.transferCompanies.includes(company);
     const membership=this.account.companies.find(c=>c.id===company);
@@ -155,10 +174,36 @@ const Cloud = {
   },
   get agent(){return this.company?.department==="agent"&&this.company.role==="employee";},
   get restricted(){return ["agent","sales","finance"].includes(this.company?.department) && this.company?.role==="employee";},
-  clearLogin(){this.pendingLists.clear();WorkspacePosition.forget();sessionStorage.removeItem("contract-auth");if(this.remember)localStorage.removeItem("contract-auth");this.tokens=null;},
+  clearLogin(){
+    this.pendingLists.clear();
+    this.clearRegisterAccess();
+    WorkspacePosition.forget();sessionStorage.removeItem("contract-auth");if(this.remember)localStorage.removeItem("contract-auth");this.tokens=null;},
+  clearRegisterAccess(){
+    Workbench.draftCache=null;
+    Workbench.draftDialog?.close();
+    this.pendingLists.clear();
+    if(!SalesForms.panel||SalesForms.panel.hidden||SalesForms.active)return;
+    SalesForms.navigationRequest?.abort();
+    SalesForms.contractPage=null;
+    SalesForms.registerCache?.clear();
+    SalesForms.listTicket=null;
+    SalesForms.displayedRows=[];
+    SalesForms.selected.clear();
+    if(SalesForms.content){
+      SalesForms.showContent(null);
+      SalesForms.status.replaceChildren(SalesForms.button("تحديث السجل",()=>SalesForms.open(SalesForms.currentTab)));
+    }
+  },
+  setAccount(value){
+    const previous=this.documentPages&&this.company?this.accessScope():null;
+    this.account=this.profile(value);
+    if(previous&&previous!==this.accessScope())this.clearRegisterAccess();
+    return this.account;
+  },
   accept(s){
     this.tokens={userId:s.account.userId,access_token:s.access_token,refresh_token:s.refresh_token,expires_at:s.expires_at};
-    (this.remember?localStorage:sessionStorage).setItem("contract-auth",JSON.stringify(this.tokens));this.account=this.profile(s.account);
+    (this.remember?localStorage:sessionStorage).setItem("contract-auth",JSON.stringify(this.tokens));
+    this.setAccount(s.account);
   },
   renew(){
     if(!this.refreshing){
@@ -183,7 +228,7 @@ const Cloud = {
     try{this.tokens=JSON.parse((this.remember?localStorage:sessionStorage).getItem("contract-auth")||"null");
       if(this.tokens){
         const refreshed=this.tokens.expires_at*1000<Date.now()+60000 && await this.renew();
-        if(!refreshed)this.account=this.profile(await this.call("session"));
+        if(!refreshed)this.setAccount(await this.call("session"));
         if(this.company)return;
       }
     }catch(error){if(this.tokens && ![400,401,403].includes(error.status))throw error;}
@@ -257,6 +302,30 @@ const Cloud = {
   },
   versions:new Map(), writes:Promise.resolve(),
   serialize(fn){const task=this.writes.then(fn);this.writes=task.catch(()=>{});return task;},
+  async documentPage(filters,cursor,signal){
+    const result=await this.request("document_page",{...filters,...cursor},true,signal);
+    signal?.throwIfAborted();
+    if(result.scopeChanged)throw Object.assign(Error("تغيّرت صلاحيات السجل. حدّث القائمة."),{status:403});
+    const end=result.rows.at(-1);
+    return {...result,next:result.more&&end?{before:end.changed,cursor:end.record,cursorKind:end.type,scope:result.scope}:null};
+  },
+  documentEntry(row,summary){
+    return {
+      summary,kind:row.type,id:row.type+":"+row.record,cloudVersion:row.version,cloudRevision:row.revision,
+      cloudSigned:row.signed,seller:row.seller,updatedAt:Date.parse(row.changed),qrIds:row.codes,
+      data:{...row.data,recordId:row.record,companyId:row.company,numberBranch:row.branch}
+    };
+  },
+  async getDocument(record,kind,revision,signal){
+    const {rows}=await this.documentPage({mode:"entry",record,kind,revision},null,signal);
+    return rows.length?this.documentEntry(rows[0],false):null;
+  },
+  async hydrateDocument(entry,signal){
+    if(!entry.summary)return entry;
+    const loaded=await this.getDocument(entry.data.recordId,entry.kind,entry.cloudRevision,signal);
+    if(!loaded)throw Object.assign(Error("المستند لم يعد متاحاً. حدّث القائمة."),{status:403});
+    return loaded;
+  },
   async archive(signal,rememberVersions=true){
     const entries=[], versions=rememberVersions ? new Map() : null;let after="";
     for(;;){
@@ -327,7 +396,7 @@ const Cloud = {
     }
   },
   staff(){
-    return {session:async()=>Cloud.account=await Cloud.call("session"),logout:()=>Cloud.logout(),
+    return {session:async()=>Cloud.setAccount(await Cloud.call("session")),logout:()=>Cloud.logout(),
       members:c=>Cloud.call("members",{company:c.id}),
       save:async(c,m,changes)=>{
         const {password,...fields}=changes;

@@ -797,7 +797,12 @@ class ContractServices {
     if(Cloud.enabled){
       try{
         await Cloud.issue(candidate.data);
-        this.library=await Cloud.archive();this.archivePanel();
+        if(Cloud.documentPages){
+          const entry=await Cloud.getDocument(candidate.data.recordId,"printed");
+          this.library.entries=this.library.entries.filter(row=>row.data.recordId!==candidate.data.recordId);
+          if(entry)this.library.entries.unshift(entry);
+        }else this.library=await Cloud.archive();
+        this.archivePanel();
         if($("printResultDialog").open)$("printResultDialog").close();
         $("saveStatus").textContent="تم إصدار المستند وحفظ نسخته في أرشيف الفرع.";
       }catch(error){this.printCandidate=candidate;await Feedback.notice(error.message);}

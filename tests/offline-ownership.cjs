@@ -116,7 +116,7 @@ async function main() {
       });
     });
     const api = "http://127.0.0.1:" + edgePort + "/";
-    server = await serve("work/forms-hosted");
+    server = await serve(process.env.CONTRACT_TEST_BUILD || "work/forms-hosted");
     browser = await chromium.launch({
       channel: "msedge",
       args: ["--enable-precise-memory-info"],

@@ -29,7 +29,10 @@ async function upstream(path:string,method:string,key:string,body?:unknown,beare
 const rpc=(name:string,body:unknown)=>upstream("/rest/v1/rpc/"+name,"POST",service,body);
 const portal=async(actor:string|null,action:string,payload:unknown={})=>{
  const result=await rpc("contract_portal",{actor,action,payload});
- if(action==="session" && result)result.formsWorkspace=result.companies?.some((c:{department?:string})=>typeof c.department==="string")===true;
+ if(action==="session" && result){
+  result.formsWorkspace=result.companies?.some((c:{department?:string})=>typeof c.department==="string")===true;
+  result.documentPages=true;
+ }
  return result;
 };
 const username=(value:unknown)=>{const name=String(value||"").trim().toLowerCase();if(!/^[a-z0-9][a-z0-9_.-]{2,39}$/.test(name))throw new Failure(400,"اسم المستخدم من ٣ إلى ٤٠ حرفاً إنكليزياً أو رقماً.");return name};
@@ -205,6 +208,7 @@ Deno.serve(async(req)=>{
   const user=await upstream("/auth/v1/user","GET",anon,undefined,bearer);
   if(!user?.id)throw new Failure(401,"سجّل الدخول.");
   const workspace=(op:string,args=p)=>rpc("workspace_tools",{actor:user.id,action:op,p:args});
+  if(action==="document_page")return reply(200,await rpc("workspace_documents",{actor:user.id,p}));
   if(["ownership_list","ownership_correct","ownership_remove","agent_directory","agent_directory_save","province_create","paper_fields","layout_revision"].includes(action))return reply(200,await workspace(action));
   // document_qr checks agent, company and branch permissions inside the transaction.
   if(["qr_issue","qr_change"].includes(action))return reply(200,await rpc("document_qr",{actor:user.id,action:action.slice(3),p}));

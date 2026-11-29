@@ -15,7 +15,9 @@ const FormInbox={
       navigator.serviceWorker.addEventListener("message",e=>{if(e.data==="renew-device")renew();if(e.data==="refresh-inbox")this.refresh().catch(()=>{});if(e.data==="open-inbox")this.open().catch(e=>ui.status.textContent=e.message);});
     }
     const refresh=()=>{if(!document.hidden||this.deliveryError&&window.Notification?.permission==="granted")this.refresh().catch(()=>{});};
-    document.addEventListener("visibilitychange",refresh);this.timer=setInterval(refresh,45000);refresh();
+    if(Cloud.documentPages)Cloud.watchRefresh("inbox",refresh,()=>this.deliveryError&&window.Notification?.permission==="granted");
+    else{document.addEventListener("visibilitychange",refresh);this.timer=setInterval(refresh,45000);}
+    refresh();
     if(new URL(location.href).searchParams.has("inbox")){const url=new URL(location.href);url.searchParams.delete("inbox");history.replaceState(null,"",url);if(ui.bar?.isConnected)await this.open();else this.openWhenReady=true;}
   },
   button(ui){

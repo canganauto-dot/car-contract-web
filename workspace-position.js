@@ -95,9 +95,12 @@ const WorkspacePosition={
       await ui.restore(saved);
   },
   async openDocument(ref,lib){
-    const draft=lib.entries.find(e=>e.kind==="draft"&&e.data.recordId===ref.id);
+    const ticket=SalesForms.listTicket;
+    const selected=Cloud.documentPages?await Cloud.getDocument(ref.id,undefined,undefined,ticket):null;
+    if(ticket!==SalesForms.listTicket||ticket?.aborted)return;
+    const draft=Cloud.documentPages?(selected?.kind==="draft"?selected:null):lib.entries.find(e=>e.kind==="draft"&&e.data.recordId===ref.id);
     if(draft)return SalesForms.launchDocument("جارٍ استعادة المستند",()=>Services.openEntry(draft));
-    const issued=lib.entries.find(e=>e.kind==="printed"&&e.data.recordId===ref.id);
+    const issued=Cloud.documentPages?(selected?.kind==="printed"?selected:null):lib.entries.find(e=>e.kind==="printed"&&e.data.recordId===ref.id);
     if(issued)return ArchiveOutput.view(issued);
     // An untouched document has a reservation but deliberately has no draft row.
     const r=ref.reservation;
@@ -135,7 +138,7 @@ const WorkspacePosition={
       if(!hosted&&["contracts","books"].includes(p.collection)){Workbench.archiveKind=p.collection;Archive.refresh();Workbench.labels();}
       if(hosted&&!Cloud.agent&&p.form)await this.form(p.form);
       if(!Cloud.restricted){
-        const library=(p.doc||p.archive)&&hosted&&tab==="forms"?await Cloud.archive():Services.library;
+        const library=(p.doc||p.archive)&&hosted&&tab==="forms"&&!Cloud.documentPages?await Cloud.archive():Services.library;
         if(p.doc)await this.openDocument(p.doc,library);
         if(p.settings!==undefined||p.design){
           if(hosted)await ui.settings(ui.panel.hidden?null:tab);else Workspace.open();
@@ -150,8 +153,10 @@ const WorkspacePosition={
           if(Number.isFinite(p.canvas))$("canvas").scrollTop=p.canvas;
         }
         if(p.archive){
-          const entry=library.entries.find(e=>e.kind==="printed"&&e.data.recordId===p.archive.id);
-          if(entry){await ArchiveOutput.view(entry);
+          const ticket=ui.listTicket;
+          const entry=Cloud.documentPages?await Cloud.getDocument(p.archive.id,"printed",undefined,ticket):
+            library.entries.find(e=>e.kind==="printed"&&e.data.recordId===p.archive.id);
+          if(entry&&ticket===ui.listTicket&&!ticket?.aborted){await ArchiveOutput.view(entry);
             const old=entry.history?.find(e=>e.cloudRevision&&e.cloudRevision===p.archive.revision);
             if(old)await ArchiveOutput.view(old,entry);
             $("archiveViewBody").scrollTop=p.archive.scroll||0;}

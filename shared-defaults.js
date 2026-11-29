@@ -35,15 +35,18 @@ const SharedDefaults = {
     catch(error){this.unavailable=true;base=saved || bundled;console.warn(error.message);}
     const current=this.accept(base,saved);
     const check=()=>this.refresh().catch(error=>console.warn("Shared templates:",error.message));
-    window.addEventListener("focus",check);
-    document.addEventListener("visibilitychange",()=>{if(!document.hidden)check();});
+    if(Cloud.documentPages)Cloud.watchRefresh("templates",check);
+    else{
+      window.addEventListener("focus",check);
+      document.addEventListener("visibilitychange",()=>{if(!document.hidden)check();});
+    }
     document.addEventListener("input",e=>{if(e.target.closest("#fillPanel,#toolbar"))this.typing=e.target;});
     document.addEventListener("focusout",e=>{if(e.target===this.typing)this.typing=null;});
     if(typeof BroadcastChannel==="function"){
       this.channel=new BroadcastChannel("contract-shared-defaults");
       this.channel.onmessage=check;
     }
-    window.setInterval(check,Cloud.formsReady?45000:5000);
+    if(!Cloud.documentPages)window.setInterval(check,Cloud.formsReady?45000:5000);
     return current;
   },
   accept(base,local) {

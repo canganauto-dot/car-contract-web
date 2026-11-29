@@ -1,0 +1,210 @@
+// Builds supplied in arguments. Pass the Phase 2 build first and Phase 3 second.
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright");
+const { setTimeout: delay } = require("node:timers/promises");
+const path = require("node:path");
+const serve = require("./server.cjs");
+
+const sizes = [40, 400, 1200];
+const runs = 3;
+const buyer = i => "عميل تجريبي " + i;
+const recordId = i => "arch-" + String(i).padStart(5,"0");
+
+function dataSet(size){
+  const now = Date.now();
+  const rows = Array.from({length:size},(_,i)=>{
+    const record=recordId(i), changed=new Date(now-i*1000).toISOString();
+    const data={recordId:record,companyId:"bakheet",numberBranch:"الدورة",number:String(i+1),
+      buyer:buyer(i),vin:"DUMMY"+i,contractType:"cash",total:"15000000",deposit:"12000000",
+      contractDate:changed.slice(0,10)};
+    const full={...data,notes:"dummy database snapshot ".repeat(540)};
+    const row={record,type:"printed",company:"bakheet",branch:"الدورة",changed,version:2,revision:"revision-"+i,
+      signed:i%2===0,seller:"موظف تجريبي",data,full};
+    return row;
+  });
+  const draft={...rows[0],record:"private-draft",type:"draft",revision:null,signed:false};
+  draft.data={...draft.data,recordId:"private-draft",buyer:"مسودة عقد تجريبية",number:"90"};
+  draft.full={...draft.data,notes:"private full draft"};
+  const form={...draft,record:"sales-draft",type:"form",data:{...draft.data,buyer:"مسودة استمارة تجريبية",number:"80"}};
+  const picker=[draft,...Array.from({length:25},(_,i)=>{
+    const record="older-draft-"+i;
+    return {...draft,record,data:{...draft.data,recordId:record,buyer:"مسودة "+i,number:String(100+i)},
+      changed:new Date(now-(i+1)*1000).toISOString()};
+  }),{...form,changed:new Date(now-30000).toISOString()}];
+  return {rows,draft,picker};
+}
+const median = samples => samples.toSorted((a,b)=>a-b)[Math.floor(samples.length/2)];
+
+async function run(browser, directory, paged, size, verify){
+  const server=await serve(path.resolve(directory));
+  const context=await browser.newContext({serviceWorkers:"block"});
+  try{
+    const {rows,draft,picker}=dataSet(size), profile={formsWorkspace:true,documentPages:paged,name:"اختبار",userId:"staff",
+      companies:[{id:"bakheet",name:"شركة تجريبية",role:"administrator",department:"contracts",branches:[{id:"branch",name:"الدورة"}]}]};
+    const ownership=rows.slice(0,27).map((r,i)=>({id:"qr-"+i,company:r.company,record:r.record,branch:r.branch,
+      issued_at:r.changed,revision:1,approved:i%2===0,fields:[{key:"buyer",value:"نقل تجريبي "+i}]}));
+    const trace=[], ownershipRequests=[];
+    let scope="authorized", rejectMore=false, deferMore;
+    await context.route("**/functions/v1/contract-access",async route=>{
+      const p=route.request().postDataJSON();
+      let data;
+      if(p.action==="login")data={access_token:"dummy",refresh_token:"dummy",expires_at:Date.now()/1000+3600,account:profile};
+      else if(p.action==="layouts")data={revision:"0",layouts:{}};
+      else if(p.action==="layout_revision")data="0";
+      else if(["agent_directory","alerts","forms_list","form_sellers"].includes(p.action))data=[];
+      else if(p.action==="ownership_list"){
+        const offset=p.cursor?ownership.findIndex(r=>r.id===p.cursor)+1:0;
+        data=ownership.slice(offset,offset+25);
+        ownershipRequests.push(p);
+      }
+      else if(p.action==="read")data={config:{},history:[]};
+      else if(p.action==="list"){
+        const offset=p.after?rows.findIndex(r=>r.record===p.after)+1:0;
+        data=rows.slice(offset,offset+16).map(r=>({record:r.record,version:r.version,revision:r.revision,changed:r.changed,
+          issuedAt:r.changed,printed:r.full,signed:r.signed,seller:r.seller}));
+      }else if(p.action==="document_page"){
+        const set=p.mode==="entry"?[...rows,draft].filter(r=>r.record===p.record&&(!p.kind||r.type===p.kind)):
+          p.mode==="archive"?rows:p.mode==="links"?rows.filter(r=>p.records.includes(r.record)):p.mode==="picker"?picker:[draft];
+        const offset=p.cursor?set.findIndex(r=>r.record===p.cursor)+1:0;
+        if(rejectMore&&p.cursor)scope="reduced";
+        if(p.scope&&p.scope!==scope)data={scopeChanged:true};
+        else data={scope,more:offset+(p.size||25)<set.length,
+          rows:set.slice(offset,offset+(p.size||25)).map(({full,...r})=>p.mode==="entry"?{...r,data:full}:r)};
+        if(p.mode==="archive"&&p.cursor&&deferMore){
+          const pending=deferMore;deferMore=null;await pending;
+        }
+      }else throw Error("Unsupported test operation "+p.action);
+      const body=JSON.stringify(data);
+      if(p.action==="list"||p.action==="document_page"){
+        trace.push({p,bytes:Buffer.byteLength(body),at:performance.now()});
+        await delay(16);
+      }
+      await route.fulfill({contentType:"application/json",body}).catch(error=>{
+        if(!/abort|handled|closed|finished/i.test(error.message))throw error;
+      });
+    });
+    const page=await context.newPage();
+    page.setDefaultTimeout(10000);
+    await page.goto(server.url);
+    await page.evaluate(()=>{
+      const register=SalesForms.register;
+      window.registerMs=0;
+      SalesForms.register=function(...args){
+        const start=performance.now();
+        try{return register.apply(this,args);}
+        finally{window.registerMs+=performance.now()-start;}
+      };
+    });
+    const auth=page.locator('#startupThread form');
+    await auth.locator('[name=username]').fill("dummy");
+    await auth.locator('[name=password]').fill("dummy");
+    await auth.evaluate(form=>form.requestSubmit());
+    const register=page.locator("#salesWorkspace");
+    await register.getByRole("button",{name:buyer(0),exact:true}).waitFor();
+    await page.waitForFunction(()=>SalesForms.listing===true);
+    const metrics={ms:Math.round(performance.now()-trace[0].at),requests:trace.length,
+      bytes:trace.reduce((n,item)=>n+item.bytes,0),render:await page.evaluate(()=>window.registerMs)};
+    if(size===1200){
+      const start=performance.now(), index=trace.length;
+      await register.getByRole("searchbox",{name:"\u0628\u062d\u062b",exact:true}).fill("DUMMY"+(size-1));
+      await register.getByRole("button",{name:buyer(size-1),exact:true}).waitFor();
+      metrics.searchMs=Math.round(performance.now()-start);
+      metrics.searchRequests=trace.length-index;
+      metrics.searchBytes=trace.slice(index).reduce((sum,row)=>sum+row.bytes,0);
+    }
+    if(verify&&paged){
+      assert.equal(trace.length,1);assert.equal(await register.locator("tbody tr").count(),25);
+      assert.equal(trace[0].p.mode,"archive");
+      const search=register.getByRole("searchbox",{name:"بحث",exact:true});
+      await search.fill("DUMMY"+(size-1));
+      const late=register.getByRole("button",{name:buyer(size-1),exact:true});
+      await late.waitFor();
+      assert.ok(trace.some(t=>t.p.cursor));
+      await page.evaluate(()=>{ArchiveOutput.view=entry=>{window.openedDetails=entry;};});
+      await late.click();
+      await page.waitForFunction(()=>window.openedDetails?.data.notes?.includes("snapshot"));
+      assert.equal(trace.at(-1).p.mode,"entry");
+
+      await search.fill("");
+      await page.evaluate(()=>{SalesForms.filterState("archive").limit=25;return SalesForms.open("archive");});
+      await register.getByRole("button",{name:buyer(0),exact:true}).waitFor();
+      await register.getByRole("button",{name:"إظهار المزيد"}).click();
+      await register.getByRole("button",{name:buyer(25),exact:true}).waitFor();
+
+      await page.evaluate(()=>{SalesForms.filterState("archive").limit=25;return SalesForms.open("archive");});
+      let release;
+      deferMore=new Promise(resolve=>{release=resolve;});
+      const requested=page.waitForRequest(req=>req.method()==="POST"&&req.postDataJSON()?.cursor);
+      await register.getByRole("button",{name:"إظهار المزيد"}).click();
+      await requested;
+      await page.evaluate(()=>SalesForms.open("drafts"));
+      await register.getByRole("button",{name:"مسودة عقد تجريبية",exact:true}).waitFor();
+      release();
+      assert.equal(await register.getByRole("button",{name:buyer(25),exact:true}).count(),0);
+
+      await register.getByRole("button",{name:"تعديل مسودة"}).click();
+      const picker=page.locator(".draft-picker");
+      await picker.getByText("مسودة عقد تجريبية",{exact:true}).waitFor();
+      assert.equal(await picker.locator("tbody tr").count(),25);
+      await picker.getByLabel("ترتيب المسودات").selectOption("number");
+      await picker.getByText("مسودة استمارة تجريبية",{exact:true}).waitFor();
+      assert.equal(await picker.locator("tbody tr").first().locator("td").nth(1).innerText(),"80");
+      await picker.getByRole("button",{name:"إلغاء"}).click();
+
+      await page.evaluate(()=>SalesForms.open("archive"));
+      rejectMore=true;
+      await register.getByRole("button",{name:"إظهار المزيد"}).click();
+      await register.getByText("تغيّرت صلاحيات السجل.",{exact:false}).waitFor();
+      assert.equal(await register.locator("tbody tr").count(),0);
+      rejectMore=false;
+      await register.getByRole("button",{name:"إعادة المحاولة",exact:true}).click();
+      await register.getByRole("button",{name:buyer(0),exact:true}).waitFor();
+
+      const mark=trace.length;
+      await register.getByRole("button",{name:"نقل الملكية",exact:true}).click();
+      await register.getByRole("button",{name:"نقل تجريبي 0",exact:true}).waitFor();
+      assert.equal(ownershipRequests.length,1);
+      assert.equal(await register.locator("tbody tr").count(),25);
+      await register.getByRole("button",{name:"إظهار المزيد"}).click();
+      await register.getByRole("button",{name:"نقل تجريبي 25",exact:true}).waitFor();
+      assert.equal(ownershipRequests.length,2);
+      assert.deepEqual(trace.slice(mark).map(t=>t.p.mode),["links","links"]);
+      const exports=await page.evaluate(async()=>{
+        const library=await Cloud.archive(undefined,false);
+        return [library.entries.length,library.entries.every(r=>r.data.notes.includes("snapshot"))];
+      });
+      assert.deepEqual(exports,[size,true]);
+      const fired=await page.evaluate(()=>{
+        let calls=0;
+        Cloud.watchRefresh("fixture",()=>calls++);
+        Cloud.refreshJobs.get("fixture").due=0;
+        window.dispatchEvent(new Event("focus"));
+        document.dispatchEvent(new Event("visibilitychange"));
+        window.dispatchEvent(new Event("focus"));
+        return calls;
+      });
+      assert.equal(fired,1);
+      console.log("PASS first page, search beyond page, full detail and export, next-page cancellation, mixed draft sort, ownership paging, scope reset, and coalesced refresh events");
+    }
+    return metrics;
+  }finally{await context.close();server.close();}
+}
+(async()=>{
+  const browser=await chromium.launch({channel:"msedge"});
+  try{
+    const [before,after]=process.argv.slice(2);
+    assert.ok(before&&after,"Provide baseline and candidate hosted build paths");
+    for(const size of sizes){
+      const samples={before:[],after:[]};
+      for(let runIndex=0;runIndex<runs;runIndex++){
+        for(const label of runIndex%2?["after","before"]:["before","after"]){
+          const paged=label==="after";
+          samples[label].push(await run(browser,paged?after:before,paged,size,paged&&size===40&&runIndex===0));
+        }
+      }
+      const summary=Object.fromEntries(Object.entries(samples).map(([label,list])=>[label,
+        Object.fromEntries(Object.keys(list[0]).map(key=>[key,Math.round(median(list.map(m=>m[key]))*10)/10]))]));
+      console.log(JSON.stringify({size,...summary}));
+    }
+  }finally{await browser.close();}
+})().catch(error=>{console.error(error);process.exitCode=1;});

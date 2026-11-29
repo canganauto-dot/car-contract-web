@@ -3,7 +3,7 @@ const assert=require("node:assert/strict"),path=require("node:path"),fs=require(
 const {chromium}=require("playwright"),serve=require("./server.cjs");
 const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
 (async()=>{
- const server=await serve(path.resolve(__dirname,"../work/forms-hosted")),browser=await chromium.launch({channel:"msedge"});
+ const server=await serve(process.env.CONTRACT_TEST_BUILD || path.resolve(__dirname,"../work/forms-hosted")),browser=await chromium.launch({channel:"msedge"});
  try{
   const ctx=await browser.newContext({acceptDownloads:true}),forms=new Map(),errors=[];
   let dept="sales",version=0,contractDraft;
