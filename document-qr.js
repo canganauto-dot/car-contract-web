@@ -20,7 +20,11 @@ const DocumentQR={
   ensure(page){
     const first=page.nodes.find(n=>n.binding==="documentQR");
     if(first){if(page.nodes.some(n=>n!==first&&n.binding==="documentQR"))page.nodes=page.nodes.filter(n=>n===first||n.binding!=="documentQR");}
-    else if(this.mandatory(page))page.nodes.push(this.make(page));
+    else if(!page.qrRemoved&&this.mandatory(page))page.nodes.push(this.make(page));
+  },
+  remove(page){
+    page.qrRemoved=true;
+    page.nodes=page.nodes.filter(n=>n.binding!=="documentQR");
   },
   options(page){
     const all={...this.labels},names={...cfg.variableLabels,...App.scene?.variableLabels};
@@ -41,8 +45,9 @@ const DocumentQR={
     const foot=document.createElement("footer");
     foot.append(this.button(current?"حفظ":"إضافة باركود",()=>{const fields=[...grid.querySelectorAll(":checked")].map(i=>i.value);
       if(fields.length>24){note.textContent="اختر 24 خانة كحد أقصى.";return;}
-      editor.checkpoint();const n=current||this.make(p);if(!current)p.nodes.push(n);n.qrFields=fields;editor.selection=new Set([n.id]);editor.render();editor.persist();dlg.close();}));
-    if(current&&!this.mandatory(p))foot.append(this.button("حذف الباركود",()=>{editor.checkpoint();p.nodes=p.nodes.filter(n=>n!==current);editor.selection.clear();editor.render();editor.persist();dlg.close();}));
+      editor.checkpoint();const n=current||this.make(p);if(!current)p.nodes.push(n);delete p.qrRemoved;n.qrFields=fields;editor.selection=new Set([n.id]);editor.render();editor.persist();dlg.close();
+      $("saveStatus").textContent="اسحب الباركود المحدد إلى المكان المطلوب."; }));
+    if(current)foot.append(this.button("حذف الباركود",()=>{editor.checkpoint();this.remove(p);editor.selection.clear();editor.render();editor.persist();dlg.close();}));
     foot.append(this.button("إلغاء",()=>dlg.close()));dlg.append(grid,foot);dlg.showModal();
   },
   scanUrl(code){return code.local?"http://127.0.0.1:8088/?verify="+code.id:"https://canganauto-dot.github.io/QR/?id="+code.id;},

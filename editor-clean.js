@@ -1231,10 +1231,15 @@ class ContractEditor extends DocumentSceneRenderer {
     this.checkpoint();
     const page = this.current();
     if (name === "delete") {
-      page.nodes = page.nodes.filter((n) => !this.selection.has(n.id)||(n.binding==="documentQR"&&DocumentQR.mandatory(page)));
+      if(nodes.some(n=>n.binding==="documentQR"))DocumentQR.remove(page);
+      page.nodes = page.nodes.filter(n=>!this.selection.has(n.id));
       this.selection.clear();
     }
     if (name === "duplicate") {
+      if(nodes.some(n=>n.binding==="documentQR")){
+        $("saveStatus").textContent="تحتوي الصفحة على باركود واحد. اسحبه لتغيير مكانه أو انسخه إلى صفحة أخرى.";
+        return;
+      }
       const copies = clone(nodes).map((n) => ({
         ...n,
         id: "node-" + crypto.randomUUID(),

@@ -13,14 +13,16 @@ const ContractTemplates = {
     for(const {page,code} of this.sheets(copy,scope)){
       const head=heads.get(code);
       if(head && Number(head.sheetVersion)>Number(page.sheetVersion||0))this.applySheet(page,head);
+      if(code==="ownership-customer-transfer")page.sheetCode=code;
     }
     if(!copy.transferLetter && heads.has("ownership"))copy.transferLetter={...clone(heads.get("ownership")),id:0,addedFor:undefined,sourcePage:undefined,sourceScope:undefined};
     return copy;
   },
   code(page,scope,external=false){
-    if(page.sheetCode)return page.sheetCode;
     const id=page.sourcePage??page.id;
-    if(id===1)return null;
+    if((page.id===12001||id===12001)&&(!page.sheetCode||["sheet-12001","ownership"].includes(page.sheetCode)))return "ownership-customer-transfer";
+    if(page.sheetCode)return page.sheetCode;
+    if(id===1)return "face-"+(external?"external":(page.sourceScope||scope||"contract:installment").split(":")[1]);
     if(id===0)return "ownership";
     if(id===4)return "driving";
     if(id===3&&(external||page.sourceScope==="contract:external"))return "external-waiver";
@@ -29,9 +31,18 @@ const ContractTemplates = {
   sheets(scene,scope){
     const result=[];
     const add=(page,slot,external=false)=>{if(page?.nodes)result.push({page,slot,code:this.code(page,scope,external)});};
-    for(const key of ["pages","externalPages","companySheets"])for(const page of scene[key]||[])add(page,key+"/"+page.id,key==="externalPages");
+    for(const key of ["pages","externalPages","companySheets"])for(const page of scene[key]||[]){
+      if(key==="pages"&&page.id===1)result.push({page,slot:"pages/1",code:page.sheetCode||"face-installment"});
+      else add(page,key+"/"+page.id,key==="externalPages");
+    }
+    for(const type of ["cash","exchange"]){
+      const slot=type+"Template",page=scene[slot];if(page?.nodes)result.push({page,slot,code:page.sheetCode||"face-"+type});
+    }
     for(const key of ["transferLetter","scheduleTemplate"])add(scene[key],key);
-    for(const template of scene.contractTemplates||[])for(const ref of template.pages||[])add(ref.page,"template/"+template.id+"/"+ref.id,ref.source==="external");
+    for(const template of scene.contractTemplates||[])for(const ref of template.pages||[]){
+      if(ref.page?.id===1)result.push({page:ref.page,slot:"template/"+template.id+"/1",code:ref.page.sheetCode||"face-"+template.id});
+      else add(ref.page,"template/"+template.id+"/"+ref.id,ref.source==="external");
+    }
     return result;
   },
   sheetHeads(scene){
@@ -45,25 +56,38 @@ const ContractTemplates = {
         ["contract:external",{externalPages:layouts["contract:external"]?.externalPages}],
         ["contract:cash",{transferLetter:layouts["contract:cash"]?.transferLetter}]];
       for(const [scope,layout] of sources)for(const {page,code} of this.sheets(layout,scope))
-        if(code&&!page.addedFor)heads.set(code,{...page,sheetCode:code,sheetVersion:1});
+        if(code&&!page.addedFor&&page.id!==1)heads.set(code,{...page,sheetCode:code,sheetVersion:1});
       for(const [scope,layout] of Object.entries(layouts))if(scope.startsWith("book:")){
         const own=this.sheets(layout,scope).find(s=>s.page.id===Number(scope.slice(5)));
         if(own?.code)heads.set(own.code,{...own.page,sheetCode:own.code,sheetVersion:1});
       }
     }
     for(const [scope,layout] of [["",scene],...Object.entries(scene.documentLayouts||{})]){
+      for(const page of layout.detachedSheetHeads||[])if(page.sheetVersion>(heads.get(page.sheetCode)?.sheetVersion||0))heads.set(page.sheetCode,page);
       for(const {page,code} of this.sheets(layout,scope))if(code&&page.sheetVersion>(heads.get(code)?.sheetVersion||0))heads.set(code,page);
     }
     this.cachedDesign=scene;this.cachedLayouts=scene.documentLayouts;this.cachedHeads=heads;return heads;
   },
   applySheet(target,source){
-    const place={id:target.id,addedFor:target.addedFor,sourcePage:target.sourcePage,sourceScope:target.sourceScope};
+    const place={id:target.id,addedFor:target.addedFor,sourcePage:target.sourcePage,sourceScope:target.sourceScope,sheetTitle:target.sheetTitle};
+    const name=target.sheetTitle||(source.sheetTitle&&target.name);
+    delete target.qrRemoved;
     Object.assign(target,clone(source),place);
+    if(name)target.name=name;
   },
   stamp(scene,before,base,scope){
     const heads=this.sheetHeads(base);
-    const old=new Map(this.sheets(before,scope).map(v=>[v.slot,v.page]));
+    const previous=this.sheets(before,scope);
+    const old=new Map(previous.map(v=>[v.slot,v.page]));
     const items=this.sheets(scene,scope),changed=new Map();
+    // A fork can replace the only published copy of the previous revision.
+    const detached=new Map((scene.detachedSheetHeads||[]).map(p=>[p.sheetCode,p]));
+    const nextCodes=new Map(items.map(i=>[i.slot,i.code]));
+    for(const {slot,code,page} of previous)if(code&&nextCodes.has(slot)&&nextCodes.get(slot)!==code){
+      const head=heads.get(code)||{...page,sheetCode:code,sheetVersion:1};
+      detached.set(code,clone(head));
+    }
+    if(detached.size)scene.detachedSheetHeads=[...detached.values()];
     for(const {page,slot,code} of items){
       if(!code||JSON.stringify(page)===JSON.stringify(old.get(slot)))continue;
       if(!old.has(slot)&&page.sourcePage!=null&&heads.has(code)&&JSON.stringify(page.nodes)===JSON.stringify(heads.get(code).nodes))continue;
@@ -73,7 +97,7 @@ const ContractTemplates = {
     }
     for(const {code,page} of items)if(changed.has(code)&&changed.get(code)!==page)this.applySheet(page,changed.get(code));
   },
-  layoutKeys: ["pages","cashTemplate","exchangeTemplate","externalPages","transferLetter","scheduleTemplate","companySheets","printLayouts","contractTemplates","variableLabels","paperFields","bookFieldsLayout"],
+  layoutKeys: ["pages","cashTemplate","exchangeTemplate","externalPages","transferLetter","scheduleTemplate","companySheets","printLayouts","contractTemplates","variableLabels","paperFields","bookFieldsLayout","detachedSheetHeads"],
 
   find(id = d?.templateId, scene = cfg.design) {
     return !id ? null : scene?.contractTemplates?.find(t => t.id === id);
@@ -173,8 +197,13 @@ const ContractTemplates = {
       if(!name || [...el.base.options].some(o=>o.text===name)){status.textContent="اختر اسماً مميزاً للقالب.";return}
       const baseType=this.find(el.base.value,scene)?.baseType || el.base.value;
       const id="template-"+crypto.randomUUID();
-      const template={id,name,baseType,pages:refs.map(r=>r.id===1 || r.page
-        ? {...r,page:clone(this.resolve(scene,r))} : {...r})};
+      const pages=refs.map(ref=>{
+        if(!ref.page&&ref.id!==1)return {...ref};
+        const page=clone(this.resolve(scene,ref));
+        page.sheetCode||=this.code(page,"contract:"+(ref.source||el.base.value));
+        return {...ref,page};
+      });
+      const template={id,name,baseType,pages};
       const design=cfg.design ||= clone(App.scene);
       (design.contractTemplates ||= []).push(template);
       form.querySelector('[type=submit]').disabled=true;

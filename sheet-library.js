@@ -18,38 +18,79 @@ const SheetLibrary = {
     }
     return [...pages.filter(p=>!p.addedFor),...scene.pages.filter(p=>p.addedFor===scope)];
   },
-  open(editor){
-    const dlg=document.createElement("dialog");dlg.className="template-dialog sheet-library";dlg.dir="rtl";
-    dlg.innerHTML='<form><h3>إضافة صفحة</h3><label>المصدر<select name="source"><option value="">صفحة فارغة</option></select></label><label hidden>الصفحة<select name="page"></select></label><label>اسم الصفحة<input name="title" required maxlength="80"></label><label>رمز الربط<input name="code" dir="ltr" maxlength="64" pattern="(?:[a-zA-Z0-9_]|-){1,64}" title="حروف لاتينية وأرقام وشرطة"></label><footer><button>إضافة</button><button type="button" name="cancel">إلغاء</button></footer></form>';
-    const form=dlg.firstChild,{source,page,title,cancel}=form.elements;
-    for(const [key,label] of this.sources())source.add(new Option((key.startsWith("book:")?"كتاب · ":"عقد · ")+label,key));
-    let choices=[];
-    const name=()=>{const selected=choices[page.selectedIndex];title.value=selected?.name||"صفحة إضافية";
-      form.elements.code.value=selected?ContractTemplates.code(selected,source.value,source.value==="contract:external")||"":"";
-    };
-    source.onchange=()=>{choices=source.value?this.pages(source.value,editor):[];page.replaceChildren(...choices.map((p,i)=>new Option(p.name,String(i))));page.parentElement.hidden=!source.value;name();};
-    page.onchange=name;source.onchange();cancel.onclick=()=>dlg.close();
-    form.onsubmit=e=>{e.preventDefault();if(!title.value.trim()||(source.value&&!choices[page.selectedIndex]))return;
-      const original=choices[page.selectedIndex],sheet=original?clone(original):{nodes:[]};
-      const id=Math.max(100000000,...editor.scene.pages.map(p=>p.id))+1;
-      if(original){sheet.sourcePage=original.sourcePage??original.id;sheet.sourceScope=original.sourceScope||source.value;}
-      Object.assign(sheet,{id,name:title.value.trim(),addedFor:ContractTemplates.scopeKey()});
-      sheet.sheetCode=form.elements.code.value.trim()||"sheet-"+id;
-      const head=ContractTemplates.sheetHeads(cfg.design).get(sheet.sheetCode);
-      if(head)ContractTemplates.applySheet(sheet,head);
-      editor.checkpoint();editor.scene.pages.push(sheet);editor.page=id;editor.selection.clear();editor.render();
-      $("pagePreview").value=String(id);editor.changePage();editor.persist();dlg.close();};
-    const current=editor.current(),currentCode=current&&ContractTemplates.code(current,ContractTemplates.scopeKey(),External.active());
-    if(currentCode){
-      const line=document.createElement("label"),input=document.createElement("input"),apply=document.createElement("button");
-      line.textContent="رمز الصفحة الحالية";input.dir="ltr";input.value=currentCode;input.maxLength=64;
-      apply.type="button";apply.textContent="تغيير رمز الصفحة الحالية";apply.onclick=()=>{
-        const code=input.value.trim();if(!/^[A-Za-z0-9_-]{1,64}$/.test(code)){input.setCustomValidity("استخدم حروفاً لاتينية أو أرقاماً أو شرطة.");input.reportValidity();return;}
-        editor.checkpoint();const head=ContractTemplates.sheetHeads(cfg.design).get(code);
-        if(head&&code!==currentCode)ContractTemplates.applySheet(current,head);
-        current.sheetCode=code;editor.persist();editor.render();dlg.close();
-      };input.oninput=()=>input.setCustomValidity("");line.append(input);form.append(line,apply);
+  identities(editor){
+    const scope=ContractTemplates.scopeKey(),design=cfg.design;
+    const codes=new Set(ContractTemplates.sheetHeads(design).keys());
+    let maxId=100000000;
+    for(const [key,layout] of [["",design],...Object.entries(design.documentLayouts||{}),[scope,editor.scene]]){
+      for(const {page,code} of ContractTemplates.sheets(layout,key)){
+        codes.add(code);maxId=Math.max(maxId,page.id);
+      }
     }
+    for(const [key] of this.sources()){
+      const [kind,id]=key.split(":");
+      if(kind==="contract")codes.add("face-"+id);
+      else codes.add(ContractTemplates.code({id:Number(id)},key));
+    }
+    for(const page of editor.displayPages)codes.add(ContractTemplates.code(page,scope,External.active()));
+    return {codes,id:maxId+1};
+  },
+  validCode(input,inherited,identities){
+    const code=input.value.trim().normalize("NFC");
+    const valid=/^[\p{L}\p{N}_-]{1,64}$/u.test(code);
+    const duplicate=code!==inherited&&identities.codes.has(code);
+    input.setCustomValidity(!valid?"اكتب رمزاً من حروف أو أرقام أو شرطة.":duplicate?"هذا الرمز يخص صفحة أخرى. اختر رمزاً جديداً، أو انسخ الصفحة الأصلية للربط بها.":"");
+    return input.reportValidity()?code:null;
+  },
+  open(editor){
+    editor.commitText();
+    const dlg=document.createElement("dialog");dlg.className="template-dialog sheet-library";dlg.dir="rtl";
+    dlg.innerHTML='<form><h3>إدارة الصفحات</h3><label>العملية<select name="operation"><option value="add">إضافة صفحة</option><option value="edit">تعديل الصفحة الحالية</option></select></label><label>المصدر<select name="source"><option value="">صفحة فارغة</option></select></label><label hidden>الصفحة<select name="page"></select></label><label>اسم الصفحة<input name="title" required maxlength="80"></label><label>رمز الصفحة<input name="code" dir="auto" required maxlength="64"></label><small>تشترك النسخ التي تحمل الرمز نفسه في التصميم. اكتب رمزاً جديداً لفصل هذه الصفحة.</small><footer><button type="submit">إضافة</button><button type="button" name="cancel">إلغاء</button></footer></form>';
+    const form=dlg.firstChild,{operation,source,page,title,code,cancel}=form.elements;
+    const submit=form.querySelector("[type=submit]"),scope=ContractTemplates.scopeKey(),current=editor.current();
+    const identities=this.identities(editor),suggested="sheet-"+identities.id;
+    const blankCode=identities.codes.has(suggested)?"sheet-"+crypto.randomUUID():suggested;
+    if(current){
+      const label=document.createElement("label"),value=document.createElement("output");
+      value.dir="auto";value.textContent=ContractTemplates.code(current,scope,External.active());
+      label.append("رمز الصفحة الحالية",value);operation.parentElement.after(label);
+      operation.addEventListener("change",()=>{label.hidden=operation.value==="edit";});
+    }
+    for(const [key,label] of this.sources())source.add(new Option((key.startsWith("book:")?"كتاب · ":"عقد · ")+label,key));
+    let choices=[],inherited;
+    const refresh=()=>{
+      const editing=operation.value==="edit",selected=editing?current:choices[page.selectedIndex];
+      source.parentElement.hidden=editing;page.parentElement.hidden=editing||!source.value;
+      title.value=selected?.name||"صفحة إضافية";
+      const target=editing?scope:source.value;
+      inherited=selected?ContractTemplates.code(selected,target,target==="contract:external"):null;
+      code.value=inherited||blankCode;code.setCustomValidity("");submit.textContent=editing?"حفظ التعديل":"إضافة";
+    };
+    operation.options[1].disabled=!current;
+    source.onchange=()=>{
+      choices=source.value?this.pages(source.value,editor):[];
+      page.replaceChildren(...choices.map((p,i)=>new Option(p.name,String(i))));refresh();
+    };
+    operation.onchange=page.onchange=refresh;code.oninput=()=>code.setCustomValidity("");
+    source.onchange();cancel.onclick=()=>dlg.close();
+    form.onsubmit=e=>{
+      e.preventDefault();
+      const editing=operation.value==="edit",original=editing?current:choices[page.selectedIndex];
+      const name=title.value.trim(),newCode=this.validCode(code,inherited,identities);
+      if(!newCode||!name||(!editing&&source.value&&!original))return;
+      editor.checkpoint();
+      const sheet=editing?current:original?clone(original):{nodes:[]};
+      if(!editing){
+        if(original){sheet.sourcePage=original.sourcePage??original.id;sheet.sourceScope=original.sourceScope||source.value;}
+        Object.assign(sheet,{id:identities.id,addedFor:scope});
+        editor.scene.pages.push(sheet);
+      }
+      if(newCode!==inherited)delete sheet.sheetVersion;
+      sheet.sheetCode=newCode;sheet.name=name;
+      sheet.sheetTitle=name;
+      editor.page=sheet.id;editor.selection.clear();editor.render();
+      $("pagePreview").value=String(sheet.id);editor.changePage();editor.persist();dlg.close();
+    };
     document.body.append(dlg);dlg.onclose=()=>dlg.remove();dlg.showModal();
   }
 };

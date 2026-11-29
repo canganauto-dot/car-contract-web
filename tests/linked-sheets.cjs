@@ -15,3 +15,25 @@ T.stamp(fork,beforeBook,next,book);
 const withFork={...next,documentLayouts:{...next.documentLayouts,[book]:fork}};
 assert.equal(T.scoped(withFork,cash).pages[1].nodes[0].html,"updated");assert.equal(T.scoped(withFork,book).pages[1].nodes[0].html,"private");
 assert.deepEqual(next,original);console.log("PASS linked letters, ownership projection, independent faces, code forks and immutable source snapshots");
+// The sole authoritative driving page can be forked without rolling its siblings back.
+const published=T.scoped(base,book),source=structuredClone(published);
+source.pages[1].nodes[0].html="last shared";
+T.stamp(source,published,base,book);
+const oneHead={...base,documentLayouts:{[book]:source}},bookBefore=T.scoped(oneHead,book);
+const privateCopy=structuredClone(bookBefore);privateCopy.pages[1].sheetCode="driving-alone";
+privateCopy.pages[1].qrRemoved=true;privateCopy.pages[1].nodes[0].html="only here";
+T.stamp(privateCopy,bookBefore,oneHead,book);
+const detached={...base,documentLayouts:{[book]:privateCopy}};
+assert.equal(T.scoped(detached,cash).pages[1].nodes[0].html,"last shared");
+assert.equal(T.scoped(detached,book).pages[1].nodes[0].html,"only here");
+const localTitle={id:100000001,sheetTitle:"نسخة الفرع",qrRemoved:true};
+T.applySheet(localTitle,{nodes:[],name:"الأصل",sheetCode:"driving-alone"});
+assert.equal(localTitle.name,"نسخة الفرع");assert.equal(localTitle.qrRemoved,undefined);
+console.log("PASS retained shared revision after a fork, independent display names and QR restoration");
+for(const page of [{id:12001},{id:12001,sheetCode:"sheet-12001"},{id:100000001,sourcePage:12001,sheetCode:"sheet-12001"}]){
+  assert.equal(T.code(page,book),"ownership-customer-transfer");
+}
+assert.equal(T.code({id:12001,sheetCode:"customer-private"},book),"customer-private");
+assert.equal(T.code({id:0},cash),"ownership");
+const ordinary={id:4,name:"تخويل قيادة"};T.applySheet(ordinary,{nodes:[],sheetTitle:"نسخة الفرع",name:"نسخة الفرع"});
+assert.equal(ordinary.name,"تخويل قيادة");

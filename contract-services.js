@@ -872,6 +872,10 @@ class ContractServices {
       maxBottom = Math.max(...source.map((n) => n.y + n.h)),
       dx = Math.min(5, 210 - maxRight),
       dy = Math.min(5, 297 - maxBottom);
+    if(source.some(n=>n.binding==="documentQR")){
+      page.nodes=page.nodes.filter(n=>n.binding!=="documentQR");
+      delete page.qrRemoved;
+    }
     const copies = clone(source).map((n, i) => ({
       ...n,
       id: "node-" + crypto.randomUUID(),

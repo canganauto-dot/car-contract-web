@@ -1,0 +1,43 @@
+const assert=require("node:assert/strict");
+const path=require("node:path");
+const {chromium}=require("playwright");
+const serve=require("./server.cjs");
+
+(async()=>{
+  const server=await serve(path.resolve(__dirname,"../dist"),{staticHost:true});
+  const browser=await chromium.launch(process.env.TEST_BROWSER_CHANNEL?{channel:process.env.TEST_BROWSER_CHANNEL}:{});
+  try{
+    const page=await browser.newPage(),context=page.context(),session=await context.newCDPSession(page);
+    await context.grantPermissions(["notifications"],{origin:server.url});
+    let registration;
+    session.on("ServiceWorker.workerRegistrationUpdated",event=>{
+      registration=event.registrations.find(r=>r.scopeURL===server.url&&!r.isDeleted)?.registrationId||registration;
+    });
+    await session.send("ServiceWorker.enable");
+    await page.route("**/inbox-check.html",r=>r.fulfill({contentType:"text/html; charset=utf-8",body:"<meta charset=utf-8><title>Device check</title>"}));
+    await page.goto(server.url+"inbox-check.html");
+    await page.addScriptTag({url:server.url+"assets/js/form-inbox.js"});
+    await page.evaluate(async()=>{
+      await navigator.serviceWorker.register("./sw.js");await navigator.serviceWorker.ready;
+      FormInbox.device=async()=>({endpoint:"fixture"});
+      window.Cloud={call:async(action,p)=>{if(action!=="push_test")throw Error(action);window.receipt=p.receipt;}};
+    });
+    async function start(){
+      await page.evaluate(()=>{window.receipt="";window.confirmed=null;FormInbox.confirmDevice().then(()=>window.confirmed=true,e=>window.confirmed=e.message);});
+      await page.waitForFunction(()=>!!window.receipt);
+    }
+    async function deliver(receipt){
+      assert(registration);
+      await session.send("ServiceWorker.deliverPushMessage",{origin:new URL(server.url).origin,registrationId:registration,data:JSON.stringify({kind:"test",receipt})});
+    }
+    await start();
+    assert.equal(await page.evaluate(()=>window.confirmed),null);
+    await deliver("another-tab");await page.waitForFunction(async()=>(await (await navigator.serviceWorker.ready).getNotifications({tag:"form-alert-inbox"})).length>0);
+    assert.equal(await page.evaluate(()=>window.confirmed),null);
+    await deliver(await page.evaluate(()=>window.receipt));await page.waitForFunction(()=>window.confirmed===true);
+    await page.evaluate(()=>{const timeout=window.setTimeout;window.setTimeout=(fn,ms,...args)=>timeout(fn,ms===20000?200:ms,...args);});
+    await start();await page.waitForFunction(()=>typeof window.confirmed==="string");
+    assert.match(await page.evaluate(()=>window.confirmed),/لم يصل/);
+    console.log("PASS device confirmation requires its own displayed push, provider acceptance alone times out");
+  }finally{await browser.close();await server.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

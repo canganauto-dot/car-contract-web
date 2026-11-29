@@ -50,11 +50,12 @@ function formFields(source:Record<string,unknown>){
  return data;
 }
 function cleanLayout(p:Record<string,any>){
- const allowed=new Set("approvedLayout pages cashTemplate exchangeTemplate externalPages transferLetter scheduleTemplate companySheets printLayouts contractTemplates variableLabels paperFields".split(" "));
+ const allowed=new Set("approvedLayout pages cashTemplate exchangeTemplate externalPages transferLetter scheduleTemplate companySheets printLayouts contractTemplates variableLabels paperFields bookFieldsLayout detachedSheetHeads".split(" "));
+ if(p.layout?.detachedSheetHeads && (!Array.isArray(p.layout.detachedSheetHeads)||p.layout.detachedSheetHeads.some((s:any)=>!s||typeof s.sheetCode!=="string"||!Array.isArray(s.nodes)||!Number.isSafeInteger(s.sheetVersion))))throw new Failure(400,"سجل رموز الصفحات غير صالح.");
  if(!p.layout || typeof p.layout!=="object" || Array.isArray(p.layout) || Object.keys(p.layout).some(k=>!allowed.has(k)))throw new Failure(400,"تصميم غير صالح.");
  const groups=[p.layout.pages,...["externalPages","companySheets"].filter(k=>p.layout[k]).map(k=>p.layout[k]),
  ...["cashTemplate","exchangeTemplate","scheduleTemplate","transferLetter"].filter(k=>p.layout[k]).map(k=>[p.layout[k]])];
- for(const pages of groups)if(!Array.isArray(pages)||new Set(pages.map(x=>x?.id)).size!==pages.length||pages.some(x=>!Number.isInteger(x?.id)||!Array.isArray(x.nodes)||x.nodes.some(n=>!n||typeof n!=="object")))throw new Failure(400,"صفحات التصميم غير صالحة.");
+ for(const pages of groups)if(!Array.isArray(pages)||new Set(pages.map(x=>x?.id)).size!==pages.length||pages.some(x=>!Number.isInteger(x?.id)||!Array.isArray(x.nodes)||x.nodes.some((n:unknown)=>!n||typeof n!=="object")))throw new Failure(400,"صفحات التصميم غير صالحة.");
 }
 async function createAccount(actor:string|null,action:string,p:Record<string,any>){
  const pass=password(p.password),handle=action==="bootstrap"?"admin":username(p.username);
@@ -240,8 +241,12 @@ Deno.serve(async(req)=>{
    return reply(200,await rpc("form_devices",{actor:user.id,action:action==="push_subscribe"?"subscribe":"unsubscribe",p:{endpoint,auth:p.auth,p256dh:p.p256dh}}));
   }
   if(action==="push_test"){
-   const device=await rpc("contract_test_device",{actor:user.id,destination:pushDestination(p.endpoint).href});
-   const response=await sendDevice(device,{kind:"test"});await response.body?.cancel();
+   const receipt=typeof p.receipt==="string"&&/^[0-9a-f-]{36}$/i.test(p.receipt)?p.receipt:undefined;
+   let device;
+   try{device=await rpc("contract_test_device",{actor:user.id,destination:pushDestination(p.endpoint).href});}
+   catch(error){if(error instanceof Failure&&error.status===400)throw new Failure(429,"انتظر نصف دقيقة قبل إعادة التحقق من الجهاز.");throw error;}
+   const response=await sendDevice(device,{kind:"test",receipt});await response.body?.cancel();
+   if(response.status===404||response.status===410)throw new Failure(410,"انتهى اشتراك الجهاز. اضغط تفعيل لتسجيل اشتراك جديد.");
    if(!response.ok)throw new Failure(503,"لم تقبل خدمة الإشعارات رسالة الاختبار. أعد تفعيل الجهاز وحاول مجدداً.");
    return reply(200,true);
   }

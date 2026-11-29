@@ -4,11 +4,11 @@ const FormInbox={
   async init(ui){
     this.ui=ui;
     if("serviceWorker" in navigator){
-      this.registration=navigator.serviceWorker.register("./sw.js").catch(()=>null);
+      this.registration=navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"}).catch(()=>null);
       const prior=localStorage.getItem("form-device-owner");
       if(prior&&!localStorage.getItem(this.preference(prior)))localStorage.setItem(this.preference(prior),"on");
       if(prior&&prior!==Cloud.account.userId){const reg=await this.registration;const sub=await reg?.pushManager?.getSubscription();if(sub)await sub.unsubscribe();localStorage.removeItem("form-device-owner");}
-      const renew=()=>{if(window.Notification?.permission==="granted"&&localStorage.getItem(this.preference())!=="off")
+      const renew=()=>{if(window.Notification?.permission==="granted"&&localStorage.getItem(this.preference())==="on")
         this.device(false).catch(error=>{this.deliveryError=error.message;});};
       renew();
       window.addEventListener("online",renew);
@@ -34,8 +34,9 @@ const FormInbox={
     const previous=this.lastAlert;
     this.rows=rows;this.updateBadge();
     this.lastAlert=Math.max(previous||0,Number(rows[0]?.id)||0);
-    if(previous===undefined||!this.deliveryError||window.Notification?.permission!=="granted"||
-       localStorage.getItem(this.preference(owner))==="off")return;
+    if(previous===undefined||window.Notification?.permission!=="granted"||
+       localStorage.getItem(this.preference(owner))!=="on"&&!this.deliveryError)return;
+    if(localStorage.getItem(this.preference(owner))==="off")return;
     const reg=await this.registration;
     for(const alert of rows.filter(r=>!r.seen&&Number(r.id)>previous).reverse()){
       if(!reg?.active||this.delivered?.has(alert.id))continue;
@@ -51,7 +52,7 @@ const FormInbox={
     return this.connecting;
   },
   async registerDevice(prompt){
-    if(!this.registration||!("PushManager" in window)||!("Notification" in window))throw Error("على iPhone أضف الموقع للشاشة الرئيسية أولاً، ثم افتحه منها لتفعيل الإشعارات.");
+    if(!this.registration||!("Notification" in window))throw Error("إشعارات الجهاز غير متاحة هنا. على iPhone أضف الموقع إلى الشاشة الرئيسية وافتحه منها.");
     const permission=prompt&&Notification.permission!=="granted"?await Notification.requestPermission():Notification.permission;
     if(permission!=="granted")throw Error("يمكنك السماح بالإشعارات من إعدادات الموقع في المتصفح.");
     if(prompt)localStorage.setItem(this.preference(),"on");
@@ -59,11 +60,12 @@ const FormInbox={
     if(!key)throw Error("إشعارات الحساب فعّالة. يحتاج الخادم إلى إعداد مفاتيح إشعارات الجهاز.");
     if(!await this.registration)throw Error("تعذّر تشغيل إشعارات الجهاز.");
     const reg=await navigator.serviceWorker.ready;
+    if(!reg.pushManager)throw Error("هذا المتصفح لا يدعم إشعارات الجهاز. يمكنك متابعة التحديثات من الجرس داخل الموقع.");
     const bytes=Uint8Array.from(atob(key.replaceAll("-","+").replaceAll("_","/")),c=>c.charCodeAt(0));
     let sub=await reg.pushManager.getSubscription();
     const previousKey=sub?.options?.applicationServerKey;
-    if(sub&&(localStorage.getItem("form-device-owner")!==Cloud.account.userId||!previousKey||
-      previousKey.byteLength!==bytes.length||!bytes.every((v,i)=>v===new Uint8Array(previousKey)[i]))){
+    if(sub&&(localStorage.getItem("form-device-owner")!==Cloud.account.userId||previousKey&&(
+      previousKey.byteLength!==bytes.length||!bytes.every((v,i)=>v===new Uint8Array(previousKey)[i])))){
       await Cloud.request("push_unsubscribe",{endpoint:sub.endpoint}).catch(()=>{});
       if(!await sub.unsubscribe())throw Error("تعذّر تجديد اشتراك الجهاز. أعد المحاولة.");
       sub=null;
@@ -71,11 +73,33 @@ const FormInbox={
     if(!sub){
       try{sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});}
       catch(error){
-        this.deliveryError="تعذّر تسجيل الجهاز لدى خدمة الإشعارات في المتصفح. ستصلك التحديثات أثناء فتح الموقع. راجع إعدادات الإشعارات الفورية ثم أعد التفعيل.";
+        this.deliveryError="تعذّر تسجيل الجهاز لدى خدمة الإشعارات. افتح الموقع في نافذة عادية، واسمح بالإشعارات في المتصفح ونظام الجهاز. تبقى التحديثات متاحة أثناء فتح الموقع.";
         throw new Error(this.deliveryError,{cause:error});
       }}
-    await Cloud.call("push_subscribe",{endpoint:sub.endpoint,...sub.toJSON().keys});localStorage.setItem("form-device-owner",Cloud.account.userId);
+    const encode=key=>btoa(String.fromCharCode(...new Uint8Array(sub.getKey(key)))).replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");
+    await Cloud.call("push_subscribe",{endpoint:sub.endpoint,p256dh:encode("p256dh"),auth:encode("auth")});
+    localStorage.setItem("form-device-owner",Cloud.account.userId);
     localStorage.setItem(this.preference(),"on");this.deliveryError="";
+    return sub;
+  },
+  async confirmDevice(){
+    const sub=await this.device();
+    if(!sub)throw Error("تعذّر تسجيل اشتراك الجهاز.");
+    const receipt=crypto.randomUUID(),worker=navigator.serviceWorker;
+    let receive,timer;
+    const arrived=new Promise(resolve=>{
+      receive=e=>{if(e.source?.scriptURL===new URL("./sw.js",document.baseURI).href&&e.data?.type==="push-confirmed"&&e.data.receipt===receipt)resolve(true);};
+      worker.addEventListener("message",receive);
+      timer=setTimeout(()=>resolve(false),20000);
+    });
+    try{
+      await Cloud.call("push_test",{endpoint:sub.endpoint,receipt});
+      if(!await arrived)throw Error("سُجّل الجهاز، لكن لم يصل تأكيد الاستلام. راجع إشعارات المتصفح والنظام، ثم أعد التفعيل.");
+      this.deliveryError="";
+    }catch(error){
+      if(error.status===410){await this.detach().catch(()=>{});}
+      this.deliveryError=error.message;throw error;
+    }finally{clearTimeout(timer);worker.removeEventListener("message",receive);}
   },
   async detach(disable=false){
     await this.connecting?.catch(()=>{});
@@ -97,7 +121,7 @@ const FormInbox={
     box.setAttribute("aria-label","تحديثات الاستمارات");box.setAttribute("popover","manual");
     const tools=ui.el("nav"),list=ui.el("div"),status=ui.el("output");status.setAttribute("role","status");
     const action=(title,fn)=>ui.button(title,async()=>{try{await fn();}catch(e){status.textContent=e.message;}});
-    const on=action("تفعيل إشعارات الجهاز",async()=>{await this.device();status.textContent="تم تفعيل إشعارات الجهاز.";});
+    const on=action("تفعيل إشعارات الجهاز",async()=>{status.textContent="جارٍ التحقق من وصول الإشعار إلى هذا الجهاز…";await this.confirmDevice();status.textContent="وصل إشعار التفعيل إلى هذا الجهاز.";});
     const off=action("إيقاف إشعارات الجهاز",async()=>{await this.detach(true);status.textContent="أُوقفت إشعارات الجهاز.";});
     tools.append(on,off);box.append(tools,status,list);document.body.append(box);
     const abort=new AbortController(),events={signal:abort.signal};

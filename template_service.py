@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from branch_numbers import normalize_branch, reserve
 
-LAYOUT_KEYS = set("approvedLayout pages cashTemplate exchangeTemplate externalPages transferLetter scheduleTemplate companySheets printLayouts contractTemplates variableLabels paperFields bookFieldsLayout".split())
+LAYOUT_KEYS = set("approvedLayout pages cashTemplate exchangeTemplate externalPages transferLetter scheduleTemplate companySheets printLayouts contractTemplates variableLabels paperFields bookFieldsLayout detachedSheetHeads".split())
 
 
 def valid_pages(pages):
@@ -97,7 +97,9 @@ class Templates(BaseHTTPRequestHandler):
                     or not isinstance(base_hash,str) or not re.fullmatch(r"[a-f0-9]{64}",base_hash)
                     or not isinstance(layout,dict) or layout.keys()-LAYOUT_KEYS or not valid_pages(layout.get("pages"))
                     or any(not valid_pages(layout[k]) for k in ("externalPages","companySheets") if k in layout)
-                    or any(not valid_pages([layout[k]]) for k in ("cashTemplate","exchangeTemplate","scheduleTemplate","transferLetter") if k in layout)):
+                    or any(not valid_pages([layout[k]]) for k in ("cashTemplate","exchangeTemplate","scheduleTemplate","transferLetter") if k in layout)
+                    or "detachedSheetHeads" in layout and (not isinstance(layout["detachedSheetHeads"],list)
+                        or any(not valid_pages([page]) or not isinstance(page.get("sheetCode"),str) for page in layout["detachedSheetHeads"]))):
                 return self.reply(400)
             stored = json.dumps({**layout,"approvedLayout":True}, ensure_ascii=False, allow_nan=False, separators=(",",":"))
             with closing(sqlite3.connect(self.server.store, timeout=10)) as db, db:
