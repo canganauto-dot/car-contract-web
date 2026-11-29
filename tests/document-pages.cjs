@@ -144,7 +144,7 @@ async function run(browser, directory, paged, size, verify){
       release();
       assert.equal(await register.getByRole("button",{name:buyer(25),exact:true}).count(),0);
 
-      await register.getByRole("button",{name:"تعديل مسودة"}).click();
+      await page.evaluate(()=>Workbench.chooseDraft());
       const picker=page.locator(".draft-picker");
       await picker.getByText("مسودة عقد تجريبية",{exact:true}).waitFor();
       assert.equal(await picker.locator("tbody tr").count(),25);

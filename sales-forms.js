@@ -220,7 +220,6 @@ const SalesForms = {
   header(tab){
     this.shell(tab==="forms"?(this.choosingContract?"اختيار استمارة العقد":"سجل الاستمارات"):tab==="archive"?"أرشيف العقود والكتب":"مسودات العقود والكتب",tab);
     const commands=this.commands;
-    if(!Cloud.agent && (!Cloud.restricted || Cloud.company.department==="sales"))commands.append(this.tool("تعديل مسودة","edit",()=>Workbench.chooseDraft()));
     if(tab==="forms"&&Cloud.company.department!=="finance"){
       commands.append(this.tool("إضافة استمارة","add",()=>this.create(),true));
       const saved=this.recovered();if(saved)commands.append(this.button("استعادة المسودة",()=>this.restore(saved)));
