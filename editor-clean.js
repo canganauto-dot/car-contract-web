@@ -64,25 +64,25 @@ class ContractEditor extends DocumentSceneRenderer {
     return $("pages").querySelector('.paper[data-page="' + this.page + '"] ' + selector) ||
       $("pages").querySelector(selector);
   }
-  current() {
+  current(pageId = this.page) {
     if (!this.scene) return;
-    const added=this.scene.pages.find(p=>p.addedFor && p.id===this.page);if(added)return added;
-    const ref = !d.standaloneBook && ContractTemplates.find(d.templateId, this.scene)?.pages.find(r => r.id === this.page);
+    const added=this.scene.pages.find(p=>p.addedFor && p.id===pageId);if(added)return added;
+    const ref = !d.standaloneBook && ContractTemplates.find(d.templateId, this.scene)?.pages.find(r => r.id === pageId);
     if (ref) return ContractTemplates.resolve(this.scene, ref);
-    if (CompanySheets.ids.includes(this.page))
-      return this.scene.companySheets?.find((p) => p.id === this.page);
-    if (this.page === 0) return this.scene.transferLetter;
+    if (CompanySheets.ids.includes(pageId))
+      return this.scene.companySheets?.find((p) => p.id === pageId);
+    if (pageId === 0) return this.scene.transferLetter;
     if (External.active())
-      return this.scene.externalPages?.find((p) => p.id === this.page);
-    if (this.page === 1 && d.contractType === "exchange")
+      return this.scene.externalPages?.find((p) => p.id === pageId);
+    if (pageId === 1 && d.contractType === "exchange")
       return this.scene.exchangeTemplate;
-    if (this.page === 1 && d.contractType === "cash")
+    if (pageId === 1 && d.contractType === "cash")
       return this.scene.cashTemplate;
     return (
-      (this.page < 0
+      (pageId < 0
         ? this.scene?.scheduleTemplate
-        : this.scene?.pages.find((p) => p.id === this.page)) ||
-      this.scene?.pages[0]
+        : this.scene?.pages.find((p) => p.id === pageId)) ||
+      (pageId === this.page ? this.scene?.pages[0] : undefined)
     );
   }
   checkpoint() {
@@ -752,6 +752,7 @@ class ContractEditor extends DocumentSceneRenderer {
       return;
     }
     const el = e.target.closest("#pages [data-node]");
+    const sheet = e.target.closest("#pages .paper");
     if (this.editing) {
       if (
         this.editing.element.contains(e.target) ||
@@ -760,7 +761,14 @@ class ContractEditor extends DocumentSceneRenderer {
         return;
       this.commitText();
     }
-    const sheet = e.target.closest("#pages .paper");
+    if (el && sheet && this.page !== Number(sheet.dataset.page)) {
+      this.page = Number(sheet.dataset.page);
+      this.selection.clear();
+      this.tableId = null;
+      this.cells = [];
+      $("pagePreview").value = sheet.dataset.page;
+      this.updatePages();
+    }
     const target = el && this.node(el.dataset.node);
     const background =
       target && (target.z <= -45 || (target.w >= 205 && target.h >= 275));
@@ -791,7 +799,6 @@ class ContractEditor extends DocumentSceneRenderer {
         y: (e.clientY - rect.top) / unit,
         target: el?.dataset.node,
       };
-      $("canvas").setPointerCapture(e.pointerId);
       return;
     }
     if (!el) {
@@ -851,7 +858,6 @@ class ContractEditor extends DocumentSceneRenderer {
       scrollY: $("canvas").scrollTop,
       started: false,
     };
-    $("canvas").setPointerCapture(e.pointerId);
   }
   pointerMove(e) {
     const g = this.gesture;
@@ -866,6 +872,7 @@ class ContractEditor extends DocumentSceneRenderer {
         right = Math.max(g.x, x),
         bottom = Math.max(g.y, y);
       if (!g.started && Math.hypot(right - left, bottom - top) < 1) return;
+      if (!g.started) $("canvas").setPointerCapture(e.pointerId);
       g.started = true;
       const ids = new Set(g.add ? g.saved : []);
       for (const n of this.current().nodes) {
@@ -908,6 +915,8 @@ class ContractEditor extends DocumentSceneRenderer {
       dy = (e.clientY - g.sy + $("canvas").scrollTop - g.scrollY) / g.unit;
     if (!g.started && Math.hypot(dx, dy) < 0.6) return;
     if (!g.started) {
+      // Capture drags only. Native clicks must stay on the box or table cell.
+      $("canvas").setPointerCapture(e.pointerId);
       this.checkpoint();
       g.started = true;
     }
@@ -1542,7 +1551,7 @@ class ContractEditor extends DocumentSceneRenderer {
     $("pages").addEventListener(
       "dblclick",
       (e) => {
-        if (this.mode !== "design") return;
+        if (this.mode !== "design" || this.editing?.element.contains(e.target)) return;
         const el = e.target.closest("[data-node]");
         if (!el) return;
         const n = this.node(el.dataset.node);

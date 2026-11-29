@@ -2,34 +2,37 @@ const PrintPlan = {
   mode() {
     return $("printSides")?.value || "simplex";
   },
+  layoutKey(data) {
+    return data.standaloneBook || data.standaloneBook === 0
+      ? "book:" + data.standaloneBook : data.templateId || data.contractType;
+  },
   arrange(papers, data, face = false, mode = this.mode(), scene = App.scene, layoutEditor = false) {
+    const book = !!data.standaloneBook || data.standaloneBook === 0;
     if(String(data.standaloneBook)==="0"&&!TransferLetter.visibleToIssuer(data))return [];
-    if (data.standaloneBook)
-      return [...papers]
-        .filter(
-          (p) =>
-            Number(p.dataset.page) === Number(data.standaloneBook) ||
-            (!face && (SheetLibrary.isAdded(Number(p.dataset.page)) || SheetLibrary.isAdded(SmartTables.parents.get(Number(p.dataset.page))) || SmartTables.parents.get(Number(p.dataset.page)) === Number(data.standaloneBook))),
-        )
-        .map((p) => p.cloneNode(true));
-    const cash = data.contractType === "cash";
+    const cash = !book && data.contractType === "cash";
     const includeTransfer = !TransferLetter.paymentContract(data) || layoutEditor || TransferLetter.applies(data);
     const original = [...papers].filter(p => {
       const id = Number(p.dataset.page);
-      return (!face || id === 1) && !Schedule.requiresGuarantor(id, data) && !(data.noWarranty && id === 2) &&
-        (id !== 0 || includeTransfer&&TransferLetter.visibleToIssuer(data));
+      if (book) {
+        const parent = SmartTables.parents.get(id);
+        return id === Number(data.standaloneBook) || (!face &&
+          (SheetLibrary.isAdded(id) || SheetLibrary.isAdded(parent) || parent === Number(data.standaloneBook)));
+      }
+      return (!face || id === 1) && (layoutEditor || (!Schedule.requiresGuarantor(id, data) &&
+        !(data.noWarranty && id === 2))) && (id !== 0 || includeTransfer && TransferLetter.visibleToIssuer(data));
     });
     const byId = new Map(original.map(p => [Number(p.dataset.page), p]));
     const ordered = [],
-      external = data.contractType === "external";
+      external = !book && data.contractType === "external";
     if (external) mode = "duplex";
-    if (!external && byId.has(1)) {
+    if (!book && !external && byId.has(1)) {
       for (let copy = 0; copy < 2; copy++) {
         ordered.push({ p: byId.get(1), single: !byId.has(2) || face });
         if (!face && byId.has(2)) ordered.push({ p: byId.get(2) });
       }
     }
     for (const p of original) {
+      if (book) { ordered.push({p}); continue; }
       const id = Number(p.dataset.page);
       if (!external && (id === 1 || (id === 2 && byId.has(1)))) continue;
       if (id === 9002 && byId.has(5)) continue;
@@ -48,7 +51,7 @@ const PrintPlan = {
       item.key = id + ":" + count;
       keyed.set(item.key,item);
     }
-    const custom = !face && scene?.printLayouts?.[data.templateId || data.contractType];
+    const custom = !face && scene?.printLayouts?.[this.layoutKey(data)];
     const sequence = [];
     for (const key of custom || []) {
       if (keyed.has(key)) {
@@ -77,7 +80,7 @@ const PrintPlan = {
       result.push(sheet);
     };
     const pairedBacks = new Map();
-    if (mode === "duplex" && !external && !face) {
+    if (mode === "duplex" && !book && !external && !face) {
       for (const [front,back] of [[1,2],[5,9002]]) {
         if (!byId.has(front) || !byId.has(back)) continue;
         for (const item of ordered.filter(i=>Number(i.p.dataset.page)===front)) {
@@ -97,7 +100,7 @@ const PrintPlan = {
       if(partner)emit(partner);
       else if(mode==="duplex" && item.single)blank();
     }
-    if(mode==="duplex" && result.length%2)blank();
+    if(!book && mode==="duplex" && result.length%2)blank();
     // The printer leaves the last sheet's reverse unused. Batch printing pads
     // between documents separately when a new sheet needs to start.
     if (cash && !layoutEditor && result.at(-2)?.dataset.page === "0" &&

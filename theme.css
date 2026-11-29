@@ -405,3 +405,13 @@
   .draft-picker td,.draft-picker th {padding:.4rem;text-align:start}
   .draft-picker output {display:block}
 }
+
+.layout-row .layout-code {
+  display: inline-flex;
+  align-items: center;
+  gap: .35em;
+}
+.layout-code input {
+  width: 15ch;
+  max-width: 40vw;
+}

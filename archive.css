@@ -499,7 +499,7 @@ body.home-mode {
 }
 .layout-row span {
   flex: 1;
-  min-width: 220px;
+  min-width: min(10em,100%);
 }
 .upload-signed {
   background: #426b83;
