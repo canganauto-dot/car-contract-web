@@ -1,0 +1,177 @@
+// Keep navigation in the tab. Resolve saved document IDs through the ordinary
+// authorized readers on every reload, including when staff permissions change.
+const WorkspacePosition={
+  key:"contract-position-v1:"+location.pathname,
+  init(){
+    this.scope=Cloud.enabled?Cloud.accessScope():KEY;
+    try{
+      const visit=performance.getEntriesByType("navigation")[0]?.type;
+      if(["reload","back_forward"].includes(visit)&&!new URLSearchParams(location.search).has("inbox")){
+        const saved=JSON.parse(sessionStorage.getItem(this.key));
+        if(saved?.scope===this.scope)this.saved=saved.place;
+      }
+    }catch{}
+    const capture=()=>{
+      if(!startReady||!this.scope||this.restoring)return;
+      try{sessionStorage.setItem(this.key,JSON.stringify({scope:this.scope,place:this.capture()}));}catch{}
+    };
+    window.addEventListener("pagehide",capture);
+    document.addEventListener("visibilitychange",()=>{if(document.hidden)capture();});
+  },
+  forget(){
+    this.scope=this.saved=null;
+    try{sessionStorage.removeItem(this.key);}catch{}
+  },
+  document(data){
+    if(!data?.recordId)return null;
+    const ref={id:data.recordId,company:data.companyId};
+    if(Services.emptyRecord?.id===ref.id&&!Services.library.entries.some(e=>e.data.recordId===ref.id)){
+      const keys=["number","numberBranch","contractType","templateId","standaloneBook","bookNoCompany","offlineNumber","contractDate","contractTime"];
+      ref.reservation=Object.fromEntries(keys.map(k=>[k,data[k]]));
+    }
+    return ref;
+  },
+  capture(){
+    const ui=SalesForms,design=WorkspaceShell.previewContext,settings=!$("settingsDrawer").hidden;
+    const form=ui.panel&&!ui.panel.hidden&&ui.active;
+    const editing=!Cloud.restricted&&(design?!design.tab&&!design.home:
+      (!ui.panel||ui.panel.hidden)&&!ui.settingsReturn&&!Services.home);
+    const p={tab:design?.tab||ui.settingsReturn||ui.currentTab,filters:ui.filtersByTab,formTab:ui.formTab,
+      branch:ui.registerBranch,choosing:ui.choosingContract,scroll:ui.panel?.scrollTop,collection:Workbench.archiveKind};
+    if(Cloud.agent)p.agent={search:ui.panel?.querySelector("input[type=search]")?.value,count:ui.agentRows?.length};
+    if(editing)p.doc=this.document(design?.data||d);
+    if(design||editing){
+      p.page=App.page;p.zoom=$("zoom").value;p.canvas=$("canvas").scrollTop;
+      p.previewOnly=document.body.classList.contains("preview-only");
+    }
+    if(design)p.design={scope:ContractTemplates.scopeKey(),fill:!!FillLayout.panel};
+    if(form)p.form={id:form.id,company:form.company||form.data.companyId,new:!form.version&&!form.published,revising:!!form.revising,version:form.version};
+    if(settings)p.settings=[...(WorkspaceShell.options||[])].find(([,panel])=>panel.open)?.[0]||"";
+    const fields=document.querySelector("dialog[open][data-paper-scope]");
+    if(fields)p.design={scope:fields.dataset.paperScope,fill:true};
+    const archived=$("archiveViewer")?.open&&ArchiveOutput.entry;
+    if(archived)p.archive={id:archived.data.recordId,revision:archived.cloudRevision,scroll:$("archiveViewBody").scrollTop};
+    p.ownership=document.querySelector("dialog[open][data-ownership-id]")?.dataset.ownershipId;
+    p.reader=!!document.querySelector(".reader-window[open]");
+    const viewer=(form?ui.panel:editing?$("contractPaper"):null)?.querySelector("form-paper-viewer");
+    if(viewer){
+      const field=document.activeElement;
+      p.paper={scale:FormPaper.scales.get(viewer.data),top:viewer.area.scrollTop,left:viewer.area.scrollLeft,
+        field:viewer.contains(field)?field.dataset.key:undefined};
+    }
+    return p;
+  },
+  register(p){
+    const ui=SalesForms;
+    ui.formTab=p.formTab==="drafts"&&Cloud.company.department!=="finance"?"drafts":
+      p.formTab==="history"&&ui.managesBranches?"history":"published";
+    ui.choosingContract=!!p.choosing&&!Cloud.restricted&&p.tab==="forms";
+    ui.registerBranch=ui.managesBranches&&Cloud.brands.some(c=>c.branches.some(b=>b.name===p.branch))?p.branch:"";
+    for(const tab of ["archive","forms","drafts"]){
+      const from=p.filters?.[tab];if(!from)continue;
+      const state=ui.filterState(tab);
+      for(const k of ["query","collection","period","custom","from","to","seller","company","kind","approval","transferApproval","balance","signed"])
+        if(typeof from[k]==="string")state[k]=from[k].slice(0,512);
+      state.filtersOpen=from.filtersOpen===true;
+      if(Number.isSafeInteger(from.limit)&&from.limit>=25)state.limit=from.limit;
+    }
+  },
+  async form(ref){
+    const ui=SalesForms;
+    if(!Cloud.brands.some(c=>c.id===ref.company))return;
+    const row=ui.rows.find(r=>r.id===ref.id&&r.company===ref.company),saved=ui.recovered();
+    if(!row&&ref.new&&Cloud.company.department!=="finance"){
+      if(saved?.id===ref.id&&saved.version===0&&saved.data.companyId===ref.company)await ui.restore(saved);
+      else if(!saved)ui.newForm(ref.id);
+      return;
+    }
+    await ui.view(row||{id:ref.id,company:ref.company});
+    const form=ui.active;
+    if(ref.revising&&form?.published&&form.version===ref.version&&
+      (Cloud.brands.some(c=>c.id===ref.company&&c.role==="administrator")||form.rejected_at&&ui.canApprove(form))){
+      form.revising=true;ui.edit();
+    }
+    if(row?.mine&&ui.active&&!ui.active.published&&saved?.id===ref.id&&saved.version===ui.active.version&&saved.data.companyId===ref.company)
+      await ui.restore(saved);
+  },
+  async openDocument(ref,lib){
+    const draft=lib.entries.find(e=>e.kind==="draft"&&e.data.recordId===ref.id);
+    if(draft)return SalesForms.launchDocument("جارٍ استعادة المستند",()=>Services.openEntry(draft));
+    const issued=lib.entries.find(e=>e.kind==="printed"&&e.data.recordId===ref.id);
+    if(issued)return ArchiveOutput.view(issued);
+    // An untouched document has a reservation but deliberately has no draft row.
+    const r=ref.reservation;
+    if(!r?.number||Cloud.enabled&&!Cloud.brands.some(c=>c.id===ref.company&&c.branches.some(b=>b.name===r.numberBranch))){
+      if(Cloud.formsReady)SalesForms.status.textContent="المستند السابق لم يعد متاحاً في سجلك.";
+      return;
+    }
+    const data=Object.assign(fresh(),r,{companyId:ref.company,initialCompanyId:ref.company,recordId:ref.id});
+    if(Cloud.enabled)await BranchNumbers.send(data,"verify",r.number);
+    if(data.standaloneBook){
+      const id=Number(data.standaloneBook),book=cfg.letterTemplates?.find(t=>t.id===id);
+      if(id!==0&&id!==4&&!book)return;
+      Object.assign(data,{pages:[id],bookTitle:book?.name||(id===0?"نقل ملكية":"تخويل قيادة"),bookBody:book?.body||""});
+    }
+    const cached=await getDB("draft");
+    const local=cached?.recordId===ref.id&&cached.companyId===ref.company&&cached.numberBranch===r.numberBranch?cached:null;
+    return SalesForms.launchDocument("جارٍ استعادة المستند",()=>Services.openEntry({data:local||data},undefined,!local));
+  },
+  async resume(){
+    if(!this.saved)return;
+    document.documentElement.setAttribute("data-restoring-position","");
+    try{await Activity.transition("resume","جارٍ استعادة مكانك",()=>this.restore());}
+    finally{
+      document.documentElement.removeAttribute("data-restoring-position");
+      if(!document.querySelector("dialog[open]"))this.focus?.focus({preventScroll:true});
+      this.focus=null;
+    }
+  },
+  async restore(){
+    const p=this.saved;if(!p)return;
+    this.saved=null;this.restoring=true;
+    const ui=SalesForms,hosted=Cloud.formsReady,tab=Cloud.restricted?"forms":(["archive","drafts","forms"].includes(p.tab)?p.tab:"archive");
+    try{
+      if(hosted&&!Cloud.agent){this.register(p);await ui.open(tab);}
+      if(!hosted&&["contracts","books"].includes(p.collection)){Workbench.archiveKind=p.collection;Archive.refresh();Workbench.labels();}
+      if(hosted&&!Cloud.agent&&p.form)await this.form(p.form);
+      if(!Cloud.restricted){
+        const library=(p.doc||p.archive)&&hosted&&tab==="forms"?await Cloud.archive():Services.library;
+        if(p.doc)await this.openDocument(p.doc,library);
+        if(p.settings!==undefined||p.design){
+          if(hosted)await ui.settings(ui.panel.hidden?null:tab);else Workspace.open();
+          const option=WorkspaceShell.options?.get(p.settings);if(option)option.open=true;
+          const scope=p.design?.scope,title=new Map(SheetLibrary.sources()).get(scope);
+          if(!seed.offline&&title)await WorkspaceShell.startDesign(scope,title,p.page??null,!!p.design.fill);
+        }
+        if(!Services.home&&(!hosted||ui.panel.hidden)&&$("settingsDrawer").hidden){
+          if([...$("zoom").options].some(o=>o.value===p.zoom)){$("zoom").value=p.zoom;App.zoom();}
+          if(App.displayPages.some(page=>page.id===p.page)){$("pagePreview").value=String(p.page);App.changePage();}
+          if(p.previewOnly&&!document.body.classList.contains("preview-only"))$("previewToggle").click();
+          if(Number.isFinite(p.canvas))$("canvas").scrollTop=p.canvas;
+        }
+        if(p.archive){
+          const entry=library.entries.find(e=>e.kind==="printed"&&e.data.recordId===p.archive.id);
+          if(entry){await ArchiveOutput.view(entry);
+            const old=entry.history?.find(e=>e.cloudRevision&&e.cloudRevision===p.archive.revision);
+            if(old)await ArchiveOutput.view(old,entry);
+            $("archiveViewBody").scrollTop=p.archive.scroll||0;}
+        }
+      }
+      if(p.ownership){
+        const item=ui.displayedRows?.find(r=>r.ownership?.id===p.ownership)?.ownership||ui.agentRows?.find(r=>r.id===p.ownership);
+        if(item)ui.ownershipDetails(item,()=>Cloud.agent?ui.ownership():ui.open("archive"));
+      }
+      if(p.paper){
+        const viewer=(ui.active?ui.panel:$("contractPaper"))?.querySelector("form-paper-viewer");
+        if(viewer){if(Number.isFinite(p.paper.scale))FormPaper.scales.set(viewer.data,Math.max(.1,Math.min(3,p.paper.scale)));
+          viewer.resize();viewer.area.scrollTo(p.paper.left||0,p.paper.top||0);
+          if(p.paper.field)this.focus=viewer.querySelector('[data-key="'+CSS.escape(p.paper.field)+'"]:not(:disabled)');}
+      }
+      if(hosted&&!ui.panel.hidden)ui.panel.scrollTop=p.scroll||0;
+      if(p.reader&&hosted)WorkspaceShell.reader();
+    }catch(error){
+      if(hosted&&!Cloud.agent){await ui.open(tab);ui.status.textContent="تعذّرت استعادة المكان السابق. "+error.message;}
+      else if(!Cloud.agent)await Services.showHome(true);
+    }finally{this.restoring=false;}
+  }
+};

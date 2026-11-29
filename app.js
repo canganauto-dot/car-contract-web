@@ -17,12 +17,13 @@ function render() {
   if(Cloud.enabled && new URLSearchParams(location.search).has("verify"))return DocumentQR.verifyLocal();
   if(Cloud.enabled)UIPreferences.apply(UIPreferences.read());
   await Cloud.gate();
+  WorkspacePosition.init();
   if(Cloud.enabled && Cloud.restricted){
     cfg=normalizeConfig(clone(seed.config));Cloud.prepare(cfg);
     UIPreferences.defaults=UIPreferences.validate(cfg.design?.uiDefaults);UIPreferences.value=UIPreferences.read();UIPreferences.apply();
     if(!Cloud.agent)Cloud.paperSettings(cfg).then(()=>{if(SalesForms.active&&!SalesForms.active.dirty)SalesForms.edit();}).catch(e=>console.warn(e.message));
     await SalesForms.init();document.documentElement.removeAttribute("data-starting");
-    document.body.inert=false;startReady=true;return;
+    document.body.inert=false;startReady=true;await WorkspacePosition.resume();return;
   }
   try {
     try{db=await openDB();}
@@ -101,6 +102,7 @@ function render() {
   document.documentElement.removeAttribute("data-starting");
   document.body.inert = false;
   startReady = true;
+  await WorkspacePosition.resume();
   saveDraft();
   if(sessionStore)$("saveStatus").textContent="التخزين المؤقت لهذا المتصفح غير متاح؛ تُحفظ مستنداتك على الخادم.";
   await refreshBackups();

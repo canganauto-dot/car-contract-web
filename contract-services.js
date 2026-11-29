@@ -711,7 +711,7 @@ class ContractServices {
     await painting;
     return d===next;
   }
-  async openEntry(entry, current=()=>true) {
+  async openEntry(entry, current=()=>true, empty=false) {
     if(!current())return false;
     if (App.mode === "design") App.leave();
     this.saveCurrent(d);
@@ -729,8 +729,10 @@ class ContractServices {
     document.body.classList.remove("home-mode");
     $("homeScreen").hidden = true;
     App.scene = null;
-    buildInputs();
-    const painting=DocumentInk.progressive(render);
+    if(empty)this.creatingData=opened;
+    let painting;
+    try{buildInputs();painting=DocumentInk.progressive(render);}
+    finally{if(empty){this.creatingData=null;this.emptyRecord={id:opened.recordId,signature:this.fingerprint(opened)};}}
     Workbench.lockForm(false);
     saveDraft();
     await painting;

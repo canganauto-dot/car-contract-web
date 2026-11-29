@@ -49,7 +49,9 @@ const SalesForms = {
     },true);
     if(Cloud.agent){
       this.mountRegister();this.shell("أرشيف نقل الملكية","");this.commands.append(this.readerButton());
-      this.ownership().catch(error=>{this.status.textContent=error.message;});return;
+      const loaded=this.ownership(undefined,WorkspacePosition.saved?.agent).catch(error=>{this.status.textContent=error.message;});
+      if(WorkspacePosition.saved)await loaded;
+      return;
     }
     FormInbox.init(this).catch(e=>this.status.textContent=e.message);
     if(!Cloud.restricted){
@@ -60,6 +62,8 @@ const SalesForms = {
     this.mountRegister();
     const requested=sessionStorage.getItem("open-company-draft");
     sessionStorage.removeItem("open-company-draft");
+    if(requested)WorkspacePosition.saved=null;
+    if(WorkspacePosition.saved)return;
     this.open(Cloud.restricted?"forms":"archive").catch(error=>{this.status.textContent=error.message;});
     if(requested&&!Cloud.restricted)Workbench.chooseDraft();
   },
@@ -217,11 +221,12 @@ const SalesForms = {
     this.refreshButton=this.tool("تحديث","refresh",()=>{this.registerCache?.clear();return this.open(tab);});
     this.utilities.prepend(this.refreshButton);
   },
-  async ownership(ticket){
+  async ownership(ticket,position){
     const section=this.el("section");section.className="forms-register";
     const head=this.el("div");head.className="forms-actions";const query=this.el("input");query.type="search";query.placeholder="بحث في نقل الملكية";query.ariaLabel=query.placeholder;
     const list=this.el("div"),more=this.button("إظهار المزيد",()=>load(false)),status=this.el("output");head.append(query);section.append(head,status,list,more);
-    let rows=[];const draw=()=>{const search=query.value.trim().toLowerCase();list.replaceChildren();
+    query.value=typeof position?.search==="string"?position.search:"";
+    let rows=[];this.agentRows=rows;const draw=()=>{const search=query.value.trim().toLowerCase();list.replaceChildren();
       const table=this.el("table");table.className="ownership-table";
       const titles=table.createTHead().insertRow();for(const t of ["الزبون / المركبة","الفرع","التاريخ","الحالة"])titles.append(this.el("th",t));
       const body=table.createTBody();for(const r of rows){
@@ -237,10 +242,10 @@ const SalesForms = {
         if(last)Object.assign(args,{before:last.issued_at,cursor:last.id});
         const batch=await Cloud.request("ownership_list",args,true,ticket);
         if(ticket?.aborted||!section.isConnected||seq!==request)return;
-        rows=reset?batch:[...rows,...batch];more.hidden=batch.length<25;more.textContent="إظهار المزيد";status.textContent="";updated=Date.now();draw();
+        rows=reset?batch:[...rows,...batch];this.agentRows=rows;more.hidden=batch.length<25;more.textContent="إظهار المزيد";status.textContent="";updated=Date.now();draw();
       }catch(err){
         if(ticket?.aborted||seq!==request)return;
-        if(err.status===403){rows=[];draw();}
+        if(err.status===403){rows=[];this.agentRows=rows;draw();}
         status.textContent=err.message;more.textContent="إعادة المحاولة";more.hidden=false;
       }finally{if(seq===request)more.disabled=false;}
     };
@@ -248,9 +253,12 @@ const SalesForms = {
     this.ownershipRefresh=()=>{if(!more.disabled&&rows.length<=25&&Date.now()-updated>=45000&&document.activeElement!==query)load(true);};
     query.oninput=()=>{clearTimeout(searchTimer);rows=[];draw();++request;more.hidden=true;searchTimer=setTimeout(()=>{if(section.isConnected)load(true);},200);};
     more.hidden=true;status.append(Activity.indicator("جارٍ تحميل الأرشيف"));this.content.replaceChildren(section);await load(true);
+    while(section.isConnected&&!more.hidden&&!status.textContent&&rows.length<position?.count){
+      const previous=rows.length;await load(false);if(previous===rows.length)break;
+    }
   },
   ownershipDetails(r,refresh){
-      const dlg=this.el("dialog");dlg.className="template-dialog";const form=this.el("form"),msg=this.el("output"),inputs=new Map();
+      const dlg=this.el("dialog");dlg.className="template-dialog";dlg.dataset.ownershipId=r.id;const form=this.el("form"),msg=this.el("output"),inputs=new Map();
       form.onsubmit=e=>e.preventDefault();
       form.append(this.el("h3","كتاب نقل الملكية"));for(const f of r.fields||[]){const l=this.el("label",f.label),i=this.el("input");i.value=f.value;i.readOnly=!r.editable;l.append(i);form.append(l);inputs.set(f.key,i);}
       if(r.editable){
@@ -641,11 +649,11 @@ const SalesForms = {
     this.beginNavigation();
     return Activity.transition("workspace","جارٍ إعداد الاستمارة",()=>this.newForm());
   },
-  newForm(){
+  newForm(id=crypto.randomUUID()){
     if(this.recovered())throw Error("استعد الكتابة غير المحفوظة أولاً.");
     const branch=Cloud.company.branches.find(b=>b.name===cfg.fixed.branch)||Cloud.company.branches[0];
     if(!branch)throw Error("يحتاج حسابك إلى فرع مسند.");
-    this.active={id:crypto.randomUUID(),branch:branch.name,version:0,data:fresh(),dirty:false};
+    this.active={id,branch:branch.name,version:0,data:fresh(),dirty:false};
     this.active.data.companyId=Cloud.company.id;this.active.data.depositDate="";this.active.data.depositAuto=false;this.edit();
   },
   async view(row){

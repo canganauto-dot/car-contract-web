@@ -31,6 +31,7 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
       return scope;
     }
     await choose();await picker.getByRole("button",{name:"رجوع"}).click();assert(await settings.isVisible());
+    await page.reload();await settings.getByRole("button",{name:"تصميم المستند",exact:true}).waitFor();
     async function open(scope,key,selectedPage){
       await scope.selectOption(key);
       if(selectedPage!==undefined)await picker.getByLabel("الصفحة").selectOption(selectedPage);
@@ -40,6 +41,8 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     }
     await settings.getByRole("button",{name:"تصميم المستند",exact:true}).click();
     await open(picker.getByLabel("العقد أو الكتاب"),"book:0");assert.equal(await page.evaluate(()=>App.page),0);
+    await page.reload();await page.waitForFunction(()=>typeof startReady!=="undefined"&&startReady&&App.mode==="design"&&!WorkspacePosition.restoring);
+    assert.deepEqual(await page.evaluate(()=>[ContractTemplates.scopeKey(),App.page]),["book:0",0]);
     const qrButton=page.locator('[data-action="qr"]').first(),qr=page.locator("dialog.verification-dialog");
     await qrButton.click();await qr.getByRole("button",{name:"حذف الباركود"}).click();
     assert(await page.evaluate(()=>App.current().qrRemoved&&!App.current().nodes.some(n=>n.binding==="documentQR")));
@@ -78,6 +81,11 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     await pageButton.click();
     assert.equal(await manage.locator("output").textContent(),"ownership-customer-transfer");
     await manage.getByRole("button",{name:"إلغاء"}).click();
+    account.companies[0].role="employee";account.companies[0].department="finance";
+    await page.reload();await page.locator("#salesWorkspace .forms-register").waitFor();
+    assert.equal(await page.evaluate(()=>SalesForms.currentTab),"forms");
+    assert.equal(await page.evaluate(()=>App.mode==="design"),false);
+    assert.equal(await page.getByRole("button",{name:"الأدوات والإعدادات"}).count(),0);
     assert(!actions.some(a=>["reserve","issue","draft","propose"].includes(a)));
     assert.deepEqual(errors,[]);console.log("PASS explicit template selection, letter zero, named contract, page, cancel and restoring draft");
   }finally{await browser.close();await server.close();}

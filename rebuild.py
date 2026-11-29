@@ -110,6 +110,7 @@ def build(output):
     }).encode('utf-8')
     for name in ['contract-math.js'] + SCRIPTS:
         files['assets/js/' + name] = read(name).encode('utf-8')
+    files['assets/js/app.js'] = read('workspace-position.js').encode('utf-8') + b'\n' + files['assets/js/app.js']
     files['assets/js/document-qr.js'] = b'/*' + (SOURCE/'vendor/qrcode-generator-LICENSE').read_bytes() + b'*/\n' + (SOURCE/'vendor/qrcode-generator.js').read_bytes() + b'\n' + files['assets/js/document-qr.js']
     # A newly opened page must load matching code and styles, including on a static host.
     for name, content in files.items():

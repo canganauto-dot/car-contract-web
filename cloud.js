@@ -107,7 +107,7 @@ const Cloud = {
   },
   get agent(){return this.company?.department==="agent"&&this.company.role==="employee";},
   get restricted(){return ["agent","sales","finance"].includes(this.company?.department) && this.company?.role==="employee";},
-  clearLogin(){sessionStorage.removeItem("contract-auth");if(this.remember)localStorage.removeItem("contract-auth");this.tokens=null;},
+  clearLogin(){WorkspacePosition.forget();sessionStorage.removeItem("contract-auth");if(this.remember)localStorage.removeItem("contract-auth");this.tokens=null;},
   accept(s){
     this.tokens={userId:s.account.userId,access_token:s.access_token,refresh_token:s.refresh_token,expires_at:s.expires_at};
     (this.remember?localStorage:sessionStorage).setItem("contract-auth",JSON.stringify(this.tokens));this.account=this.profile(s.account);
@@ -163,8 +163,9 @@ const Cloud = {
     catch(error){await Feedback.notice(error.message);}
   },
   accessScope(){
-    return JSON.stringify([this.account.userId,this.company.id,this.account.companies.map(c=>
-      [c.id,c.role,c.department,c.sharedBrand,c.canTransfer,c.branchRoles,c.branches.map(b=>b.id)])]);
+    const companies=this.account.companies.map(c=>[c.id,c.role,c.department,c.sharedBrand,c.canTransfer,
+      Object.entries(c.branchRoles||{}).sort(([a],[b])=>a.localeCompare(b)),c.branches.map(b=>b.id).sort()]);
+    return JSON.stringify([this.account.userId,this.company.id,companies.sort(([a],[b])=>a.localeCompare(b))]);
   },
   storageKey(){
     const c=this.company;
