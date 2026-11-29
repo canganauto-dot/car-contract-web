@@ -15,7 +15,7 @@ BEGIN
  x:=public.sales_forms(sales,'form_save',p);ASSERT x->>'version'='1';
  ASSERT public.sales_forms(boss,'forms_list',p)='[]' AND public.sales_forms(money,'forms_list',p)='[]';
  BEGIN PERFORM public.sales_forms(boss,'form_read',p);RAISE EXCEPTION 'admin read another draft';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
- BEGIN PERFORM public.sales_forms(sales,'form_publish',p);RAISE EXCEPTION 'stale publication';EXCEPTION WHEN serialization_failure THEN NULL;END;
+ BEGIN PERFORM public.sales_forms(sales,'form_publish',p);RAISE EXCEPTION 'stale publication';EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL;END;
  x:=public.sales_forms(sales,'form_publish',p||'{"version":1}');ASSERT x->>'version'='2';
  ASSERT jsonb_array_length(public.sales_forms(money,'forms_list',p))=1;
  BEGIN PERFORM public.sales_forms(money,'form_convert',p||'{"version":2}');RAISE EXCEPTION 'finance converted';EXCEPTION WHEN insufficient_privilege THEN NULL;END;

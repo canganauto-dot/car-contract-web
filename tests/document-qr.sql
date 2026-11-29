@@ -13,7 +13,7 @@ BEGIN
  BEGIN PERFORM public.document_qr(seller,'change',q||'{"approved":false}');RAISE EXCEPTION 'sales revoked QR';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  v:=public.document_qr(manager,'visibility',q||'{"hidden":["buyer"]}');
  ASSERT jsonb_array_length(public.document_qr(NULL,'verify',q)->'fields')=1;
- BEGIN PERFORM public.document_qr(manager,'change',q||'{"approved":false}');RAISE EXCEPTION 'stale decision';EXCEPTION WHEN serialization_failure THEN NULL;END;
+ BEGIN PERFORM public.document_qr(manager,'change',q||'{"approved":false}');RAISE EXCEPTION 'stale decision';EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL;END;
  v:=public.document_qr(manager,'change',q||'{"approved":false,"revision":2}');
  ASSERT public.document_qr(NULL,'verify',q)->'fields'='[]' AND NOT (v->>'approved')::boolean;
  ASSERT public.document_qr(manager,'issue',q)->>'approved'='false';

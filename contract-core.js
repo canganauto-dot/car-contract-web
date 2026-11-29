@@ -88,7 +88,12 @@ function saveDraft() {
   if(Services.saveCurrent(d)===false){$("saveStatus").textContent="مستند جديد";return;}
   const current=d;current.updatedAt=Date.now();
   putDB("draft",clone(current))
-    .then(()=>{if(d===current)$("saveStatus").textContent="حُفظت المسودة محلياً";})
+    .then(()=>{
+      if(d!==current)return;
+      const conflict=Services.draftConflict;
+      $("saveStatus").textContent=conflict && conflict.record===current.recordId
+        ? conflict.error.message : "حُفظت المسودة محلياً";
+    })
     .catch(
       () =>
         ($("saveStatus").textContent =

@@ -8,7 +8,8 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   const ctx=await browser.newContext({acceptDownloads:true}),forms=new Map(),errors=[];
   let dept="sales",version=0,contractDraft;
   const held=new Map(), numbers=new Map();
-  const removalAttempts=[];
+  const removalAttempts=[], conflictAttempts=[];
+  let staleForm, staleContract;
   const hold=action=>{
     let release;
     const wait=new Promise(resolve=>release=resolve);
@@ -26,6 +27,11 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
    const rejectRead=p.action==="read"&&failRead;
    if(rejectRead)failRead=false;
    if(held.has(p.action)){const wait=held.get(p.action);held.delete(p.action);await wait;}
+   if((p.action==="form_save"&&staleForm&&p.id===staleForm)||
+      (p.action==="draft"&&staleContract&&p.record===staleContract)){
+     conflictAttempts.push(p.action);
+     return route.fulfill({status:409,json:{error:"تغيّرت نسخة المستند."}});
+   }
    if(denyDrafts&&p.action==="list")return route.fulfill({status:403,json:{error:"غير مخول"}});
    if(p.action==="login")data={access_token:"a",refresh_token:"r",expires_at:Date.now()/1000+3000,account:account()};
    else if(p.action==="layout_revision")data="0";
@@ -77,9 +83,30 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await salesDraft.getByRole("button",{name:"فتح"}).click();
   await page.waitForFunction(()=>SalesForms.active?.id==="sales-private");
   assert.equal(await panel.getByLabel("المشتري",{exact:true}).inputValue(),ownDraft.data.buyer);
-  forms.delete(ownDraft.id);await page.evaluate(()=>SalesForms.open("forms"));
   console.log("PASS authenticated shell is navigable during startup and sales opens its own form draft");
 
+  {
+    staleForm=ownDraft.id;
+    forms.set(staleForm,{...ownDraft,version:2,data:{...ownDraft.data,buyer:"حفظ من نافذة أخرى"}});
+    const buyer=panel.getByLabel("المشتري",{exact:true});
+    await buyer.fill("تعديل غير محفوظ");
+    const copy=panel.getByRole("button",{name:"حفظ التعديلات كمسودة جديدة"});
+    await copy.waitFor();
+    await buyer.fill("النص المحلي الأخير");
+    assert.equal(await page.evaluate(()=>SalesForms.recovered().data.buyer),"النص المحلي الأخير");
+    assert.equal(await page.evaluate(()=>SalesForms.flush().catch(e=>e.status)),409);
+    assert.equal(await buyer.inputValue(),"النص المحلي الأخير");
+    assert.deepEqual(conflictAttempts,["form_save"]);
+    await copy.click();
+    await page.waitForFunction(()=>SalesForms.active?.version===1&&!SalesForms.active.dirty);
+    const id=await page.evaluate(()=>SalesForms.active.id);
+    assert.notEqual(id,staleForm);
+    assert.equal(forms.get(id).data.buyer,"النص المحلي الأخير");
+    assert.equal(forms.get(staleForm).data.buyer,"حفظ من نافذة أخرى");
+    forms.delete(id);forms.delete(staleForm);
+    await page.evaluate(()=>SalesForms.open("forms"));
+    console.log("PASS a stale sales edit is retained and can be saved explicitly as a new draft");
+  }
   for(const buyer of ["زبون أول","زبون ثان"]){
    await panel.getByRole("button",{name:"إضافة استمارة"}).click();
    const note=panel.locator('[data-key="notes"]');
@@ -390,6 +417,23 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await page.waitForFunction(()=>window.printedId&&window.printedId===d.recordId);
   await copyCurrent("0");
   console.log("PASS contracts employee can open a linked issued contract, write from published forms and print the ownership letter");
+  staleContract=await page.evaluate(async()=>{await Services.flush();return d.recordId;});
+  await page.evaluate(async()=>{
+    d.buyer="تعديل عقد مرفوض";
+    saveDraft();
+    await Services.flush().catch(e=>{if(e.status!==409)throw e;});
+    d.buyer="أحدث تعديل للعقد";
+    saveDraft();
+    await Services.flush().catch(e=>{if(e.status!==409)throw e;});
+  });
+  const jsonReady=page.waitForEvent("download");
+  await page.evaluate(()=>ContractFiles.save());
+  const conflictExport=JSON.parse(fs.readFileSync(await (await jsonReady).path(),"utf8"));
+  assert.equal(conflictExport.data.buyer,"أحدث تعديل للعقد");
+  assert.equal(conflictExport.data.recordId,staleContract);
+  assert.deepEqual(conflictAttempts,["form_save","draft"]);
+  await page.waitForFunction(()=>document.getElementById("saveStatus").textContent.includes("تعديلاتك"));
+  console.log("PASS a stale contract edit is retained and exported without a second write");
   assert.deepEqual(errors,[]);console.log("PASS sales autosave, publication, remembered login, combined PDF and read-only finance view");
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

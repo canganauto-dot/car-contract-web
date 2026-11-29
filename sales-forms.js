@@ -714,14 +714,27 @@ const SalesForms = {
   recovered(){try{return JSON.parse(sessionStorage.getItem(this.recoveryKey));}catch{return null;}},
   async restore(saved){
     const row=this.rows.find(r=>r.id===saved.id);
-    if(row?.published || !Cloud.company.branches.some(b=>b.name===saved.branch)){sessionStorage.removeItem(this.recoveryKey);await this.list();return;}
-    if(row && row.version!==saved.version){
+    if(!Cloud.company.branches.some(b=>b.name===saved.branch))throw Error("لا يمكنك حفظ هذه المسودة في فرعها السابق.");
+    if(row && (row.published || row.version!==saved.version)){
       // Keep the user's text as a separate draft when another tab saved a newer version.
       saved={...saved,id:crypto.randomUUID(),version:0};
     }
-    this.active={...saved,dirty:true};this.edit();await this.flush();
+    this.active={...saved,dirty:true};this.keep(this.active);this.edit();await this.flush();
   },
-  dirty(){if(this.active?.revising){this.status.textContent="تصحيح بانتظار الحفظ";return;}this.active.dirty=true;this.keep(this.active);this.status.textContent="جارٍ حفظ المسودة…";clearTimeout(this.timer);this.timer=setTimeout(()=>this.flush().catch(e=>this.status.textContent=e.message),500);},
+  dirty(){
+    const form=this.active;
+    if(form?.revising){this.status.textContent="تصحيح بانتظار الحفظ";return;}
+    form.dirty=true;this.keep(form);clearTimeout(this.timer);
+    if(form.saveConflict)return;
+    this.status.textContent="جارٍ حفظ المسودة…";
+    this.timer=setTimeout(()=>this.flush().catch(e=>this.status.textContent=e.message),500);
+  },
+  showSaveConflict(form){
+    this.status.textContent=form.saveConflict.message;
+    this.commands.append(this.button("حفظ التعديلات كمسودة جديدة",()=>{
+      if(this.active===form)return this.restore({id:crypto.randomUUID(),branch:form.branch,version:0,data:form.data});
+    }));
+  },
   async finishDraft(){
     const form=this.active;
     do{await this.flush();}while(this.active===form&&form?.dirty&&!form.published);
@@ -730,9 +743,18 @@ const SalesForms = {
     clearTimeout(this.timer);const f=this.active;
     const write=async()=>{
       if(!f?.dirty||f.published)return;
+      if(f.saveConflict)throw f.saveConflict;
       const data=clone(f.data);f.dirty=false;
       try{const res=await Cloud.call("form_save",{id:f.id,branch:f.branch,company:data.companyId,version:f.version,data});f.version=res.version;const branch=this.content.querySelector('[data-key="branch"]');if(this.active===f&&branch)branch.disabled=true;if(!f.dirty){sessionStorage.removeItem(this.recoveryKey);this.status.textContent="حُفظت المسودة";}else this.keep(f);}
-      catch(e){f.dirty=true;throw e;}
+      catch(e){
+        f.dirty=true;
+        if(e.status===409){
+          e.message="تغيّرت نسخة الاستمارة على الخادم. يمكنك حفظ تعديلاتك كمسودة جديدة.";
+          f.saveConflict=e;
+          if(this.active===f)this.showSaveConflict(f);
+        }
+        throw e;
+      }
     };
     const pending=this.tail.then(write);this.tail=pending.catch(()=>{});return pending;
   },
@@ -742,6 +764,7 @@ const SalesForms = {
     });
     this.status.textContent=readOnly?(f.approved?"معتمدة · "+(f.approved_by||""):"بانتظار الاعتماد"):"مسودة خاصة";
     if(f.rejected_at)this.status.textContent="مرفوضة · "+f.rejection_note;
+    if(f.saveConflict)this.showSaveConflict(f);
     const admin=Cloud.brands.find(c=>c.id===f.company)?.role==="administrator",manager=this.canApprove(f);
     if(f.revising){
       this.status.textContent="تصحيح النسخة المنشورة. تحتاج النسخة الجديدة إلى اعتماد.";

@@ -574,7 +574,8 @@ class ContractServices {
     if (this.emptyRecord?.id===data.recordId && this.emptyRecord.signature===this.fingerprint(data))return false;
     this.pendingData = clone(data);
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.flush().catch(error=>{$("saveStatus").textContent=error.message;}), 450);
+    if(this.draftConflict?.record!==data.recordId)
+      this.timer = setTimeout(() => this.flush().catch(error=>{$("saveStatus").textContent=error.message;}), 450);
   }
   persistLibrary() {
     if(Cloud.enabled)return Promise.resolve();
@@ -602,6 +603,7 @@ class ContractServices {
   async flushPending() {
     if (this.pendingData) {
       const data = this.pendingData;
+      if(this.draftConflict?.record===data.recordId)throw this.draftConflict.error;
       this.pendingData = null;
       const printed = this.library.entries.find(
         (e) => e.kind === "printed" && e.data.recordId === data.recordId,
@@ -616,7 +618,14 @@ class ContractServices {
           if(!data.number){data.number=await BranchNumbers.send(data,"claim");if(d.recordId===data.recordId){d.number=data.number;d.numberBranch=data.numberBranch;}}
           await Cloud.write("draft",data);
           at=this.library.entries.findIndex(e=>e.id===id);
-        }catch(error){this.pendingData ||= data;throw error;}
+        }catch(error){
+          if(error.status===409){
+            error.message="تغيّرت نسخة المستند على الخادم. تعديلاتك ما زالت هنا. احفظ بيانات المستند JSON قبل فتح النسخة الأحدث.";
+            this.draftConflict={record:data.recordId,error};
+          }
+          this.pendingData ||= data;
+          throw error;
+        }
       }
       if (matchesPrint) {
         if (at >= 0) {

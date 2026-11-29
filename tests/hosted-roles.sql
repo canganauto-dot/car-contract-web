@@ -15,7 +15,7 @@ BEGIN
  x:=public.contract_portal(admin,'publish',jsonb_build_object('company','bakheet','expected','0','scope','contract:cash','baseHash',repeat('1',64),'layout','{"pages":[]}'::jsonb));
  ASSERT public.contract_portal(worker,'layouts','{"company":"bakheet"}')->>'revision'=x->>'revision';
  BEGIN PERFORM public.contract_portal(worker,'publish','{"company":"bakheet"}'); RAISE EXCEPTION 'employee approved'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
- BEGIN PERFORM public.contract_portal(admin,'publish','{"company":"bakheet","expected":"0"}'); RAISE EXCEPTION 'stale approval'; EXCEPTION WHEN serialization_failure THEN NULL; END;
+ BEGIN PERFORM public.contract_portal(admin,'publish','{"company":"bakheet","expected":"0"}'); RAISE EXCEPTION 'stale approval'; EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
  n:=public.contract_number(worker,'{"company":"bakheet","branch":"الدورة","record":"fixture-1","mode":"claim","prefix":"Q"}');
  ASSERT n->>'number'='Q-1';
  BEGIN PERFORM public.contract_number(worker,'{"company":"bakheet","branch":"النجف","record":"fixture-2","mode":"claim"}');
@@ -39,7 +39,7 @@ BEGIN
  BEGIN
  x:=public.contract_archive(worker,'draft',p); ASSERT x->>'version'='1';
  ASSERT jsonb_array_length(public.contract_archive(worker,'list',p))=1;
- BEGIN PERFORM public.contract_archive(worker,'issue',p); RAISE EXCEPTION 'stale issue'; EXCEPTION WHEN serialization_failure THEN NULL; END;
+ BEGIN PERFORM public.contract_archive(worker,'issue',p); RAISE EXCEPTION 'stale issue'; EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
  p:=p||'{"version":1}'; x:=public.contract_archive(worker,'issue',p); rev:=(x->>'revision')::uuid; ASSERT rev IS NOT NULL;
  ASSERT public.contract_archive(worker,'issue',p)->>'revision'=rev::text;
  ASSERT public.contract_archive(worker,'read',p||jsonb_build_object('revision',rev))->'config'=p->'config';

@@ -9,6 +9,13 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+import base64
+import hmac
+import json
+import time
 
 import psycopg
 
@@ -18,6 +25,127 @@ BOOTSTRAP = (HERE/'hosted-bootstrap.sql').read_text(encoding='utf-8')
 def invoke(program,*args):
     subprocess.run([str(BIN / program),*map(str,args)],check=True,
                    creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+
+def check_postgrest(db, dsn, password, directory, executable):
+    version = subprocess.check_output([executable, '--version'], text=True).strip()
+    assert version.startswith('PostgREST 14.'), version
+    # Count transactions even when an exception rolls back the write.
+    # The counter is used only by this disposable PostgREST instance.
+    db.execute("""
+      CREATE SEQUENCE public.fixture_archive_attempts;
+      CREATE FUNCTION public.count_fixture_archive_attempt() RETURNS void
+      LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+      BEGIN
+       IF current_setting('request.path', true)='/rpc/contract_archive' THEN
+        PERFORM nextval('public.fixture_archive_attempts');
+       END IF;
+      END $$;
+      GRANT EXECUTE ON FUNCTION public.count_fixture_archive_attempt() TO service_role
+    """)
+    admin = db.execute("select employee::text from contract_private.handles where username='admin'").fetchone()[0]
+    sales = db.execute("select employee::text from contract_private.handles where username='sales'").fetchone()[0]
+    company = 'bakheet'
+    record = 'http-version-conflict'
+    branch = '\u0627\u0644\u062f\u0648\u0631\u0629'
+    claim = {'company': company, 'record': record, 'branch': branch, 'mode': 'claim'}
+    number = db.execute('select public.contract_number(%s,%s::jsonb)',
+                        (admin, json.dumps(claim))).fetchone()[0]['number']
+    data = {'companyId': company, 'recordId': record, 'number': number,
+            'numberBranch': branch, 'contractType': 'cash', 'contractDate': '2026-11-29'}
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        port = sock.getsockname()[1]
+    host = f'http://127.0.0.1:{port}'
+    jwt_secret = secrets.token_hex(32)
+    def base64url(value):
+        return base64.urlsafe_b64encode(value).decode().rstrip('=')
+
+    header = base64url(json.dumps({'alg': 'HS256'}).encode())
+    claims = base64url(json.dumps({'role': 'service_role'}).encode())
+    message = f'{header}.{claims}'
+    signature = base64url(hmac.digest(jwt_secret.encode(), message.encode(), 'sha256'))
+    authorization = f'Bearer {message}.{signature}'
+
+    def draft(expected, buyer):
+        return {'company': company, 'record': record, 'version': expected, 'data': {**data, 'buyer': buyer}}
+
+    def write(actor, expected, buyer):
+        request = Request(host+'/rpc/contract_archive', data=json.dumps({
+            'actor': actor, 'action': 'draft', 'p': draft(expected, buyer)
+        }).encode(), headers={'Content-Type': 'application/json', 'Authorization': authorization})
+        try:
+            response = urlopen(request, timeout=6)
+        except HTTPError as error:
+            response = error
+        with response:
+            return response.status, json.load(response)
+
+    def attempts():
+        return db.execute("select last_value from public.fixture_archive_attempts").fetchone()[0]
+
+    def stored():
+        return db.execute("select version, draft->>'buyer' from contract_private.workspace_records where client_key=%s",
+                          (record,)).fetchone()
+
+    env = {k: v for k, v in os.environ.items() if not k.startswith('PGRST_')}
+    env.update(PGRST_DB_URI=dsn.replace('review_owner@', f'review_owner:{password}@'),
+               PGRST_DB_ANON_ROLE='anon', PGRST_JWT_SECRET=jwt_secret, PGRST_DB_PRE_REQUEST='public.count_fixture_archive_attempt',
+               PGRST_SERVER_HOST='127.0.0.1', PGRST_SERVER_PORT=str(port))
+    # The loopback-only fixture uses the dummy service role. Production Auth is
+    # exercised separately through the Edge handler.
+    with open(directory/'postgrest.log', 'w+', encoding='utf-8') as log:
+        server = subprocess.Popen([executable], env=env, stdout=log, stderr=log)
+        try:
+            for _ in range(50):
+                try:
+                    with urlopen(host+'/', timeout=1):
+                        break
+                except URLError:
+                    if server.poll() is not None:
+                        log.seek(0)
+                        raise RuntimeError(log.read())
+                    time.sleep(0.1)
+            else:
+                raise RuntimeError('Local PostgREST did not start')
+
+            status, result = write(admin, 0, 'initial')
+            assert status == 200 and result['version'] == 1, (status, result)
+            before = attempts()
+            status, error = write(admin, 0, 'stale')
+            assert status == 409 and error['code'] == 'PT409'
+            assert attempts() == before + 1
+            assert stored() == (1, 'initial')
+            before = attempts()
+            with ThreadPoolExecutor(2) as editors:
+                submissions = {buyer: editors.submit(write, admin, 1, buyer) for buyer in ('edit A', 'edit B')}
+                replies = {buyer: result.result() for buyer, result in submissions.items()}
+            assert sorted(status for status, _ in replies.values()) == [200, 409], replies
+            winner = next(buyer for buyer, result in replies.items() if result[0] == 200)
+            loser = next(buyer for buyer in replies if buyer != winner)
+            assert replies[winner][1]['version'] == 2, replies
+            assert replies[loser][0] == 409 and replies[loser][1]['code'] == 'PT409'
+            assert attempts() == before + 2 and stored() == (2, winner)
+            status, error = write(sales, 2, 'unauthorized')
+            assert status == 403 and error['code'] == '42501' and stored() == (2, winner), (status, error)
+            print(f'PASS {version}: one transaction for stale HTTP 409; concurrent winner retained; unauthorized write rejected', flush=True)
+
+            with psycopg.connect(dsn) as editor:
+                editor.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
+                editor.execute('SELECT version FROM contract_private.workspace_records WHERE client_key=%s', (record,)).fetchone()
+                assert write(admin, 2, 'new committed version')[0] == 200
+                try:
+                    editor.execute("SELECT public.contract_archive(%s, 'draft', %s::jsonb)",
+                                   (admin, json.dumps(draft(2, 'old transaction snapshot'))))
+                except psycopg.errors.SerializationFailure:
+                    editor.rollback()
+                else:
+                    raise AssertionError('Genuine PostgreSQL serialization failure was not preserved')
+            assert stored() == (3, 'new committed version')
+            print('PASS genuine PostgreSQL serialization failure remains SQLSTATE 40001', flush=True)
+        finally:
+            server.terminate()
+            server.wait(timeout=10)
+
 
 def main():
     with tempfile.TemporaryDirectory(prefix='contracts-postgres-') as tmp:
@@ -50,6 +178,13 @@ def main():
                 print('PASS QR visibility, authorization, revocation, legacy lookup and duplicate issue',flush=True)
                 print('PASS private drafts, sales publication, finance access, approvals and contract conversion',flush=True)
                 print('PASS company administration, template approval, numbering and role checks',flush=True)
+                assert not db.execute("""
+                    SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+                    WHERE n.nspname IN ('app', 'contract_private', 'public')
+                    AND p.prosrc ~* 'raise[[:space:]]+serialization_failure|errcode[[:space:]]*=[[:space:]]*''40001'''
+                """).fetchone(), 'Explicit application 40001 remains'
+                if executable := os.environ.get('POSTGREST_TEST_BIN'):
+                    check_postgrest(db, dsn, password, base, executable)
         finally:
             invoke('pg_ctl','-D',data,'-m','fast','-w','stop')
 

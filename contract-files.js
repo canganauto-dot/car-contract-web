@@ -61,7 +61,10 @@ const ContractFiles = {
   },
   async save(data = d) {
     App.commitText();
-    await Services.flush();
+    try{await Services.flush();}
+    catch(error){
+      if(Services.draftConflict?.error!==error || Services.draftConflict.record!==data.recordId)throw error;
+    }
     download(this.name(data, "json"), this.pack(data), "application/json");
   },
   async load(file) {

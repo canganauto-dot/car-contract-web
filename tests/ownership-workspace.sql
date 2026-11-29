@@ -24,7 +24,7 @@ BEGIN
  ASSERT x->>'revision'='2';ASSERT public.document_qr(NULL,'verify',jsonb_build_object('id',qr))#>>'{fields,0,value}'='تصحيح';
  ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.document_qr(NULL,'verify',jsonb_build_object('id',qr))->'fields') item WHERE item->>'key'='cashTransferNote');
  ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.workspace_tools(agent,'ownership_list',a||'{"search":"نص جديد"}')) r WHERE r->>'id'=qr::text);
- BEGIN PERFORM public.workspace_tools(boss,'ownership_correct',a||jsonb_build_object('id',qr,'revision',1,'values','{}'::jsonb));RAISE EXCEPTION 'stale revision';EXCEPTION WHEN serialization_failure THEN NULL;END;
+ BEGIN PERFORM public.workspace_tools(boss,'ownership_correct',a||jsonb_build_object('id',qr,'revision',1,'values','{}'::jsonb));RAISE EXCEPTION 'stale revision';EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL;END;
  PERFORM public.workspace_tools(boss,'province_create',a||'{"name":"محافظة الاختبار"}');
  PERFORM public.workspace_tools(boss,'province_create',a||'{"name":"محافظة الاختبار"}');
  SELECT id INTO STRICT prov_branch FROM app.branches WHERE company_id=c AND name='محافظة الاختبار';
@@ -35,7 +35,7 @@ BEGIN
  f:=public.workspace_tools(boss,'agent_directory_save',a||jsonb_build_object('previous',x,'agents',jsonb_build_array(jsonb_build_object('branch','محافظة الاختبار','province','محافظة الاختبار','name','وكيل المحافظة'))));
  ASSERT EXISTS(SELECT FROM jsonb_array_elements(f) r WHERE r->>'branch'='محافظة الاختبار' AND r->>'name'='وكيل المحافظة');
  ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(f) r WHERE r->>'province'='محافظة الاختبار' AND r->>'name'<>'وكيل المحافظة');
- BEGIN PERFORM public.workspace_tools(boss,'agent_directory_save',a||jsonb_build_object('previous',x,'agents','[]'::jsonb));RAISE EXCEPTION 'stale province assignment';EXCEPTION WHEN serialization_failure THEN NULL;END;
+ BEGIN PERFORM public.workspace_tools(boss,'agent_directory_save',a||jsonb_build_object('previous',x,'agents','[]'::jsonb));RAISE EXCEPTION 'stale province assignment';EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL;END;
  INSERT INTO auth.users(id,email) VALUES(clerk,'contract-agent-test@dummy.invalid');
  PERFORM public.contract_staff_assignment(boss,'create',a||jsonb_build_object('target',clerk,'username','clerk.transfer','name','موظف العقود','department','contracts','role','employee','active',true,'branchRoles',jsonb_build_object(b,'employee')));
  INSERT INTO auth.users(id,email) VALUES(supervisor,'branch-poa@dummy.invalid');
