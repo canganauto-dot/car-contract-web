@@ -89,6 +89,7 @@ const serve = require("./server.cjs");
       formsWorkspace: true,
     };
     const page = await browser.newPage();
+    page.setDefaultTimeout(30_000);
     const failures = [];
     await page.route("**/functions/v1/contract-access", async (route) => {
       const p = route.request().postDataJSON();
