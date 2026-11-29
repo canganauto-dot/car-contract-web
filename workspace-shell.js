@@ -67,33 +67,8 @@ const WorkspaceShell={
     add(general,"storage","الحفظ والنسخ السابقة",[$("storageSettings")],()=>refreshBackups());
     const variable=$("fieldActions")?.querySelector("button");
     add(templates,"fill","المتغيرات",[variable,$("formulaDetails"),$("requiredChoices")?.closest("details")],()=>Workspace.requiredSettings());
-    const pick=document.createElement("select");pick.ariaLabel="اختر عقداً أو كتاباً أو ورقة";
-    const drawPicker=()=>{const selected=pick.value;pick.replaceChildren();
-      for(const [scope,title] of SheetLibrary.sources())pick.add(new Option((scope.startsWith("book:")?"كتاب · ":"عقد · ")+title,scope));
-      const codes=new Set();for(const [scope] of SheetLibrary.sources()){
-        for(const page of SheetLibrary.pages(scope,{displayPages:App.displayPages||[]})){
-          const code=ContractTemplates.code(page,scope,scope==="contract:external");if(!code||codes.has(code))continue;codes.add(code);
-          const opt=new Option(page.name+" · "+code,scope+"/"+page.id);pick.add(opt);
-        }
-      }
-      pick.value=[...pick.options].some(o=>o.value===selected)?selected:ContractTemplates.scopeKey();};
     const action=(title,fn)=>{const b=document.createElement("button");b.textContent=title;b.onclick=()=>Promise.resolve().then(fn).catch(e=>Feedback.notice(e.message));return b;};
-    const start=async form=>{
-      const [scope,page]=pick.value.split("/"),[kind,id]=scope.split(":");
-      if(form&&kind==="contract"){this.editPaper(scope);return;}
-      await Services.flush();
-      if(ContractTemplates.scopeKey()!==scope||Services.home){
-        // Use a disposable, unnumbered document for template editing.
-        this.previewContext||={data:d,home:Services.home};
-        d=fresh();if(kind==="book"){d.standaloneBook=id;d.contractType=id==="0"?"cash":"installment";}
-        else{const t=ContractTemplates.find(id);d.contractType=t?.baseType||id;d.templateId=t?id:"";}
-        Services.home=false;document.body.classList.remove("home-mode");$("homeScreen").hidden=true;App.scene=null;buildInputs();render();
-      }
-      this.launchingEditor=true;$("closeSettings").click();
-      try{if(form){FillLayout.open();return;}
-      await App.enter();if(page!==undefined){App.page=Number(page);App.render();$("pagePreview").value=page;App.changePage();}}finally{this.launchingEditor=false;}
-    };
-    add(templates,"design","التصاميم والملء",[pick,action("تصميم المستند",()=>start(false)),action("تعديل خانات الملء",()=>start(true))],drawPicker);
+    add(templates,"design","التصاميم والملء",[$("openDesign"),action("تعديل خانات الملء",()=>this.chooseDesign(true))]);
     add(templates,"new-contract","إضافة قالب عقد",[action("إنشاء قالب من عقد موجود",()=>ContractTemplates.open())]);
     add(templates,"new-book","إضافة قالب كتاب",[action("إنشاء قالب كتاب",()=>FieldStudio.book())]);
     for(const id of ["deviceSettings","designSettings","fillSettings"])$(id).hidden=true;
@@ -103,11 +78,81 @@ const WorkspaceShell={
     button.before(slot);
     button.onclick=$("shade").onclick=()=>{close();this.options.get("device")?.querySelectorAll("form").forEach(form=>form.remove());slot.after(button);if(Cloud.formsReady&&SalesForms.panel)SalesForms.settingsClosed();else if(!Services.home)$("settingsShortcut").focus();};
   },
+  chooseDesign(fill=false){
+    if(seed.offline||Cloud.restricted||this.designPicker||this.launchingEditor)return;
+    const dialog=document.createElement("dialog"),form=document.createElement("form");
+    dialog.className="template-dialog";dialog.dir="rtl";dialog.setAttribute("aria-labelledby","designTargetTitle");
+    form.innerHTML='<h3 id="designTargetTitle">اختيار قالب للتعديل</h3><label>العقد أو الكتاب<select name="scope" required><option value="" disabled selected>اختر العقد أو الكتاب</option></select></label><label hidden>الصفحة<select name="page"></select></label><footer><button type="submit" disabled>فتح القالب</button><button type="button" name="cancel">رجوع</button></footer>';
+    const {scope,page,cancel}=form.elements,submit=form.querySelector('[type="submit"]');
+    const groups=new Map(),sources=new Map(SheetLibrary.sources());
+    for(const [key,name] of sources){
+      const kind=key.split(":")[0];
+      if(!groups.has(kind)){const group=document.createElement("optgroup");group.label=kind==="book"?"الكتب":"العقود";groups.set(kind,group);scope.append(group);}
+      groups.get(kind).append(new Option(name,key));
+    }
+    scope.onchange=()=>{
+      submit.disabled=!sources.has(scope.value);
+      page.replaceChildren(new Option("من بداية المستند",""));
+      if(!fill&&scope.value){
+        const seen=new Set();
+        for(const p of SheetLibrary.pages(scope.value)){
+          if(seen.has(p.id))continue;seen.add(p.id);
+          page.add(new Option(p.name,String(p.id)));
+        }
+      }
+      page.parentElement.hidden=page.options.length<=2;
+    };
+    this.designPicker=dialog;const opener=document.activeElement;
+    dialog.onclose=()=>{dialog.remove();this.designPicker=null;if(!dialog.returnValue&&opener?.isConnected)opener.focus();};
+    cancel.onclick=()=>dialog.close();
+    form.onsubmit=e=>{
+      e.preventDefault();const target=scope.value;if(!sources.has(target)||this.launchingEditor)return;
+      const selectedPage=page.value===""?null:Number(page.value);
+      dialog.close("open");
+      Activity.transition("design","جارٍ فتح القالب",()=>this.startDesign(target,sources.get(target),selectedPage,fill)).catch(err=>Feedback.notice(err.message));
+    };
+    dialog.append(form);document.body.append(dialog);dialog.showModal();scope.focus();
+  },
+  async startDesign(scope,title,page,fill){
+    if(this.launchingEditor)return;
+    this.launchingEditor=true;
+    try{
+      const [kind,id]=scope.split(":");
+      if(fill&&kind==="contract"){this.editPaper(scope);return;}
+      await Services.flush();
+      const returnTab=this.previewContext?.tab||SalesForms.settingsReturn;
+      if(App.mode==="design")App.leave();
+      if(FillLayout.panel)FillLayout.close();
+      const prior={data:d,home:Services.home,page:App.page,tab:returnTab,title};
+      const sample=fresh();sample.companyId=d.companyId||sample.companyId;
+      if(kind==="book"){
+        const template=cfg.letterTemplates?.find(t=>String(t.id)===id);
+        Object.assign(sample,{standaloneBook:id,contractType:id==="0"?"cash":"installment",pages:[Number(id)],bookTitle:title,bookBody:template?.body||""});
+      }else{
+        const t=ContractTemplates.find(id);sample.contractType=t?.baseType||id;sample.templateId=t?id:"";
+      }
+      this.previewContext=prior;d=sample;Services.home=false;App.scene=null;App.page=page??(kind==="book"?Number(id):1);
+      document.body.classList.remove("home-mode");$("homeScreen").hidden=true;
+      buildInputs();render();
+      if(!$("settingsDrawer").hidden)$("closeSettings").click();
+      if(fill)FillLayout.open();
+      else{
+        await App.enter();
+        const target=page??App.displayPages[0]?.id;
+        if(target!=null&&App.displayPages.some(p=>p.id===target)){$("pagePreview").value=String(target);App.changePage();}
+      }
+      if(Cloud.formsReady)SalesForms.editorHeader();
+    }catch(err){if(this.previewContext)this.restorePreview();throw err;}
+    finally{this.launchingEditor=false;}
+  },
   restorePreview(){
     const prior=this.previewContext;if(!prior)return;
-    this.previewContext=null;d=prior.data;Services.home=prior.home;App.scene=null;
+    this.previewContext=null;d=prior.data;Services.home=prior.home;App.scene=null;App.page=prior.page;
     document.body.classList.toggle("home-mode",prior.home&&!Cloud.formsReady);$("homeScreen").hidden=Cloud.formsReady||!prior.home;buildInputs();render();
-    if(prior.home&&Cloud.formsReady)SalesForms.open("archive").catch(e=>Feedback.notice(e.message));
+    if(Cloud.formsReady){
+      if(prior.tab||prior.home){if(!this.launchingEditor&&!SalesForms.navigationFromDesign)SalesForms.open(prior.tab||"archive").catch(e=>Feedback.notice(e.message));}
+      else SalesForms.editorHeader();
+    }
   },
   async agentSettings(){
     const host=this.options.get("device");

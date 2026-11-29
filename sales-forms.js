@@ -93,7 +93,11 @@ const SalesForms = {
     this.bar.append(this.commands,this.utilities);
   },
   editorHeader(){
-    this.toolbar.prepend(this.bar);this.shell(d?.standaloneBook?"تعبئة كتاب":"تعبئة عقد","",()=>this.open(this.documentReturn||"archive"));
+    const preview=WorkspaceShell.previewContext;
+    this.toolbar.prepend(this.bar);this.shell(preview?"تعديل · "+preview.title:d?.standaloneBook?"تعبئة كتاب":"تعبئة عقد","",()=>{
+      if(preview){if(App.mode==="design")App.leave();else if(FillLayout.panel)FillLayout.close();return;}
+      return this.open(this.documentReturn||"archive");
+    });
     this.editorGroups??=[this.toolbar.querySelector(".fill-tools")].map(node=>{
       const anchor=document.createComment("document controls");node.before(anchor);return {node,anchor};
     });
@@ -133,7 +137,9 @@ const SalesForms = {
     const ticket=this.beginNavigation();
     const label={forms:"جارٍ تحميل سجل الاستمارات",archive:"جارٍ فتح الأرشيف",drafts:"جارٍ فتح المسودات"}[tab];
     const load=async()=>{
-      if(App.mode==="design")App.leave();
+      this.navigationFromDesign=true;
+      try{if(App.mode==="design")App.leave();else if(FillLayout.panel&&WorkspaceShell.previewContext)FillLayout.close();}
+      finally{this.navigationFromDesign=false;}
       if(this.panel.hidden){
         if(!Cloud.restricted){document.activeElement?.blur();await Services.flush();}
         if(ticket.aborted)return;

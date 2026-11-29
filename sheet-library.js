@@ -6,7 +6,7 @@ const SheetLibrary = {
       ...[{id:0,name:"نقل ملكية"},{id:4,name:"تخويل قيادة"},...(cfg.letterTemplates||[])].map(t=>["book:"+t.id,t.name])];
   },
   pages(scope,editor){
-    if(scope===ContractTemplates.scopeKey())return editor.displayPages.filter(p=>p.tableParent==null);
+    if(editor&&scope===ContractTemplates.scopeKey())return editor.displayPages.filter(p=>p.tableParent==null);
     const scene=ContractTemplates.scoped(cfg.design,scope),[kind,key]=scope.split(":");
     let pages;
     if(kind==="book"){

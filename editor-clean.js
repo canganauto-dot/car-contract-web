@@ -1466,10 +1466,10 @@ class ContractEditor extends DocumentSceneRenderer {
     const settingsButton = document.createElement("button");
     settingsButton.id = "openDesign";
     settingsButton.className = "primary";
-    settingsButton.textContent = "تعديل تصميم العقد";
+    settingsButton.textContent = "تصميم المستند";
     if (!$("openDesign"))
       $("templateActions").prepend(settingsButton);
-    $("openDesign").onclick = () => Activity.transition("design","جارٍ فتح محرّر المستند",()=>this.enter()).catch(e=>Feedback.notice(e.message));
+    $("openDesign").onclick = () => WorkspaceShell.chooseDesign();
     $("settingsShortcut").onclick = () => $("openSettings").click();
     $("printShortcut").onclick = () => $("printAll").click();
 
