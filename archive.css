@@ -442,12 +442,6 @@ body.home-mode {
   white-space: nowrap;
   font-size: 10px;
 }
-#fillPrint {
-  background: #315d7d;
-  color: white;
-  padding: 3px 12px;
-  min-height: 25px;
-}
 #pageRail {
   background: transparent !important;
   border: 0 !important;

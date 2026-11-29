@@ -5,7 +5,7 @@ const Workbench = {
     const rail = document.createElement("div");
     rail.className="document-create";
     rail.innerHTML='<button id="workNew">إضافة عقد</button><button id="workLetter">إضافة كتاب</button>';
-    $("fillPanel").prepend(rail);
+    this.documentMenu(rail);
     $("workNew").onclick = () => Services.startContract();
     $("workLetter").onclick = () => this.choose();
     rail.setAttribute("aria-label", "مساحة العمل");
@@ -29,6 +29,36 @@ const Workbench = {
     this.form();
     Archive.refresh();
     EntryDates.sync();
+  },
+  documentMenu(rail){
+    const trigger=document.createElement("button"),menu=document.createElement("div");
+    trigger.type="button";trigger.id="documentActionsToggle";trigger.textContent="•••";
+    trigger.title=trigger.ariaLabel="إجراءات المستند";trigger.setAttribute("aria-expanded","false");
+    menu.id="documentActions";menu.popover="auto";menu.dir="rtl";
+    trigger.setAttribute("popovertarget",menu.id);
+    $("printShortcut").after(trigger,menu);
+    const position=()=>{
+      const rect=trigger.getBoundingClientRect();
+      menu.style.left=Math.max(6,Math.min(innerWidth-menu.offsetWidth-6,rect.right-menu.offsetWidth))+"px";
+      menu.style.top=Math.max(4,Math.min(innerHeight-menu.offsetHeight-4,rect.bottom+4))+"px";
+    };
+    menu.addEventListener("toggle",()=>{
+      const open=menu.matches(":popover-open");
+      trigger.setAttribute("aria-expanded",String(open));
+      if(open){position();window.addEventListener("resize",position);}
+      else window.removeEventListener("resize",position);
+    });
+    menu.addEventListener("click",e=>{
+      if(e.target.closest("button")&&!e.target.closest(".form-zoom-actions")&&menu.matches(":popover-open"))menu.hidePopover();
+    },true);
+    menu.append(rail);
+    const item=(id,label,run)=>{
+      const b=document.createElement("button");b.type="button";b.id=id;b.textContent=label;
+      b.onclick=()=>run().catch(error=>Feedback.notice(error.message));menu.append(b);return b;
+    };
+    item("copyDocument","إنشاء نسخة من المستند",()=>Services.createContract(undefined,true));
+    if(Cloud.enabled)item("issueDocument","إصدار المستند وأرشفته",()=>prepareDocumentOutput(true));
+    item("issueTransferQr","إصدار باركود الصفحات المحددة",async()=>{await DocumentQR.issueSelected();ContractFiles.paintTransferQrAction();}).hidden=true;
   },
   initLocalArchive(){
     const refresh = Archive.refresh.bind(Archive);
@@ -246,7 +276,7 @@ const Workbench = {
     if(Cloud.formsReady&&SalesForms.bar?.parentElement===$("toolbar")){
       const heading=SalesForms.bar.querySelector("h1");if(heading)heading.textContent=d.standaloneBook?"تعبئة كتاب":"تعبئة عقد";
     }
-    const buttons=$("workNew")?.parentElement,target=Services.home&&!Cloud.formsReady?(document.querySelector(".offline-home")||$("homeScreen")):$("fillPanel");
+    const buttons=$("workNew")?.parentElement,target=Services.home&&!Cloud.formsReady?(document.querySelector(".offline-home")||$("homeScreen")):$("documentActions");
     if(buttons&&buttons.parentElement!==target){
       if(target.matches(".offline-home"))$("homeDraft").before(buttons);else target.prepend(buttons);
     }
@@ -371,10 +401,5 @@ const Workbench = {
       if(key==="number")BranchNumbers.bind(input);
       panel.append(l);
     }
-    const print = document.createElement("button");
-    print.id = "bookPrint";
-    print.textContent = "طباعة الكتاب";
-    print.onclick = () => $("printAll").click();
-    panel.append(print);
   },
 };

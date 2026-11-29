@@ -60,6 +60,14 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
 .preview-controls #contractNumber{width:7ch}.preview-controls #contractDate{width:15ch}.preview-controls #contractTime{width:12ch}
 .preview-controls #zoom{margin-inline-start:auto}
 .document-create{margin:2px 0 6px;gap:6px}.document-create button{height:30px;padding:1px 10px}
+#documentActions:popover-open{display:grid;gap:2px}
+#documentActions{position:fixed;inset:auto;margin:0;padding:5px;min-width:min(14em,90vw);max-width:calc(100vw - 12px);max-height:80dvh;overflow:auto;border:1px solid var(--ui-line,#869aa6);border-radius:8px;background:var(--ui-surface,#fff);color:var(--ui-ink,#173046);box-shadow:0 5px 16px #0003}
+#documentActions .document-create{display:contents}
+#documentActions button:not([hidden]){display:flex;width:100%;align-items:center;justify-content:flex-start;gap:6px;min-height:32px;padding-inline:10px;text-align:start}
+#documentActions [hidden]{display:none!important}
+#documentActions svg{width:18px;height:18px}
+#documentActions .form-zoom-actions{display:flex;align-items:center;gap:3px;border-block-start:1px solid var(--ui-line,#869aa6);padding-top:3px}
+#documentActions .form-zoom-actions button{justify-content:center;width:auto;flex:1}
 .home-mode .output-controls,.design-mode .output-controls,.design-mode .document-create{display:none}
 #settingsDrawer.settings-screen:not([hidden]){position:fixed!important;inset:0!important;width:100%!important;max-width:none!important;height:100dvh!important;transform:none!important;z-index:10000;overflow:auto;display:block!important;background:var(--ui-surface,#f8fafb);box-sizing:border-box;padding:clamp(12px,3vw,32px)}
 .settings-screen>header,.settings-screen #settingsContent{max-width:880px;margin:auto}

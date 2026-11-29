@@ -31,10 +31,12 @@ fs.mkdirSync(output, { recursive: true });
       await page.locator("#setupTitle").fill("موظف العقود");
       await page.locator("#setupForm button").click();
     }
-    await test("document actions belong to the form and the preview owns print controls",async()=>{
+    await test("the preview toolbar owns document actions and a single print button",async()=>{
       await page.locator("#workNew").click();
       await page.locator("#contractPaper").waitFor();
-      assert(await page.locator("#fillPanel .document-create #workLetter").isVisible());
+      await page.locator("#documentActionsToggle").click();
+      assert(await page.locator("#documentActions #workLetter").isVisible());
+      await page.keyboard.press("Escape");
       assert(await page.locator(".preview-controls #printShortcut").isVisible());
       assert.equal(await page.locator("#workbench").count(),0);
     });

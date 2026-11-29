@@ -109,7 +109,7 @@ const PrintPlan = {
   },
   prepare() {
     if (Services.home) return;
-    const originals = [...$("pages").children].filter((p) =>
+    const originals = [...$("pages").querySelectorAll(":scope > .paper[data-page]")].filter((p) =>
       Schedule.enabled(Number(p.dataset.page)),
     );
     $("pages").replaceChildren(...this.arrange(originals, d));

@@ -76,7 +76,15 @@ BEGIN
   SELECT id INTO doc FROM app.contracts WHERE client_key='fixture-1';
   deleted:=jsonb_build_object('company','bakheet','record','fixture-1','version',2,'revision',rev,'purpose','signed_pdf');
   BEGIN PERFORM public.contract_archive(worker,'remove_issued',deleted);RAISE EXCEPTION 'employee removed archived document';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
-  BEGIN PERFORM public.contract_archive(admin,'remove_issued',deleted||'{"version":0}');RAISE EXCEPTION 'stale archive removal';EXCEPTION WHEN serialization_failure THEN NULL;END;
+  ASSERT public.contract_archive(admin,'remove_issued',deleted||'{"version":0}')->>'code'='archive_stale';
+  ASSERT current_setting('response.status')='409';
+  ASSERT public.contract_archive(admin,'remove_issued',deleted||jsonb_build_object('revision',gen_random_uuid()))->>'code'='archive_stale';
+  UPDATE contract_private.workspace_records SET draft=p->'data',draft_owner=worker WHERE client_key='fixture-1';
+  ASSERT public.contract_archive(admin,'remove_issued',deleted)->>'code'='archive_open_draft';
+  ASSERT EXISTS(SELECT FROM contract_private.workspace_records WHERE client_key='fixture-1' AND draft IS NOT NULL);
+  ASSERT NOT EXISTS(SELECT FROM app.audit_events WHERE action='remove_issued' AND entity_id=doc::text);
+  UPDATE contract_private.workspace_records SET draft=NULL,draft_owner=NULL WHERE client_key='fixture-1';
+  PERFORM set_config('response.status','200',true);
   PERFORM public.contract_archive(admin,'remove_issued',deleted);
   ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.contract_archive(admin,'list',deleted)) j WHERE j->>'record'='fixture-1');
   BEGIN PERFORM public.contract_archive(worker,'download',deleted);RAISE EXCEPTION 'removed signed file visible';EXCEPTION WHEN insufficient_privilege THEN NULL;END;

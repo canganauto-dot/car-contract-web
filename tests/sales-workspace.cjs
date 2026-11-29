@@ -7,7 +7,8 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
  try{
   const ctx=await browser.newContext({acceptDownloads:true}),forms=new Map(),errors=[];
   let dept="sales",version=0,contractDraft;
-  const held=new Map();
+  const held=new Map(), numbers=new Map();
+  const removalAttempts=[];
   const hold=action=>{
     let release;
     const wait=new Promise(resolve=>release=resolve);
@@ -36,7 +37,10 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
    else if(p.action==="form_read")data=forms.get(p.id);
    else if(p.action==="form_approve"){const f=forms.get(p.id);f.approved=f.changed;f.version++;data={version:f.version};}
    else if(p.action==="form_convert"){const f=forms.get(p.id);if(f.linked)data={state:"printed",record:archived.record};else{f.linked=true;contractDraft={record:"fixture-contract",draft:{...f.data,recordId:"fixture-contract",number:"F-1",numberBranch:f.branch,companyId:"bakheet"},version:1,changed:f.changed};data={record:contractDraft.record};}}
-   else if(p.action==="number")data={number:"F-2"};
+   else if(p.action==="number"){
+     if(!numbers.has(p.record))numbers.set(p.record,p.expected||"F-"+(numbers.size+2));
+     data={number:numbers.get(p.record)};
+   }
    else if(p.action==="qr_verify")data={approved:ownership.approved,fields:ownership.approved?ownership.fields:[]};
    else if(p.action==="qr_issue")data={id:ownership.id,approved:true,revision:1};
    else if(p.action==="ownership_list")data=[ownership];
@@ -50,6 +54,10 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
    else if(p.action==="move_contract"){assert.equal(p.record,contractDraft.record);contractDraft.draft.companyId=p.destination;contractDraft.version++;data=true;}
    else if(p.action==="layouts")data={revision:"0",layouts:{}};
    else if(p.action==="draft")data={version:2};
+   else if(p.action==="remove_issued"){
+     removalAttempts.push([p.revision,p.version]);
+     return route.fulfill({status:409,json:{error:"تغيّرت نسخة المستند."}});
+   }
    else if(p.action==="logout")data=true;else throw Error("unexpected operation "+p.action);
    await route.fulfill({json:data});
   });
@@ -193,6 +201,16 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   console.log("PASS changing a contract draft to another authorized company");
   await page.getByRole("button",{name:"الأرشيف",exact:true}).click();
   const tabs=panel.getByRole("navigation",{name:"قسم الأرشيف"});
+  await page.waitForFunction(()=>SalesForms.displayedRows?.some(r=>r.entry?.kind==="printed"));
+  const conflict=await page.evaluate(async()=>{
+    const row=SalesForms.displayedRows.find(r=>r.entry.kind==="printed"),ask=Feedback.ask;
+    Cloud.versions.set(row.entry.data.recordId,97);
+    Feedback.ask=async()=>true;
+    try{await SalesForms.deleteRows([row],false);}
+    catch(error){return error.status;}
+    finally{Feedback.ask=ask;}
+  });
+  assert.equal(conflict,409);assert.deepEqual(removalAttempts,[[archived.revision,archived.version]]);
   await tabs.getByRole("button",{name:"نقل الملكية"}).click();
   const transferRow=panel.getByRole("row").filter({hasText:"مشتري النقل"});
   await transferRow.waitFor();
@@ -252,8 +270,27 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   const startedNumber=page.waitForRequest(req=>req.method()==="POST"&&req.postDataJSON()?.action==="number");
   await page.getByRole("dialog",{name:"إضافة عقد"}).getByRole("button",{name:"كتابة عقد مباشرة"}).click();
   await startedNumber;assert(await page.locator(".workspace").isHidden());finishNumber();
-  await page.waitForFunction(()=>d.number==="F-2"&&!Services.home&&SalesForms.panel.hidden);
+  await page.waitForFunction(()=>!!d.number&&!Services.home&&SalesForms.panel.hidden);
   await page.locator(".workspace").waitFor();
+  async function copyCurrent(book){
+    const oldNumber=await page.evaluate(()=>d.number);
+    const source=await page.evaluate(async()=>{
+      d.vin="ORIGINAL-VIN";d.tableData={sample:[{qty:"2"}]};d.notes="تفاصيل تجريبية";
+      await Services.flush();return d.recordId;
+    });
+    const toggle=page.locator("#documentActionsToggle");
+    await toggle.click();
+    assert(await page.locator("#documentActions #issueDocument").isVisible());
+    if(!book)assert(await page.locator("#documentActions").getByRole("button",{name:"تكبير الاستمارة"}).isVisible());
+    assert.equal(await page.locator("#contractPaper form-paper-viewer > nav").count(),0);
+    assert.equal(await page.locator("#fillPanel .document-create, #fillPrint, #bookPrint").count(),0);
+    await page.locator("#copyDocument").click();
+    await page.waitForFunction(id=>d.recordId!==id&&!Workbench.switching,source);
+    assert.notEqual(await page.evaluate(()=>d.number),oldNumber);
+    assert.deepEqual(await page.evaluate(()=>[d.standaloneBook,d.notes,d.vin,d.tableData.sample[0].qty,Object.keys(d.verificationCodes).length,d.pendingQr.length]),[book,"تفاصيل تجريبية","ORIGINAL-VIN","2",0,0]);
+    await page.evaluate(()=>{d.vin="COPY-VIN";Services.saveCurrent(d);return Services.flush();});
+    assert(await page.evaluate(id=>Services.library.entries.some(e=>e.data.recordId===id&&e.data.vin==="ORIGINAL-VIN"),source));
+  }
   assert(await page.evaluate(()=>{
     const originalRows=cfg.provinceAgents,branch=d.numberBranch;
     try{
@@ -286,6 +323,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   assert.deepEqual(fieldStyles,["المشتري المختار",21,"#294555","المشتري المختار",21,"#294555"]);
   console.log("PASS shared entry labels, font and ink in sales and contract forms");
   console.log("PASS direct creation, archive sections, payment slots and required field validation");
+  await copyCurrent("");
 
   await ctx.grantPermissions(["notifications"],{origin:new URL(server.url).origin});
   let sendAlert=false,readThrough=0;
@@ -339,6 +377,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await page.evaluate(()=>{window.print=()=>{window.printedId=d.recordId;};Feedback.ask=async()=>true;});
   await page.locator("#printShortcut").click();
   await page.waitForFunction(()=>window.printedId&&window.printedId===d.recordId);
+  await copyCurrent("0");
   console.log("PASS contracts employee can open a linked issued contract, write from published forms and print the ownership letter");
   assert.deepEqual(errors,[]);console.log("PASS sales autosave, publication, remembered login, combined PDF and read-only finance view");
  }finally{await browser.close();server.close();}

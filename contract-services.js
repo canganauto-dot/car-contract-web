@@ -677,17 +677,25 @@ class ContractServices {
     }finally{for(const el of selectors)el.disabled=false;}
   }
   startContract(){return Cloud.formsReady?SalesForms.chooseContract():this.createContract();}
-  async createContract(bookId) {
+  async createContract(bookId, copyCurrent=false) {
+    if(copyCurrent){
+      if(this.home || App.mode!=="fill" || Cloud.restricted)throw Error("افتح المستند المطلوب نسخه أولاً.");
+      bookId=d.standaloneBook!=="" && d.standaloneBook!=null ? Number(d.standaloneBook) : undefined;
+    }
     if(bookId===0&&!Cloud.canTransfer(d.companyId))throw Error("لا تملك صلاحية إصدار كتاب نقل الملكية.");
     await BranchNumbers.migration;
     if (App.mode === "design") App.leave();
     this.saveCurrent(d);
     await this.flush();
-    const next = fresh();
+    const defaults = fresh(), next = copyCurrent ? clone(d) : defaults;
+    if(copyCurrent){
+      for(const key of ["number","numberBranch","numberRequest","numberUnconfirmed","offlineNumber","verificationCodes","pendingQr","updatedAt"])
+        next[key]=defaults[key];
+    }
     next.recordId = "contract-" + crypto.randomUUID();
     next.companyId = d?.companyId || cfg.companies[0].id;
     next.initialCompanyId = next.companyId;
-    if(Number.isInteger(bookId)){
+    if(!copyCurrent && Number.isInteger(bookId)){
       const template=cfg.letterTemplates?.find(t=>t.id===bookId);
       Object.assign(next,{templateId:"",standaloneBook:String(bookId),pages:[bookId],
         bookTitle:bookId===4?"تخويل قيادة":bookId===0?"نقل ملكية":template?.name||"كتاب",
@@ -705,7 +713,7 @@ class ContractServices {
     try{buildInputs();painting=DocumentInk.progressive(render);}
     finally{this.creatingData=null;}
     Workbench.lockForm(false);
-    this.emptyRecord={id:next.recordId,signature:this.fingerprint(next)};
+    this.emptyRecord=copyCurrent ? null : {id:next.recordId,signature:this.fingerprint(next)};
     saveDraft();
     if(!next.standaloneBook)($("contractPaper")?.querySelector('[data-key="buyer"]')||$("buyer")).focus({preventScroll:true});
     await painting;
@@ -1046,13 +1054,6 @@ class ContractServices {
     };
     $("addCompanyField").onclick = () => this.addCompanyField();
     $("addFormula").onclick = () => this.saveFormula();
-    if(Cloud.enabled){
-      const button=document.createElement("button");button.type="button";button.textContent="إصدار";button.title="إصدار المستند وأرشفته";
-      $("printSides").after(button);
-      button.onclick=async()=>{if(this.home||button.disabled)return;button.disabled=true;
-        try{await prepareDocumentOutput(true);}
-        catch(error){await Feedback.notice(error.message);}finally{button.disabled=false;}};
-    }
     $("confirmPrinted").onclick = () => this.confirmPrint();
     $("cancelPrinted").onclick = () => {
       this.printCandidate = null;

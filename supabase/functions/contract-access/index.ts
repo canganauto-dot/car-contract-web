@@ -15,7 +15,10 @@ async function upstream(path:string,method:string,key:string,body?:unknown,beare
  body:body===undefined?undefined:JSON.stringify(body)});
  const data=await response.json().catch(()=>null);
  if(!response.ok){
-  const code=data?.code; console.error("Upstream error",path.split("?")[0],response.status,code);
+  const code=data?.code;
+  if(response.status===409 && code==="archive_open_draft")throw new Failure(409,"للمستند مسودة مفتوحة. أكمل المسودة أو احذفها قبل حذف النسخة المطبوعة.");
+  if(response.status===409 && code==="archive_stale")throw new Failure(409,"تغيّرت نسخة المستند. راجع النسخة المحدّثة قبل اختيار الحذف مجدداً.");
+  console.error("Upstream error",path.split("?")[0],response.status,code);
   if(code==="P3001")throw new Failure(409,"انتهت مهلة إعادة النشر. بقيت تعديلاتك محفوظة في المسودة.");
   const status=code==="42501"?403:code==="40001"||code==="23505"?409:typeof code==="string" && /^(22|23)/.test(code)?400:response.status;
   throw new Failure(status,status===403?"لا تملك صلاحية هذه العملية.":status===409?"تغيّرت البيانات أو الاسم مستخدم. حدّث القائمة.":status===429?"محاولات كثيرة. حاول لاحقاً.":"تعذّر إكمال الطلب.");

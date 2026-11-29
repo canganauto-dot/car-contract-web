@@ -213,6 +213,7 @@ fs.mkdirSync(output, { recursive: true });
       );
       assert.equal(contract.format, "contracts-data");
       assert.equal(contract.data.buyer, "مشتري تجريبي");
+      await page.locator("#documentActionsToggle").click();
       await page.locator("#workNew").click();
       await page.locator("#contractJSON").setInputFiles({
         name: "dummy.json",
@@ -454,6 +455,7 @@ fs.mkdirSync(output, { recursive: true });
       assert(data.signed && data.reader && data.bytes > 0);
     });
     await test("letters, editable tables, and local design approval", async () => {
+      if(!await page.locator("#workLetter").isVisible())await page.locator("#documentActionsToggle").click();
       await page.locator("#workLetter").click();
       await page.locator(".letter-options button").first().click();
       await page.waitForFunction(() => !!d.standaloneBook);

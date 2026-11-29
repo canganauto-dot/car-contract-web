@@ -211,7 +211,7 @@ const Cloud = {
       for(const row of batch){
         versions?.set(row.record,row.version);
         if(row.draft)entries.push({kind:"draft",id:"draft:"+row.record,cloudVersion:row.version,data:row.draft,seller:row.seller,updatedAt:Date.parse(row.changed)});
-        if(row.printed)entries.push({kind:"printed",id:"printed:"+row.record,data:row.printed,seller:row.seller,updatedAt:Date.parse(row.issuedAt),cloudRevision:row.revision,cloudSigned:row.signed});
+        if(row.printed)entries.push({kind:"printed",id:"printed:"+row.record,cloudVersion:row.version,data:row.printed,seller:row.seller,updatedAt:Date.parse(row.issuedAt),cloudRevision:row.revision,cloudSigned:row.signed});
       }
       if(batch.length<16)break;
       after=batch[batch.length-1].record;

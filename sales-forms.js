@@ -556,14 +556,20 @@ const SalesForms = {
         }
         if(row.ownership){await Cloud.call("ownership_remove",{id:row.id,company:row.company,revision:row.ownership.revision});continue;}
         const entry=row.entry;
-        if(entry.kind==="printed")await Cloud.write("remove_issued",entry.data,{revision:entry.cloudRevision});
+        if(entry.kind==="printed"){
+          if(!Number.isSafeInteger(entry.cloudVersion)||!entry.cloudRevision)
+            throw Error("تحتاج هذه القائمة إلى تحديث. راجع المستند ثم اختر الحذف مجدداً.");
+          if(Services.library.entries.some(e=>e.kind==="draft" && e.data.recordId===entry.data.recordId))
+            throw Error("للمستند مسودة مفتوحة. أكمل المسودة أو احذفها قبل حذف النسخة المطبوعة.");
+          await Cloud.write("remove_issued",entry.data,{revision:entry.cloudRevision,version:entry.cloudVersion});
+        }
         else await Cloud.write("remove",entry.data);
         if(d.recordId===entry.data.recordId){
           d=fresh();
           await putDB("draft",clone(d));
         }
       }
-    }finally{await this.open(forms?"forms":archived?"archive":"drafts");}
+    }finally{this.registerCache?.clear();await this.open(forms?"forms":archived?"archive":"drafts");}
   },
   async publishRow(row){
     const f=await Cloud.call("form_read",{company:row.company,id:row.id});

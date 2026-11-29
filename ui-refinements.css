@@ -1128,8 +1128,6 @@
   #fillPanel #cards #installmentInputs > label:has(#firstDate) {--entry-span:span 3!important}
   #fillPanel #cards #addPaymentSlot {padding:1px 8px;min-height:23px;height:23px;margin-block:3px;font-size:15px;line-height:19px}
   #fillPanel #cards #notes {min-height:29px;resize:none;overflow:hidden;box-sizing:border-box}
-  #toolbar #fillPrint {display:inline-grid;place-items:center;width:30px;min-width:30px;height:29px;padding:4px}
-  #toolbar #fillPrint svg {width:18px;height:18px}
 }
 @media screen {
   #fillPanel #cards label.entry-field:has(> #companySelect) {

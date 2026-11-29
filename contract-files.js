@@ -56,8 +56,8 @@ const ContractFiles = {
     });
   },
   paintTransferQrAction() {
-    const action = $("transferQrAction");
-    if(action)action.hidden=App.mode!=="fill"||!App.displayPages.some(p=>p.nodes.some(n=>n.binding==="documentQR"));
+    const action = $("issueTransferQr");
+    if(action)action.hidden=App.mode!=="fill"||!DocumentQR.needsIssue();
   },
   async save(data = d) {
     App.commitText();
@@ -99,8 +99,6 @@ const ContractFiles = {
       if (e.target.files[0]) this.load(e.target.files[0]);
       e.target.value = "";
     };
-    $("fillPrint").onclick = () => $("printAll").click();
-    $("issueTransferQr").onclick = () => DocumentQR.issueSelected().catch(e=>Feedback.notice(e.message));
     $("signedFolder").onclick = async () => {
       try {
         this.folder = await showDirectoryPicker({ mode: "readwrite" });

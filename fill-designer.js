@@ -212,10 +212,6 @@ const FillDesigner = {
     $("fillPanel").addEventListener("keydown", event => this.tabBetweenFields(event));
     for(const [id,icon] of [["customerCapture","camera"],["takeCustomerPhoto","shutter"],["cameraUploadFallback","upload"],["customerPhotoRemove","trash"]])
       $(id).innerHTML=Archive.icon(icon);
-    $("printSides").after($("fillPrint"));
-    $("fillPrint").title="طباعة العقد";
-    $("fillPrint").setAttribute("aria-label","طباعة العقد");
-    $("fillPrint").innerHTML=Archive.icon("print");
     const remeasure = () => {
       this.notesMeasurement = null;
       FillLayout.lastApplied = null;

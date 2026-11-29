@@ -37,6 +37,7 @@ jobs:
           npx --no-install playwright install --with-deps chromium
           node tests/linked-sheets.cjs
           node tests/template-picker.cjs
+          node tests/print-feedback.cjs
           TEST_BROWSER_CHANNEL=chromium node tests/device-delivery.cjs
       - uses: actions/upload-pages-artifact@v5
         with:

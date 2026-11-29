@@ -410,13 +410,13 @@ const ContractPaper={
   refresh(force=false){
     const panel=$("fillPanel"),enabled=App.mode==="fill"&&!Services.home&&!d.standaloneBook&&!FillLayout.panel;
     panel.classList.toggle("has-contract-paper",enabled);
-    if(!enabled){if(this.host)this.host.hidden=true;if(this.options)this.options.hidden=true;this.data=null;return;}
+    if(!enabled){if(this.host)this.host.hidden=true;if(this.options)this.options.hidden=true;this.zoomActions?.remove();this.data=null;return;}
     if(!this.host){
       this.host=document.createElement("section");this.host.id="contractPaper";
       this.options=document.createElement("button");this.options.type="button";this.options.id="paperCamera";
-      this.options.innerHTML=Archive.icon("camera");this.options.title="صورة الزبون";this.options.ariaLabel=this.options.title;
+      this.options.innerHTML=Archive.icon("camera");this.options.append("صورة الزبون");
       this.options.onclick=()=>Services.openCamera();
-      $("workLetter").after(this.options);panel.querySelector(".document-create").after(this.host);
+      $("documentActions").append(this.options);panel.prepend(this.host);
     }
     this.host.hidden=false;this.options.hidden=false;
     const key=[d.templateId,d.contractType,d.companyId,!!d.phaseEnabled,d.exchangeManual,d.noWarranty,TransferLetter.applies(d),TransferLetter.paidInFull(d),d.externalSellerCompany,d.externalBuyerCompany].join("/");
@@ -436,6 +436,10 @@ const ContractPaper={
       },
       commit:(field,input)=>this.commit(data,field,input).catch(e=>Feedback.notice(e.message))
     }));
+    this.zoomActions?.remove();
+    this.zoomActions=this.host.querySelector("form-paper-viewer > nav");
+    this.zoomActions.className="form-zoom-actions";
+    $("documentActions").append(this.zoomActions);
     this.markRequired();
   },
   async commit(data,field,input){
