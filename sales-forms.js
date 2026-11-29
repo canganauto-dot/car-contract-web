@@ -643,14 +643,15 @@ const SalesForms = {
           st.className="form-state "+(r.rejected_at?"is-rejected":r.approved?"is-approved":r.published?"is-pending":"");st.title=[r.approved_by,r.approval_note].filter(Boolean).join(" · ");
           const td=cell(6);td.append(st);
         }else cell(6,r.number||"—");
-        const td=cell(7),icon=(key,title,fn)=>{const b=this.button(title,fn);b.className="form-print";b.innerHTML=Archive.icon(key);b.title=b.ariaLabel=title+" "+(r.buyer||"");td.append(b);return b;};
+        const td=cell(7),rowActions=this.el("div");rowActions.className="register-row-actions";td.append(rowActions);
+        const icon=(key,title,fn)=>{const b=this.button(title,fn);b.className="form-print";b.innerHTML=Archive.icon(key);b.title=b.ariaLabel=title+" "+(r.buyer||"");rowActions.append(b);return b;};
         if(r.ownership){
           const status=r.ownership.can_change?this.button(r.approved?"معتمد":"غير معتمد",()=>this.changeOwnership(r)):this.el("span",r.ownership.paper_only?"دون باركود":r.approved?"معتمد":"غير معتمد");
-          status.className="form-state "+(r.approved?"is-approved":"is-rejected");td.append(status);
+          status.className="form-state "+(r.approved?"is-approved":"is-rejected");rowActions.append(status);
         }
         if(r.history_only)icon("history","السجل",()=>this.history(r));
         else icon("print","طباعة",()=>forms?this.output(0,[r]):this.documentOutput([r],"print"));
-        if(forms&&this.canOpenContract(r))td.append(this.contractAction(r));
+        if(forms&&this.canOpenContract(r))rowActions.append(this.contractAction(r));
         if(!r.history_only&&!r.removed_at&&(forms&&r.published||tab==="archive")&&this.canDeleteIssued(r))
           icon("trash","حذف من الأرشيف",()=>this.deleteRows([r],forms));
         if(forms&&!r.published&&!r.removed_at){icon("upload","نشر",()=>this.publishRow(r));icon("trash","حذف",()=>this.deleteRows([r],true));}
@@ -658,9 +659,8 @@ const SalesForms = {
         if(!forms&&!drafts&&(!ownership||r.source)){
           const entry=r.source||r.entry;
           const signed=!!(entry.cloudSigned||Archive.signed(entry));
-          const upload=icon("upload",signed?"تحديث النسخة الموقعة":"رفع النسخة الموقعة",()=>ContractFiles.open(entry));upload.classList.add("register-upload");
-          if(signed){const check=this.el("span");check.className="signed-check";check.setAttribute("role","img");check.ariaLabel=check.title="النسخة الموقّعة مرفوعة";check.innerHTML=Archive.icon("check");upload.append(check);}
-          td.classList.add("signed-actions");
+          const upload=this.button("",()=>ContractFiles.open(entry));upload.className="form-print register-upload";
+          rowActions.append(Archive.signedButton(upload,signed,r.buyer));
         }
       }
       scroller.append(table);

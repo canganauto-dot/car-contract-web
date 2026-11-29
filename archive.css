@@ -271,12 +271,6 @@ body.home-mode {
   color: inherit;
   font-weight: 650;
 }
-.archive-list .state-ok {
-  color: var(--archive-accent);
-}
-.archive-list .state-missing {
-  color: #a34c45;
-}
 .archive-list .remove-draft {
   border: 0;
   background: transparent;
@@ -498,8 +492,7 @@ body.home-mode {
   min-width: min(10em,100%);
 }
 .upload-signed {
-  background: #426b83;
-  color: white;
+  background: var(--archive-surface);
   min-height: 23px;
   margin: 0 4px;
 }

@@ -136,8 +136,7 @@ const ArchiveOutput = {
       $("viewCopy").hidden=!!signed||entry!==parent;
       $("viewEdit").hidden=$("viewCopy").hidden || !Cloud.canEditDocument(entry);
       $("viewSigned").hidden=entry.kind!=="printed"||entry!==parent||Cloud.restricted;
-      $("viewSigned").querySelector("span").textContent=signed?"تحديث النسخة الموقّعة":"رفع نسخة موقّعة";
-      $("viewSigned").title=signed?"رفع إصدار جديد من النسخة الموقّعة":"إكمال العقد برفع النسخة الموقّعة";
+      Archive.signedButton($("viewSigned"),signed,"",true);
     }catch(error){
       if(current()){
         request.abort();

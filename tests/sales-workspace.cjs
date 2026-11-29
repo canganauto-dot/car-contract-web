@@ -20,6 +20,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     printed:{companyId:"bakheet",recordId:"printed-demo",number:"T-100",buyer:"عقد تجريبي مطبوع",contractType:"cash",numberBranch:"الدورة"}};
   const ownership={id:"00000000-0000-4000-8000-000000000001",record:"printed-demo",company:"bakheet",branch:"الدورة",issued_at:issued,approved:true,can_change:true,editable:false,revision:1,fields:[{key:"buyer",label:"المشتري",value:"مشتري النقل"},{key:"vin",label:"الشاصي",value:"TEST-TRANSFER"}]};
   const sample=await PDFDocument.create();sample.addPage();const signedPdf=Buffer.from(await sample.save());
+  let storedPdf=signedPdf;
   let failRead=false,denyDrafts=false,clerk=false;
   const account=()=>({formsWorkspace:true,name:"موظف",userId:dept,companies:[{id:"bakheet",sharedBrand:true,name:"لؤلؤة البخيت",role:dept==="contracts"&&!clerk?"administrator":"employee",department:dept,canTransfer:false,branches:[{name:"الدورة",id:"b"}],branchRoles:{b:"employee"}},...(dept==="contracts"?[{id:"imad",sharedBrand:true,name:"عماد الأرض",role:clerk?"employee":"administrator",department:"contracts",branches:[{name:"الدورة",id:"i"}],branchRoles:{}}]:[])]});
   await ctx.route("**/functions/v1/contract-access",async route=>{
@@ -56,7 +57,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
      if(rejectRead)return route.fulfill({status:503,json:{error:"تعذّر الاتصال بالخادم"}});
      data={config:archived.signed?{}:await page.evaluate(()=>cfg),signed:archived.signed,history:[]};
    }
-   else if(p.action==="file"){assert.equal(p.purpose,"signed_pdf");return route.fulfill({contentType:"application/pdf",body:signedPdf});}
+   else if(p.action==="file"){assert.equal(p.purpose,"signed_pdf");return route.fulfill({contentType:"application/pdf",body:storedPdf});}
    else if(p.action==="move_contract"){
      assert(p.changeId);
      if(clerk){
@@ -209,9 +210,27 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   }
   const releasePreview=hold("read");
   const previousSize=page.viewportSize();await page.setViewportSize({width:390,height:844});
-  const signedRow=archiveRow.locator("xpath=ancestor::tr");await signedRow.getByRole("img",{name:"النسخة الموقّعة مرفوعة"}).waitFor();
-  const uploadBox=await signedRow.locator(".register-upload").boundingBox();assert(uploadBox.height>=44&&uploadBox.width>=44);
+  const signedRow=archiveRow.locator("xpath=ancestor::tr"),signedButton=signedRow.locator(".register-upload");
+  await signedRow.getByRole("button",{name:/النسخة الموقّعة مرفوعة/}).waitFor();
+  async function assertUploadState(signed){
+    assert.deepEqual(await signedButton.locator("svg path").evaluateAll(nodes=>nodes.map(node=>node.getAttribute("d"))),
+      [await page.evaluate(s=>Archive.paths[s?"check":"upload"],signed)]);
+    const rgb=(await signedButton.locator("svg").evaluate(svg=>getComputedStyle(svg).color)).match(/\d+/g).map(Number);
+    assert(signed?rgb[1]>rgb[0]:rgb[0]>rgb[1]);
+  }
+  await assertUploadState(true);
+  const uploadBox=await signedButton.boundingBox();assert(uploadBox.height>=44&&uploadBox.width>=44);
   assert.equal(await signedRow.locator("td").nth(2).evaluate(el=>getComputedStyle(el,"::before").content),"none");
+  for(const width of [900,1440]){
+    await page.setViewportSize({width,height:900});
+    const positions=await signedRow.locator(".register-row-actions").evaluate(actions=>{
+      const cell=actions.parentElement.getBoundingClientRect(),buttons=[...actions.children].map(b=>b.getBoundingClientRect());
+      return buttons.length>=3&&buttons.every(b=>b.left>=cell.left&&b.right<=cell.right&&Math.abs(b.y-buttons[0].y)<1);
+    });
+    assert(positions,"all desktop actions fit one row at "+width);
+  }
+  await signedButton.click();await page.locator("#feedbackCancel").click();
+  assert.equal(await page.locator("#signedDialog").isVisible(),false);
   await page.setViewportSize(previousSize);
   const reading=page.waitForRequest(req=>req.method()==="POST"&&req.postDataJSON()?.action==="read");
   await archiveRow.click();await reading;await viewer.getByText("جارٍ فتح المستند").waitFor();
@@ -224,10 +243,12 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   // An unsigned revision renders its filled sheets. Completing it uploads exactly
   // the chosen PDF and replaces the preview without reopening the archive.
   archived.signed=false;
+  await page.evaluate(()=>SalesForms.open("archive"));await assertUploadState(false);
+  const uploads=[];
   await ctx.route("**/functions/v1/contract-access?**",async route=>{
     const req=route.request(),params=new URL(req.url()).searchParams;
     assert.equal(params.get("purpose"),"signed_pdf");assert.equal(params.get("revision"),archived.revision);
-    assert.deepEqual(req.postDataBuffer(),signedPdf);archived.signed=true;
+    storedPdf=req.postDataBuffer();uploads.push(storedPdf);archived.signed=true;
     await route.fulfill({json:true});
   });
   await archiveRow.click();await viewer.locator(".paper").first().waitFor();
@@ -237,6 +258,16 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await page.locator("#feedbackAccept").click();await viewer.locator("iframe").waitFor();
   assert.equal(await page.evaluate(()=>ArchiveOutput.file.size),signedPdf.length);
   await page.locator("#viewClose").click();
+  assert.deepEqual(uploads,[signedPdf]);await assertUploadState(true);
+  await signedButton.click();await page.getByRole("button",{name:"إعادة الرفع",exact:true}).click();
+  await page.locator("#signedClose").click();assert.deepEqual(uploads,[signedPdf]);
+  await signedButton.click();await page.getByRole("button",{name:"إعادة الرفع",exact:true}).click();
+  sample.addPage();const replacement=Buffer.from(await sample.save());
+  await page.locator("#signedInput").setInputFiles({name:"corrected.pdf",mimeType:"application/pdf",buffer:replacement});
+  await page.locator("#feedbackAccept").click();assert.deepEqual(uploads,[signedPdf,replacement]);
+  await archiveRow.click();await viewer.locator("iframe").waitFor();
+  assert.equal(await page.evaluate(()=>ArchiveOutput.file.size),replacement.length);await page.locator("#viewClose").click();
+  console.log("PASS signed upload state, replacement, cancellation and single-line desktop actions");
   const releaseRegister=hold("forms_list");
   const listing=page.waitForRequest(req=>req.method()==="POST"&&req.postDataJSON()?.action==="forms_list");
   await panel.getByRole("button",{name:"الاستمارات",exact:true}).click();await listing;

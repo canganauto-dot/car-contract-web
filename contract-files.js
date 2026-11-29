@@ -213,7 +213,11 @@ const ContractFiles = {
     });
     $("signedFinish").disabled = !this.shots.length;
   },
-  open(entry) {
+  async open(entry) {
+    if(entry.cloudSigned||Archive.signed(entry)){
+      const replace=await Feedback.ask("توجد نسخة موقّعة لهذا المستند. هل تريد رفع نسخة أخرى مكانها؟","إعادة الرفع");
+      if(!replace)return;
+    }
     this.entry = entry;
     $("signedVideo").hidden=true;
     this.shots = [];

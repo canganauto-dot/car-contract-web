@@ -73,13 +73,13 @@ function arithmetic(expression, resolve) {
 }
 const Feedback = {
   queue: Promise.resolve(),
-  open(message, confirm) {
+  open(message, confirm, acceptLabel) {
     const display = () =>
       new Promise((resolve) => {
         const dialog = $("feedbackDialog");
         $("feedbackHeading").textContent = confirm ? "تأكيد الإجراء" : "تنبيه";
         $("feedbackMessage").textContent = String(message);
-        $("feedbackAccept").textContent = confirm ? "تأكيد" : "موافق";
+        $("feedbackAccept").textContent = acceptLabel || (confirm ? "تأكيد" : "موافق");
         $("feedbackCancel").hidden = !confirm;
         dialog.returnValue = "";
         dialog.addEventListener(
@@ -95,8 +95,8 @@ const Feedback = {
   notice(message) {
     return this.open(message, false);
   },
-  ask(message) {
-    return this.open(message, true);
+  ask(message, acceptLabel) {
+    return this.open(message, true, acceptLabel);
   },
 };
 class ContractServices {

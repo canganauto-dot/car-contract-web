@@ -103,11 +103,6 @@ body.has-workbench {
   min-width: 88px;
   white-space: nowrap;
 }
-.archive-list td.statecol > svg {
-  vertical-align: middle;
-  width: 16px;
-  height: 16px;
-}
 .archive-list .upload-signed {
   display: inline-flex !important;
   vertical-align: middle;
@@ -116,7 +111,7 @@ body.has-workbench {
   width: 40px !important;
   min-width: 40px !important;
   height: 27px !important;
-  margin-inline-start: 7px !important;
+  margin-inline: 0 !important;
   padding: 2px !important;
 }
 * {

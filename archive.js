@@ -40,6 +40,15 @@ const Archive = {
     button.innerHTML=this.icon(icon);
     return button;
   },
+  signedButton(button,signed,subject="",showText=false){
+    const action=signed?"إعادة رفع النسخة الموقّعة":"رفع النسخة الموقّعة";
+    const label=signed?"النسخة الموقّعة مرفوعة. "+action:action;
+    this.labelButton(button,signed?"check":"upload",[label,subject].filter(Boolean).join(" "));
+    button.classList.add("signed-copy-action");
+    button.dataset.signed=String(!!signed);
+    if(showText)button.append(document.createTextNode(action));
+    return button;
+  },
   init() {
     for (const el of document.querySelectorAll("[data-archive-icon]"))
       el.innerHTML = this.icon(el.dataset.archiveIcon);
@@ -313,17 +322,9 @@ const Archive = {
     row.insertCell().textContent = entry.seller || data.organizer || entry.config?.fixed?.organizer || "—";
     if (printed) {
       const status = row.cells[5];
-      status.innerHTML = this.icon(signed ? "check" : "close");
-      status.classList.add(signed ? "state-ok" : "state-missing");
-      status.title = signed ? "النسخة الموقّعة موجودة" : "لم تُرفع النسخة الموقّعة";
-      status.setAttribute("aria-label", status.title);
       const upload = document.createElement("button");
       upload.className = "upload-signed";
-      upload.title = signed ? "تحديث النسخة الموقعة" : "رفع النسخة الموقعة";
-      upload.setAttribute("aria-label", upload.title);
-      upload.innerHTML =
-        '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 2h10l6 6v14H4zM14 2v6h6M12 18v-7m-3 3 3-3 3 3"/></svg>';
-      status.append(upload);
+      status.append(this.signedButton(upload,signed,open.textContent));
     }
     const metrics = this.entryMetrics(data), b = metrics.balance ??= this.balances(data);
     row.title = this.types[this.type(entry)] || "";

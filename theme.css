@@ -181,7 +181,7 @@
     outline-offset: 2px;
   }
 
-  [data-palette] :is(#printShortcut, #viewEdit, #loadContract, #exportShortcut, .upload-signed),
+  [data-palette] :is(#printShortcut, #viewEdit, #loadContract, #exportShortcut),
   [data-palette] .app-ui button:is(.primary, .active, [aria-selected="true"], [aria-pressed="true"]):not(.paper *, .palette-swatch),
   [data-palette] .app-ui .page-item.active button {
     background: var(--ui-accent) !important;
@@ -190,6 +190,10 @@
   }
 
   [data-palette] #pageRail .page-item.active button small {color: inherit}
+  .signed-copy-action svg {color:#b02d39;stroke-width:2}
+  .signed-copy-action[data-signed=true] svg {color:#197344;stroke-width:2.5}
+  :root[data-theme=dark] .signed-copy-action svg {color:#ff919a}
+  :root[data-theme=dark] .signed-copy-action[data-signed=true] svg {color:#82dfaa}
   [data-palette] #pageRail .page-thumb {
     background: var(--ui-field);
     border-color: var(--ui-border);
