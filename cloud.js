@@ -21,6 +21,8 @@ const Activity = {
     if(!this.caption){this.caption=document.createElement("span");host.append(this.caption);}
     this.caption.textContent=label||"";
     host.toggleAttribute("data-transition",!!label);
+    document.documentElement.toggleAttribute("data-opening-document",
+      ["workbench","open-document","design","contract-type","conversion"].some(key=>this.foreground.has(key)));
     host.setAttribute("aria-label",label||"جارٍ تنفيذ الطلب");
   },
   async transition(scope,label,work){
@@ -100,7 +102,8 @@ const Cloud = {
   canTransfer(company){
     if(!this.formsReady)return !Array.isArray(seed.transferCompanies)||seed.transferCompanies.includes(company);
     const membership=this.account.companies.find(c=>c.id===company);
-    return !!membership&&(membership.role==="administrator"||membership.canTransfer===true&&!["sales","finance","agent"].includes(membership.department));
+    return !!membership&&(membership.role==="administrator"||membership.department==="contracts"||
+      membership.canTransfer===true&&!["sales","finance","agent"].includes(membership.department));
   },
   get agent(){return this.company?.department==="agent"&&this.company.role==="employee";},
   get restricted(){return ["agent","sales","finance"].includes(this.company?.department) && this.company?.role==="employee";},

@@ -68,9 +68,11 @@ BEGIN
    ASSERT public.contract_portal(admin,'session','{}')#>>'{companies,0,role}'='administrator';
    ASSERT public.contract_portal(admin,'session','{}')->>'name'='مدير النظام';
   END;
-  ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.contract_portal(worker,'session','{}')->'companies') j WHERE (j->>'canTransfer')::boolean);
-  BEGIN PERFORM public.contract_archive(worker,'issue',p);RAISE EXCEPTION 'restricted ownership letter';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
-  BEGIN PERFORM public.document_qr(worker,'issue',jsonb_build_object('company','bakheet','branch','الدورة','record','letter-zero','sheet','book:0/0','fields','[]'::jsonb));RAISE EXCEPTION 'restricted ownership qr';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+  ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.contract_portal(worker,'session','{}')->'companies') j WHERE j->>'id'='bakheet' AND (j->>'canTransfer')::boolean);
+  n:=public.contract_number(worker,'{"company":"bakheet","branch":"الدورة","record":"letter-after-legacy-setting","mode":"claim","prefix":"Q"}');
+  p:=p||jsonb_build_object('record','letter-after-legacy-setting','data',(p->'data')||jsonb_build_object('recordId','letter-after-legacy-setting','number',n->>'number'));
+  PERFORM public.contract_archive(worker,'issue',p);
+  ASSERT public.document_qr(worker,'issue',jsonb_build_object('company','bakheet','branch','الدورة','record','letter-after-legacy-setting','sheet','book:0/0','fields','[]'::jsonb))->>'id' IS NOT NULL;
   SELECT id INTO doc FROM app.contracts WHERE client_key='fixture-1';
   deleted:=jsonb_build_object('company','bakheet','record','fixture-1','version',2,'revision',rev,'purpose','signed_pdf');
   BEGIN PERFORM public.contract_archive(worker,'remove_issued',deleted);RAISE EXCEPTION 'employee removed archived document';EXCEPTION WHEN insufficient_privilege THEN NULL;END;

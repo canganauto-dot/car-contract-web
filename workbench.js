@@ -144,9 +144,10 @@ const Workbench = {
           opening=true;paint();
           try{
             if(row.form){dialog.close();await ui.view(row.form);return;}
-            if(Cloud.formsReady && !ui.panel.hidden){if(await ui.leave(false,active)===false || !active())return;}
-            const navigation=ui.listTicket;
-            await Services.openEntry(row.entry,()=>active()&&ui.listTicket===navigation);
+            await ui.launchDocument("جارٍ فتح المسودة",()=>{
+              const navigation=ui.listTicket;
+              return Services.openEntry(row.entry,()=>active()&&ui.listTicket===navigation);
+            },active);
             if(active())dialog.close();
           }catch(error){if(active())status.textContent=error.message;else if(row.form && ui.panel&&!ui.panel.hidden)ui.status.textContent=error.message;}
           finally{opening=false;if(active())paint();}
@@ -188,9 +189,7 @@ const Workbench = {
   choose() {
     const books=[{id:4,name:"تخويل قيادة"},{id:0,name:"نقل ملكية"},...(cfg.letterTemplates||[])];
     this.picker("إضافة كتاب",books.filter(t=>t.id!==0||Cloud.canTransfer(d.companyId)).map(t=>[t.name,async()=>{
-      const tab=Cloud.formsReady&&!SalesForms.panel.hidden?SalesForms.currentTab:null;
-      if(tab)await SalesForms.leave(false);
-      try{await this.start(t.id);}catch(error){if(tab)await SalesForms.open(tab);throw error;}
+      return SalesForms.launchDocument("جارٍ إعداد الكتاب",()=>this.start(t.id));
     }]));
   },
   pages(pages, scene) {

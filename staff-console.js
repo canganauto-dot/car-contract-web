@@ -545,10 +545,6 @@ const StaffConsole = {
       member?.role || "employee",
     );
     const department=staffSelect("القسم",[["contracts","العقود"],["sales","المبيعات"],["finance","المالية"],["agent","وكيل نقل الملكية"]],member?.department||"contracts");
-    const transfer=staffElement("input");transfer.type="checkbox";transfer.checked=member?.canTransfer!==false;
-    const transferField=staffField("إصدار كتاب نقل الملكية",transfer);
-    const showTransfer=()=>{transferField.hidden=role.value==="administrator"||role.value==="employee"&&department.value!=="contracts";};
-    role.addEventListener("change",showTransfer);department.addEventListener("change",showTransfer);showTransfer();
     const nameCaption=staffField("الاسم",name);
     const updateNameCaption=()=>{
       const full=department.value==="sales"||["administrator","branch_manager"].includes(role.value);
@@ -619,7 +615,7 @@ const StaffConsole = {
       staffField(Cloud.enabled ? "اسم المستخدم" : "البريد الإلكتروني", email),
       ...(Cloud.enabled ? [staffField(member?"كلمة مرور جديدة (اختياري)":"كلمة المرور",pass)] : []),
       staffField("الدور", role),
-      ...(Cloud.formsReady ? [staffField("القسم",department),transferField,...(c.sharedBrand?[]:[scopes])] : []),
+      ...(Cloud.formsReady ? [staffField("القسم",department),...(c.sharedBrand?[]:[scopes])] : []),
       staffField("حالة العضوية", status),
       branches,
       msg,
@@ -664,7 +660,7 @@ const StaffConsole = {
         await this.api.save(c, member, {
           name: name.value.trim(),
           email: email.value.trim(),
-          ...(Cloud.enabled ? {canTransfer:transfer.checked,password:pass.value,requestId:request?.id,department:role.value==="employee"?department.value:"contracts",companies:choices.filter(x=>x.checked).map(x=>x.value)} : {}),
+          ...(Cloud.enabled ? {password:pass.value,requestId:request?.id,department:role.value==="employee"?department.value:"contracts",companies:choices.filter(x=>x.checked).map(x=>x.value)} : {}),
           role: role.value,
           branchIds,
           branchRoles,

@@ -180,52 +180,97 @@ const FormPaper = {
     }
     return this.logos.get(src);
   },
+  textLayout(ctx,s){
+    const field=s.kind==="field",value=String(field?this.displayValue(s):s.value);
+    const multi=field?s.type==="textarea":s.multi,bold=field||s.bold;
+    const dir=s.type==="plate"?Plate.direction(value):["date","vin","tel"].includes(s.type)?"ltr":"rtl";
+    const align=field?"center":s.align;
+    let size=s.size||18,rows,step;
+    for(;;){
+      ctx.font=(bold?"700 ":"400 ")+size+"px Alyamama";step=size*1.18;rows=[];
+      if(!multi){rows=[value];break;}
+      for(const para of value.split(/\r?\n/)){
+        let line="";
+        for(const ch of para){
+          if(line&&ctx.measureText(line+ch).width>s.w-8){rows.push(line);line="";}
+          line+=ch;
+        }
+        rows.push(line);
+      }
+      if(rows.length*step<=s.h||size<=8)break;
+      size--;
+    }
+    step=Math.min(step,s.h/rows.length);
+    return {rows,size,bold,dir,align,color:field?s.ink:s.color,x:align==="center"?s.x+s.w/2:s.x+s.w-3,
+      y:multi?s.y+step*.5:s.y+s.h*.53,step};
+  },
   async draw(sheet,values,scale=2){
     await WebResources.loadDocumentFont();
     const canvas=document.createElement("canvas");canvas.width=this.width*scale;canvas.height=this.height*scale;
     const ctx=canvas.getContext("2d");ctx.scale(scale,scale);ctx.fillStyle="#fff";ctx.fillRect(0,0,this.width,this.height);ctx.direction="rtl";ctx.textBaseline="middle";
-    const write=(s,value,size,align,color,bold,multi=false)=>{
-      ctx.save();ctx.beginPath();ctx.rect(s.x,s.y,s.w,s.h);ctx.clip();ctx.textAlign=align;ctx.fillStyle=color;if(s.type==="plate")ctx.direction=Plate.direction(value);if(s.type==="vin"||s.type==="tel")ctx.direction="ltr";
-      let rows,lineHeight;
-      for(;;){
-        ctx.font=(bold?"700 ":"400 ")+size+"px Alyamama";lineHeight=size*1.18;rows=[];
-        for(const para of String(value).split(/\r?\n/)){let line="";for(const ch of para){if(multi&&line&&ctx.measureText(line+ch).width>s.w-8){rows.push(line);line="";}line+=ch;}rows.push(line);}
-        if(!multi||rows.length*lineHeight<=s.h||size<=8)break;size--;
-      }
-      const x=align==="center"?s.x+s.w/2:s.x+s.w-3,step=Math.min(lineHeight,s.h/rows.length);
-      rows.forEach((r,i)=>ctx.fillText(r,x,multi?s.y+(i+.5)*step:s.y+s.h*.53,Math.max(1,s.w-5)));ctx.restore();
+    const write=s=>{
+      ctx.save();ctx.beginPath();ctx.rect(s.x,s.y,s.w,s.h);ctx.clip();
+      const t=this.textLayout(ctx,s);ctx.textAlign=t.align;ctx.fillStyle=t.color;ctx.direction=t.dir;
+      t.rows.forEach((r,i)=>ctx.fillText(r,t.x,t.y+i*t.step,Math.max(1,s.w-5)));ctx.restore();
     };
     for(const s of sheet){
       if(s.kind==="rect"){ctx.fillStyle=s.fill;ctx.fillRect(s.x,s.y,s.w,s.h);if(s.stroke){ctx.strokeStyle=s.stroke;ctx.strokeRect(s.x+.5,s.y+.5,s.w-1,s.h-1);}}
-      if(s.kind==="text")write(s,s.value,s.size,s.align,s.color,s.bold,s.multi);
+      if(s.kind==="text")write(s);
       if(s.kind==="logo"&&/^(?:data:image\/(?:png|jpeg|webp);base64,|(?:\.\/)?assets\/media\/)/i.test(s.src)){
         const img=await this.logo(s.src);const k=Math.min(s.w/img.width,s.h/img.height);ctx.drawImage(img,s.x+(s.w-img.width*k)/2,s.y+(s.h-img.height*k)/2,img.width*k,img.height*k);
       }
       if(s.kind!=="field")continue;
       ctx.strokeStyle=this.line;ctx.beginPath();ctx.moveTo(s.x+.5,s.y);ctx.lineTo(s.x+.5,s.y+s.h-.5);ctx.lineTo(s.x+s.w,s.y+s.h-.5);ctx.stroke();
-      if(values){let v=s.options?s.options.find(([k])=>k===s.value)?.[1]||s.value:s.value;
-        if(s.type==="checkbox"||s.type==="manual")v=(s.type==="manual"?v==="1":v===true)?"✓":"";
-        if(s.type==="plate")v=Plate.clean(v);
-        if(s.type==="date")v=String(v).replace(/^(\d{4})-(\d{2})-(\d{2})$/,"$3/$2/$1");
-        write(s,v,s.size,"center",s.ink,true,s.type==="textarea");
-      }
+      if(values)write(s);
     }return canvas;
   },
+  screen(sheet,values){
+    const ns="http://www.w3.org/2000/svg";
+    const make=(tag,attrs,parent)=>{
+      const el=document.createElementNS(ns,tag);
+      for(const [key,value] of Object.entries(attrs))el.setAttribute(key,value);
+      parent?.append(el);return el;
+    };
+    const svg=make("svg",{viewBox:"0 0 "+this.width+" "+this.height,"aria-hidden":"true",class:"form-art"});
+    const ctx=this.measureContext??=document.createElement("canvas").getContext("2d");
+    for(const s of sheet){
+      const {x,y,w:width,h:height}=s;
+      if(s.kind==="rect"){make("rect",{x,y,width,height,fill:s.fill,stroke:s.stroke||"none"},svg);continue;}
+      if(s.kind==="logo"){
+        if(/^(?:data:image\/(?:png|jpeg|webp);base64,|(?:\.\/)?assets\/media\/)/i.test(s.src))
+          make("image",{x,y,width,height,href:WebResources.url(s.src.replace(/^\.\//,""))},svg);
+        continue;
+      }
+      if(s.kind==="field"){
+        make("path",{d:"M "+(x+.5)+" "+y+" v "+(height-.5)+" h "+(width-.5),fill:"none",stroke:this.line},svg);
+        if(!values)continue;
+      }else if(s.kind!=="text")continue;
+      const t=this.textLayout(ctx,s);
+      if(!t.rows.some(Boolean))continue;
+      const box=make("svg",{x,y,width,height,overflow:"hidden"},svg);
+      t.rows.forEach((row,i)=>{
+        const label=make("text",{x:t.x-x,y:t.y-y+i*t.step,direction:t.dir,
+          "text-anchor":t.align==="center"?"middle":t.dir==="rtl"?"start":"end",
+          "dominant-baseline":"central","font-family":"Alyamama","font-size":t.size,
+          "font-weight":t.bold?700:400,fill:t.color},box);
+        const available=Math.max(1,width-5);
+        if(ctx.measureText(row).width>available){label.setAttribute("textLength",available);label.setAttribute("lengthAdjust","spacingAndGlyphs");}
+        label.textContent=row;
+      });
+    }
+    return svg;
+  },
+  displayValue(s){
+    let v=s.options?s.options.find(([key])=>key===s.value)?.[1]??s.value:s.value;
+    if(s.type==="checkbox"||s.type==="manual")return (s.type==="manual"?v==="1":v===true)?"✓":"";
+    if(s.type==="plate")return Plate.clean(v);
+    if(s.type==="date")return String(v).replace(/^(\d{4})-(\d{2})-(\d{2})$/,"$3/$2/$1");
+    return v;
+  },
   editor(f,readOnly,adapter=null){
-    return this.layout(f,{interactive:!readOnly,contract:!!adapter}).map(sheet=>{
+    const pages=this.layout(f,{interactive:!readOnly,contract:!!adapter}).map(sheet=>{
       const page=document.createElement("article");page.className="sales-paper";page.ariaLabel="استمارة مبيعات A4";
-      const paint=async()=>{
-        const notice=Activity.indicator("جارٍ رسم الاستمارة");page.prepend(notice);
-        await Activity.afterPaint();if(!page.isConnected)return;
-        try{const canvas=await this.draw(sheet,readOnly,readOnly?2:Math.min(2,window.devicePixelRatio||1));if(page.isConnected)notice.replaceWith(canvas);}
-        catch(error){
-          if(!page.isConnected)return;
-          const retry=document.createElement("button");retry.type="button";retry.textContent="إعادة المحاولة";
-          notice.replaceChildren(document.createTextNode("تعذّر رسم الاستمارة. "+error.message),retry);
-          retry.onclick=()=>{notice.remove();paint();};
-        }
-      };
-      paint();
+      page.append(this.screen(sheet,readOnly));
       const groups=new Map(),sections=sheet.filter(s=>s.section).map(s=>s.section);
       page.classList.toggle("paper-editable",!readOnly);
       const groupFor=s=>{
@@ -281,7 +326,7 @@ const FormPaper = {
         if(s.key==="branch")input.disabled=!!adapter||!!f.version;
         if(s.key==="companyId"&&(f.revising||f.first_release))input.disabled=true;
         const wrap=document.createElement("label"),caption=document.createElement("span");
-        wrap.className="paper-field";wrap.style.setProperty("--paper-ink",s.ink);wrap.style.setProperty("--paper-size",s.size/this.width*100+"cqw");wrap.style.setProperty("--mobile-paper-size",s.size+2+"px");caption.textContent=s.label;wrap.append(caption,input);groupFor(s).append(wrap);
+        wrap.className="paper-field";wrap.style.setProperty("--paper-ink",s.ink);wrap.style.setProperty("--paper-size",s.size/this.width*100+"cqw");caption.textContent=s.label;wrap.append(caption,input);groupFor(s).append(wrap);
         if(s.type==="textarea"||s.type==="vin"||s.key==="exchangeOldDebt"||["buyer","guarantor","car","oldCar","formInstallmentNote"].includes(s.key))wrap.classList.add("paper-wide");
         Object.assign(wrap.style,{left:s.x/this.width*100+"%",top:s.y/this.height*100+"%",width:s.w/this.width*100+"%",height:s.h/this.height*100+"%"});
         if(adapter)input.onchange=()=>adapter.commit(s,input);
@@ -305,8 +350,40 @@ const FormPaper = {
         }
       }return page;
     });
+    const viewer=document.createElement("form-paper-viewer");viewer.setup(pages,f.data);
+    return [viewer];
   }
 };
+
+customElements.define("form-paper-viewer",class extends HTMLElement{
+  setup(pages,data){
+    this.data=data;
+    const toolbar=document.createElement("nav");toolbar.ariaLabel="عرض الاستمارة";
+    this.area=document.createElement("div");this.area.className="form-paper-area";
+    const control=(label,caption,fn)=>{const b=document.createElement("button");b.type="button";b.title=b.ariaLabel=label;b.textContent=caption;b.onclick=fn;toolbar.append(b);return b;};
+    this.minus=control("تصغير الاستمارة","−",()=>this.step(-1));
+    this.fit=control("ملاءمة الورقة للشاشة","ملاءمة",()=>{FormPaper.scales.delete(this.data);this.resize();this.area.scrollTo(0,0);});
+    this.plus=control("تكبير الاستمارة","+",()=>this.step(1));
+    this.area.append(...pages);this.append(toolbar,this.area);
+  }
+  connectedCallback(){
+    this.observer=new ResizeObserver(()=>this.resize());this.observer.observe(this.area);
+    this.resize();
+  }
+  disconnectedCallback(){this.observer?.disconnect();}
+  step(direction){
+    FormPaper.scales.set(this.data,Math.min(3,Math.max(.1,this.scale+direction*.2)));this.resize();
+  }
+  resize(){
+    const {clientWidth:w,clientHeight:h}=this.area;if(!w||!h)return;
+    const auto=Math.min((w-8)/FormPaper.width,(h-8)/FormPaper.height);
+    this.scale=FormPaper.scales.get(this.data)??auto;
+    this.style.setProperty("--sheet-width",Math.max(1,Math.floor(FormPaper.width*this.scale))+"px");
+    this.fit.textContent="ملاءمة · "+Math.round(this.scale*100)+"٪";
+    this.minus.disabled=this.scale<=.1;this.plus.disabled=this.scale>=3;
+  }
+});
+FormPaper.scales=new WeakMap();
 
 
 // The paper edits the current contract through its existing field handlers, including

@@ -1,5 +1,7 @@
 /* Application chrome only. Contract pages keep their approved colors and styles. */
 @media screen {
+  html[data-opening-document] :is(.workspace,#homeScreen){visibility:hidden!important;pointer-events:none}
+  html[data-opening-document] #taskProgress[data-transition]{top:50%;transform:translate(-50%,-50%)}
   #taskProgress[data-transition] {
     inset: max(12px,env(safe-area-inset-top)) auto auto 50%;
     transform: translateX(-50%); align-items:center; gap:.6em; direction:rtl;

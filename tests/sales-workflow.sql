@@ -53,6 +53,14 @@ BEGIN
  x:=public.sales_forms(clerk,'form_convert',p||'{"version":8}');key:=x->>'record';
  ASSERT NOT(public.sales_forms(money,'form_read',p)?'contract_key');
  ASSERT key IS NOT NULL AND public.sales_forms(clerk,'form_convert',p)->>'record'=key;
+ ASSERT public.sales_forms(clerk,'form_convert',p)->>'state'='draft';
+ ASSERT public.sales_forms(boss,'form_convert',p)='{"state":"private"}';
+ UPDATE contract_private.sales_forms SET contract_key='letter-zero' WHERE sales_forms.id=(p->>'id')::uuid;
+ ASSERT public.sales_forms(clerk,'form_convert',p)='{"state":"printed","record":"letter-zero"}';
+ UPDATE contract_private.sales_forms SET contract_key='fixture-2' WHERE sales_forms.id=(p->>'id')::uuid;
+ ASSERT public.sales_forms(clerk,'form_convert',p)='{"state":"unavailable"}';
+ UPDATE contract_private.sales_forms SET contract_key=key WHERE sales_forms.id=(p->>'id')::uuid;
+ BEGIN PERFORM public.sales_forms(money,'form_convert',p);RAISE EXCEPTION 'finance opened linked contract';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.contract_archive(clerk,'list',p)) e WHERE e->>'record'=key AND e#>>'{draft,buyer}'='زبون اختبار' AND e#>>'{draft,formFees}'='50' AND e#>>'{draft,total}'='300' AND NOT ((e->'draft') ? 'formInstallmentNote'));
  ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.contract_archive(boss,'list',p)) e WHERE e->>'record'=key);
  BEGIN PERFORM public.contract_number(boss,jsonb_build_object('company','bakheet','branch','الدورة','record',key,'mode','claim'));RAISE EXCEPTION 'private reservation';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
