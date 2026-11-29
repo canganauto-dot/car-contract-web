@@ -17,6 +17,7 @@ BEGIN
  ASSERT jsonb_array_length(public.workspace_tools(agent,'ownership_list',a||'{"branch":"other","search":"absent"}'))=0;
  BEGIN PERFORM public.sales_forms(agent,'forms_list',a);RAISE EXCEPTION 'agent form read';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  BEGIN PERFORM public.contract_archive(agent,'list',a);RAISE EXCEPTION 'agent archive read';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ BEGIN PERFORM public.contract_number(agent,a||jsonb_build_object('branch','الدورة','record','agent-number-denied','mode','claim'));RAISE EXCEPTION 'agent reserved a number';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  BEGIN PERFORM public.workspace_tools(agent,'ownership_correct',a||jsonb_build_object('id',qr,'revision',1,'values','{}'::jsonb));RAISE EXCEPTION 'agent edit';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  BEGIN PERFORM public.document_qr(agent,'change',a||jsonb_build_object('id',qr,'revision',1,'approved',false));RAISE EXCEPTION 'agent revocation';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  BEGIN PERFORM public.workspace_tools(agent,'agent_directory_save',a);RAISE EXCEPTION 'agent directory edit';EXCEPTION WHEN insufficient_privilege THEN NULL;END;

@@ -5,7 +5,7 @@ Object.assign(Deno, {
     handlers.push(handler);
   },
 });
-await import("../supabase/functions/contract-access/index.ts");
+await import(Deno.env.get("CONTRACT_TEST_FUNCTION") || "../supabase/functions/contract-access/index.ts");
 await import("../supabase/functions/ownership-qr/index.ts");
 serve(
   {

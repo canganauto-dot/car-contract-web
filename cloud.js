@@ -92,19 +92,59 @@ const Cloud = {
     if(!signal)return timeout;
     return AbortSignal.any?AbortSignal.any([signal,timeout]):signal;
   },
+  pendingLists:new Map(),
   async request(action,data={},authenticated=true,signal){
     if(authenticated && this.tokens && this.tokens.expires_at*1000 < Date.now()+60000)await this.renew();
+    signal?.throwIfAborted();
+    const token=authenticated?this.tokens?.access_token:undefined;
+    const body=JSON.stringify({...data,company:data.company || this.company?.id,action});
+    if(token&&(action==="list"||action==="forms_list"))return this.sharedList(body,token,signal);
+    const changes=/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|update|move_contract|qr_change|logout)$/.test(action);
+    if(changes)this.pendingLists.clear();
+    const result=await this.send(body,token,authenticated,signal);
+    if(changes){this.pendingLists.clear();SalesForms.registerCache?.clear();Workbench.draftCache=null;}
+    return result;
+  },
+  // The server sends no-store for responses. A request cache bypass would also
+  // disable Chromium preflight reuse.
+  async send(body,token,authenticated,signal){
     const response=await fetch(this.endpoint,{method:"POST",headers:{"Content-Type":"application/json",
-      ...(authenticated && this.tokens?{Authorization:"Bearer "+this.tokens.access_token}:{})},
-      credentials:"omit",redirect:"error",cache:"no-store",signal:this.readTimeout(signal,30000),
-      body:JSON.stringify({...data,company:data.company || this.company?.id,action})});
+      ...(token?{Authorization:"Bearer "+token}:{})},
+      credentials:"omit",redirect:"error",signal:this.readTimeout(signal,30000),body});
     const result=await response.json().catch(()=>null);
     if(!response.ok){
-      if(authenticated && response.status===401){this.clearLogin();location.reload();}
+      if(authenticated && response.status===401 && this.tokens?.access_token===token){this.clearLogin();location.reload();}
       throw Object.assign(Error(result?.error || "تعذّر الاتصال بالخادم."),{status:response.status});
     }
-    if(/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|update|move_contract|qr_change)$/.test(action)){SalesForms.registerCache?.clear();Workbench.draftCache=null;}
     return result;
+  },
+  async sharedList(body,token,signal){
+    const key=JSON.stringify([this.endpoint,token,body]);
+    let pending=this.pendingLists.get(key);
+    if(!pending){
+      const controller=new AbortController();
+      pending={controller,readers:0,result:this.send(body,token,true,controller.signal)};
+      this.pendingLists.set(key,pending);
+      const forget=()=>{if(this.pendingLists.get(key)===pending)this.pendingLists.delete(key);};
+      pending.result.then(forget,forget);
+    }
+    if(++pending.readers>1)pending.shared=true;
+    let cancel;
+    const result=signal?Promise.race([pending.result,new Promise((_,reject)=>{
+      cancel=()=>reject(signal.reason);
+      signal.addEventListener("abort",cancel,{once:true});
+    })]):pending.result;
+    try{
+      const value=await result;
+      return pending.shared?clone(value):value;
+    }
+    finally{
+      if(signal)signal.removeEventListener("abort",cancel);
+      if(--pending.readers===0){
+        if(this.pendingLists.get(key)===pending)this.pendingLists.delete(key);
+        pending.controller.abort();
+      }
+    }
   },
   get formsReady(){return this.enabled && this.account?.formsWorkspace===true;},
   canTransfer(company){
@@ -115,7 +155,7 @@ const Cloud = {
   },
   get agent(){return this.company?.department==="agent"&&this.company.role==="employee";},
   get restricted(){return ["agent","sales","finance"].includes(this.company?.department) && this.company?.role==="employee";},
-  clearLogin(){WorkspacePosition.forget();sessionStorage.removeItem("contract-auth");if(this.remember)localStorage.removeItem("contract-auth");this.tokens=null;},
+  clearLogin(){this.pendingLists.clear();WorkspacePosition.forget();sessionStorage.removeItem("contract-auth");if(this.remember)localStorage.removeItem("contract-auth");this.tokens=null;},
   accept(s){
     this.tokens={userId:s.account.userId,access_token:s.access_token,refresh_token:s.refresh_token,expires_at:s.expires_at};
     (this.remember?localStorage:sessionStorage).setItem("contract-auth",JSON.stringify(this.tokens));this.account=this.profile(s.account);
@@ -130,6 +170,7 @@ const Cloud = {
           if(this.tokens.expires_at*1000>Date.now()+60000)return;
         }
         this.accept(await this.call("refresh",{refresh_token:this.tokens.refresh_token},false));
+        return true;
       };
       this.refreshing=(this.remember && navigator.locks?navigator.locks.request("contracts-auth-refresh",refresh):refresh()).finally(()=>{this.refreshing=null;});
     }
@@ -140,7 +181,11 @@ const Cloud = {
     this.remember=!sessionStorage.getItem("contract-auth") && !!localStorage.getItem("contract-auth");
     window.addEventListener("storage",event=>{if(this.remember && event.key==="contract-auth" && (!event.newValue || JSON.parse(event.newValue).userId!==this.tokens?.userId))location.reload();});
     try{this.tokens=JSON.parse((this.remember?localStorage:sessionStorage).getItem("contract-auth")||"null");
-      if(this.tokens){this.account=this.profile(await this.call("session"));if(this.company)return;}
+      if(this.tokens){
+        const refreshed=this.tokens.expires_at*1000<Date.now()+60000 && await this.renew();
+        if(!refreshed)this.account=this.profile(await this.call("session"));
+        if(this.company)return;
+      }
     }catch(error){if(this.tokens && ![400,401,403].includes(error.status))throw error;}
     this.clearLogin();
     const host=$("startupThread"),old=[...host.childNodes];
@@ -235,29 +280,38 @@ const Cloud = {
       this.versions.set(record,result.version);return result;
     });
   },
-  async file(entry,purpose,blob,signal){
+  async fileResponse(entry,purpose,blob,signal,fallbackGenerated=false){
     if(this.tokens.expires_at*1000<Date.now()+60000)await this.renew();
     const meta={company:entry.data.companyId,record:entry.data.recordId,revision:entry.cloudRevision,purpose};
     const url=new URL(this.endpoint);
     if(blob){if(blob.size>15000000)throw Error("حجم النسخة يتجاوز ١٥ ميغابايت.");url.search=new URLSearchParams({...meta,request:crypto.randomUUID()});}
-    const response=await fetch(url,{method:"POST",cache:"no-store",credentials:"omit",redirect:"error",signal:blob?signal:this.readTimeout(signal,90000),
+    const response=await fetch(url,{method:"POST",credentials:"omit",redirect:"error",signal:blob?signal:this.readTimeout(signal,90000),
       headers:{Authorization:"Bearer "+this.tokens.access_token,"Content-Type":blob?"application/pdf":"application/json"},
-      body:blob||JSON.stringify({...meta,action:"file"})});
-    if(!blob && response.status===404)return null;
-    if(!response.ok)throw Error((await response.json().catch(()=>null))?.error||"تعذّر نقل نسخة المستند.");
-    return blob?true:response.blob();
+      body:blob||JSON.stringify({...meta,action:"file",...(fallbackGenerated?{fallbackGenerated:true}:{})})});
+    if(!response.ok&&(blob||response.status!==404))throw Error((await response.json().catch(()=>null))?.error||"تعذّر نقل نسخة المستند.");
+    return response;
+  },
+  async file(entry,purpose,blob,signal){
+    const response=await this.fileResponse(entry,purpose,blob,signal);
+    return blob?true:response.ok?response.blob():null;
+  },
+  async preferredPDF(entry,signal){
+    const response=await this.fileResponse(entry,"signed_pdf",undefined,signal,true);
+    const purpose=response.headers.get("X-Contract-PDF-Purpose");
+    if(response.ok)return {file:await response.blob(),signed:purpose!=="generated_pdf"};
+    // Older Edge builds return 404 for an absent signed copy without this header.
+    return {file:purpose===null?await this.file(entry,"generated_pdf",undefined,signal):null,signed:false};
   },
   async materialize(entry,previewSignal){
     if(!entry.cloudRevision)return;
     const meta={company:entry.data.companyId,record:entry.data.recordId,revision:entry.cloudRevision};
-    const [read,signed]=await Promise.all([
+    const [read,{file,signed}]=await Promise.all([
       this.call("read",meta,true,previewSignal),
-      this.file(entry,"signed_pdf",undefined,previewSignal)
+      this.preferredPDF(entry,previewSignal)
     ]);
     entry.config=read.config;
     entry.history=read.history.map(r=>({kind:"printed",id:"revision:"+r.revision,data:r.data,cloudRevision:r.revision,cloudSigned:r.signed,updatedAt:Date.parse(r.changed)}));
-    const file=signed||await this.file(entry,"generated_pdf",undefined,previewSignal);
-    if(previewSignal)return {file,signed:!!signed};
+    if(previewSignal)return {file,signed};
     if(file){
       const url=await new Promise((res,rej)=>{const reader=new FileReader();reader.onload=()=>res(reader.result);reader.onerror=()=>rej(reader.error);reader.readAsDataURL(file);});
       if(signed)entry.signedFile=url;else entry.snapshot={config:entry.config,pdf:url};

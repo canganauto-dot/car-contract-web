@@ -165,9 +165,10 @@ function queuePush(){
  const job=drainAvailablePush().catch(()=>console.warn("Push delivery pending"));if(runtime)runtime.waitUntil(job);
 }
 Deno.serve(async(req)=>{
- if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
- if(req.method!=="POST")return reply(405,{error:"طريقة غير صالحة."});
  if(req.headers.has("Origin") && req.headers.get("Origin")!==origin)return reply(403,{error:"عنوان الموقع غير مسموح."});
+ if(req.method==="OPTIONS")return new Response(null,{status:204,headers:{...headers,
+  ...(req.headers.get("Origin")===origin?{"Access-Control-Max-Age":"300"}:{})}});
+ if(req.method!=="POST")return reply(405,{error:"طريقة غير صالحة."});
  try{
   if(req.headers.get("content-type")?.startsWith("application/pdf"))return await upload(req);
   if(!req.headers.get("content-type")?.startsWith("application/json"))return reply(415,{error:"نوع طلب غير مدعوم."});
@@ -207,7 +208,10 @@ Deno.serve(async(req)=>{
   if(["ownership_list","ownership_correct","ownership_remove","agent_directory","agent_directory_save","province_create","paper_fields","layout_revision"].includes(action))return reply(200,await workspace(action));
   // document_qr checks agent, company and branch permissions inside the transaction.
   if(["qr_issue","qr_change"].includes(action))return reply(200,await rpc("document_qr",{actor:user.id,action:action.slice(3),p}));
-  if(!["session","logout"].includes(action)&&await workspace("agent_gate"))throw new Failure(403,"تقتصر صلاحية الوكيل على أرشيف نقل الملكية والتحقق من الباركود.");
+  // The sales RPC runs the same agent gate. Archive listing and numbering require
+  // a contracts/management membership. Keep the Edge gate for other operations.
+  const checkedByRpc=["list","number","forms_list","form_read","form_history","alerts","alerts_seen"].includes(action);
+  if(!checkedByRpc&&!["session","logout"].includes(action)&&await workspace("agent_gate"))throw new Failure(403,"تقتصر صلاحية الوكيل على أرشيف نقل الملكية والتحقق من الباركود.");
   if(action==="logout"){await fetch(root+"/auth/v1/logout?scope=local",{method:"POST",headers:{apikey:anon,Authorization:"Bearer "+bearer}});return reply(200,true);}
   if(action==="create")return reply(200,await createAccount(user.id,"create",p));
   if(action==="reset"||action==="password"){
@@ -227,11 +231,19 @@ Deno.serve(async(req)=>{
   }
   if(action==="file"){
    if(!["generated_pdf","signed_pdf"].includes(p.purpose))throw new Failure(400,"نوع ملف غير صالح.");
-   const path=await archive(user.id,"download",p);
-   if(!path)return reply(404,{error:"النسخة غير مرفوعة."});
+   const preferPDF=p.purpose==="signed_pdf"&&p.fallbackGenerated===true;
+   let purpose=p.purpose;
+   let path=await archive(user.id,"download",p);
+   if(!path&&preferPDF){
+    purpose="generated_pdf";
+    path=await archive(user.id,"download",{...p,purpose});
+   }
+   const downloadHeaders=preferPDF?{...headers,"Access-Control-Expose-Headers":"X-Contract-PDF-Purpose",
+    "X-Contract-PDF-Purpose":path?purpose:"none"}:headers;
+   if(!path)return Response.json({error:"النسخة غير مرفوعة."},{status:404,headers:downloadHeaders});
    const file=await fetch(storage(path),{headers:fileHeaders});
    if(!file.ok)throw new Failure(503,"تعذّر استرجاع الملف.");
-   return new Response(file.body,{headers:{...headers,"Content-Type":"application/pdf"}});
+   return new Response(file.body,{headers:{...downloadHeaders,"Content-Type":"application/pdf"}});
   }
   if(action==="rename_self"){
    const proof=await upstream("/auth/v1/token?grant_type=password","POST",anon,{email:user.email,password:p.current});
