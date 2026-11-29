@@ -74,13 +74,14 @@ def build(output):
             raise ValueError('rejected.png must be a PNG image.')
         assets['rejectStamp'] = 'assets/media/rejected.png'
     scripts = ['seed.js', 'contract-math.js'] + SCRIPTS
+    inline_css = '\n'.join(line.lstrip() for name in STYLES for line in read(name).splitlines()).replace(';\n}', ';}')
     fragments = {
         '<!--CARDS-->': read('form-shell.html'),
         '<!--EDITOR-->': read('editor-panel.html'),
         '<!--SETTINGS-->': read('settings-shell.html'),
         '<!--MENU-->': read('menu-shell.html'),
         '<!--FEATURES-->': read('features.html'),
-        '<!--STYLES-->': '<link id="contractFontStyles" rel="stylesheet" href="assets/css/contract-font.css">\n<style id="documentStyles">\n' + '\n'.join(line.lstrip() for name in STYLES for line in read(name).splitlines()) + '\n</style>\n<link rel="stylesheet" href="assets/css/theme.css">',
+        '<!--STYLES-->': '<link id="contractFontStyles" rel="stylesheet" href="assets/css/contract-font.css">\n<style id="documentStyles">\n' + inline_css + '\n</style>\n<link rel="stylesheet" href="assets/css/theme.css">',
         '<!--SCRIPTS-->': '\n'.join(f'<script defer src="assets/js/{name}"></script>' for name in scripts),
     }
     shell = read('editor-shell.html')

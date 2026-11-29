@@ -122,7 +122,7 @@ const ContractFiles = {
       try {
         this.stream?.getTracks().forEach(track=>track.stop());
         const opening=this.cameraOpening=Symbol(),stream=await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1920 } },
+          video: { facingMode: { ideal: "environment" }, width: { ideal: 2560 }, height: { ideal: 2560 }, aspectRatio:{ideal:210/297} },
           audio: false,
         });
         if(this.cameraOpening!==opening || !$("signedDialog").open){stream.getTracks().forEach(t=>t.stop());return;}
@@ -131,6 +131,8 @@ const ContractFiles = {
         await $("signedVideo").play();
         $("signedCapture").hidden = false;
       } catch (e) {
+        this.stream?.getTracks().forEach(t=>t.stop());this.stream=null;
+        $("signedVideo").hidden=true;
         Feedback.notice("تعذر فتح الكاميرا. يمكنك تحميل السكان من الجهاز.");
       }
     };
@@ -139,9 +141,11 @@ const ContractFiles = {
         c = document.createElement("canvas");
       if (!v.videoWidth) return;
       const ratio=210/297, width=Math.min(v.videoWidth,v.videoHeight*ratio), height=width/ratio;
-      c.width=Math.round(width);c.height=Math.round(height);
+      const scale=Math.min(1,2340/height);
+      c.width=Math.round(width*scale);c.height=Math.round(height*scale);
       c.getContext("2d").drawImage(v,(v.videoWidth-width)/2,(v.videoHeight-height)/2,width,height,0,0,c.width,c.height);
-      this.shots.push(c.toDataURL("image/jpeg", 0.9));
+      this.enhanceScan(c);
+      this.shots.push(c.toDataURL("image/jpeg", 0.84));
       this.showShots();
     };
     $("signedFinish").onclick = () => this.attach(this.shots);
@@ -154,12 +158,53 @@ const ContractFiles = {
     };
     $("layoutPrint").onclick = () => this.editLayout();
   },
+  enhanceScan(canvas) {
+    // Estimate the paper tone from bright pixels in each region. Interpolation
+    // evens out lighting across the sheet while retaining coloured stamps and ink.
+    const ctx=canvas.getContext("2d"),{width:w,height:h}=canvas;
+    const image=ctx.getImageData(0,0,w,h),p=image.data,tile=96;
+    const cols=Math.ceil(w/tile),rows=Math.ceil(h/tile),paper=new Float32Array(cols*rows);
+    for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
+      const hist=new Uint16Array(256);let count=0;
+      for(let j=y*tile;j<Math.min(h,(y+1)*tile);j+=4)for(let i=x*tile;i<Math.min(w,(x+1)*tile);i+=4){
+        const k=4*(j*w+i);hist[(p[k]*54+p[k+1]*183+p[k+2]*19)>>8]++;count++;
+      }
+      let level=255,bright=0;
+      while(level>0&&(bright+=hist[level])<count*0.15)level--;
+      paper[y*cols+x]=Math.max(145,level);
+    }
+    for(let y=0;y<h;y++){
+      const gy=Math.max(0,y/tile-0.5),a=Math.floor(gy),b=Math.min(a+1,rows-1),fy=gy-a;
+      for(let x=0;x<w;x++){
+        const gx=Math.max(0,x/tile-0.5),i=Math.floor(gx),j=Math.min(i+1,cols-1),fx=gx-i;
+        const left=paper[a*cols+i]*(1-fy)+paper[b*cols+i]*fy,right=paper[a*cols+j]*(1-fy)+paper[b*cols+j]*fy;
+        const gain=267/(left*(1-fx)+right*fx),k=4*(y*w+x);
+        for(let c=0;c<3;c++)p[k+c]=p[k+c]*gain-12;
+      }
+    }
+    ctx.putImageData(image,0,0);
+  },
+  async imageBytes(file){
+    const url=URL.createObjectURL(file),image=new Image();
+    try{
+      image.src=url;await image.decode();
+      const scale=Math.min(1,2340/Math.max(image.naturalWidth,image.naturalHeight));
+      const c=document.createElement("canvas");
+      c.width=Math.max(1,Math.round(image.naturalWidth*scale));c.height=Math.max(1,Math.round(image.naturalHeight*scale));
+      const ctx=c.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,c.width,c.height);
+      ctx.drawImage(image,0,0,c.width,c.height);this.enhanceScan(c);
+      const blob=await new Promise(resolve=>c.toBlob(resolve,"image/jpeg",0.84));
+      if(!blob)throw Error("تعذّرت قراءة صورة الصفحة.");
+      return blob.arrayBuffer();
+    }finally{URL.revokeObjectURL(url);}
+  },
   showShots() {
     const list = $("signedShots");
     list.replaceChildren();
     this.shots.forEach((src, i) => {
       const b = document.createElement("button");
-      b.textContent = "حذف الصفحة " + (i + 1);
+      const preview=new Image();preview.src=src;preview.alt="";
+      b.append(preview,"حذف الصفحة " + (i + 1));
       b.onclick = () => {
         this.shots.splice(i, 1);
         this.showShots();
@@ -173,19 +218,25 @@ const ContractFiles = {
     $("signedVideo").hidden=true;
     this.shots = [];
     this.showShots();
-    $("signedStatus").textContent = this.folder
+    $("signedFolder").hidden=Cloud.enabled||typeof showDirectoryPicker!=="function";
+    $("signedStatus").textContent = Cloud.enabled ? "ارفع ملف PDF الموقّع أو صوّر الصفحات بالترتيب داخل إطار A4." : this.folder
       ? "مجلد الحفظ: " + this.folder.name
       : "اختر مجلد النسخ الممسوحة ضوئياً لحفظ النسخة، أو ستُنزل إلى الجهاز.";
     $("signedCapture").hidden = true;
     $("signedDialog").showModal();
   },
   async attach(files) {
+    if(this.uploading||!files.length)return;
+    const dialog=$("signedDialog"),entry=this.entry;
+    if(!entry)return;
+    this.uploading=true;dialog.setAttribute("aria-busy","true");
+    const controls=[...dialog.querySelectorAll("button")].filter(b=>!b.disabled);
+    controls.forEach(b=>{b.disabled=true;});
+    dialog.oncancel=e=>e.preventDefault();
     try {
       await WebResources.pdf();
-      const entry = this.entry;
-      if (!entry) return;
       let directoryAllowed = false;
-      if (this.folder) {
+      if (this.folder&&!Cloud.enabled) {
         try {
           let permission = await this.folder.queryPermission({
             mode: "readwrite",
@@ -199,24 +250,23 @@ const ContractFiles = {
           directoryAllowed = false;
         }
       }
+      let original;
       const pdf = await PDFLib.PDFDocument.create();
       for (const file of files) {
         if (typeof file !== "string" && file.size > 50000000)
           throw Error("ملف السكان كبير جداً");
-        const type = typeof file === "string" ? "image/jpeg" : file.type;
-        const bytes =
-          typeof file === "string"
-            ? await (await fetch(file)).arrayBuffer()
-            : await file.arrayBuffer();
+        const type = typeof file === "string" ? "image/jpeg" : file.type||(/\.pdf$/i.test(file.name)?"application/pdf":"");
         if (type === "application/pdf") {
+          if(files.length===1&&Cloud.enabled&&file.size>15000000)throw Error("حجم النسخة يتجاوز ١٥ ميغابايت.");
+          const bytes=await file.arrayBuffer();
           const source = await PDFLib.PDFDocument.load(bytes);
+          if(!source.getPageCount())throw Error("ملف PDF فارغ.");
+          if(files.length===1){original=new Blob([bytes],{type});break;}
           for (const p of await pdf.copyPages(source, source.getPageIndices()))
             pdf.addPage(p);
         } else if (/^image\/(png|jpeg)$/.test(type)) {
-          const im =
-            type === "image/png"
-              ? await pdf.embedPng(bytes)
-              : await pdf.embedJpg(bytes);
+          const bytes=typeof file==="string"?await (await fetch(file)).arrayBuffer():await this.imageBytes(file);
+          const im=await pdf.embedJpg(bytes);
           const p = pdf.addPage(PDFLib.PageSizes.A4),
             size = im.scaleToFit(p.getWidth(), p.getHeight());
           p.drawImage(im, {
@@ -226,12 +276,12 @@ const ContractFiles = {
           });
         } else throw Error("اختر PDF أو صورة JPG / PNG");
       }
-      if (!pdf.getPageCount()) return;
-      const blob = new Blob([await pdf.save()], { type: "application/pdf" }),
+      if (!original&&!pdf.getPageCount()) return;
+      const blob = original||new Blob([await pdf.save()], { type: "application/pdf" }),
         name = this.name(entry.data, "pdf");
       if(Cloud.enabled){
         await Cloud.file(entry,"signed_pdf",blob);entry.cloudSigned=true;delete entry.signedFile;
-        $("signedDialog").close();Archive.refresh();await Feedback.notice("حُفظت النسخة الموقّعة في أرشيف الفرع.");return;
+        $("signedDialog").close();this.refreshSigned(entry);await Feedback.notice("حُفظت النسخة الموقّعة في أرشيف الفرع.");return;
       }
       let saved = false;
       if (this.folder && directoryAllowed) {
@@ -252,7 +302,7 @@ const ContractFiles = {
       entry.updatedAt = Date.now();
       await Services.persistLibrary();
       $("signedDialog").close();
-      Archive.refresh();
+      this.refreshSigned(entry);
       await Feedback.notice(
         saved
           ? "تم حفظ النسخة الموقعة داخل المجلد وربطها بالعقد."
@@ -260,7 +310,20 @@ const ContractFiles = {
       );
     } catch (e) {
       await Feedback.notice(e.message);
+    } finally {
+      this.uploading=false;dialog.removeAttribute("aria-busy");dialog.oncancel=null;
+      controls.forEach(b=>{b.disabled=false;});
     }
+  },
+  refreshSigned(entry) {
+    if(Cloud.formsReady){
+      SalesForms.registerCache?.clear();
+      for(const row of SalesForms.displayedRows||[]){
+        for(const item of [row.entry,row.source])if(item?.cloudRevision===entry.cloudRevision)item.cloudSigned=true;
+      }
+      SalesForms.registerView?.update(SalesForms.displayedRows||[]);
+    }else Archive.refresh();
+    if($("archiveViewer").open&&ArchiveOutput.entry?.id===entry.id)ArchiveOutput.view(entry);
   },
   rail() {
     const input = document.createElement("input");

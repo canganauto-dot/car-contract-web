@@ -83,7 +83,7 @@ const ArchiveOutput = {
     this.face = false;
   },
   viewerActions(ready){
-    for(const id of ["viewEdit","viewCopy","viewSave","viewPrint","archivePrintSides"])
+    for(const id of ["viewEdit","viewSigned","viewCopy","viewSave","viewPrint","archivePrintSides"])
       $(id).disabled=!ready;
   },
   show(title, entry) {
@@ -97,6 +97,7 @@ const ArchiveOutput = {
     };
     this.entry = entry;
     this.rows = entry ? [entry] : [];
+    $("viewSigned").hidden=true;
     $("viewTitle").textContent = title;
     $("viewEdit").hidden = !entry || !!Archive.signed(entry);
     $("viewCopy").hidden = $("viewEdit").hidden;
@@ -120,7 +121,7 @@ const ArchiveOutput = {
       const remote=Cloud.enabled?await Cloud.materialize(entry,request.signal):null;
       if(!current())return;
       const signed=remote?remote.signed:Archive.signed(entry);
-      const file=remote?remote.file:(signed||entry.snapshot?.pdf)?await this.build([entry],false):null;
+      const file=remote?remote.file:signed?await this.build([entry],false):null;
       if(!current())return;
       if(file){
         if(signed)$("viewTitle").textContent=title+" · النسخة الموقّعة";
@@ -133,6 +134,9 @@ const ArchiveOutput = {
       }
       this.rows=[entry];this.viewerActions(true);
       $("viewEdit").hidden=$("viewCopy").hidden=!!signed||entry!==parent;
+      $("viewSigned").hidden=entry.kind!=="printed"||entry!==parent||Cloud.restricted;
+      $("viewSigned").querySelector("span").textContent=signed?"تحديث النسخة الموقّعة":"رفع نسخة موقّعة";
+      $("viewSigned").title=signed?"رفع إصدار جديد من النسخة الموقّعة":"إكمال العقد برفع النسخة الموقّعة";
     }catch(error){
       if(current()){
         request.abort();

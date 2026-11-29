@@ -647,7 +647,11 @@ const SalesForms = {
           icon("trash","حذف من الأرشيف",()=>this.deleteRows([r],forms));
         if(forms&&!r.published&&!r.removed_at){icon("upload","نشر",()=>this.publishRow(r));icon("trash","حذف",()=>this.deleteRows([r],true));}
         if(drafts)icon("trash","حذف",()=>this.deleteRows([r],false));
-        if(!forms&&!drafts&&(!ownership||r.source))icon("upload",(r.source||r.entry).cloudSigned?"تحديث النسخة الموقعة":"رفع النسخة الموقعة",()=>ContractFiles.open(r.source||r.entry));
+        if(!forms&&!drafts&&(!ownership||r.source)){
+          const entry=r.source||r.entry;
+          icon("upload",entry.cloudSigned?"تحديث النسخة الموقعة":"رفع النسخة الموقعة",()=>ContractFiles.open(entry));
+          td.classList.add("signed-actions");
+        }
       }
       scroller.append(table);
       if(limit<visible.length||this.contractPage?.tab===tab&&this.contractPage.next){

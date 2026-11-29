@@ -806,15 +806,16 @@ class ContractServices {
     try{await this.flush();}catch(error){this.printCandidate=candidate;throw error;}
     if(Cloud.enabled){
       try{
-        await Cloud.issue(candidate.data);
-        if(Cloud.documentPages){
-          const entry=await Cloud.getDocument(candidate.data.recordId,"printed");
-          this.library.entries=this.library.entries.filter(row=>row.data.recordId!==candidate.data.recordId);
-          if(entry)this.library.entries.unshift(entry);
-        }else this.library=await Cloud.archive();
-        this.archivePanel();
+        const data=candidate.data, result=await Cloud.issue(data);
+        const previous=this.library.entries.find(e=>e.kind==="printed"&&e.data.recordId===data.recordId);
+        const same=!!previous&&previous.cloudRevision===result.revision;
+        const entry={kind:"printed",id:"printed:"+data.recordId,data:result.transferExcluded?{...data,transferExcluded:true}:data,
+          cloudRevision:result.revision,cloudVersion:result.version,cloudSigned:result.signed??(same&&!!previous.cloudSigned),
+          seller:previous?.seller||data.organizer,updatedAt:Date.parse(result.issuedAt)||(same?previous.updatedAt:Date.now())};
+        this.library.entries=[entry,...this.library.entries.filter(e=>e.data.recordId!==data.recordId)];
         if($("printResultDialog").open)$("printResultDialog").close();
-        $("saveStatus").textContent="تم إصدار المستند وحفظ نسخته في أرشيف الفرع.";
+        $("saveStatus").textContent="حُفظت بيانات المستند في أرشيف الفرع.";
+        this.archivePanel();
       }catch(error){this.printCandidate=candidate;await Feedback.notice(error.message);}
       return;
     }

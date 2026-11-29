@@ -68,13 +68,14 @@ function fixture(trace) {
       const token = request.headers.authorization;
       return json(response, token === "Bearer revoked" ? 401 : 200, { id: token === "Bearer agent" ? "agent" : actor });
     }
-    if (url.pathname === "/auth/v1/token") return json(response, 200, auth);
+    if (url.pathname === "/auth/v1/token") return json(response,payload.password==="wrong-current"?400:200,auth);
+    if (url.pathname === "/auth/v1/admin/users/"+actor && request.method==="PUT") return json(response,200,{id:actor});
     if (operation === "contract_portal:session") return json(response, 200, profile);
     if (operation === "workspace_tools:agent_gate") return json(response, 200, payload.actor === "agent");
     if (operation.startsWith("sales_forms:") || operation.startsWith("contract_archive:") || operation.startsWith("contract_number:")) {
       if (payload.actor === "agent" || payload.p.record === "other-branch")
         return json(response, 403, { code: "42501" });
-      if (operation === "contract_archive:read") return json(response, 200, { config: {}, history: [] });
+      if (operation === "contract_archive:read") return json(response, 200, { config: {}, history: [], signed:payload.p.record==="signed" });
       if (operation === "contract_archive:download") {
         const { record, purpose } = payload.p;
         return json(response, 200, record === "missing" || (record !== "signed" && purpose === "signed_pdf") ? null : purpose);
@@ -184,7 +185,7 @@ async function run(browser, ref) {
     if (!ref) {
       assert.equal(report.overlap.posts, 15);
       assert.equal(report.forms.rpc, 15);
-      assert.equal(report.preview.posts, 30);
+      assert.equal(report.preview.posts, 15);
       assert.equal(report.resume.posts, 15);
       const preflights = Object.values(report).reduce((n,m)=>n+m.preflights,0);
       assert.ok(preflights >= 1 && preflights <= 2, JSON.stringify(report));
@@ -203,16 +204,16 @@ async function run(browser, ref) {
       const files = await page.evaluate(async () => {
         const preview = recordId => Cloud.materialize({data:{companyId:"dummy", recordId},cloudRevision:"fixture"},new AbortController().signal);
         const signed = await preview("signed"), unsigned = await preview("unsigned"), missing = await preview("missing");
-        return [signed.signed, await signed.file.text(), unsigned.signed, await unsigned.file.text(), missing.file];
+        return [signed.signed, await signed.file.text(), unsigned.signed, unsigned.file, missing.file];
       });
-      assert.deepEqual(files, [true, "%PDF-dummy", false, "%PDF-dummy", null]);
+      assert.deepEqual(files, [true, "%PDF-dummy", false, null, null]);
       legacyFile = true;
       const legacy = await page.evaluate(async () => {
         const result = await Cloud.materialize({data:{companyId:"dummy", recordId:"unsigned"},cloudRevision:"fixture"},new AbortController().signal);
-        return [result.signed, await result.file.text()];
+        return [result.signed, result.file];
       });
       legacyFile = false;
-      assert.deepEqual(legacy, [false, "%PDF-dummy"]);
+      assert.deepEqual(legacy, [false, null]);
       const scopes = trace.length;
       await page.evaluate(() => Promise.all([
         Cloud.request("list", { company: "dummy", after: "scope" }),
@@ -236,6 +237,18 @@ async function run(browser, ref) {
         headers: { Origin: allowedOrigin, "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
         body: JSON.stringify(params),
       });
+      for(const value of ["12345678","abcdefgh","!!!!!!!!","1234567"]){
+        const response=await request({action:"password",current:"current-fixture",password:value},"staff");
+        assert.equal(response.status,value.length===8?200:400);
+      }
+      assert.equal((await request({action:"rename_self",current:"wrong-current"},"staff")).status,400);
+      const issueStart=trace.length;
+      await page.evaluate(async()=>{
+        window.cfg={};
+        return Cloud.issue({companyId:"dummy",recordId:"issue-test"});
+      });
+      assert.equal(trace.slice(issueStart).filter(op=>op==="contract_archive:issue").length,1);
+      assert.ok(!trace.slice(issueStart).some(op=>op.includes("file")||op.includes("download")||op.includes("/storage/")||op==="contract_archive:list"));
       for (const [action, token, record, httpStatus] of [
         ["list", "staff", "", 200], ["list", undefined, "", 401], ["list", "revoked", "", 401], ["list", "agent", "", 403],
         ["forms_list", "agent", "", 403], ["number", "agent", "", 403],
@@ -258,7 +271,7 @@ async function run(browser, ref) {
       assert.equal(denied.status, 403);
       assert.equal(denied.headers.get("access-control-max-age"), null);
       assert.equal(denied.headers.get("access-control-allow-origin"), allowedOrigin);
-      console.log("PASS request sharing and cancellation, token validation, agent and branch denial, preflight scope, and signed/generated/missing PDF selection");
+      console.log("PASS request sharing, authorization, eight-character passwords, data-only issuance, and signed/unsigned previews");
     }
     return report;
   } finally {

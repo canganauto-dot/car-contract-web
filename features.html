@@ -50,6 +50,7 @@
     <select id="archivePrintSides" aria-label="طريقة الطباعة" title="اختر نفس وضع الوجهين من إعدادات الطابعة"><option value="simplex">وجه واحد</option><option value="duplex">وجهان</option></select>
     <select id="archiveVersion" aria-label="نسخة المستند" hidden></select>
     <button id="viewEdit">متابعة التعديل</button>
+    <button id="viewSigned" hidden><i data-archive-icon="upload"></i> <span>رفع نسخة موقّعة</span></button>
     <button id="viewCopy" title="حفظ بيانات العقد JSON" aria-label="حفظ بيانات العقد JSON">JSON</button>
     <button id="viewSave" title="تنزيل PDF" aria-label="تنزيل PDF"><i data-archive-icon="download"></i></button>
     <button id="viewPrint" title="طباعة" aria-label="طباعة"><i data-archive-icon="print"></i></button>
@@ -204,8 +205,7 @@
 <dialog id="printResultDialog">
   <h2>هل اكتملت الطباعة؟</h2>
   <p>
-    أكد اكتمالها لحفظ النسخة ضمن العقود المطبوعة. إذا ألغيت الطباعة تبقى ضمن
-    المسودات.
+    عند التأكيد تُحفظ بيانات المستند في الأرشيف. يمكنك رفع النسخة الموقّعة بعد التوقيع.
   </p>
   <div class="row-buttons">
     <button id="confirmPrinted" class="primary">تمت الطباعة</button

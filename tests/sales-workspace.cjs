@@ -54,7 +54,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
    else if(p.action==="list")data=contractDraft?[archived,{...contractDraft,company:contractDraft.draft.companyId}]:[archived];
    else if(p.action==="read"){
      if(rejectRead)return route.fulfill({status:503,json:{error:"تعذّر الاتصال بالخادم"}});
-     data={config:{},history:[]};
+     data={config:archived.signed?{}:await page.evaluate(()=>cfg),signed:archived.signed,history:[]};
    }
    else if(p.action==="file"){assert.equal(p.purpose,"signed_pdf");return route.fulfill({contentType:"application/pdf",body:signedPdf});}
    else if(p.action==="move_contract"){assert.equal(p.record,contractDraft.record);contractDraft.draft.companyId=p.destination;contractDraft.version++;data=true;}
@@ -204,6 +204,22 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   assert(await page.locator("#viewEdit").isHidden());assert.equal(await page.evaluate(()=>ArchiveOutput.file.size),signedPdf.length);
   await page.reload();await viewer.locator("iframe").waitFor();assert.equal(await page.evaluate(()=>ArchiveOutput.entry.data.recordId),archived.record);
   await page.locator("#viewClose").click();
+  // An unsigned revision renders its filled sheets. Completing it uploads exactly
+  // the chosen PDF and replaces the preview without reopening the archive.
+  archived.signed=false;
+  await ctx.route("**/functions/v1/contract-access?**",async route=>{
+    const req=route.request(),params=new URL(req.url()).searchParams;
+    assert.equal(params.get("purpose"),"signed_pdf");assert.equal(params.get("revision"),archived.revision);
+    assert.deepEqual(req.postDataBuffer(),signedPdf);archived.signed=true;
+    await route.fulfill({json:true});
+  });
+  await archiveRow.click();await viewer.locator(".paper").first().waitFor();
+  assert.equal(await viewer.locator("iframe").count(),0);
+  await page.locator("#viewSigned").click();
+  await page.locator("#signedInput").setInputFiles({name:"signed.pdf",mimeType:"application/pdf",buffer:signedPdf});
+  await page.locator("#feedbackAccept").click();await viewer.locator("iframe").waitFor();
+  assert.equal(await page.evaluate(()=>ArchiveOutput.file.size),signedPdf.length);
+  await page.locator("#viewClose").click();
   const releaseRegister=hold("forms_list");
   const listing=page.waitForRequest(req=>req.method()==="POST"&&req.postDataJSON()?.action==="forms_list");
   await panel.getByRole("button",{name:"الاستمارات",exact:true}).click();await listing;
@@ -345,7 +361,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await page.evaluate(()=>{cfg.requiredFields=["vin"];Workspace.markMissing(calculate(d));});
   assert.equal(await paper.locator('[data-key="vin"]').getAttribute("aria-invalid"),"true");
   await paper.locator('[data-key="vin"]').fill("DUMMY-VIN");await paper.locator('[data-key="vin"]').press("Tab");
-  assert.equal(await paper.locator('[data-key="vin"]').getAttribute("aria-invalid"),null);
+  await page.waitForFunction(()=>!document.querySelector('#contractPaper [data-key="vin"]').hasAttribute("aria-invalid"));
   assert(await paper.locator('[data-key="buyer"]').evaluate(el=>{
     const css=getComputedStyle(el);return css.backgroundImage==="none"&&css.backgroundColor==="rgba(0, 0, 0, 0)";
   }),"paper cells must remain transparent in the active theme");

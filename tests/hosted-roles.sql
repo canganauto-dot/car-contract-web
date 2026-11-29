@@ -46,8 +46,10 @@ BEGIN
  PERFORM public.contract_number(admin,'{"company":"bakheet","branch":"النجف","record":"fixture-2","mode":"claim"}');
  BEGIN PERFORM public.contract_archive(worker,'read',p||'{"record":"fixture-2"}'); RAISE EXCEPTION 'cross branch archive'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  p:=p||jsonb_build_object('request',gen_random_uuid(),'revision',rev,'hash',repeat('a',64),'size',100,'purpose','signed_pdf');
+ ASSERT public.contract_archive(worker,'read',p)->'signed'='false';
  x:=public.contract_archive(worker,'reserve_file',p); ASSERT x->>'path' IS NOT NULL;
  PERFORM public.contract_archive(worker,'publish_file',p); ASSERT public.contract_archive(worker,'download',p)#>>'{}'=x->>'path';
+ ASSERT public.contract_archive(worker,'read',p)->'signed'='true';
  n:=public.contract_number(worker,'{"company":"bakheet","branch":"الدورة","record":"letter-zero","mode":"claim","prefix":"Q"}');
  p:=jsonb_build_object('company','bakheet','record','letter-zero','version',0,'config','{}'::jsonb,'data',jsonb_build_object('recordId','letter-zero','number',n->>'number','numberBranch','الدورة','companyId','bakheet','standaloneBook','0','contractDate','2026-11-22'));
  x:=public.contract_archive(worker,'issue',p);
@@ -64,7 +66,11 @@ BEGIN
   DECLARE me jsonb;
   BEGIN
    SELECT j INTO me FROM jsonb_array_elements(public.contract_portal(admin,'members','{"company":"bakheet"}')) j WHERE j->>'id'=admin::text;
+   PERFORM set_config('contract.actor_id','',true);
+   SET LOCAL ROLE service_role;
    PERFORM public.contract_staff_assignment(admin,'rename_self',jsonb_build_object('target',admin,'company','bakheet','name','مدير النظام','username','admin','version',me->'version','role','employee','active',false));
+   ASSERT current_setting('contract.actor_id')=admin::text;
+   RESET ROLE;
    ASSERT public.contract_portal(admin,'session','{}')#>>'{companies,0,role}'='administrator';
    ASSERT public.contract_portal(admin,'session','{}')->>'name'='مدير النظام';
   END;

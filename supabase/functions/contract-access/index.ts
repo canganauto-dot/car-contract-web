@@ -36,7 +36,15 @@ const portal=async(actor:string|null,action:string,payload:unknown={})=>{
  return result;
 };
 const username=(value:unknown)=>{const name=String(value||"").trim().toLowerCase();if(!/^[a-z0-9][a-z0-9_.-]{2,39}$/.test(name))throw new Failure(400,"اسم المستخدم من ٣ إلى ٤٠ حرفاً إنكليزياً أو رقماً.");return name};
-const password=(value:unknown)=>{if(typeof value!=="string" || value.length<12 || value.length>128)throw new Failure(400,"استخدم كلمة مرور من ١٢ إلى ١٢٨ حرفاً.");return value;};
+const password=(value:unknown)=>{if(typeof value!=="string" || value.length<8 || value.length>128)throw new Failure(400,"أدخل كلمة مرور بطول ٨ إلى ١٢٨ من الأرقام أو الأحرف أو الرموز.");return value;};
+async function confirmPassword(user:{id:string,email:string},current:unknown){
+ if(typeof current!=="string"||!current.length||current.length>128)throw new Failure(400,"أدخل كلمة المرور الحالية.");
+ try{
+  const proof=await upstream("/auth/v1/token?grant_type=password","POST",anon,{email:user.email,password:current});
+  if(proof.user?.id===user.id)return;
+ }catch(error){if(!(error instanceof Failure)||![400,401].includes(error.status))throw error;}
+ throw new Failure(400,"كلمة المرور الحالية غير صحيحة.");
+}
 // Forms move into the contract editor as business inputs only. Identity, numbering,
 // print state, templates and attachment paths are assigned separately by the server.
 function formFields(source:Record<string,unknown>){
@@ -220,7 +228,7 @@ Deno.serve(async(req)=>{
   if(action==="create")return reply(200,await createAccount(user.id,"create",p));
   if(action==="reset"||action==="password"){
    if(action==="reset")await portal(user.id,"reset_check",p);
-   else {const current=await upstream("/auth/v1/token?grant_type=password","POST",anon,{email:user.email,password:p.current});if(current.user?.id!==user.id)throw new Failure(403,"راجع كلمة المرور الحالية.");}
+   else await confirmPassword(user,p.current);
    const target=action==="password"?user.id:p.target;
    await upstream("/auth/v1/admin/users/"+encodeURIComponent(target),"PUT",service,{password:password(p.password)});
    return reply(200,true);
@@ -250,8 +258,7 @@ Deno.serve(async(req)=>{
    return new Response(file.body,{headers:{...downloadHeaders,"Content-Type":"application/pdf"}});
   }
   if(action==="rename_self"){
-   const proof=await upstream("/auth/v1/token?grant_type=password","POST",anon,{email:user.email,password:p.current});
-   if(proof.user?.id!==user.id)throw new Failure(403,"راجع كلمة المرور الحالية.");
+   await confirmPassword(user,p.current);
    return reply(200,await rpc("contract_staff_assignment",{actor:user.id,action,p:{company:p.company,target:user.id,username:username(p.username),name:p.name,version:p.version}}));
   }
   if(action==="update")return reply(200,await rpc("contract_staff_assignment",{actor:user.id,action,p}));

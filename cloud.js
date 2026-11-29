@@ -349,14 +349,14 @@ const Cloud = {
       this.versions.set(record,result.version);return result;
     });
   },
-  async fileResponse(entry,purpose,blob,signal,fallbackGenerated=false){
+  async fileResponse(entry,purpose,blob,signal){
     if(this.tokens.expires_at*1000<Date.now()+60000)await this.renew();
     const meta={company:entry.data.companyId,record:entry.data.recordId,revision:entry.cloudRevision,purpose};
     const url=new URL(this.endpoint);
     if(blob){if(blob.size>15000000)throw Error("حجم النسخة يتجاوز ١٥ ميغابايت.");url.search=new URLSearchParams({...meta,request:crypto.randomUUID()});}
     const response=await fetch(url,{method:"POST",credentials:"omit",redirect:"error",signal:blob?signal:this.readTimeout(signal,90000),
       headers:{Authorization:"Bearer "+this.tokens.access_token,"Content-Type":blob?"application/pdf":"application/json"},
-      body:blob||JSON.stringify({...meta,action:"file",...(fallbackGenerated?{fallbackGenerated:true}:{})})});
+      body:blob||JSON.stringify({...meta,action:"file"})});
     if(!response.ok&&(blob||response.status!==404))throw Error((await response.json().catch(()=>null))?.error||"تعذّر نقل نسخة المستند.");
     return response;
   },
@@ -364,36 +364,24 @@ const Cloud = {
     const response=await this.fileResponse(entry,purpose,blob,signal);
     return blob?true:response.ok?response.blob():null;
   },
-  async preferredPDF(entry,signal){
-    const response=await this.fileResponse(entry,"signed_pdf",undefined,signal,true);
-    const purpose=response.headers.get("X-Contract-PDF-Purpose");
-    if(response.ok)return {file:await response.blob(),signed:purpose!=="generated_pdf"};
-    // Older Edge builds return 404 for an absent signed copy without this header.
-    return {file:purpose===null?await this.file(entry,"generated_pdf",undefined,signal):null,signed:false};
-  },
   async materialize(entry,previewSignal){
     if(!entry.cloudRevision)return;
     const meta={company:entry.data.companyId,record:entry.data.recordId,revision:entry.cloudRevision};
-    const [read,{file,signed}]=await Promise.all([
-      this.call("read",meta,true,previewSignal),
-      this.preferredPDF(entry,previewSignal)
-    ]);
+    const read=await this.call("read",meta,true,previewSignal);
     entry.config=read.config;
+    if(read.transferExcluded)entry.data={...entry.data,transferExcluded:true};
     entry.history=read.history.map(r=>({kind:"printed",id:"revision:"+r.revision,data:r.data,cloudRevision:r.revision,cloudSigned:r.signed,updatedAt:Date.parse(r.changed)}));
-    if(previewSignal)return {file,signed};
+    const file=(read.signed??entry.cloudSigned??true)?await this.file(entry,"signed_pdf",undefined,previewSignal):null;
+    entry.cloudSigned=!!file;
+    delete entry.signedFile;
+    if(previewSignal)return {file,signed:!!file};
     if(file){
       const url=await new Promise((res,rej)=>{const reader=new FileReader();reader.onload=()=>res(reader.result);reader.onerror=()=>rej(reader.error);reader.readAsDataURL(file);});
-      if(signed)entry.signedFile=url;else entry.snapshot={config:entry.config,pdf:url};
+      entry.signedFile=url;
     }
   },
-  async issue(data){
-    const {revision}=await this.write("issue",data,{config:cfg});
-    const entry={kind:"printed",id:"printed:"+data.recordId,data,cloudRevision:revision,config:cfg};
-    if(!await this.file(entry,"generated_pdf")){
-      const pinned=await this.call("read",{company:data.companyId,record:data.recordId,revision});
-      entry.config=pinned.config;entry.data={...data,transferExcluded:pinned.transferExcluded===true};
-      await this.file(entry,"generated_pdf",await ArchiveOutput.build([entry],false));
-    }
+  issue(data){
+    return this.write("issue",data,{config:cfg});
   },
   staff(){
     return {session:async()=>Cloud.setAccount(await Cloud.call("session")),logout:()=>Cloud.logout(),

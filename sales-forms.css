@@ -58,6 +58,8 @@
 #salesWorkspace .forms-lists th:last-child{width:112px}
 #salesWorkspace .forms-lists table:has(.form-contract-action) th:last-child{width:12em}
 #salesWorkspace .forms-lists td:has(.form-contract-action){white-space:normal;text-overflow:clip}
+#salesWorkspace .forms-lists table:has(.signed-actions) th:last-child{width:9.5em}
+#salesWorkspace .forms-lists td.signed-actions{white-space:normal;text-overflow:clip}
 #salesWorkspace .form-contract-action{width:auto;min-height:30px;padding:2px 9px;white-space:nowrap}
 #salesWorkspace .forms-lists tbody tr:hover{background:color-mix(in srgb,var(--reg-soft) 60%,transparent)}
 #salesWorkspace .forms-lists td[dir=ltr]{text-align:right;font:500 .82em/1.4 Arial,sans-serif;font-variant-numeric:tabular-nums}

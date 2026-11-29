@@ -483,6 +483,8 @@ body.home-mode {
   background: #1e2b36;
 }
 #signedVideo[hidden] {display:none}
+#signedShots button img {display:block;height:70px;max-width:60px;object-fit:contain;margin:auto}
+#viewSigned:not([hidden]) {display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 #signedShots,
 .layout-row {
   display: flex;

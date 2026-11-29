@@ -1,5 +1,9 @@
 project_id = "car-contract-web"
 
+[auth]
+minimum_password_length = 8
+password_requirements = ""
+
 [functions.contract-access]
 # Authenticated actions validate the staff session inside the function.
 verify_jwt = false

@@ -343,7 +343,7 @@ const StaffConsole = {
       const change=staffElement("button","تغيير كلمة مروري");change.type="button";head.append(change);
       change.onclick=()=>{
         const dlg=document.createElement("dialog"),form=document.createElement("form");
-        const current=document.createElement("input"),next=document.createElement("input");current.type=next.type="password";current.autocomplete="current-password";next.autocomplete="new-password";current.required=next.required=true;next.minLength=12;next.maxLength=128;
+        const current=document.createElement("input"),next=document.createElement("input");current.type=next.type="password";current.autocomplete="current-password";next.autocomplete="new-password";current.required=next.required=true;next.minLength=8;next.maxLength=128;
         const save=staffElement("button","حفظ"),close=staffElement("button","إلغاء"),status=staffElement("output");close.type="button";close.onclick=()=>dlg.close();
         form.append(staffField("كلمة المرور الحالية",current),staffField("كلمة المرور الجديدة",next),save,close,status);
         form.onsubmit=async event=>{event.preventDefault();save.disabled=true;try{await Cloud.call("password",{current:current.value,password:next.value});dlg.close();this.notice.textContent="تم تغيير كلمة المرور.";}catch(e){status.textContent=e.message;}finally{save.disabled=false;}};
@@ -538,7 +538,7 @@ const StaffConsole = {
     email.value = member?.email || request?.subject || "";
     const pass=staffElement("input");
     if(Cloud.enabled){email.type="text";email.readOnly=!!request;
-      pass.type="password";pass.autocomplete="new-password";pass.minLength=12;pass.maxLength=128;pass.required=!member;}
+      pass.type="password";pass.autocomplete="new-password";pass.minLength=8;pass.maxLength=128;pass.required=!member;}
     const role = staffSelect(
       "الدور",
       Object.entries(staffRoles),
