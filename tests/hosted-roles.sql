@@ -85,11 +85,14 @@ BEGIN
   ASSERT NOT EXISTS(SELECT FROM app.audit_events WHERE action='remove_issued' AND entity_id=doc::text);
   UPDATE contract_private.workspace_records SET draft=NULL,draft_owner=NULL WHERE client_key='fixture-1';
   PERFORM set_config('response.status','200',true);
+  PERFORM set_config('contract.actor_id','',true);
+  SET LOCAL ROLE service_role;
   PERFORM public.contract_archive(admin,'remove_issued',deleted);
+  RESET ROLE;
   ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.contract_archive(admin,'list',deleted)) j WHERE j->>'record'='fixture-1');
   BEGIN PERFORM public.contract_archive(worker,'download',deleted);RAISE EXCEPTION 'removed signed file visible';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
   ASSERT EXISTS(SELECT FROM app.revisions WHERE id=rev);
-  ASSERT EXISTS(SELECT FROM app.audit_events WHERE action='remove_issued' AND entity_id=doc::text);
+  ASSERT EXISTS(SELECT FROM app.audit_events WHERE action='remove_issued' AND entity_id=doc::text AND actor_id=admin);
   PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',worker)::text,true);
   SET LOCAL ROLE authenticated;
   ASSERT NOT EXISTS(SELECT FROM app.revisions WHERE id=rev);
