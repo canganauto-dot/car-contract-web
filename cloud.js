@@ -2,6 +2,14 @@
 const Activity = {
   pending:0,
   foreground:new Map(),
+  reveal(panel){
+    this.entrance?.cancel();
+    if(!panel.animate||!matchMedia("screen and (prefers-reduced-motion: no-preference)").matches)return;
+    this.entrance=panel.animate([
+      {opacity:.65,transform:"translateY(4px)"},
+      {opacity:1,transform:"none"}
+    ],{duration:155,easing:"cubic-bezier(.2,.7,.2,1)"});
+  },
   afterPaint(){
     // A timer also releases the task when a background tab stops receiving frames.
     return new Promise(resolve=>{

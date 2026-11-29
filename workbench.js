@@ -32,21 +32,23 @@ const Workbench = {
   },
   documentMenu(rail){
     const trigger=document.createElement("button"),menu=document.createElement("div");
-    trigger.type="button";trigger.id="documentActionsToggle";trigger.textContent="•••";
+    trigger.type="button";trigger.id="documentActionsToggle";
+    trigger.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>';
     trigger.title=trigger.ariaLabel="إجراءات المستند";trigger.setAttribute("aria-expanded","false");
     menu.id="documentActions";menu.popover="auto";menu.dir="rtl";
     trigger.setAttribute("popovertarget",menu.id);
     $("printShortcut").after(trigger,menu);
     const position=()=>{
       const rect=trigger.getBoundingClientRect();
-      menu.style.left=Math.max(6,Math.min(innerWidth-menu.offsetWidth-6,rect.right-menu.offsetWidth))+"px";
-      menu.style.top=Math.max(4,Math.min(innerHeight-menu.offsetHeight-4,rect.bottom+4))+"px";
+      const bounds=menu.getBoundingClientRect(),scale=bounds.width/menu.offsetWidth||1;
+      menu.style.left=Math.max(6,Math.min(innerWidth-bounds.width-6,rect.right-bounds.width))/scale+"px";
+      menu.style.top=Math.max(4,Math.min(innerHeight-bounds.height-4,rect.bottom+4))/scale+"px";
     };
     menu.addEventListener("toggle",()=>{
       const open=menu.matches(":popover-open");
       trigger.setAttribute("aria-expanded",String(open));
-      if(open){position();window.addEventListener("resize",position);}
-      else window.removeEventListener("resize",position);
+      if(open){position();window.addEventListener("resize",position);window.addEventListener("scroll",position,true);}
+      else{window.removeEventListener("resize",position);window.removeEventListener("scroll",position,true);}
     });
     menu.addEventListener("click",e=>{
       if(e.target.closest("button")&&!e.target.closest(".form-zoom-actions")&&menu.matches(":popover-open"))menu.hidePopover();

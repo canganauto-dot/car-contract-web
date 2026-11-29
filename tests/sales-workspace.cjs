@@ -272,6 +272,17 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await startedNumber;assert(await page.locator(".workspace").isHidden());finishNumber();
   await page.waitForFunction(()=>!!d.number&&!Services.home&&SalesForms.panel.hidden);
   await page.locator(".workspace").waitFor();
+  const desktopSize=page.viewportSize();
+  await page.setViewportSize({width:390,height:800});
+  await page.waitForFunction(()=>{
+    const paper=document.querySelector("#contractPaper .sales-paper");
+    const input=paper?.querySelector('[data-key="buyer"]');
+    if(!input)return false;
+    const sheet=paper.getBoundingClientRect(),panel=document.getElementById("fillPanel").getBoundingClientRect();
+    const size=parseFloat(getComputedStyle(input).fontSize);
+    return sheet.height>350&&panel.height>=sheet.height&&sheet.top>=0&&sheet.bottom<=innerHeight&&size>5&&size<sheet.width*.035;
+  });
+  await page.setViewportSize(desktopSize);
   async function copyCurrent(book){
     const oldNumber=await page.evaluate(()=>d.number);
     const source=await page.evaluate(async()=>{

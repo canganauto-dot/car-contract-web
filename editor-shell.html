@@ -110,14 +110,18 @@
               <input id="contractNumber" type="text" maxlength="50" dir="ltr" aria-label="العدد" title="عدد المستند" placeholder="تلقائي" autocomplete="off">
               <input id="contractDate" type="date" aria-label="التاريخ" title="تاريخ المستند">
               <input id="contractTime" type="time" aria-label="الوقت" title="امسح القيمة لاعتماد وقت الطباعة">
-            </div>        <select
-          id="printSides"
-          title="اختر نفس الوضع من إعدادات الطابعة"
-          aria-label="طريقة الطباعة"
-        >
-          <option value="simplex">وجه واحد</option>
-          <option value="duplex">وجهان</option>
-        </select>        <button id="printShortcut" title="طباعة المستند">⎙</button>
+            </div>
+            <div class="document-output-actions">
+              <select
+                id="printSides"
+                title="اختر نفس الوضع من إعدادات الطابعة"
+                aria-label="طريقة الطباعة"
+              >
+                <option value="simplex">وجه واحد</option>
+                <option value="duplex">وجهان</option>
+              </select>
+              <button id="printShortcut" title="طباعة المستند">⎙</button>
+            </div>
           </div><label hidden class="page-control"
             >الصفحة<select id="pagePreview">
               <option value="all">كل الصفحات</option>

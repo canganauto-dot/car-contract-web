@@ -18,6 +18,14 @@
     border-radius:1rem; color:#193749; background:#fff; box-shadow:0 2px 10px #10253422;
   }
   .review-dialog output .loading-state,.form-alert-dialog output .loading-state {min-height:2rem}
+  @media (prefers-reduced-motion:no-preference){
+    @keyframes workspace-arrival{from{opacity:.65}to{opacity:1}}
+    html:not([data-opening-document]):not([data-restoring-position]):not([data-starting]) body:not(.home-mode):not(.forms-workspace)>.workspace,
+    #settingsDrawer.settings-screen:not([hidden])>#settingsContent,
+    dialog[open]:is(#archiveViewer,.letter-picker,.template-dialog,.review-dialog){
+      animation:workspace-arrival 155ms ease-out;
+    }
+  }
   #archiveViewBody {position:relative}
   #archiveViewBody:has(iframe) > .loading-state {position:absolute;inset:0 0 auto;background:#dce3e2;color:#193749;pointer-events:none}
   #pages .paper[data-inking] > .scene-node {visibility:hidden}

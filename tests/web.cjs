@@ -268,6 +268,13 @@ fs.mkdirSync(output, { recursive: true });
                   (j && b.left < boxes[j-1].right-0.1))) throw Error(type+" overlapping payment "+i);
               bottom = boxes[0].bottom;
             }
+            if(type==="installment"){
+              d.extras[2].amount="";d.extras[3].amount="";render();
+              for(const i of [2,3]){
+                const label=$("pages").querySelector('[data-node="extra-label-'+i+'"]');
+                if(label&&label.checkVisibility())throw Error("unused installment payment label "+i);
+              }
+            }
           } finally { d = original; App.scene = null; buildInputs(); render(); }
         }, type);
       }
@@ -459,7 +466,7 @@ fs.mkdirSync(output, { recursive: true });
       await page.locator("#workLetter").click();
       await page.locator(".letter-options button").first().click();
       await page.waitForFunction(() => !!d.standaloneBook);
-      assert(await page.locator("#bookFields").isVisible());
+      await page.locator("#bookFields").waitFor({state:"visible"});
       await page.evaluate(async () => {
         await Services.createContract();
         await App.enter();

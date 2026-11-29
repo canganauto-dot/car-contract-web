@@ -126,7 +126,7 @@
   }
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .shell-identity{grid-area:identity;min-width:0;display:grid;grid-template-columns:48px minmax(0,1fr);gap:8px;align-items:center}.shell-identity>div{min-width:0}
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader h1{font:700 20px/1.25 Alyamama,sans-serif;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader small{display:block;font-size:14px;color:var(--ui-muted,#596976)}
+  :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .shell-identity small{display:block;font-size:14px!important;line-height:1.3;color:var(--ui-muted,#596976)}
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-navigation{grid-area:tabs}
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .shell-commands{grid-area:commands;flex-wrap:wrap}
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .shell-utilities{grid-area:tools}
@@ -149,12 +149,18 @@
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .inbox-toggle:has([data-alert-count]:not(:empty)){width:auto;padding-inline:7px}
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader [data-alert-count]{position:static;transform:none;font-size:14px}
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader :focus-visible{outline:2px solid var(--ui-accent,#226e77);outline-offset:2px}
-  :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-menu{display:block;position:relative}
+  :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-menu{display:block;position:relative;margin:0;padding:0;border:0;background:transparent}
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-menu>div{position:absolute;inset-block-start:calc(100% + 6px);inset-inline:auto 0;min-width:206px;padding:5px;background:var(--ui-surface,#fff);border:1px solid var(--shell-line)}
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-menu>div button{display:grid!important;grid-template-columns:20px 1fr;justify-items:start;align-items:center;gap:10px;height:38px!important;padding:0 10px!important;text-align:start}
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-menu>div button:last-child:not(:first-child){border-block-start:1px solid var(--shell-line)}
-  #toolbar:has(>#workspaceHeader){height:auto!important;max-height:none!important;overflow:visible!important;flex-wrap:wrap;padding:0!important}
-  #toolbar>#workspaceHeader{grid-column:1/-1;flex:1 0 100%;padding-block:5px}
+  #toolbar:has(>#workspaceHeader){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0;height:auto!important;max-height:none!important;overflow:visible!important;padding:0!important}
+  #toolbar>#workspaceHeader{grid-column:1/-1}
+  body.design-mode #toolbar:has(>#workspaceHeader)>.design-tools{min-width:0;align-items:center;align-content:center;gap:4px;padding:5px 10px;box-sizing:border-box}
+  body.design-mode #toolbar:has(>#workspaceHeader)>.design-tools button{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:32px;height:32px;margin:0;padding-block:0;line-height:1.15}
+  body.design-mode #toolbar:has(>#workspaceHeader)>.design-tools button:has(svg){min-width:32px;padding-inline:6px}
+  body.design-mode #toolbar:has(>#workspaceHeader)>.design-tools button svg{display:block;margin:0}
+  #toolbar:has(>#workspaceHeader)>#saveStatus{margin-inline-end:10px}
+  #toolbar>#workspaceHeader #saveStatus{max-width:12em;line-height:1.3;white-space:normal}
   #toolbar:has(>#workspaceHeader)>.bar-group,#toolbar:has(>#workspaceHeader)>#saveStatus:empty{display:none!important}
   #toolbar>#workspaceHeader .shell-commands :is(.bar-files,.fill-tools){display:flex;align-items:center;flex:0 1 auto;gap:4px;padding:0;margin:0;border:0;overflow:visible}
   #toolbar>#workspaceHeader .shell-commands .bar-files button:not([hidden]){display:inline-flex!important;align-items:center;justify-content:center;width:36px;min-width:36px;height:36px;padding:0;border:0}
@@ -181,13 +187,14 @@
   }
   @container workspace-shell (max-width:650px){
     :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader{grid-template-areas:"identity tools" "tabs tabs" "commands commands";padding:7px 12px;gap:5px}
-    :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader small{display:none}
+    :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .shell-identity small{display:none}
     :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-navigation{justify-self:start}
     :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .shell-commands{justify-content:start}
     :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .shell-commands:empty{display:none}
     #toolbar>#workspaceHeader{grid-template-areas:"identity tools" "tabs tabs" "commands commands";grid-template-columns:minmax(0,1fr) auto}
     #toolbar>#workspaceHeader .shell-commands{justify-content:start}
-    :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader select{max-width:140px}
+    body.design-mode #toolbar:has(>#workspaceHeader)>.design-tools{grid-column:1/-1;padding-inline:8px}
+    :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .shell-commands>select{max-inline-size:100%;width:auto}
     #salesWorkspace>div>.forms-register{width:calc(100% - 16px);margin-block:8px}
   }
 }

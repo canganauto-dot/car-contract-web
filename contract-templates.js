@@ -1,5 +1,30 @@
 const ContractTemplates = {
   scopeKey() { return d.standaloneBook ? "book:"+d.standaloneBook : "contract:"+(d.templateId||d.contractType||"installment"); },
+  repairInstallmentRows(design){
+    const page=design?.documentLayouts?.["contract:installment"]?.pages?.find(p=>p.id===1);
+    if(!page?.nodes)return;
+    // Match the four original misplaced rows individually so a designer's later layout wins.
+    const nodes=new Map(page.nodes.map(n=>[n.id,n]));
+    const originalLabels=[
+      ["extra-label-0",156.87],["extra-label-1",163.68],
+      ["node-7fa9d9ed-4b6b-459b-b27f-f9e5da262b46",169.89],
+      ["node-f032e34b-5f63-409f-8e60-ab42e669a254",175.86]
+    ];
+    for(const [i,[id,top]] of originalLabels.entries()){
+      const label=nodes.get(id),value=nodes.get("extra-money-"+i);
+      const words=nodes.get("extra-words-"+i),date=nodes.get("extra-date-"+i);
+      if(label?.x!==180.12||label.w!==14||label.y!==top||value?.x!==163.4||value.w!==19.92||
+         words?.x!==123.25||words.w!==39.55||date?.x!==107.2||date.w!==16.38)continue;
+      const targetId="extra-label-"+i;
+      if(value.y!==date.y||value.y!==words.y||value.h!==5.4||
+         label.condition!=="extra-"+Math.min(i,1)||(id!==targetId&&nodes.has(targetId)))continue;
+      Object.assign(label,{id:targetId,x:182,y:value.y,h:value.h,condition:"extra-"+i});
+      if(label.html==="دفعة"&&/^extraLabel[01]( · نسخة)*$/.test(label.name))
+        Object.assign(label,{name:"extraLabel"+i,html:"{{extraLabel"+i+"}}"});
+      value.w=18;
+      words.x=124.18;words.w=38.62;
+    }
+  },
   scoped(scene, scope = this.scopeKey()) {
     const {documentLayouts, ...base} = scene;
     const layout = documentLayouts?.[scope];

@@ -11,6 +11,10 @@ form-paper-viewer>nav{display:flex;flex:none;gap:4px;align-items:center;justify-
  #salesWorkspace .form-history form-paper-viewer{height:min(70dvh,740px)}
  #fillPanel.has-contract-paper{display:flex;flex-direction:column;min-height:0}
  #fillPanel.has-contract-paper>#contractPaper{flex:1;min-height:0}
+ @media (max-width:850px){
+   #fillPanel.has-contract-paper{height:clamp(220px,min(145vw,74dvh),720px);min-height:0}
+   #contractPaper .form-paper-area{overscroll-behavior-y:auto}
+ }
 }
 :is(#salesWorkspace,#contractPaper) .paper-group{display:contents}
 :is(#salesWorkspace,#contractPaper) .paper-group>h2,:is(#salesWorkspace,#contractPaper) .paper-field>span:first-child{display:none}
@@ -53,15 +57,26 @@ form-paper-viewer>nav{display:flex;flex:none;gap:4px;align-items:center;justify-
 .reader-window{width:min(38rem,96vw);height:min(48rem,90dvh);padding:.5rem;border:0;border-radius:12px}
 .reader-window iframe{display:block;width:100%;height:calc(100% - 40px);border:0}
 body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important}
-#canvas .preview-controls{display:flex;align-items:center;flex-wrap:wrap;gap:4px;justify-content:space-between;height:auto;max-width:100%;box-sizing:border-box}
+#canvas .preview-controls{display:flex;align-items:center;align-content:center;flex-wrap:wrap;gap:4px 6px;justify-content:flex-start;height:auto;max-width:100%;box-sizing:border-box;padding:5px 7px;container:preview-tools / inline-size}
 .preview-controls .page-control,#themeToggle[hidden],#offlineEdition[hidden]{display:none!important}
-.output-controls,.document-meta,.document-create{display:flex;align-items:center;flex-wrap:wrap;gap:3px}
-.preview-controls .output-controls :is(input,select,button){box-sizing:border-box;min-width:0;width:auto;max-width:100%;height:30px;padding:1px 5px;font:inherit}
-.preview-controls #contractNumber{width:7ch}.preview-controls #contractDate{width:15ch}.preview-controls #contractTime{width:12ch}
+.output-controls{display:contents}
+.document-meta,.document-output-actions,.document-create{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+.preview-controls .document-output-actions{flex-wrap:nowrap}
+.preview-controls #printSides{width:auto}
+.preview-controls :is(.document-meta input,.document-output-actions>select,.document-output-actions>button,#zoom){box-sizing:border-box;min-width:0;max-width:100%;height:32px;min-height:32px;margin:0;padding:0 6px;line-height:1.15}
+.preview-controls .document-output-actions>button{display:inline-grid;place-items:center;inline-size:32px;padding:0}
+.preview-controls .document-output-actions>button svg{display:block;width:17px;height:17px;margin:0}
+.preview-controls #contractNumber{width:7ch}
+.preview-controls .document-meta .entry-date,.preview-controls #contractDate{width:98px}
+.preview-controls #contractTime{width:102px}
 .preview-controls #zoom{margin-inline-start:auto}
+@container preview-tools (max-width:490px){
+  .preview-controls .document-meta{flex:1 0 100%}
+  .preview-controls .document-meta :is(.entry-date,#contractTime,#contractNumber){flex:1 1 0}
+}
 .document-create{margin:2px 0 6px;gap:6px}.document-create button{height:30px;padding:1px 10px}
 #documentActions:popover-open{display:grid;gap:2px}
-#documentActions{position:fixed;inset:auto;margin:0;padding:5px;min-width:min(14em,90vw);max-width:calc(100vw - 12px);max-height:80dvh;overflow:auto;border:1px solid var(--ui-line,#869aa6);border-radius:8px;background:var(--ui-surface,#fff);color:var(--ui-ink,#173046);box-shadow:0 5px 16px #0003}
+#documentActions{position:fixed;inset:auto;margin:0;padding:5px;box-sizing:border-box;min-width:min(14em,calc((100vw - 12px)/var(--ui-scale,1)));max-width:calc((100vw - 12px)/var(--ui-scale,1));max-height:calc((100dvh - 12px)/var(--ui-scale,1));overflow:auto;border:1px solid var(--ui-line,#869aa6);border-radius:8px;background:var(--ui-surface,#fff);color:var(--ui-ink,#173046);box-shadow:0 5px 16px #0003}
 #documentActions .document-create{display:contents}
 #documentActions button:not([hidden]){display:flex;width:100%;align-items:center;justify-content:flex-start;gap:6px;min-height:32px;padding-inline:10px;text-align:start}
 #documentActions [hidden]{display:none!important}
@@ -85,8 +100,6 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
 #salesWorkspace .inbox-toggle,.workspace-utilities button.inbox-toggle{display:inline-flex;gap:2px;align-items:center;justify-content:center}
 [data-alert-count]:empty{display:none}
 @media(max-width:760px){
- .preview-controls .output-controls{flex:1 1 80%;gap:2px}
- .preview-controls .output-controls :is(button,input,select){font-size:13px;padding-inline:2px}
  #salesWorkspace .register-bar .workspace-utilities{margin-inline-start:0}
  .workspace-menu>div{position:fixed;inset-inline:auto 8px;inset-block-start:auto;max-width:calc(100vw - 16px)}
 }

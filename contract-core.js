@@ -395,6 +395,7 @@ function normalizeConfig(c) {
   if (c && typeof c === "object") delete c.pin;
   if (!c || !Array.isArray(c.companies) || !c.companies.length)
     throw Error("إعدادات شركات غير صالحة");
+  ContractTemplates.repairInstallmentRows(c.design);
   for (const company of c.companies)
     if (
       company.id === "imad" &&

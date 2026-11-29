@@ -52,7 +52,7 @@
       td,
       a,
       div
-    ):not(.paper, .paper *) {
+    ):not(.paper, .paper *, .sales-paper, .sales-paper *) {
     font-family: var(--app-ui-font-family, "Alyamama", serif) !important;
     font-weight: 400 !important;
   }
@@ -74,7 +74,7 @@
       table,
       thead,
       tbody
-    ):not(.paper, .paper *) {
+    ):not(.paper, .paper *, .sales-paper, .sales-paper *) {
     font-size: inherit !important;
   }
   #saveStatus {
@@ -101,7 +101,7 @@
       th,
       td,
       a
-    ):not(.paper, .paper *) {
+    ):not(.paper, .paper *, .sales-paper, .sales-paper *) {
     font-size: inherit !important;
   }
   .app-ui :is(h2, h3, h4):not(.paper, .paper *) {
@@ -687,6 +687,12 @@
       grid-row: 3;
       min-height: 500px;
     }
+    body.design-mode .workspace {
+      grid-template-rows: auto clamp(250px,55dvh,620px) auto;
+    }
+    body.design-mode #pageRail {grid-row:1}
+    body.design-mode #canvas {grid-row:2;min-height:0}
+    body.design-mode #editorPanel {grid-row:3;min-height:0}
     #cards {
       min-height: 0;
       height: auto;

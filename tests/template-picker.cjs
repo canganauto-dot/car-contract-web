@@ -21,6 +21,25 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     await page.getByRole("button",{name:"تسجيل الدخول",exact:true}).click();
     await page.waitForFunction(()=>typeof startReady!=="undefined"&&startReady);
     const bar=page.locator("#workspaceHeader"),settings=page.locator("#settingsDrawer"),picker=page.getByRole("dialog",{name:"اختيار قالب للتعديل"});
+    await page.waitForFunction(()=>SalesForms.listing);
+    const steady=await page.evaluate(async()=>{
+      const search=SalesForms.panel.querySelector("input[type=search]");
+      search.focus();search.value="اختبار";search.dispatchEvent(new Event("input"));
+      const entry=Activity.entrance;
+      await SalesForms.open("archive",false,true);
+      return document.activeElement===search&&search.value==="اختبار"&&Activity.entrance===entry;
+    });
+    assert(steady,"background updates must preserve search focus and skip the entrance animation");
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await bar.getByRole("button",{name:"المسودات",exact:true}).click();
+    await page.waitForFunction(()=>SalesForms.currentTab==="drafts"&&SalesForms.listing);
+    assert.equal(await page.evaluate(()=>SalesForms.content.getAnimations().length),0);
+    await page.emulateMedia({reducedMotion:"no-preference"});
+    const arrival=await page.evaluateHandle(()=>Activity.entrance);
+    await bar.getByRole("button",{name:"الأرشيف",exact:true}).click();
+    await page.waitForFunction(()=>SalesForms.currentTab==="archive"&&SalesForms.listing);
+    assert(await page.evaluate(previous=>!!Activity.entrance&&Activity.entrance!==previous,arrival));
+    await arrival.dispose();
     async function choose(){
       await bar.getByRole("button",{name:"الأدوات والإعدادات"}).click();
       const group=settings.locator(".settings-option").filter({has:page.getByText("التصاميم والملء",{exact:true})});
@@ -41,6 +60,18 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     }
     await settings.getByRole("button",{name:"تصميم المستند",exact:true}).click();
     await open(picker.getByLabel("العقد أو الكتاب"),"book:0");assert.equal(await page.evaluate(()=>App.page),0);
+    const originalSize=page.viewportSize();
+    for(const width of [1366,390]){
+      await page.setViewportSize({width,height:800});
+      const layout=await page.locator(".design-tools").evaluate(el=>{
+        const bounds=el.getBoundingClientRect(),buttons=[...el.querySelectorAll("button")].map(b=>b.getBoundingClientRect());
+        return {above:Math.min(...buttons.map(b=>b.top))-bounds.top,below:bounds.bottom-Math.max(...buttons.map(b=>b.bottom)),
+          canvas:document.getElementById("canvas").getBoundingClientRect().top,overflows:document.documentElement.scrollWidth>innerWidth};
+      });
+      assert(layout.above>=4&&Math.abs(layout.above-layout.below)<=1.5,"editor toolbar must have even vertical clearance");
+      assert(layout.canvas<400&&!layout.overflows,"paper should be visible on entry");
+    }
+    await page.setViewportSize(originalSize);
     await page.reload();await page.waitForFunction(()=>typeof startReady!=="undefined"&&startReady&&App.mode==="design"&&!WorkspacePosition.restoring);
     assert.deepEqual(await page.evaluate(()=>[ContractTemplates.scopeKey(),App.page]),["book:0",0]);
     const sample=await page.evaluate(()=>{
