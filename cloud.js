@@ -173,6 +173,13 @@ const Cloud = {
       membership.canTransfer===true&&!["sales","finance","agent"].includes(membership.department));
   },
   get agent(){return this.company?.department==="agent"&&this.company.role==="employee";},
+  canEditDocument(entry){
+    if(!entry)return false;
+    if(!this.enabled||entry.kind==="draft")return true;
+    const membership=this.account?.companies.find(c=>c.id===entry.data.companyId);
+    const branch=membership?.branches.find(b=>b.name===entry.data.numberBranch);
+    return !!membership&&(membership.role==="administrator"||membership.branchRoles?.[branch?.id]==="branch_manager");
+  },
   get restricted(){return ["agent","sales","finance"].includes(this.company?.department) && this.company?.role==="employee";},
   clearLogin(){
     this.pendingLists.clear();

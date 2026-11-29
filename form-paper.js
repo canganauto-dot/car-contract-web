@@ -460,6 +460,9 @@ const ContractPaper={
     }
     if(native&&native.matches("input,select,textarea")){
       if(native.type==="checkbox")native.checked=!!value;else native.value=value;
+      if(key==="externalSellerCompany"||key==="externalBuyerCompany"){
+        await native.onchange();if(d===data)this.refresh(true);return;
+      }
       if(key==="car")resolveCar();
       else native.dispatchEvent(new Event("change",{bubbles:true}));
     }else{SalesForms.set(d,key,value);updateInputPreview();}

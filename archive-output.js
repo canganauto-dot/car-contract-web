@@ -99,8 +99,8 @@ const ArchiveOutput = {
     this.rows = entry ? [entry] : [];
     $("viewSigned").hidden=true;
     $("viewTitle").textContent = title;
-    $("viewEdit").hidden = !entry || !!Archive.signed(entry);
-    $("viewCopy").hidden = $("viewEdit").hidden;
+    $("viewCopy").hidden = !entry || !!Archive.signed(entry);
+    $("viewEdit").hidden = $("viewCopy").hidden || !Cloud.canEditDocument(entry);
     $("viewEdit").textContent =
       entry?.kind === "draft" ? "إكمال العقد" : "فتح للتعديل";
     if (!$("archiveViewer").open) $("archiveViewer").showModal();
@@ -133,7 +133,8 @@ const ArchiveOutput = {
         body.replaceChildren(pages);
       }
       this.rows=[entry];this.viewerActions(true);
-      $("viewEdit").hidden=$("viewCopy").hidden=!!signed||entry!==parent;
+      $("viewCopy").hidden=!!signed||entry!==parent;
+      $("viewEdit").hidden=$("viewCopy").hidden || !Cloud.canEditDocument(entry);
       $("viewSigned").hidden=entry.kind!=="printed"||entry!==parent||Cloud.restricted;
       $("viewSigned").querySelector("span").textContent=signed?"تحديث النسخة الموقّعة":"رفع نسخة موقّعة";
       $("viewSigned").title=signed?"رفع إصدار جديد من النسخة الموقّعة":"إكمال العقد برفع النسخة الموقّعة";

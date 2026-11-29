@@ -7,7 +7,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
  try{
   const ctx=await browser.newContext({acceptDownloads:true}),forms=new Map(),errors=[];
   let dept="sales",version=0,contractDraft;
-  const held=new Map(), numbers=new Map();
+  const held=new Map(), numbers=new Map(), issuedLetters=new Map(), qrRequests=[];
   const removalAttempts=[], conflictAttempts=[];
   let staleForm, staleContract;
   const hold=action=>{
@@ -21,7 +21,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   const ownership={id:"00000000-0000-4000-8000-000000000001",record:"printed-demo",company:"bakheet",branch:"الدورة",issued_at:issued,approved:true,can_change:true,editable:false,revision:1,fields:[{key:"buyer",label:"المشتري",value:"مشتري النقل"},{key:"vin",label:"الشاصي",value:"TEST-TRANSFER"}]};
   const sample=await PDFDocument.create();sample.addPage();const signedPdf=Buffer.from(await sample.save());
   let failRead=false,denyDrafts=false,clerk=false;
-  const account=()=>({formsWorkspace:true,name:"موظف",userId:dept,companies:[{id:"bakheet",sharedBrand:true,name:"لؤلؤة البخيت",role:dept==="contracts"&&!clerk?"administrator":"employee",department:dept,canTransfer:false,branches:[{name:"الدورة",id:"b"}],branchRoles:{b:"employee"}},...(dept==="contracts"&&!clerk?[{id:"imad",sharedBrand:true,name:"عماد الأرض",role:"administrator",department:"contracts",branches:[{name:"الدورة",id:"i"}],branchRoles:{}}]:[])]});
+  const account=()=>({formsWorkspace:true,name:"موظف",userId:dept,companies:[{id:"bakheet",sharedBrand:true,name:"لؤلؤة البخيت",role:dept==="contracts"&&!clerk?"administrator":"employee",department:dept,canTransfer:false,branches:[{name:"الدورة",id:"b"}],branchRoles:{b:"employee"}},...(dept==="contracts"?[{id:"imad",sharedBrand:true,name:"عماد الأرض",role:clerk?"employee":"administrator",department:"contracts",branches:[{name:"الدورة",id:"i"}],branchRoles:{}}]:[])]});
   await ctx.route("**/functions/v1/contract-access",async route=>{
    const p=route.request().postDataJSON();let data;
    const rejectRead=p.action==="read"&&failRead;
@@ -48,7 +48,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
      data={number:numbers.get(p.record)};
    }
    else if(p.action==="qr_verify")data={approved:ownership.approved,fields:ownership.approved?ownership.fields:[]};
-   else if(p.action==="qr_issue")data={id:ownership.id,approved:true,revision:1};
+   else if(p.action==="qr_issue"){qrRequests.push([p.record,p.company]);data={id:ownership.id,approved:true,revision:1};}
    else if(p.action==="ownership_list")data=[ownership];
    else if(p.action==="qr_change"){assert.equal(p.revision,ownership.revision);ownership.approved=p.approved;ownership.revision++;data=ownership;}
    else if(p.action==="list")data=contractDraft?[archived,{...contractDraft,company:contractDraft.draft.companyId}]:[archived];
@@ -57,7 +57,19 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
      data={config:archived.signed?{}:await page.evaluate(()=>cfg),signed:archived.signed,history:[]};
    }
    else if(p.action==="file"){assert.equal(p.purpose,"signed_pdf");return route.fulfill({contentType:"application/pdf",body:signedPdf});}
-   else if(p.action==="move_contract"){assert.equal(p.record,contractDraft.record);contractDraft.draft.companyId=p.destination;contractDraft.version++;data=true;}
+   else if(p.action==="move_contract"){
+     assert(p.changeId);
+     if(clerk){
+       const copied=issuedLetters.has(p.record),record=copied?"copy-"+p.changeId:p.record;
+       const number=copied?"B-913":p.data.number;numbers.set(record,number);
+       data={record,company:p.destination,branch:p.data.numberBranch,number,version:copied?1:p.version+1,copied,offlineNumber:false};
+     }else{
+       assert.equal(p.record,contractDraft.record);assert.equal(p.version,contractDraft.version);
+       contractDraft.draft={...p.data,companyId:p.destination};contractDraft.version++;
+       data={record:p.record,company:p.destination,branch:p.data.numberBranch,number:p.data.number,version:contractDraft.version,copied:false,offlineNumber:false};
+     }
+   }
+   else if(p.action==="issue"){issuedLetters.set(p.record,p.data);data={version:p.version+1,revision:"issued-"+p.record,signed:false};}
    else if(p.action==="layouts")data={revision:"0",layouts:{}};
    else if(p.action==="draft")data={version:2};
    else if(p.action==="remove_issued"){
@@ -431,6 +443,27 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await page.evaluate(()=>{window.print=()=>{window.printedId=d.recordId;};Feedback.ask=async()=>true;});
   await page.locator("#printShortcut").click();
   await page.waitForFunction(()=>window.printedId&&window.printedId===d.recordId);
+  await page.locator("#bookCompany").selectOption("imad");
+  await page.waitForFunction(()=>!Services.changingCompany&&d.companyId==="imad");
+  assert.deepEqual(await page.evaluate(()=>[d.recordId,d.number]),reservation);
+  await page.evaluate(()=>prepareDocumentOutput(true));
+  assert.equal(issuedLetters.get(reservation[0])?.companyId,"imad");
+  await page.locator("#bookCompany").selectOption("bakheet");
+  await page.waitForFunction(old=>!Services.changingCompany&&d.companyId==="bakheet"&&d.recordId!==old,reservation[0]);
+  assert.equal(await page.evaluate(()=>Object.keys(d.verificationCodes).length),0);
+  await page.locator("#printShortcut").click();
+  await page.waitForFunction(()=>window.printedId===d.recordId);
+  const copiedId=await page.evaluate(()=>d.recordId);
+  assert(qrRequests.some(([id,company])=>id===copiedId&&company==="bakheet"));
+  assert.equal(issuedLetters.get(reservation[0]).companyId,"imad");
+  await page.locator("#bookCompany").selectOption("none");
+  await page.waitForFunction(()=>!Services.changingCompany&&d.bookNoCompany);
+  await page.evaluate(()=>prepareDocumentOutput(true));
+  await page.locator("#bookCompany").selectOption("bakheet");
+  await page.waitForFunction(id=>!Services.changingCompany&&!d.bookNoCompany&&d.recordId!==id,copiedId);
+  await page.locator("#printShortcut").click();
+  await page.waitForFunction(()=>window.printedId===d.recordId);
+  console.log("PASS clerk prints ownership for both companies and switches from an issued letter to a fresh numbered copy");
   await copyCurrent("0");
   console.log("PASS contracts employee can open a linked issued contract, write from published forms and print the ownership letter");
   staleContract=await page.evaluate(async()=>{await Services.flush();return d.recordId;});

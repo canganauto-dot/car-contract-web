@@ -568,7 +568,7 @@ class ContractServices {
     );
   }
   saveCurrent(data) {
-    if(this.creatingData===data)return false;
+    if(this.creatingData===data || this.switchingRecord===data)return false;
     if ((!data.number && !data.recordId) || !this.initialized || App.mode === "design") return;
     if (!data.recordId) data.recordId = "contract-" + crypto.randomUUID();
     if (this.emptyRecord?.id===data.recordId && this.emptyRecord.signature===this.fingerprint(data))return false;
@@ -666,29 +666,68 @@ class ContractServices {
     if(Workbench.ready)Workbench.form();
   }
   selectCompany(next,withoutBrand=false){
-    if(!this.changingCompany)this.changingCompany=this.applyCompanyChange(d,next,withoutBrand).finally(()=>{this.changingCompany=null;});
+    const record=d;
+    if(this.changingCompany)return this.changingCompany.then(ok=>ok&&d===record&&this.selectCompany(next,withoutBrand));
+    this.changingCompany=this.applyCompanyChange(record,next,withoutBrand).finally(()=>{this.changingCompany=null;});
     return this.changingCompany;
   }
   async applyCompanyChange(record,next,withoutBrand){
     const previous=record.companyId;
-    const selectors=[$("companySelect"),$("bookCompany")].filter(el=>el&&!el.disabled);
+    const selectors=[$("companySelect"),$("bookCompany"),$("externalBuyerCompany"),$("externalSellerCompany")].filter(el=>el&&!el.disabled);
     for(const el of selectors)el.disabled=true;
     try{
       if(!withoutBrand&&String(record.standaloneBook)==="0"&&!Cloud.canTransfer(next))throw Error("هذه الشركة غير مخوّلة لك لإصدار نقل ملكية.");
-      if(Cloud.enabled&&record.recordId&&next!==previous){
-        this.saveCurrent(record);await this.flush();
-        if(!Cloud.versions.get(record.recordId))await Cloud.write("draft",clone(record));
-        const version=Cloud.versions.get(record.recordId);
-        await Cloud.call("move_contract",{company:previous,record:record.recordId,version,destination:next});
-        Cloud.versions.set(record.recordId,version+1);
+      if(Cloud.enabled&&record.recordId&&(next!==previous||!!record.bookNoCompany!==withoutBrand)){
+        const source=record.recordId;
+        this.switchingRecord=record;
+        if(this.pendingData?.recordId===source)clearTimeout(this.timer);
+        await this.flushQueue?.catch(()=>{});
+        await BranchNumbers.queue.catch(()=>{});
+        if(record.numberUnconfirmed || record.numberRequest)throw Error("أكّد عدد المستند قبل تغيير الشركة.");
+        if(this.pendingData && this.pendingData.recordId!==source)await this.flush();
+        // Keep the same operation ID if the first response was lost.
+        if(this.companyRequest?.source!==source || this.companyRequest.next!==next || this.companyRequest.withoutBrand!==withoutBrand){
+          const snapshot=clone(record);
+          snapshot.numberBranch ||= cfg.fixed.branch;
+          snapshot.bookNoCompany=withoutBrand;
+          this.companyRequest={source,next,withoutBrand,id:crypto.randomUUID(),snapshot};
+        }
+        const request=this.companyRequest, snapshot=clone(request.snapshot);
+        const moved=await Cloud.serialize(async()=>{
+          request.version ??= Cloud.versions.get(source)||0;
+          const payload={company:previous,record:source,destination:next,version:request.version,changeId:request.id,data:snapshot};
+          try{return await Cloud.call("move_contract",payload);}
+          catch(error){
+            if(error.status<500||(!error.status && !["TypeError","TimeoutError"].includes(error.name)))throw error;
+            return Cloud.call("move_contract",payload);
+          }
+        });
+        if(moved?.company!==next||!moved.record||!moved.number||!Number.isSafeInteger(moved.version))
+          throw Error("تعذّر تأكيد حجز العدد للشركة المختارة. أعد اختيارها.");
+        const identity={recordId:moved.record,companyId:next,initialCompanyId:next,number:moved.number,
+          numberBranch:moved.branch,offlineNumber:moved.offlineNumber,verificationCodes:{},pendingQr:[],
+          numberUnconfirmed:false,numberRequest:"",bookNoCompany:withoutBrand};
+        for(const item of [record,snapshot]){
+          Object.assign(item,identity);delete item.transferExcluded;delete item.signedFile;
+        }
+        if(this.pendingData?.recordId===source)this.pendingData=null;
+        if(this.draftConflict?.record===source)this.draftConflict=null;
+        Cloud.versions.set(moved.record,moved.version);
+        this.library.entries=this.library.entries.filter(e=>e.id!=="draft:"+moved.record);
+        this.library.entries.unshift({id:"draft:"+moved.record,kind:"draft",data:snapshot,cloudVersion:moved.version,updatedAt:Date.now()});
+        this.cleanDraft={id:moved.record,signature:this.fingerprint(snapshot)};
+        this.companyRequest=null;
+        if(moved.copied)$("saveStatus").textContent="فُتحت مسودة للشركة المختارة بالعدد "+moved.number+"، وحُفظ الأصل في الأرشيف.";
       }
       record.companyId=next;record.bookNoCompany=withoutBrand;
+      this.switchingRecord=null;
       if(d===record){$("companySelect").value=next;$("settingsCompany").value=next;fillCompany();render();}
       return true;
     }catch(error){
+      if(error.status>=400 && error.status<500 && error.status!==408)this.companyRequest=null;
       if(d===record){$("companySelect").value=previous;if($("bookCompany"))$("bookCompany").value=record.bookNoCompany?"none":previous;}
-      await Feedback.notice(error.message);return false;
-    }finally{for(const el of selectors)el.disabled=false;}
+      await Feedback.notice(error.status===403?"تعذّر تغيير ترويسة المستند. تحقّق من أن المسودة تخصّك وأن لديك صلاحية هذا الفرع في الشركة المختارة.":error.message);return false;
+    }finally{this.switchingRecord=null;for(const el of selectors)el.disabled=false;}
   }
   startContract(){return Cloud.formsReady?SalesForms.chooseContract():this.createContract();}
   async createContract(bookId, copyCurrent=false) {

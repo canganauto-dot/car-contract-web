@@ -175,6 +175,8 @@ def main():
                 db.execute((HERE/'document-qr.sql').read_text(encoding='utf-8-sig'))
                 db.execute((HERE/'ownership-workspace.sql').read_text(encoding='utf-8-sig'))
                 db.execute((HERE/'document-pages.sql').read_text(encoding='utf-8-sig'))
+                db.execute((HERE/'print-companies.sql').read_text(encoding='utf-8-sig'))
+                print('PASS company switching, issuing letters and private draft isolation',flush=True)
                 print('PASS document paging, exact revisions, private drafts and branch-scope invalidation',flush=True)
                 print('PASS ownership agent isolation, clerk approval within assigned branch, private letter fields, deletion, corrections and provincial representatives',flush=True)
                 print('PASS QR visibility, authorization, revocation, legacy lookup and duplicate issue',flush=True)

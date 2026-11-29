@@ -92,6 +92,7 @@ const DocumentQR={
         if(!previous)ledger.push(code);(data.verificationCodes||={})[id]=code;this.mark(el,code);continue;
       }
       const r=await Cloud.call("qr_issue",p);if(!this.uuid.test(r?.id))throw Error("تعذّر تأكيد إصدار الرمز.");
+      if(data.recordId!==p.record||data.companyId!==p.company)throw Error("تغيّرت شركة المستند أثناء إصدار الباركود. أعد الطباعة.");
       const code={id:r.id,signature,local:new URL(Cloud.endpoint).hostname==="127.0.0.1"};
       (data.verificationCodes||={})[id]=code;this.mark(el,code);
     }
@@ -131,9 +132,14 @@ const DocumentQR={
     if(warn)await Feedback.notice("تنبيه: السجل التاريخي لهذا الرمز يتضمن الحقول العامة فقط. تعذّر التحقق تاريخياً من الحقول الخاصة الواردة في الملف. تبقى حالة الرمز كما هي.");
   },
   async issueSelected(){
-    document.activeElement?.blur();flushInputPreview();App.commitText();const data=d,elements=this.selected();if(!elements.length)return;
+    document.activeElement?.blur();flushInputPreview();App.commitText();const data=d,identity=BranchNumbers.signature(data);
+    const scoped=el=>{const p=JSON.parse(el.dataset.qrPayload);return p.company===data.companyId && p.record===data.recordId && p.branch===(data.numberBranch||cfg.fixed.branch);};
+    let elements=this.selected();
+    if(elements.some(el=>!scoped(el))){render({persist:false});DocumentInk.drain();elements=this.selected();}
+    if(elements.some(el=>!scoped(el)))throw Error("تعذّر تحديث الباركود للشركة المختارة. أعد فتح المستند.");
+    if(!elements.length)return;
     await this.issue(elements,data);
-    if(d!==data)throw Error("تغيّر المستند المفتوح أثناء الإصدار.");
+    if(d!==data||BranchNumbers.signature(data)!==identity)throw Error("تغيّر المستند المفتوح أثناء الإصدار.");
     if(elements.some(el=>!el.isConnected)){render();if(this.needsIssue())throw Error("تغيّرت بيانات الكتاب أثناء الإصدار. راجعها وأعد الطباعة.");}
     Services.saveCurrent(data);await Services.flush();await Promise.all(this.selected().flatMap(el=>[...el.querySelectorAll("img")].map(img=>img.decode())));
     $("saveStatus").textContent=data.pendingQr?.length?"الباركود بانتظار استيراد ملف JSON في الموقع":"باركود التحقق جاهز";

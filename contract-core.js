@@ -1020,11 +1020,13 @@ async function prepareDocumentOutput(issueOnly){
     const selected=d;
     if(Services.changingCompany && !(await Services.changingCompany))return;
     if(d!==selected)return;
+    const record=selected.recordId, company=selected.companyId, noCompany=!!selected.bookNoCompany;
+    const current=()=>d===selected && d.recordId===record && d.companyId===company && !!d.bookNoCompany===noCompany && !Services.changingCompany;
     if(Cloud.formsReady&&!Cloud.restricted){
       try{await Cloud.loadDirectory();}catch(error){await Feedback.notice("تعذّر تحميل بيانات الوكالة. "+error.message);return;}
     }
     await Activity.documentReady();
-    if(d!==selected)return Feedback.notice("تغيّر المستند المفتوح. اختر الطباعة من المستند المطلوب.");
+    if(!current())return Feedback.notice("تغيّر المستند أو الشركة. اختر الطباعة من المستند المطلوب.");
     commitDocumentInput();
     DocumentInk.drain();
     Services.refreshPrintClock();
@@ -1075,11 +1077,11 @@ async function prepareDocumentOutput(issueOnly){
       return;
     }
     try{
-      if(d!==selected)throw Error("تغيّر المستند المفتوح. اختر طباعة من المستند المطلوب.");
+      if(!current())throw Error("تغيّر المستند أو الشركة. اختر الطباعة من المستند المطلوب.");
       await BranchNumbers.verify(d);
-      if(d!==selected)throw Error("تغيّر المستند المفتوح. اختر طباعة من المستند المطلوب.");
+      if(!current())throw Error("تغيّر المستند أو الشركة. اختر الطباعة من المستند المطلوب.");
       await DocumentQR.issueSelected();
-      if(d!==selected)throw Error("تغيّر المستند المفتوح.");
+      if(!current())throw Error("تغيّر المستند أو الشركة. اختر الطباعة من المستند المطلوب.");
       if(issueOnly){
         Services.printCandidate={data:SmartTables.snapshot(d)};
         await Services.confirmPrint();

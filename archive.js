@@ -63,7 +63,7 @@ const Archive = {
     $("archiveViewer").onclose = () => {if(!$("archiveViewer").open)ArchiveOutput.clearViewer();};
     $("viewEdit").onclick = () => {
       const entry = ArchiveOutput.entry;
-      if (!entry) return;
+      if (!Cloud.canEditDocument(entry)) return;
       $("archiveViewer").close();
       if(Cloud.formsReady)return SalesForms.launchDocument("جارٍ فتح المستند للتعديل",()=>Services.openEntry(entry));
       return Services.openEntry(entry);

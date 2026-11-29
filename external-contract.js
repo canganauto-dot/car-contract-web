@@ -54,12 +54,14 @@ const External = {
           select.add(new Option(c.manager + " · " + c.name, c.id)),
         );
         select.value = d[key + "Company"] || "";
-        select.onchange = () => {
-          d[key + "Company"] = select.value;
-          const c = cfg.companies.find((c) => c.id === select.value);
+        select.onchange = async () => {
+          const record=d, chosen=select.value, c=cfg.companies.find(item=>item.id===chosen);
+          if(c && c.id!==record.companyId && !await Services.selectCompany(c.id)){
+            select.value=record[key+"Company"]||"";return;
+          }
+          if(d!==record)return;
+          d[key + "Company"] = chosen;
           if (c) {
-            d.companyId = c.id;
-            $("companySelect").value = c.id;
             d[key] = c.manager;
             d[key + "Address"] = c.address || "";
             d[key + "Phone"] = c.phone || "";

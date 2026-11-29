@@ -102,7 +102,7 @@ const BranchNumbers = {
     return !data.numberUnconfirmed && !data.numberRequest && !!data.number && (seed.offline && data.number.endsWith("-F") ||
       this.printing===this.signature(data));
   },
-  signature(data){return JSON.stringify([data.recordId,data.numberBranch,data.number]);},
+  signature(data){return JSON.stringify([data.recordId,data.companyId,!!data.bookNoCompany,data.numberBranch,data.number]);},
   async registerExisting() {
     if(Cloud.enabled || seed.offline || !cfg.setupComplete || (!PagesTemplates.endpoint && SharedDefaults.pages))return;
     if(SharedDefaults.pages && !this.keys.has(cfg.fixed.branch))return;
