@@ -29,7 +29,7 @@ function faceFixtures(root, keepApproved) {
   return new Map([[file, js], [manifestPath, Buffer.from(JSON.stringify(manifest))]]);
 }
 
-module.exports = async function serve(root, { sampleFaces = false } = {}) {
+module.exports = async function serve(root, { sampleFaces = false, staticHost = false } = {}) {
   root = path.resolve(root);
   const overrides = sampleFaces ? faceFixtures(root,sampleFaces==="missing") : new Map();
   // Browser regression suites share templates only within this disposable server.
@@ -49,7 +49,7 @@ module.exports = async function serve(root, { sampleFaces = false } = {}) {
   };
   const numbers=new Map();
   const server = http.createServer(async (req, res) => {
-    res.setHeader("X-Contract-Defaults","1");
+    if(!staticHost)res.setHeader("X-Contract-Defaults","1");
     if(req.url==="/_numbers" && req.method==="POST"){
       const body=[];for await(const part of req)body.push(part);
       const data=JSON.parse(Buffer.concat(body));

@@ -3,7 +3,7 @@ const assert=require("node:assert/strict"),path=require("node:path");
 const {chromium}=require("playwright"),serve=require("./server.cjs");
 
 (async()=>{
-  const server=await serve(path.resolve(__dirname,"../dist"));
+  const server=await serve(path.resolve(__dirname,"../dist"),{staticHost:true});
   const browser=await chromium.launch(process.env.TEST_BROWSER_CHANNEL?{channel:process.env.TEST_BROWSER_CHANNEL}:{});
   try{
     const page=await browser.newPage(),errors=[],actions=[],published=[];
