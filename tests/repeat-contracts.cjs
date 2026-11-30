@@ -110,10 +110,20 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js"),serve=require("./
   assert.equal(await page.evaluate(()=>d.notes),printed.notes);
   await page.evaluate(()=>SalesForms.open("forms"));
   await reg.getByRole("button",{name:data.buyer,exact:true}).click();
-  await reg.getByRole("button",{name:"إنشاء عقد جديد من الاستمارة",exact:true}).click();
+  const repeatButton=reg.locator("#workspaceHeader").getByRole("button",{name:"إعادة كتابة عقد",exact:true});
+  const viewport=page.viewportSize();
+  for(const size of [viewport,{width:390,height:844}]){
+    await page.setViewportSize(size);
+    assert(await repeatButton.evaluate(el=>{
+      const range=document.createRange();range.selectNodeContents(el);
+      const text=range.getBoundingClientRect(),box=el.getBoundingClientRect();
+      return text.width>0&&text.width<=box.width&&box.width-text.width<=28&&box.left>=0&&box.right<=innerWidth;
+    }));
+  }
+  await page.setViewportSize(viewport);await repeatButton.click();
   const dialog=reg.getByRole("dialog");
   await dialog.getByText("عقد "+printed.number,{exact:true}).waitFor();
-  await dialog.locator("section").filter({has:page.getByText("عقد "+printed.number,{exact:true})}).getByRole("button",{name:"إنشاء عقد جديد من هذه النسخة"}).click();
+  await dialog.locator("section").filter({has:page.getByText("عقد "+printed.number,{exact:true})}).getByRole("button",{name:"إعادة كتابة عقد",exact:true}).click();
   await page.waitForFunction(key=>d.repeatFormId&&d.recordId!==key&&SalesForms.panel.hidden,firstKey);
   const currentNumber=await page.evaluate(()=>d.number);
   const verifyInEditor=()=>page.evaluate(async()=>{try{await BranchNumbers.verify(d);return "allowed";}catch(e){return e.message;}});
@@ -121,7 +131,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js"),serve=require("./
   await page.evaluate(async()=>{d.total="650";Services.saveCurrent(d);await Services.flush();});
   assert.match(await verifyInEditor(),/للاعتماد/);
   await page.evaluate(()=>SalesForms.open("forms"));await reg.getByRole("button",{name:data.buyer,exact:true}).click();
-  await reg.getByRole("button",{name:"إنشاء عقد جديد من الاستمارة",exact:true}).click();
+  await repeatButton.click();
   const pendingRow=dialog.locator("section").filter({has:page.getByText("مسودة "+currentNumber,{exact:true})});
   await pendingRow.getByText(/650 د.ع/).waitFor();
   await pendingRow.getByRole("button",{name:"اعتماد هذه البيانات"}).click();await page.locator("#feedbackAccept").click();

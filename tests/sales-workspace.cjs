@@ -39,7 +39,11 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
    else if(p.action==="paper_fields")data={};
    else if(["alerts","alerts_seen","form_sellers","agent_directory"].includes(p.action))data=[];
    else if(p.action==="session")data=account();
-   else if(p.action==="forms_list")data=[...forms.values()].filter(f=>dept!=="finance"||f.published).map(f=>({...f,buyer:f.data.buyer,author_name:"موظف"}));
+   else if(p.action==="forms_list"){
+     const available=[...forms.values()].filter(f=>dept!=="finance"||f.published);
+     const start=p.cursor?available.findIndex(f=>f.id===p.cursor)+1:0;
+     data=available.slice(start,start+100).map(f=>({...f,buyer:f.data.buyer,author_name:f.author_name||"موظف"}));
+   }
    else if(p.action==="form_save"||p.action==="form_publish"){const row=forms.get(p.id)||{id:p.id,branch:p.branch,version:0};assert.equal(row.version,p.version);Object.assign(row,{data:p.data,version:row.version+1,changed:new Date().toISOString()});if(p.action==="form_publish")row.published=row.changed;forms.set(p.id,row);version=row.version;data={version};}
    else if(p.action==="form_read")data=forms.get(p.id);
    else if(p.action==="form_approve"){const f=forms.get(p.id);f.approved=f.changed;f.version++;data={version:f.version};}
@@ -91,7 +95,30 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   assert.equal(await page.locator("#homeScreen #archiveSearch").count(),0);
   const ownDraft={id:"sales-private",mine:true,kind:"cash",company:"bakheet",branch:"الدورة",version:1,changed:issued,
     data:await page.evaluate(()=>({...fresh(),buyer:"مسودة مبيعات تجريبية"}))};
-  forms.set(ownDraft.id,ownDraft);firstRegister();
+  forms.set(ownDraft.id,ownDraft);
+  for(let i=0;i<130;i++){
+    const id="seller-page-"+i;
+    forms.set(id,{...ownDraft,id,published:issued,author_name:i<100?"بائع أول":"بائع ثان",data:{buyer:"استمارة "+i}});
+  }
+  firstRegister();
+  {
+    const seller=panel.locator(".forms-actions").getByRole("combobox",{name:"البائع",exact:true});
+    const table=panel.getByRole("table",{name:"سجل الاستمارات"}),search=panel.getByRole("searchbox",{name:"بحث",exact:true});
+    await seller.waitFor();
+    assert.equal(await panel.locator("#registerFilters").isVisible(),false);
+    assert.equal(await table.locator("tbody tr").count(),25);
+    assert.deepEqual(await seller.locator("option").allTextContents(),["كل البائعين","بائع أول","بائع ثان"]);
+    const viewport=page.viewportSize();await page.setViewportSize({width:390,height:844});
+    const box=await seller.boundingBox();assert(box.width>0&&box.x>=0&&box.x+box.width<=390);
+    await seller.selectOption({label:"بائع ثان"});
+    assert.equal(await table.locator("tbody tr").count(),30);
+    assert.deepEqual([...new Set(await table.locator('td[data-label="البائع"]').allTextContents())],["بائع ثان"]);
+    await search.fill("استمارة 129");assert.equal(await table.locator("tbody tr").count(),1);
+    await search.fill("");await seller.selectOption("");assert.equal(await table.locator("tbody tr").count(),25);
+    await page.setViewportSize(viewport);
+  }
+  for(let i=0;i<130;i++)forms.delete("seller-page-"+i);
+  console.log("PASS published seller filter is visible, excludes draft sellers, searches every page and resets");
   await panel.getByRole("button",{name:"مسوداتي",exact:true}).click();
   await panel.getByRole("button",{name:ownDraft.data.buyer,exact:true}).click();
   await page.waitForFunction(()=>SalesForms.active?.id==="sales-private");
@@ -244,6 +271,13 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await archiveRow.waitFor();
   assert.equal(await panel.locator(".shell-identity small").textContent(),"موظف");
   assert.equal(await panel.getByLabel("سجل الفرع").inputValue(),"");
+  const externalNames=await page.evaluate(()=>{
+    const base={contractType:"external",externalBuyer:"زبون مشتري",externalSeller:"زبون بائع",buyer:"حقل سابق"};
+    const row=values=>SalesForms.contractRow({data:{...base,...values}}).buyer;
+    return [row({externalSellerCompany:"imad"}),row({externalBuyerCompany:"bakheet"}),
+      row({externalBuyerCompany:"bakheet",externalSeller:""}),row({})];
+  });
+  assert.deepEqual(externalNames,["زبون مشتري","زبون بائع","مستند","زبون مشتري"]);
   contractDraft={record:"picker-demo",version:7,changed:issued,draft:{companyId:"bakheet",recordId:"picker-demo",number:"P-12",buyer:"مسودة اختبار",contractType:"cash",numberBranch:"الدورة"}};
   {
   assert.equal(await panel.getByRole("button",{name:"تعديل مسودة"}).count(),0);
@@ -575,7 +609,16 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   clerk=true;await login(false);await panel.getByRole("button",{name:"الاستمارات",exact:true}).click();
   const linked=panel.getByRole("row").filter({has:page.getByRole("button",{name:"زبون أول",exact:true})});
   const unlinked=panel.getByRole("row").filter({has:page.getByRole("button",{name:"زبون ثان",exact:true})});
-  await unlinked.getByRole("button",{name:"كتابة عقد",exact:true}).waitFor();
+  const writeContract=unlinked.getByRole("button",{name:"كتابة عقد",exact:true});
+  await writeContract.waitFor();
+  for(const viewport of [{width:390,height:844},desktop]){
+    await page.setViewportSize(viewport);
+    assert(await writeContract.evaluate(button=>{
+      const range=document.createRange();range.selectNodeContents(button);
+      const glyphs=range.getBoundingClientRect(),box=button.getBoundingClientRect();
+      return glyphs.width>0&&box.width>=glyphs.width&&box.width-glyphs.width<32&&glyphs.height<=box.height+1;
+    }),"conversion button fits the text on one line");
+  }
   await linked.getByRole("button",{name:"فتح العقد",exact:true}).click();
   await viewer.locator("iframe").waitFor();await page.locator("#viewClose").click();
   await panel.getByRole("button",{name:"زبون ثان",exact:true}).click();

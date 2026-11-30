@@ -127,7 +127,7 @@ const Workbench = {
     const v=entry.data,book=v.standaloneBook;
     const kind=book!=null && book!==false && book!==""?(cfg.letterTemplates?.find(t=>String(t.id)===String(book))?.name||({"0":"نقل ملكية","4":"تخويل قيادة"}[book])||"كتاب"):
       cfg.design.contractTemplates?.find(t=>t.id===v.templateId)?.name||Archive.types[v.contractType]||"عقد";
-    return {entry,kind,number:v.number,buyer:v.externalBuyer||v.buyer||v.externalSeller,company:this.draftCompany(v.companyId),branch:v.numberBranch,when:entry.updatedAt};
+    return {entry,kind,number:v.number,buyer:ContractFiles.customer(v),company:this.draftCompany(v.companyId),branch:v.numberBranch,when:entry.updatedAt};
   },
   draftForm(form){
     return {form,kind:"استمارة "+(SalesForms.types[form.kind]||""),number:form.number||form.id,
@@ -139,7 +139,7 @@ const Workbench = {
       if(row.type!=="form")return this.draftEntry(Cloud.documentEntry(row,true));
       const v=row.data;
       return this.draftForm({id:row.record,kind:v.contractType,number:v.number,company:row.company,branch:row.branch,
-        changed:row.changed,buyer:v.buyer||v.externalBuyer||v.externalSeller});
+        changed:row.changed,buyer:ContractFiles.customer(v)});
     })};
   },
   async readDraftRows(signal){

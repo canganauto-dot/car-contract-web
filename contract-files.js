@@ -4,13 +4,11 @@ const ContractFiles = {
   shots: [],
   stream: null,
   customer(data) {
-    return data.contractType === "external"
-      ? data.externalBuyerCompany
-        ? data.externalSeller
-        : data.externalSellerCompany
-          ? data.externalBuyer
-          : data.externalBuyer || data.externalSeller
-      : data.buyer;
+    if(data.contractType!=="external")return data.buyer;
+    const buyer=data.externalBuyer?.trim(),seller=data.externalSeller?.trim();
+    if(!data.externalBuyerCompany&&buyer)return buyer;
+    if(!data.externalSellerCompany&&seller)return seller;
+    return !data.externalBuyerCompany&&!data.externalSellerCompany?data.buyer:"";
   },
   name(data, ext) {
     const company =

@@ -60,6 +60,8 @@ const serve = require("./server.cjs");
         contractType: "cash",
         standaloneBook: i ? "4" : "",
       };
+      if(i===0)Object.assign(data,{contractType:"external",externalBuyer:"مدير تجريبي",externalBuyerCompany:company,
+        externalSeller:buyer,externalSellerCompany:""});
       const payload = {
         company,
         record,
@@ -67,7 +69,7 @@ const serve = require("./server.cjs");
         version: 0,
         config: {},
         finance: {
-          mode: "cash",
+          mode: data.contractType,
           total: 500,
           deposit: 500,
           depositDate: data.contractDate,
@@ -83,6 +85,9 @@ const serve = require("./server.cjs");
       const draft = await archive("draft", payload);
       await archive("issue", { ...payload, version: draft.version });
     }
+    const summary=(await db.query("select public.workspace_documents($1,$2) as page",
+      [admin,{company,mode:"archive",collection:"contracts"}])).rows[0].page.rows[0].data;
+    assert.equal(summary.externalBuyerCompany,company);assert.equal(summary.externalSellerCompany,"");
     const account = {
       ...(await db.query("select public.contract_portal($1,'session','{}') as result", [admin])).rows[0]
         .result,

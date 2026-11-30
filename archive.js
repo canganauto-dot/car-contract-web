@@ -314,8 +314,7 @@ const Archive = {
     check.checked = this.selected.has(entry.id);
     row.classList.toggle("is-picked", check.checked);
     check.setAttribute("aria-label", "تحديد عقد " + data.number);
-    open.textContent = (data.contractType === "external"
-      ? [data.externalSeller, data.externalBuyer].filter(Boolean).join(" / ") : data.buyer) || "عقد غير مكتمل";
+    open.textContent = ContractFiles.customer(data) || "عقد غير مكتمل";
     row.querySelector("bdi").textContent = data.number;
     row.querySelector("time").textContent = entry.updatedAt ? SalesForms.time(entry.updatedAt) :
       [dateLabel(data.contractDate),data.contractTime].filter(Boolean).join(" ");

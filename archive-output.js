@@ -109,7 +109,7 @@ const ArchiveOutput = {
   },
   async view(entry, parent=entry) {
     const title =
-      (entry.data.externalSeller || entry.data.buyer || "عقد") +
+      (ContractFiles.customer(entry.data) || "عقد") +
       " · " +
       entry.data.number;
     const dlg=$("archiveViewer"),body=$("archiveViewBody");

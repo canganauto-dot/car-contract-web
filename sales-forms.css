@@ -41,6 +41,7 @@
 #salesWorkspace .register-search{font:inherit;position:relative;flex:1 1 240px;min-width:0}
 #salesWorkspace .register-search svg{position:absolute;inset-inline-start:10px;top:50%;transform:translateY(-50%);pointer-events:none}
 #salesWorkspace .forms-actions>select,#salesWorkspace .forms-actions>input[type=month]{flex:0 0 auto;width:auto;max-width:100%}
+#salesWorkspace .forms-actions>.published-seller{max-inline-size:min(14em,100%);text-overflow:ellipsis}
 #salesWorkspace .register-search input{font:inherit;width:100%;padding:5px 34px 5px 10px;background:var(--reg-soft)}
 #salesWorkspace select{padding-inline:8px}
 #salesWorkspace .register-filters{display:flex;align-items:end;flex-wrap:wrap;gap:10px;padding:10px 18px 14px;border-block-start:1px solid var(--reg-line);background:var(--reg-soft)}
@@ -64,7 +65,7 @@
 #salesWorkspace .forms-lists table:has(.register-row-actions .form-state) th:last-child{width:calc(128px + 5em)}
 #salesWorkspace .register-row-actions{display:flex;align-items:center;gap:3px;white-space:nowrap}
 #salesWorkspace .register-row-actions>*{flex:none}
-#salesWorkspace .form-contract-action{width:auto;min-height:30px;padding:2px 9px;white-space:nowrap}
+#salesWorkspace .form-contract-action{display:inline-flex;align-items:center;justify-content:center;inline-size:max-content;flex:none;min-height:30px;padding:2px .55em;white-space:nowrap}
 #salesWorkspace .forms-lists tbody tr:hover{background:color-mix(in srgb,var(--reg-soft) 60%,transparent)}
 #salesWorkspace .forms-lists td[dir=ltr]{text-align:right;font:500 .82em/1.4 Arial,sans-serif;font-variant-numeric:tabular-nums}
 #salesWorkspace .forms-lists td small{margin-inline:3px;font-size:.8em}
@@ -105,6 +106,7 @@
  #salesWorkspace .forms-lists td:nth-child(7){grid-area:number}
  #salesWorkspace .forms-lists td:last-child{grid-area:actions}
  #salesWorkspace .register-row-actions{display:grid;justify-items:center;grid-template-columns:repeat(2,minmax(0,32px));gap:2px}
+ #salesWorkspace .register-row-actions:has(.form-contract-action){inline-size:max-content;grid-template-columns:repeat(2,minmax(30px,1fr))}
  #salesWorkspace .forms-lists :is(.forms-name,.form-print,.form-contract-action){min-height:var(--row-control-height);padding-block:1px}
  #salesWorkspace .forms-lists .register-upload{grid-column:1/-1;width:100%;margin:0}
  #salesWorkspace .forms-lists .register-upload>svg{width:19px;height:19px}
