@@ -134,6 +134,11 @@ const ContractFiles = {
     };
     $("signedFinish").onclick = () => this.attach(this.shots);
     $("signedClose").onclick = () => $("signedDialog").close();
+    $("signedDialog").addEventListener("close",()=>{
+      if($("signedDialog").open)return;
+      if(this.shotReview?.open)this.shotReview.close();
+      this.shots=[];$("signedShots").replaceChildren();
+    });
     $("layoutPrint").onclick = () => this.editLayout();
   },
   enhanceScan(canvas) {
@@ -180,18 +185,55 @@ const ContractFiles = {
     const list = $("signedShots");
     list.replaceChildren();
     this.shots.forEach((src, i) => {
-      const b = document.createElement("button");
+      const tile=document.createElement("div"),b=document.createElement("button");
+      tile.className="capture-thumbnail";
       const preview=new Image();preview.src=src;preview.alt="";
       const number=document.createElement("span");number.className="capture-page-number";number.textContent=i+1;
-      const remove=document.createElement("span");remove.className="capture-remove";remove.innerHTML=Archive.icon("close");
-      b.type="button";b.title=b.ariaLabel="حذف الصفحة "+(i+1);b.append(preview,number,remove);
-      b.onclick = () => {
+      const remove=document.createElement("button");remove.className="capture-remove";remove.innerHTML=Archive.icon("close");
+      b.type="button";b.title=b.ariaLabel="معاينة الصفحة "+(i+1);b.append(preview,number);
+      b.onclick=()=>this.previewShot(src,i+1);
+      remove.type="button";remove.title=remove.ariaLabel="حذف الصفحة "+(i+1);
+      remove.onclick = () => {
         this.shots.splice(i, 1);
         this.showShots();
       };
-      list.append(b);
+      tile.append(b,remove);list.append(tile);
     });
     $("signedFinish").disabled = !this.shots.length;
+  },
+  previewShot(src,pageNumber) {
+    if(!this.shotReview){
+      const dialog=this.shotReview=document.createElement("dialog");
+      dialog.className="scan-review capture-studio";dialog.dir="rtl";
+      dialog.setAttribute("aria-labelledby","scanReviewTitle");
+      dialog.innerHTML='<header><h2 id="scanReviewTitle"></h2><button type="button" data-back>رجوع</button></header>'+
+        '<div class="scan-review-area" dir="ltr"><img alt="الصفحة الملتقطة"></div>'+
+        '<footer><button type="button" data-plus aria-label="تكبير الصفحة">+</button><button type="button" data-fit>ملاءمة</button><button type="button" data-minus aria-label="تصغير الصفحة">−</button></footer>';
+      document.body.append(dialog);
+      const area=dialog.querySelector(".scan-review-area"),image=area.firstChild;
+      const zoom=(next)=>{
+        const old=image.getBoundingClientRect(),frame=area.getBoundingClientRect();
+        const cx=frame.left+frame.width/2,cy=frame.top+frame.height/2;
+        const x=old.width?(cx-old.left)/old.width:.5,y=old.height?(cy-old.top)/old.height:.5;
+        const level=Math.max(1,Math.min(5,next));area.style.setProperty("--page-zoom",level);
+        const rect=image.getBoundingClientRect();
+        area.scrollBy(rect.left+x*rect.width-cx,rect.top+y*rect.height-cy);
+        dialog.querySelector("[data-minus]").disabled=level===1;
+        dialog.querySelector("[data-plus]").disabled=level===5;
+        dialog.querySelector("[data-fit]").textContent=level===1?"ملاءمة":Math.round(level*100)+"٪ · ملاءمة";
+      };
+      const level=()=>Number(area.style.getPropertyValue("--page-zoom"))||1;
+      dialog.querySelector("[data-fit]").onclick=()=>zoom(1);
+      dialog.querySelector("[data-plus]").onclick=()=>zoom(level()+1);
+      dialog.querySelector("[data-minus]").onclick=()=>zoom(level()-1);
+      dialog.querySelector("[data-back]").onclick=()=>dialog.close();
+      image.ondblclick=()=>zoom(level()===1?2:1);
+      dialog.addEventListener("close",()=>{if(!dialog.open)image.removeAttribute("src");});
+    }
+    const dialog=this.shotReview;
+    dialog.querySelector("h2").textContent="معاينة الصفحة "+pageNumber;
+    dialog.querySelector("img").src=src;
+    dialog.showModal();dialog.querySelector("[data-fit]").click();
   },
   async open(entry) {
     if(entry.cloudSigned||Archive.signed(entry)){

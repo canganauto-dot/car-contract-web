@@ -85,19 +85,32 @@
   #customerPhotoPreview {width:30px;height:30px;object-fit:cover;border-radius:5px}
   .capture-thumb:has(img:not([hidden])) span {position:absolute;bottom:-2px;left:-5px;background:#20282d;border-radius:3px}
   .capture-thumb:has(img:not([hidden])) svg {width:14px;height:14px}
+  #cameraDialog[data-camera-state="review"] :is(.capture-rail,.capture-guides,.capture-grid,.capture-dock,.capture-zoom,video) {display:none}
+  #cameraDialog .capture-still {display:block;width:100%;height:100%;object-fit:contain}
+  .portrait-review-actions {display:flex;flex-wrap:wrap;justify-content:center;gap:10px;padding:14px}
+  #cameraDialog .portrait-review-actions button,.scan-review button {display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:7px 15px;min-height:42px;border:1px solid #46575e;border-radius:8px;color:#f4f7f8;background:#27353a;font:inherit;cursor:pointer}
+  #cameraDialog .portrait-review-actions [data-accept] {background:#90e4ce;color:#102820;border-color:transparent;font-weight:bold}
   #signedDialog .capture-notice {margin:0;padding:16px 18px 4px;font:18px/1.45 Alyamama,sans-serif;color:#d1dee1}
   #signedDialog:not(:has(#signedStage:not([hidden]))) .capture-dock {grid-template-columns:repeat(2,minmax(0,1fr));padding:12px 16px 16px;background:transparent}
   #signedDialog:not(:has(#signedStage:not([hidden]))) .capture-side {width:100%;min-height:66px;border:1px solid #405159;background:#263238}
   #signedDialog:not(:has(#signedStage:not([hidden]))) #signedFinish:disabled {display:none}
   #signedDialog #signedFinish:not(:disabled) {color:var(--camera-accent)}
   #signedDialog .capture-folder {display:block;margin:0 auto 8px;padding:4px 10px;background:transparent;color:#bfcbd0;border:0}
-  #signedShots:not(:empty) {display:flex;align-items:center;gap:8px;padding:7px 12px;overflow-x:auto;scrollbar-width:thin}
-  #signedShots button {position:relative;flex:none;width:36px;height:49px;margin:0;padding:0;border:1px solid #54646b;border-radius:4px;background:#12191d;color:white}
+  #signedShots:not(:empty) {display:flex;align-items:center;gap:12px;padding:10px 14px;overflow-x:auto;scrollbar-width:thin}
+  .capture-thumbnail {position:relative;flex:none}
+  #signedShots .capture-thumbnail>button:first-child {display:block;position:relative;width:46px;height:64px;margin:0;padding:0;border:1px solid #54646b;border-radius:4px;background:#12191d;color:white;cursor:zoom-in}
   #signedShots img {display:block;width:100%;height:100%;object-fit:cover;border-radius:3px}
   .capture-page-number,.capture-remove {position:absolute;display:grid;place-items:center;color:white;background:#111b20e6}
   .capture-page-number {inset:auto auto 1px 1px;min-width:14px;border-radius:2px;font:600 10px/14px system-ui,sans-serif}
-  .capture-remove {inset:-3px -3px auto auto;border-radius:50%}
+  #signedShots .capture-remove {inset:-6px -6px auto auto;width:25px;height:25px;min-height:0;padding:0;border:1px solid #66767d;border-radius:50%;background:#192328}
   .capture-remove svg {width:14px;height:14px}
+  dialog.scan-review {zoom:1;box-sizing:border-box;width:min(920px,calc(100vw - 12px));height:min(960px,calc(100dvh - 12px));max-width:none;max-height:none;margin:auto;padding:0;border:1px solid #455258;border-radius:12px;background:#12191d;color:#f4f7f8;font:18px/1.3 Alyamama,sans-serif;color-scheme:dark;overflow:hidden}
+  .scan-review[open] {display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+  dialog.scan-review header,dialog.scan-review footer {display:flex;align-items:center;gap:8px;padding:6px 12px;background:#1d252a;color:#f4f7f8}
+  .scan-review header {justify-content:space-between}.scan-review h2 {margin:0;font:inherit;font-weight:bold}
+  .scan-review footer {justify-content:center}.scan-review button:disabled {opacity:.45}
+  .scan-review-area {display:flex;flex-direction:column;container-type:size;overflow:auto;overscroll-behavior:contain;min-height:0;min-width:0;background:#080d10}
+  .scan-review-area img {display:block;flex:none;width:calc(min(100cqw,70.707cqh) * var(--page-zoom,1));max-width:none;height:auto;aspect-ratio:210/297;margin:auto;cursor:zoom-in}
   @media(max-width:540px) {
     :is(#cameraDialog,#signedDialog).capture-studio {width:calc(100vw - 12px);max-height:calc(100dvh - 12px);border-radius:14px}
     .capture-studio .capture-stage {padding:8px}

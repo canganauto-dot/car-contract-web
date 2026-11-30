@@ -123,6 +123,30 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await panel.getByRole("button",{name:ownDraft.data.buyer,exact:true}).click();
   await page.waitForFunction(()=>SalesForms.active?.id==="sales-private");
   assert.equal(await panel.getByLabel("المشتري",{exact:true}).inputValue(),ownDraft.data.buyer);
+  async function checkNarrowEntry(viewer){
+    const old=page.viewportSize();
+    await page.setViewportSize({width:390,height:800});
+    const buyer=viewer.locator('[data-key="buyer"]');await buyer.focus();
+    await page.setViewportSize({width:390,height:445});
+    const client=await ctx.newCDPSession(page);
+    try{
+      const point=await viewer.evaluate(v=>{
+        const el=v.scrollHost,r=el.getBoundingClientRect(),top=Math.max(r.top,0),bottom=Math.min(r.bottom,innerHeight);
+        const b=v.querySelector('[data-key="buyer"]');
+        return {x:Math.round(r.left+r.width*.6),y:Math.floor(bottom-22),dy:Math.min(110,Math.floor((bottom-top)/2)),offset:el.scrollTop,
+          font:parseFloat(getComputedStyle(b).fontSize),caption:getComputedStyle(b.parentElement.firstChild).display,width:el.scrollWidth-el.clientWidth};
+      });
+      assert(point.font>=16&&point.caption!=="none"&&point.width<=2,JSON.stringify(point));
+      await client.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:point.x,y:point.y}]});
+      for(let step=1;step<=6;step++)await client.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:point.x,y:point.y-point.dy*step/6}]});
+      await client.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+      await page.waitForFunction(([v,offset])=>v.scrollHost.scrollTop>offset+15,[await viewer.elementHandle(),point.offset]);
+      assert(await buyer.evaluate(el=>document.activeElement===el));
+      const last=viewer.locator('input:not(:disabled):visible,textarea:not(:disabled):visible,select:not(:disabled):visible').last();
+      await last.focus();await page.waitForFunction(el=>{const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1;},await last.elementHandle());
+    }finally{await client.detach();await page.setViewportSize(old);}
+  }
+  await checkNarrowEntry(panel.locator("form-paper-viewer"));
   console.log("PASS authenticated shell is navigable during startup and sales opens its own form draft");
 
   {
@@ -491,16 +515,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await startedNumber;assert(await page.locator(".workspace").isHidden());finishNumber();
   await page.waitForFunction(()=>!!d.number&&!Services.home&&SalesForms.panel.hidden);
   await page.locator(".workspace").waitFor();
-  await page.waitForFunction(()=>{
-    const paper=document.querySelector("#contractPaper .sales-paper");
-    const input=paper?.querySelector('[data-key="buyer"]');
-    if(!input)return false;
-    const sheet=paper.getBoundingClientRect(),panel=document.getElementById("fillPanel").getBoundingClientRect();
-    const size=parseFloat(getComputedStyle(input).fontSize);
-    const box=input.getBoundingClientRect();
-    return sheet.height>350&&panel.height>=sheet.height&&sheet.top>=0&&sheet.bottom<=innerHeight&&size>5&&size<sheet.width*.035&&
-      document.elementFromPoint(box.left+box.width/2,box.top+box.height/2)===input;
-  });
+  await checkNarrowEntry(page.locator("#contractPaper form-paper-viewer"));
   await page.setViewportSize(desktopSize);
   await checkWheel(page.locator("#contractPaper form-paper-viewer"));
   async function copyCurrent(book){

@@ -60,7 +60,7 @@ const WorkspacePosition={
     const viewer=(form?ui.panel:editing?$("contractPaper"):null)?.querySelector("form-paper-viewer");
     if(viewer){
       const field=document.activeElement;
-      p.paper={scale:FormPaper.scales.get(viewer.data),top:viewer.area.scrollTop,left:viewer.area.scrollLeft,
+      p.paper={scale:FormPaper.scales.get(viewer.data),top:viewer.scrollHost.scrollTop,left:viewer.scrollHost.scrollLeft,
         field:viewer.contains(field)?field.dataset.key:undefined};
     }
     return p;
@@ -173,7 +173,7 @@ const WorkspacePosition={
       if(p.paper){
         const viewer=(ui.active?ui.panel:$("contractPaper"))?.querySelector("form-paper-viewer");
         if(viewer){if(Number.isFinite(p.paper.scale))FormPaper.scales.set(viewer.data,Math.max(.1,Math.min(3,p.paper.scale)));
-          viewer.resize();viewer.area.scrollTo(p.paper.left||0,p.paper.top||0);
+          viewer.resize();viewer.scrollHost.scrollTo(p.paper.left||0,p.paper.top||0);
           if(p.paper.field)this.focus=viewer.querySelector('[data-key="'+CSS.escape(p.paper.field)+'"]:not(:disabled)');}
       }
       if(hosted&&!ui.panel.hidden)ui.panel.scrollTop=p.scroll||0;

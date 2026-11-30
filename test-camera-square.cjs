@@ -39,6 +39,7 @@ const { chromium } = require("playwright"),
     await p.mouse.wheel(0, -100);
     await p.waitForFunction(() => Services.cameraZoom > 1.1);
     await p.evaluate(() => Services.takePhoto());
+    await p.getByRole("button",{name:"اعتماد الصورة"}).click();
     const dimensions = await p.evaluate(async () => {
       const img = new Image();
       img.src = d.customerPhoto;

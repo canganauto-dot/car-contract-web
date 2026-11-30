@@ -350,23 +350,31 @@ class ContractServices {
     zoom(1.1);
     $("cameraZoom").oninput = (e) => zoom(Number(e.target.value) / 100);
     $("cameraFrame").onwheel = (e) => {
+      if(this.portraitCamera.dialog.dataset.cameraState!=="live")return;
       e.preventDefault();
       zoom(this.cameraZoom + (e.deltaY < 0 ? 0.05 : -0.05));
     };
+    this.clearPortraitReview();
     this.photoPreview();
     $("cameraDialog").showModal();
     await this.portraitCamera.start();
   }
-  async takePhoto() {
+  takePhoto() {
     const camera=this.portraitCamera,canvas=camera.capture(1,this.cameraZoom,1280,1280);
     if(!canvas)return;
-    const feedback=camera.feedback("تم التقاط الصورة");
-    camera.video.pause();
-    d.customerPhoto=canvas.toDataURL("image/jpeg",.9);
-    this.photoPreview();
-    render();
-    saveDraft();
-    if(await feedback)$("cameraDialog").close();
+    camera.stop();
+    canvas.className="capture-still";
+    canvas.setAttribute("role","img");
+    canvas.ariaLabel="معاينة صورة الزبون";
+    camera.frame.prepend(canvas);
+    camera.dialog.dataset.cameraState="review";
+    camera.feedback("تم التقاط الصورة");
+    this.portraitReview.hidden=false;
+    this.portraitReview.querySelector("button").focus({preventScroll:true});
+  }
+  clearPortraitReview() {
+    this.portraitCamera.frame.querySelector(".capture-still")?.remove();
+    this.portraitReview.hidden=true;
   }
   companyPanel() {
     if (!$("companyFieldValues")) return;
@@ -934,6 +942,7 @@ class ContractServices {
   }
   zoomWheel(e) {
     if (!(e.ctrlKey || e.metaKey)) return;
+    if(e.target.closest(".scan-review"))return;
     e.preventDefault();
     if(e.target.closest("#fillPanel")&&!this.home&&App.mode==="fill"){
       const viewer=$("contractPaper")?.querySelector("form-paper-viewer");
@@ -1052,6 +1061,20 @@ class ContractServices {
       }
     };
     this.portraitCamera=new CaptureView($("cameraDialog"),{facingMode:{ideal:"user"},width:{ideal:1280},height:{ideal:1280}});
+    const review=this.portraitReview=document.createElement("footer");
+    review.className="portrait-review-actions";review.hidden=true;
+    review.innerHTML='<button type="button" data-accept>'+Archive.icon("check")+'اعتماد الصورة</button><button type="button" data-retake>'+Archive.icon("camera")+'إعادة الالتقاط</button>';
+    $("cameraDialog").append(review);
+    review.querySelector("[data-accept]").onclick=()=>{
+      const still=this.portraitCamera.frame.querySelector(".capture-still");
+      if(!still)return;
+      d.customerPhoto=still.toDataURL("image/jpeg",.9);
+      this.photoPreview();render();saveDraft();$("cameraDialog").close();
+    };
+    review.querySelector("[data-retake]").onclick=()=>{
+      this.clearPortraitReview();this.portraitCamera.start();
+    };
+    $("cameraDialog").addEventListener("close",()=>{if(!$("cameraDialog").open)this.clearPortraitReview();});
     $("closeCamera").onclick = () => $("cameraDialog").close();
     $("takeCustomerPhoto").onclick = () => this.takePhoto();
     $("cameraUploadFallback").onclick = () => {

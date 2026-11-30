@@ -284,6 +284,7 @@ const FormPaper = {
         const name=section?.title||"بيانات الاستمارة";
         if(!groups.has(name)){
           const group=document.createElement("div");group.className="paper-group";group.dataset.section=name;
+          group.style.setProperty("--group-color",this.sectionColors[name]||this.sectionColors["بيانات الاستمارة"]);
           const heading=document.createElement("h2");heading.textContent=name;
           group.append(heading);page.append(group);groups.set(name,group);
         }
@@ -340,6 +341,7 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
     this.area=document.createElement("div");this.area.className="form-paper-area";
     this.addEventListener("wheel",event=>{
       if(!(event.ctrlKey||event.metaKey))return;
+      if(this.mobile?.matches){event.stopPropagation();return;}
       event.preventDefault();event.stopPropagation();
       const next=this.scale*FormPaper.wheelFactor(event,this.area.clientHeight);
       this.setZoom(next,event);
@@ -352,9 +354,38 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
   }
   connectedCallback(){
     this.observer=new ResizeObserver(()=>this.resize());this.observer.observe(this.area);
+    if(this.area.querySelector(".paper-editable")){
+      this.mobile=matchMedia("(max-width:850px)");
+      this.updateKeyboard=()=>{
+        cancelAnimationFrame(this.keyboardFrame);
+        this.keyboardFrame=requestAnimationFrame(()=>{
+          const viewport=window.visualViewport,field=document.activeElement;
+          const editing=this.mobile.matches&&field?.matches("input,textarea,select")&&this.contains(field);
+          const covered=editing&&viewport&&viewport.scale===1?Math.max(0,document.documentElement.clientHeight-viewport.height):0;
+          this.style.setProperty("--keyboard-cover",covered+"px");
+          if(!editing||!viewport||viewport.scale!==1)return;
+          const scroller=this.scrollHost,box=field.getBoundingClientRect(),bounds=scroller.getBoundingClientRect();
+          const top=Math.max(bounds.top,viewport.offsetTop)+6;
+          const bottom=Math.min(bounds.bottom,viewport.offsetTop+viewport.height)-8;
+          if(bottom>top&&box.bottom>bottom)scroller.scrollBy(0,box.bottom-bottom);
+          else if(bottom>top&&box.top<top)scroller.scrollBy(0,box.top-top);
+        });
+      };
+      for(const event of ["focusin","focusout"])this.addEventListener(event,this.updateKeyboard);
+      window.visualViewport?.addEventListener("resize",this.updateKeyboard);
+      this.mobile.addEventListener("change",this.updateKeyboard);
+    }
     this.resize();
   }
-  disconnectedCallback(){this.observer?.disconnect();}
+  disconnectedCallback(){
+    this.observer?.disconnect();
+    if(!this.updateKeyboard)return;
+    cancelAnimationFrame(this.keyboardFrame);
+    for(const event of ["focusin","focusout"])this.removeEventListener(event,this.updateKeyboard);
+    window.visualViewport?.removeEventListener("resize",this.updateKeyboard);
+    this.mobile.removeEventListener("change",this.updateKeyboard);
+  }
+  get scrollHost(){return (this.mobile?.matches&&this.closest("#contractPaper")?.closest(".workspace"))||this.area;}
   step(direction){
     this.setZoom(this.scale+direction*.2);
   }

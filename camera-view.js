@@ -38,6 +38,7 @@ class CaptureView {
   }
   stop() {
     this.session = null;
+    this.feedbackId = null;
     this.stream?.getTracks().forEach(track => track.stop());
     this.stream = null;
     this.video.srcObject = null;
@@ -93,15 +94,15 @@ class CaptureView {
     return canvas;
   }
   async feedback(message) {
-    const session=this.session;
+    const feedbackId=this.feedbackId=Symbol();
     this.shutter.disabled=true;
     this.frame.dataset.captured="";
     this.status.textContent=message;
     await new Promise(resolve=>setTimeout(resolve,340));
-    if(session!==this.session || !this.dialog.open)return false;
+    if(feedbackId!==this.feedbackId || !this.dialog.open)return false;
     delete this.frame.dataset.captured;
     this.status.textContent="";
-    this.shutter.disabled=this.dialog.getAttribute("aria-busy")==="true";
+    this.shutter.disabled=this.dialog.dataset.cameraState!=="live" || this.dialog.getAttribute("aria-busy")==="true";
     return true;
   }
 }
