@@ -484,7 +484,28 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
       paint();const stream=c.captureStream(10);setTimeout(paint,80);return stream;
     };
   },ownership.id);
-  await reader.locator("#camera").click();await reader.getByText("مستند غير معتمد").waitFor();
+  await reader.locator("#camera").click();await reader.getByRole("heading",{name:"مرفوض",exact:true}).waitFor();
+  const publicPage=await ctx.newPage(),url=server.url+"reader/index.html?id="+ownership.id;
+  await publicPage.goto(url);const publicState=publicPage.locator("#verdict");
+  await publicPage.getByRole("heading",{name:"مرفوض",exact:true}).waitFor();
+  const style=el=>[getComputedStyle(el).color,getComputedStyle(el).fontWeight,getComputedStyle(el).fontFamily];
+  assert.deepEqual(await reader.locator("#verdict").evaluate(style),await publicState.evaluate(style));
+  assert.equal(await publicPage.locator("#details dd").count(),0);
+  const cases=await page.evaluate(()=>{
+    return [["نقل ملكية تجار",18003,""],["نقل ملكية من زبون لآخر",12001,"زبون جديد"],["كتاب نقل الملكية",0,"مشتري عادي"]].map(([name,id,buyer])=>{
+      const el=document.createElement("div"),node={qrFields:["buyer","vin"]};
+      DocumentQR.draw(el,node,id,{externalBuyer:"الطرف السابق",buyer,vin:"TESTVIN"},false,{id,name});
+      return JSON.parse(el.dataset.qrPayload).fields;
+    });
+  });
+  assert.deepEqual(cases.map(fs=>fs.map(f=>f.label)),[["التاجر","المشتري","الشاصي"],["المشتري القديم","الزبون الجديد","الشاصي"],["المشتري","الشاصي"]]);
+  const originalFields=ownership.fields;ownership.approved=true;
+  for(const [i,fields] of cases.entries()){
+    ownership.fields=fields;await publicPage.reload();await publicPage.getByRole("heading",{name:"معتمد",exact:true}).waitFor();
+    const expected=[["الطرف السابق","فارغ","TESTVIN"],["الطرف السابق","زبون جديد","TESTVIN"],["مشتري عادي","TESTVIN"]][i];
+    assert.deepEqual(await publicPage.locator("#details dd").allTextContents(),expected);
+  }
+  ownership.approved=false;ownership.fields=originalFields;await publicPage.close();
   await reader.getByRole("link",{name:"العودة للعقود"}).click();await transferRow.waitFor();
   console.log("PASS verification from camera frames and return to the same archive");
   await panel.getByRole("navigation",{name:"قسم الأرشيف"}).getByRole("button",{name:"الكتب"}).click();

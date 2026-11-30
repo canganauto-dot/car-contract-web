@@ -1,1 +1,30 @@
-<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="manifest" href="manifest.webmanifest"><title>قارئ المستندات</title><style>*{box-sizing:border-box}body{margin:0;background:#edf1f4;color:#18384a;font:18px system-ui}main{width:min(92%,32rem);margin:8vh auto;background:white;padding:2rem;border-radius:18px}header,nav{display:flex;align-items:center;justify-content:space-between;gap:.6rem}h1{font-size:1.35rem}button,a{color:#194459;background:#edf5f8;border:0;border-radius:10px;padding:.8rem;cursor:pointer}svg{width:24px;height:24px;display:block;fill:none;stroke:currentColor;stroke-width:1.8}video{width:100%;border-radius:12px;margin-top:1rem}output{display:block;margin-top:1rem}</style><main><header><h1>قارئ باركود المستندات</h1><a href="../" aria-label="العودة للعقود">↩</a></header><p>وجّه الكاميرا نحو رمز المستند.</p><nav><button id="camera" aria-label="تشغيل أو إيقاف الكاميرا" title="الكاميرا"><svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg></button><button id="install" title="إضافة اختصار" aria-label="إضافة اختصار"><svg viewBox="0 0 24 24"><path d="M12 2v13m-5-5 5 5 5-5M3 17v4h18v-4"/></svg></button></nav><video hidden muted playsinline></video><output role="status"></output></main><script src="decoder.js"></script><script src="reader.js"></script></html>
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <!--PUBLIC-API-->
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="../assets/css/contract-font.css">
+  <link rel="stylesheet" href="reader.css">
+  <title>التحقق من المستند</title>
+</head>
+<body>
+  <main>
+    <header><h1>التحقق من المستند</h1><a href="../" aria-label="العودة للعقود">رجوع</a></header>
+    <section id="scan">
+      <p>وجّه الكاميرا نحو رمز المستند.</p>
+      <nav>
+        <button id="camera" aria-label="تشغيل أو إيقاف الكاميرا" title="الكاميرا"><svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg></button>
+        <button id="install" title="إضافة اختصار" aria-label="إضافة اختصار"><svg viewBox="0 0 24 24"><path d="M12 2v13m-5-5 5 5 5-5M3 17v4h18v-4"/></svg></button>
+      </nav>
+      <video hidden muted playsinline></video><output role="status"></output>
+    </section>
+    <section id="result" hidden aria-live="polite">
+      <h2 id="verdict"></h2><dl id="details" hidden></dl>
+      <nav><button id="retry" hidden>إعادة التحقق</button><a href="./index.html">مسح مستند آخر</a></nav>
+    </section>
+  </main>
+  <script src="reader.js"></script>
+</body>
+</html>

@@ -13,6 +13,42 @@ let stream,
   timer,
   generation = 0,
   promptInstall;
+const validId=/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
+let decoder;
+function loadDecoder(){
+  if(!decoder)decoder=new Promise((resolve,reject)=>{
+    const script=document.createElement("script");script.src="decoder.js";script.onload=resolve;
+    script.onerror=()=>{decoder=null;script.remove();reject(Error("تعذّر تحميل القارئ."));};
+    document.head.append(script);
+  });
+  return decoder;
+}
+async function showResult(id){
+  stop();
+  const result=get("#result"),verdict=get("#verdict"),details=get("#details"),retry=get("#retry");
+  get("#scan").hidden=true;result.hidden=false;result.dataset.state="loading";
+  details.replaceChildren();details.hidden=true;retry.hidden=true;verdict.textContent="جارٍ التحقق…";
+  if(!validId.test(id)){verdict.textContent="رمز غير صالح";return;}
+  try{
+    const response=await fetch(get('meta[name="contract-cloud"]').content,{method:"POST",credentials:"omit",cache:"no-store",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"qr_verify",id}),signal:AbortSignal.timeout(20000)});
+    if(response.status===404){verdict.textContent="الرمز غير موجود";retry.hidden=false;return;}
+    if(!response.ok)throw Error();
+    const info=await response.json();if(typeof info?.approved!=="boolean")throw Error();
+    result.dataset.state=info.approved?"approved":"rejected";verdict.textContent=info.approved?"معتمد":"مرفوض";
+    if(!info.approved)return;
+    for(const field of info.fields||[]){
+      const row=document.createElement("div"),label=document.createElement("dt"),value=document.createElement("dd");
+      label.textContent=field.label;value.textContent=String(field.value??"").trim()||"فارغ";value.dir="auto";
+      row.append(label,value);details.append(row);
+    }
+    details.hidden=!details.childElementCount;
+  }catch{result.dataset.state="error";verdict.textContent="تعذّر الاتصال بخدمة التحقق";retry.hidden=false;}
+}
+const scanId=()=>new URLSearchParams(location.search).get("id");
+get("#retry").onclick=()=>showResult(scanId());
+if(scanId()!==null)showResult(scanId());
+window.addEventListener("pageshow",e=>{if(e.persisted&&scanId()!==null)showResult(scanId());});
 function stop() {
   generation++;
   clearTimeout(timer);
@@ -37,13 +73,12 @@ function decode(image, w, h, maxSize = 2048) {
     const u = new URL(id);
     id = u.searchParams.get("id") || u.searchParams.get("verify");
   } catch {}
-  if (!/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(id)) {
+  if (!validId.test(id)) {
     out.textContent = "الرمز المقروء لا يخص مستنداً.";
     return false;
   }
-  stop();
-  if(window.parent===window)location.assign("../?verify="+id);
-  else{out.dataset.pending=id;out.textContent="جارٍ التحقق…";window.parent.postMessage({type:"read-document-code",id},location.origin);}
+  history.replaceState(null,"","?id="+encodeURIComponent(id));
+  showResult(id);
   return true;
 }
 get("#camera").onclick = async () => {
@@ -55,6 +90,8 @@ get("#camera").onclick = async () => {
   }
   const ticket = generation;
   try {
+    await loadDecoder();
+    if(ticket!==generation)return;
     const cam = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: { ideal: "environment" } },
       audio: false,
@@ -131,10 +168,3 @@ navigator.serviceWorker?.register("../sw.js").catch(() => {});
 if(window.parent!==window)get('a[href="../"]').onclick=event=>{
   event.preventDefault();stop();window.parent.postMessage({type:"close-document-reader"},location.origin);
 };
-
-window.addEventListener("message",e=>{
-  if(e.origin!==location.origin||e.source!==window.parent||e.data?.type!=="document-verification"||e.data.id!==out.dataset.pending)return;
-  delete out.dataset.pending;
-  out.textContent=e.data.error||(e.data.info?.approved?"مستند معتمد":"مستند غير معتمد");
-  for(const field of e.data.info?.fields||[]){const row=document.createElement("p");row.textContent=field.label+" · "+field.value;out.append(row);}
-});

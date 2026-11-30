@@ -334,7 +334,7 @@ const SalesForms = {
         (ownership.paper_only||(source.qrIds||Object.values(data.verificationCodes||{}).map(code=>code.id)).includes(ownership.id));
       const entry={kind:"printed",id:ownership.id,updatedAt:Date.parse(ownership.issued_at),config:cfg,letterValues:values,
         onlyPage:pageId,data:{...data,companyId:ownership.company,contractType:"cash",templateId:"",standaloneBook:String(pageId),numberBranch:ownership.branch,
-          number:values.number||data.number||"",buyer:values.buyer||data.buyer||"",vin:values.vin||data.vin||"",car:values.car||data.car||"",plate:values.plate||data.plate||"",model:values.model||data.model||"",color:values.color||data.color||"",
+          number:values.number||data.number||"",buyer:values.buyer??data.buyer??"",externalBuyer:values.externalBuyer??data.externalBuyer??"",vin:values.vin||data.vin||"",car:values.car||data.car||"",plate:values.plate||data.plate||"",model:values.model||data.model||"",color:values.color||data.color||"",
           cashTransferNote:values.cashTransferNote||"",printSelection:{},verificationCodes:ownership.paper_only?{}:{[pageId]:{id:ownership.id,signature:"issued",local:!!seed.localQr}}}};
       const title=ownership.title||(String(data.standaloneBook)===String(pageId)&&data.bookTitle)||cfg.letterTemplates?.find(t=>t.id===pageId)?.name||"نقل ملكية";
       return {id:ownership.id,ownership,source:single?source:null,original:source,entry,title,kind:"letter",company:ownership.company,branch:ownership.branch,when:ownership.issued_at,

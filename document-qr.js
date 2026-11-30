@@ -8,7 +8,21 @@ const DocumentQR={
       result[key]={id:v.id,signature:v.signature,local:v.local===true,pending:v.pending===true,...(v.privateUnverified===true?{privateUnverified:true}:{})};
     return result;
   },
-  mandatory(page){return page.id===0||page.sourcePage===0||page.id===12001||page.sourcePage===12001||/نقل\s+(?:ال)?ملكية/.test(page.name||"");},
+  mandatory(page){return page.id===0||page.sourcePage===0||page.id===12001||page.sourcePage===12001||/نقل\s+(?:ال)?ملكية/.test(page.name||"")||!!this.parties(page);},
+  parties(page){
+    if(!page)return null;
+    const titles=[page.name,cfg.letterTemplates?.find(t=>String(t.id)===String(page.id))?.name];
+    if(page.sourcePage!=null)titles.push(cfg.letterTemplates?.find(t=>String(t.id)===String(page.sourcePage))?.name);
+    for(const title of titles){
+      const name=String(title||"").replace(/[\u064b-\u065f\u0640]/g,"");
+      if(!/نقل\s+(?:ال)?ملكية/.test(name))continue;
+      if(/تجار|تاجر/.test(name))return {externalBuyer:"التاجر",buyer:"المشتري"};
+      if(/من\s+(?:ال)?زبون|زبون\s+(?:إلى|الى|ل)[آأا]خر/.test(name))return {externalBuyer:"المشتري القديم",buyer:"الزبون الجديد"};
+    }
+    if(page.id===12001||page.sourcePage===12001||page.sheetCode==="ownership-customer-transfer")
+      return {externalBuyer:"المشتري القديم",buyer:"الزبون الجديد"};
+    return null;
+  },
   transferBook(data){
     const key=data?.standaloneBook;
     return key!=null && key!=="" && key!==false && this.mandatory({id:Number(key),name:data.bookTitle});
@@ -33,7 +47,7 @@ const DocumentQR={
   options(page){
     const all={...this.labels},names={...cfg.variableLabels,...App.scene?.variableLabels};
     for(const key of documentVariables(page))if(/^[A-Za-z][A-Za-z0-9_]{0,64}$/.test(key)&&!Object.hasOwn(all,key))all[key]=FieldStudio.label(key,names[key]);
-    return all;
+    return {...all,...this.parties(page)};
   },
   dialog(title){
     const dlg=document.createElement("dialog");dlg.className="template-dialog verification-dialog";dlg.dir="rtl";
@@ -45,7 +59,8 @@ const DocumentQR={
     const current=p.nodes.find(n=>n.binding==="documentQR"),dlg=this.dialog("الباركود · "+p.name);
     const note=document.createElement("p");note.textContent="المعلومات التي تظهر للزائر عند مسح الرمز";dlg.append(note);
     const grid=document.createElement("div");grid.className="qr-choices";
-    for(const [key,label] of Object.entries(this.options(p))){const l=document.createElement("label"),i=document.createElement("input");i.type="checkbox";i.value=key;i.checked=(current?.qrFields||["buyer","vin"]).includes(key);l.append(i,document.createTextNode(label));grid.append(l);}
+    const parties=this.parties(p)||{};
+    for(const [key,label] of Object.entries(this.options(p))){const l=document.createElement("label"),i=document.createElement("input");i.type="checkbox";i.value=key;i.disabled=Object.hasOwn(parties,key);i.checked=i.disabled||(current?.qrFields||["buyer","vin"]).includes(key);l.append(i,document.createTextNode(label));grid.append(l);}
     const foot=document.createElement("footer");
     foot.append(this.button(current?"حفظ":"إضافة باركود",()=>{const fields=[...grid.querySelectorAll(":checked")].map(i=>i.value);
       if(fields.length>24){note.textContent="اختر 24 خانة كحد أقصى.";return;}
@@ -66,7 +81,12 @@ const DocumentQR={
   mark(el,code){const img=new Image();img.alt="باركود تحقق";img.src=this.picture(code);img.style.cssText="width:100%;height:100%;object-fit:contain;image-rendering:pixelated";el.replaceChildren(img);el.dataset.issued=code.id;
     if(code.pending){const status=document.createElement("small");status.className="qr-pending";status.textContent="بانتظار التسجيل";el.append(status);}},
   draw(el,n,pageId,values,frozen,page){
-    const labels=this.labels,keys=n.qrFields||["buyer","vin"],fields=keys.map(key=>({key,label:String(FieldStudio.label(key,labels[key])).slice(0,80),value:String(values[key]??"").replace(/[\u2066-\u2069]/g,"")}));
+    const labels=this.labels,parties=this.parties(page)||{};
+    const selected=n.qrFields||["buyer","vin"],keys=[...new Set([...Object.keys(parties),...selected])];
+    const field=(key,label)=>({key,label:label||String(FieldStudio.label(key,labels[key])).slice(0,80),value:String(values[key]??"").replace(/[\u2066-\u2069]/g,"")});
+    const fields=keys.map(key=>field(key,parties[key]));
+    if(parties.externalBuyer&&(d.pendingQr?.length||d.verificationCodes?.[pageId]?.privateUnverified))
+      el.dataset.previousQrFields=JSON.stringify(selected.map(key=>field(key)));
     const payload={company:d.companyId,branch:d.numberBranch||cfg.fixed.branch,record:d.recordId,sheet:ContractTemplates.scopeKey()+"/"+pageId,fields};
     if(page&&this.mandatory(page)){
       if(![0,12001].includes(pageId))payload.ownership=true;
@@ -87,6 +107,7 @@ const DocumentQR={
       if(!Cloud.enabled&&!p.record)p.record=data.recordId="contract-"+crypto.randomUUID();
       if(!p.branch?.trim())throw Error("اختر فرع المستند قبل إصدار الباركود.");
       if(!p.record)throw Error("احفظ المستند قبل إصدار الباركود.");
+      if(p.fields.length>24)throw Error("عدد خانات الباركود يتجاوز 24 مع أسماء الأطراف. قلّل الخانات الاختيارية في إعدادات الباركود.");
       if(p.fields.some(f=>f.value.length>2000))throw Error("إحدى قيم الباركود تتجاوز 2000 حرف.");
       const id=el.dataset.qrPage,signature=JSON.stringify(p),existing=data.verificationCodes?.[id];
       if(existing?.signature===signature){this.mark(el,existing);continue;}
@@ -120,13 +141,16 @@ const DocumentQR={
       if(registered.privateUnverified){
         warn=true;
         rendered??=ArchiveOutput.papers({kind:"draft",data,config},false);
-        const match=[...rendered.querySelectorAll("[data-qr-payload]")].find(el=>
-          this.publicMatch(p,JSON.parse(el.dataset.qrPayload)));
+        const match=[...rendered.querySelectorAll("[data-qr-payload]")].find(el=>{
+          const current=JSON.parse(el.dataset.qrPayload);
+          return this.publicMatch(p,current)||(el.dataset.previousQrFields&&this.publicMatch(p,{...current,fields:JSON.parse(el.dataset.previousQrFields)}));
+        });
         if(!match)throw Error("الحقول العامة للمستند لا تطابق السجل التاريخي للرمز المطبوع.");
         const previous=data.verificationCodes[match.dataset.qrPage];
         if(previous && previous.id!==code.id)throw Error("رمز المستند لا يطابق الرمز التاريخي المطبوع.");
         // Reuse this UUID for the imported print. Future edits still invalidate its signature.
-        data.verificationCodes[match.dataset.qrPage]={id:code.id,signature:match.dataset.qrPayload,local,pending:false,privateUnverified:true};
+        const signature=this.publicMatch(p,JSON.parse(match.dataset.qrPayload))?match.dataset.qrPayload:code.signature;
+        data.verificationCodes[match.dataset.qrPage]={id:code.id,signature,local,pending:false,privateUnverified:true};
       }
       for(const saved of savedCodes)if(saved.id===code.id){
         saved.pending=false;
@@ -148,12 +172,7 @@ const DocumentQR={
     Services.saveCurrent(data);await Services.flush();await Promise.all(this.selected().flatMap(el=>[...el.querySelectorAll("img")].map(img=>img.decode())));
     $("saveStatus").textContent=data.pendingQr?.length?"الباركود بانتظار استيراد ملف JSON في الموقع":"باركود التحقق جاهز";
   },
-  async verifyLocal(){
-    const cover=$("startupThread");document.body.inert=false;cover.classList.add("cloud-signin");const card=document.createElement("form");cover.replaceChildren(card);
-    const title=document.createElement("h1");title.textContent="التحقق من المستند";card.append(title);
-    try{const id=new URLSearchParams(location.search).get("verify");if(!this.uuid.test(id))throw Error("رمز غير صالح.");const r=await Cloud.request("qr_verify",{id},false);
-      title.textContent=r.approved?"مستند معتمد":"مستند غير معتمد";for(const f of r.fields){const row=document.createElement("p");row.textContent=f.label+" · "+f.value;card.append(row);}
-    }catch(e){title.textContent=e.message;}
-    const again=document.createElement("a");again.href="./reader/index.html";again.textContent="مسح مستند آخر";card.append(again);
+  verifyLocal(){
+    location.replace("./reader/index.html?id="+encodeURIComponent(new URLSearchParams(location.search).get("verify")||""));
   }
 };

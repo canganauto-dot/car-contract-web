@@ -308,7 +308,12 @@ async function main() {
             body: html,
           });
         }
-        if (new URL(request.url()).pathname === "/functions/v1/ownership-qr") {
+        const pathName=new URL(request.url()).pathname;
+        if(new URL(request.url()).origin===new URL(url).origin&&pathName.startsWith("/car-contract-web/")){
+          const asset=await fetch(new URL(pathName.slice("/car-contract-web/".length),server.url));
+          return route.fulfill({status:asset.status,contentType:asset.headers.get("content-type"),body:Buffer.from(await asset.arrayBuffer())});
+        }
+        if (pathName === "/functions/v1/contract-access") {
           const headers = {
             "access-control-allow-origin": new URL(url).origin,
             "access-control-allow-headers": "authorization,content-type,apikey",
@@ -316,8 +321,8 @@ async function main() {
           };
           if (request.method() === "OPTIONS")
             return route.fulfill({ status: 204, headers });
-          assert.deepEqual(request.postDataJSON(), { action: "verify", id });
-          const response = await verify();
+          assert.deepEqual(request.postDataJSON(), { action: "qr_verify", id });
+          const response = await send("qr_verify",{id},"");
           return route.fulfill({
             status: response.status,
             headers,
@@ -330,7 +335,7 @@ async function main() {
       scanner = await scanContext.newPage();
       scanner.on("pageerror", (e) => pageErrors.push(e.message));
       await scanner.goto(url);
-      await scanner.locator("#failure").waitFor({ state: "visible" });
+      await scanner.getByText("الرمز غير موجود",{exact:true}).waitFor();
     }
     assert.equal((await verify()).status, 404);
     const payload = JSON.parse(exportedData.pendingQr[0].signature);
@@ -414,9 +419,9 @@ async function main() {
     assert.deepEqual(await (await verify()).json(), review);
     if (scanner) {
       await scanner.locator("#retry").click();
-      await scanner.locator("#verified").waitFor({ state: "visible" });
+      await scanner.getByRole("heading",{name:"معتمد",exact:true}).waitFor();
       assert.deepEqual(
-        await scanner.locator("#verifiedFields dd").allTextContents(),
+        await scanner.locator("#details dd").allTextContents(),
         review.fields.map((f) => f.value),
       );
       await scanner.screenshot({ path: path.join(out, "verified.png") });

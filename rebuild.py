@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 SOURCE = Path(__file__).resolve().parent
+CLOUD_META = '<meta name="contract-cloud" content="https://udaylhvskqgsamgbtvbn.supabase.co/functions/v1/contract-access">'
 SCRIPTS = [
     'offline-edition.js', 'pages-templates.js', 'shared-defaults.js', 'branch-numbers.js', 'contract-templates.js', 'sheet-library.js', 'document-qr.js', 'entry-dates.js', 'web-resources.js', 'smart-tables.js', 'workbench.js', 'excel-export.js',
     'letters.js', 'appearance-originals.js', 'box-appearance.js',
@@ -86,7 +87,7 @@ def build(output):
     }
     shell = read('editor-shell.html')
     if os.environ.get('CONTRACT_HOSTED') == '1':
-        shell = shell.replace('<head>', '<head>\n    <meta name="contract-cloud" content="https://udaylhvskqgsamgbtvbn.supabase.co/functions/v1/contract-access">')
+        shell = shell.replace('<head>', '<head>\n    ' + CLOUD_META)
     if os.environ.get('CONTRACT_STAFF_API') == '1':
         shell = shell.replace('<head>', '<head>\n    <meta name="contract-staff-api" content="enabled">')
     for marker_text, content in fragments.items():
@@ -129,8 +130,13 @@ def build(output):
         files[assets['rejectStamp']] = stamp.read_bytes()
     if os.environ.get('CONTRACT_HOSTED') == '1':
         files['reader/decoder.js'] = b'/*' + (SOURCE/'vendor/jsQR-LICENSE').read_bytes() + b'*/\n' + (SOURCE/'vendor/jsQR.js').read_bytes()
-        for name in ('index.html','reader.js','manifest.webmanifest'):
+        for name in ('reader.css','reader.js','manifest.webmanifest'):
             files['reader/'+name] = (SOURCE/'reader'/name).read_bytes()
+        reader = read('reader/index.html').replace('<!--PUBLIC-API-->', CLOUD_META)
+        for name in ('reader.js','reader.css'):
+            version = hashlib.sha256(files['reader/'+name]).hexdigest()[:12]
+            reader = reader.replace('"'+name+'"','"'+name+'?v='+version+'"')
+        files['reader/index.html'] = reader.encode('utf-8')
         for name in ['manifest.webmanifest','sw.js','icon-192.png','icon-512.png']:
             files[name] = (SOURCE / 'pwa' / name).read_bytes()
         files['index.html'] = files['index.html'].replace(b'</head>', b'<link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon-192.png"><meta name="theme-color" content="#193b49"></head>')

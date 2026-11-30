@@ -4,13 +4,9 @@ const WorkspaceShell={
     const dlg=document.createElement("dialog"),frame=document.createElement("iframe");
     dlg.className="reader-window";dlg.ariaLabel="قارئ الباركود";frame.title=dlg.ariaLabel;frame.allow="camera";frame.src="./reader/index.html";
     const close=document.createElement("button");close.textContent="عودة";close.onclick=()=>dlg.close();
-    const receive=async e=>{
+    const receive=e=>{
       if(e.origin!==location.origin||e.source!==frame.contentWindow)return;
       if(e.data?.type==="close-document-reader"){dlg.close();return;}
-      if(e.data?.type!=="read-document-code"||!DocumentQR.uuid.test(e.data.id))return;
-      let message;try{const info=await Cloud.request("qr_verify",{id:e.data.id},false);message={info};}
-      catch(error){message={error:error.message};}
-      if(dlg.open)frame.contentWindow.postMessage({type:"document-verification",id:e.data.id,...message},location.origin);
     };
     window.addEventListener("message",receive);dlg.onclose=()=>{window.removeEventListener("message",receive);dlg.remove();};
     dlg.append(close,frame);document.body.append(dlg);dlg.showModal();close.focus();

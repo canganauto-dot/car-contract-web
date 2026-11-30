@@ -92,7 +92,7 @@ class DocumentSceneRenderer {
       if(page.sourcePage<0)ctx={...baseCtx,...Schedule.values({id:page.sourcePage})};
       if (page.id === 0 || page.sourcePage===0) ctx = {
         ...baseCtx,
-        ...(External.active() ? {buyer:baseCtx.externalBuyer} : {}),
+        ...(External.active()&&!DocumentQR.parties(page) ? {buyer:baseCtx.externalBuyer} : {}),
         cashTransferNote: TransferLetter.note(d, balance, baseCtx.cashTransferNote),
       };
       const paper = document.createElement("article");
