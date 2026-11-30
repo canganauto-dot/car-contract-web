@@ -4,7 +4,8 @@ const BranchNumbers = {
     const branch=data.numberBranch || cfg.fixed.branch;
     if(!branch)throw Error("اختَر الفرع أولاً لحجز العدد.");
     if(Cloud.enabled){
-      const result=await Cloud.call("number",{company:data.companyId,branch,record:data.recordId,mode,label,prefix:"",expected:data.number||"",offline:!!data.offlineNumber});
+      const deal=mode==="verify"&&data.repeatFormId?this.repeatFields(data):undefined;
+      const result=await Cloud.call("number",{company:data.companyId,branch,record:data.recordId,mode,label,prefix:"",expected:data.number||"",offline:!!data.offlineNumber,deal});
       data.numberBranch=branch;return result.number;
     }
     const local=!seed.offline && SharedDefaults.enabled && !SharedDefaults.pages;
@@ -59,6 +60,7 @@ const BranchNumbers = {
   },
   async verify(data) {
     await this.queue.catch(()=>{});
+    if(data.repeatFormId&&!Cloud.enabled)throw Error("افتح مسودة العقد المرتبط في الموقع للتحقق من اعتمادها قبل الإصدار.");
     if(data.numberUnconfirmed || data.numberRequest)throw Error("صحّح العدد المدخل أو امسحه لحجز العدد التالي.");
     if(seed.offline){
       if(!data.number)await this.begin(data);
@@ -99,10 +101,15 @@ const BranchNumbers = {
     };
   },
   readyToPrint(data) {
+    if(data.repeatFormId&&!Cloud.enabled)return false;
     return !data.numberUnconfirmed && !data.numberRequest && !!data.number && (seed.offline && data.number.endsWith("-F") ||
       this.printing===this.signature(data));
   },
-  signature(data){return JSON.stringify([data.recordId,data.companyId,!!data.bookNoCompany,data.numberBranch,data.number]);},
+  repeatFields(data){
+    return Object.fromEntries("contractType buyer buyerId externalBuyer externalBuyerId externalBuyerCompany vin car plate model color oldVin oldCar oldPlate oldModel oldColor total exchangePayer".split(" ").map(key=>[key,data[key]]));
+  },
+  repeatSignature(data){return data.repeatFormId?JSON.stringify(this.repeatFields(data)):"";},
+  signature(data){return JSON.stringify([data.recordId,data.companyId,!!data.bookNoCompany,data.numberBranch,data.number,this.repeatSignature(data)]);},
   async registerExisting() {
     if(Cloud.enabled || seed.offline || !cfg.setupComplete || (!PagesTemplates.endpoint && SharedDefaults.pages))return;
     if(SharedDefaults.pages && !this.keys.has(cfg.fixed.branch))return;

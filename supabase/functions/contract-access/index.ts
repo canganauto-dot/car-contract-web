@@ -16,6 +16,8 @@ async function upstream(path:string,method:string,key:string,body?:unknown,beare
  const data=await response.json().catch(()=>null);
  if(!response.ok){
   const code=data?.code;
+  if(code==="P4031")throw new Failure(409,"تعذّر تأكيد اعتماد بيانات العقد. حدّث الصفحة وافتح المسودة ثم اضغط إصدار.");
+  if(code==="repeat_pending")throw new Failure(409,"أُرسلت بيانات الصفقة الجديدة للاعتماد. يمكن لمدير الفرع أو مدير النظام مراجعتها من العقود المرتبطة بالاستمارة.");
   if(response.status===409 && code==="archive_open_draft")throw new Failure(409,"للمستند مسودة مفتوحة. أكمل المسودة أو احذفها قبل حذف النسخة المطبوعة.");
   if(response.status===409 && code==="archive_stale")throw new Failure(409,"تغيّرت نسخة المستند. راجع النسخة المحدّثة قبل اختيار الحذف مجدداً.");
   if(code==="PT409")throw new Failure(409,"تغيّرت البيانات أو الاسم مستخدم. حدّث القائمة ثم راجع تعديلاتك.");
@@ -278,6 +280,8 @@ Deno.serve(async(req)=>{
    return reply(200,true);
   }
   if(action==="form_sellers")return reply(200,await rpc("form_sellers",{actor:user.id,p}));
+  if(["repeat_list","repeat_create","repeat_approve"].includes(action))
+   return reply(200,await rpc("repeat_contract",{actor:user.id,action,p}));
   if(["forms_list","form_read","form_save","form_publish","form_delete","form_withdraw","form_correct","form_reject","form_remove_published","form_history","alerts","alerts_seen","form_approve","form_convert","move_contract"].includes(action)){
    if(["form_save","form_publish","form_correct"].includes(action) && (!p.data || Array.isArray(p.data) || typeof p.data!=="object" || JSON.stringify(p.data).length>500000 || !["cash","installment","external","exchange"].includes(p.data.contractType)))throw new Failure(400,"راجع محتوى الاستمارة.");
    if(["form_save","form_publish","form_correct"].includes(action))p.data=formFields(p.data);

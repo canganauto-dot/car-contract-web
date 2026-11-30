@@ -60,7 +60,13 @@ const Workbench = {
     };
     item("copyDocument","إنشاء نسخة من المستند",()=>Services.createContract(undefined,true));
     if(Cloud.enabled)item("issueDocument","إصدار المستند وأرشفته",()=>prepareDocumentOutput(true));
-    item("issueTransferQr","إصدار باركود الصفحات المحددة",async()=>{await DocumentQR.issueSelected();ContractFiles.paintTransferQrAction();}).hidden=true;
+    item("issueTransferQr","إصدار باركود الصفحات المحددة",async()=>{
+      commitDocumentInput();
+      const source=d,signature=BranchNumbers.signature(source);
+      if(source.repeatFormId)await BranchNumbers.verify(source);
+      if(d===source&&BranchNumbers.signature(source)===signature)await DocumentQR.issueSelected();
+      ContractFiles.paintTransferQrAction();
+    }).hidden=true;
   },
   initLocalArchive(){
     const refresh = Archive.refresh.bind(Archive);

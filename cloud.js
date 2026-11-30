@@ -117,7 +117,7 @@ const Cloud = {
     const token=authenticated?this.tokens?.access_token:undefined;
     const body=JSON.stringify({...data,company:data.company || this.company?.id,action});
     if(token&&(action==="list"||action==="forms_list"||action==="document_page"))return this.sharedList(body,token,signal);
-    const changes=/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|update|move_contract|qr_change|logout)$/.test(action);
+    const changes=/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|repeat_create|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|update|move_contract|qr_change|logout)$/.test(action);
     if(changes)this.pendingLists.clear();
     const result=await this.send(body,token,authenticated,signal);
     if(changes){this.pendingLists.clear();SalesForms.registerCache?.clear();Workbench.draftCache=null;}
@@ -376,6 +376,7 @@ const Cloud = {
     if(!entry.cloudRevision)return;
     const meta={company:entry.data.companyId,record:entry.data.recordId,revision:entry.cloudRevision};
     const read=await this.call("read",meta,true,previewSignal);
+    entry.repeatFormId=read.repeatFormId;
     entry.config=read.config;
     if(read.transferExcluded)entry.data={...entry.data,transferExcluded:true};
     entry.history=read.history.map(r=>({kind:"printed",id:"revision:"+r.revision,data:r.data,cloudRevision:r.revision,cloudSigned:r.signed,updatedAt:Date.parse(r.changed)}));

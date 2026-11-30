@@ -676,6 +676,7 @@ class ContractServices {
     const selectors=[$("companySelect"),$("bookCompany"),$("externalBuyerCompany"),$("externalSellerCompany")].filter(el=>el&&!el.disabled);
     for(const el of selectors)el.disabled=true;
     try{
+      if(record.repeatFormId&&next!==previous)throw Error("هذا العقد مرتبط باعتماد الاستمارة في شركتها وفرعها.");
       if(!withoutBrand&&String(record.standaloneBook)==="0"&&!Cloud.canTransfer(next))throw Error("هذه الشركة غير مخوّلة لك لإصدار نقل ملكية.");
       if(Cloud.enabled&&record.recordId&&(next!==previous||!!record.bookNoCompany!==withoutBrand)){
         const source=record.recordId;
@@ -734,6 +735,10 @@ class ContractServices {
     commitDocumentInput();
     if(copyCurrent){
       if(this.home || App.mode!=="fill" || Cloud.restricted)throw Error("افتح المستند المطلوب نسخه أولاً.");
+      if(d.repeatFormId){
+        if(!Cloud.enabled)throw Error("افتح الاستمارة المعتمدة في الموقع لإنشاء عقد مرتبط بها.");
+        return SalesForms.linkedContracts({id:d.repeatFormId,company:d.companyId,published:true,branch:d.numberBranch});
+      }
       bookId=d.standaloneBook!=="" && d.standaloneBook!=null ? Number(d.standaloneBook) : undefined;
     }
     if(bookId===0&&!Cloud.canTransfer(d.companyId))throw Error("لا تملك صلاحية إصدار كتاب نقل الملكية.");

@@ -923,6 +923,8 @@ const SalesForms = {
     if(!f.revising)this.commands.append(this.tool("طباعة","print",()=>this.singleOutput(0)),this.tool("تنزيل PDF","download",()=>this.singleOutput(1)));
     if(readOnly&&!f.rejected_at&&this.canApprove(f))this.commands.append(this.tool("مراجعة الاستمارة","check",()=>this.approval(f)));
     if(readOnly&&this.canOpenContract(f))this.commands.append(this.contractAction(f));
+    if(readOnly&&f.linked&&f.approved&&!f.removed_at&&!f.rejected_at&&(this.canOpenContract(f)||manager))
+      this.commands.append(this.button(this.canOpenContract(f)?"إنشاء عقد جديد من الاستمارة":"مراجعة العقود المرتبطة",()=>this.linkedContracts(f)));
     this.showContent("form:"+f.id+":"+readOnly,...FormPaper.editor(f,readOnly));
   },
 
@@ -933,6 +935,62 @@ const SalesForms = {
   contractAction(f){
     const button=this.button(f.linked?"فتح العقد":"كتابة عقد",()=>this.convert(f));
     button.className="form-contract-action";return button;
+  },
+  async linkedContracts(f){
+    const modal=this.el("dialog"),body=this.el("div"),company=f.company||f.data.companyId;
+    const navigation=this.navigationRequest,controller=new AbortController();
+    const active=()=>this.navigationRequest===navigation,current=()=>modal.open&&!controller.signal.aborted&&active();
+    modal.className="review-dialog";
+    modal.append(this.el("h2","العقود المرتبطة بالاستمارة"),body,this.button("إغلاق",()=>modal.close()));
+    (this.panel.hidden?document.body:this.panel).append(modal);modal.onclose=()=>{controller.abort();modal.remove();};modal.showModal();
+    const open=async row=>{
+      const entry=await Cloud.getDocument(row.record,row.revision?"printed":"draft",row.revision,controller.signal);
+      if(!current())return;
+      if(!entry)throw Error("المستند لم يعد متاحاً.");
+      modal.close();
+      return row.revision?ArchiveOutput.view(entry):this.launchDocument("جارٍ فتح المسودة",()=>Services.openEntry(entry,active),active);
+    };
+    const load=async()=>{
+      body.replaceChildren(Activity.indicator("جارٍ تحميل العقود"));
+      try{
+        const rows=await Cloud.call("repeat_list",{id:f.id,company},true,controller.signal);
+        if(!current())return;
+        body.replaceChildren();
+        if(!rows.length)body.append(this.el("p","لا توجد عقود متاحة حالياً."));
+        for(const row of rows){
+          const line=this.el("section");line.append(this.el("strong",(row.revision?"عقد ":"مسودة ")+row.number));
+          const action=(label,fn)=>line.append(this.button(label,async()=>{try{await fn();}catch(e){if(current())await Feedback.notice(e.message);}}));
+          if(this.canOpenContract(f)&&(row.revision||row.mine))action("فتح",()=>open(row));
+          if(this.canOpenContract(f)&&row.revision)
+            action("إنشاء عقد جديد من هذه النسخة",()=>this.repeatDraft(f.id,company,row,modal,current));
+          if(row.pending){
+            const t=row.pending,vehicle=v=>Array.isArray(v)?v.filter(Boolean).join(" · "):v;
+            line.append(this.el("p",["المشتري: "+[t.buyer,t.identity,t.buyerCompany].filter(Boolean).join(" · "),
+              "المركبة: "+vehicle(t.vehicle),t.exchangeVehicle&&"مركبة الاستبدال: "+vehicle(t.exchangeVehicle),
+              "السعر: "+t.price+" د.ع.",t.exchangePayer&&(t.exchangePayer==="0"?"دافع الفرق: الطرف الأول":"دافع الفرق: الطرف الثاني")].filter(Boolean).join(" | ")));
+            action("اعتماد هذه البيانات",async()=>{
+              if(!await Feedback.ask("اعتماد بيانات الصفقة المعروضة للعقد "+row.number+"؟")||!current())return;
+              await Cloud.call("repeat_approve",{id:f.id,company,record:row.record,terms:t});
+              if(current())await load();
+            });
+          }
+          body.append(line);
+        }
+      }catch(e){if(current())body.replaceChildren(this.el("p",e.message),this.button("إعادة المحاولة",load));}
+    };
+    await load();
+  },
+  async repeatDraft(id,company,source,modal,current){
+    source.request??=crypto.randomUUID();
+    const record=await Cloud.call("repeat_create",{id,company,record:source.record,revision:source.revision,request:source.request});
+    if(!current())return;
+    const entry=await Cloud.getDocument(record,"draft");
+    if(!current())return;
+    if(!entry)throw Error("تعذّر فتح المسودة. راجع العقود المرتبطة بالاستمارة.");
+    const navigation=this.navigationRequest,active=()=>this.navigationRequest===navigation;
+    modal.close();
+    this.choosingContract=false;
+    return this.launchDocument("جارٍ فتح العقد الجديد",()=>Services.openEntry(entry,active),active);
   },
   async convert(f){
     if(this.converting)return;

@@ -1,0 +1,140 @@
+// Isolated migrated database and a hosted browser using dummy staff, contracts and a PDF.
+const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const {randomUUID,createHash}=require("node:crypto");
+const {PGlite}=require("@electric-sql/pglite"),{chromium}=require("playwright");
+const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js"),serve=require("./server.cjs");
+
+(async()=>{
+ const db=new PGlite(),company="bakheet",branch="الدورة",admin=randomUUID(),staff=randomUUID(),other=randomUUID(),manager=randomUUID();
+ let browser,server;
+ try{
+  await db.exec(fs.readFileSync("tests/hosted-bootstrap.sql","utf8"));
+  for(const name of fs.readdirSync("supabase/migrations").sort())await db.exec(fs.readFileSync(path.join("supabase/migrations",name),"utf8"));
+  for(const actor of [admin,staff,other,manager])await db.query("insert into auth.users(id,email) values($1,$2)",[actor,actor+"@dummy.invalid"]);
+  await db.exec("insert into contract_private.initial_access(singleton,digest,companies,expires_at) values(true,encode(sha256(convert_to('fixture','UTF8')),'hex'),ARRAY['bakheet'],now()+interval '1 minute')");
+  const rpc=(name,actor,action,p)=>db.transaction(async tx=>{
+    await tx.exec("set local role service_role");
+    return (await tx.query("select public."+name+"($1,$2,$3) as v",[actor,action,p])).rows[0].v;
+  });
+  await rpc("contract_portal",null,"bootstrap",{target:admin,secret:"fixture"});
+  const branches=(await db.query("select b.id,b.name from app.branches b join app.companies c on c.id=b.company_id where c.code=$1",[company])).rows;
+  for(const [actor,name] of [[staff,"clerk"],[other,"outside"],[manager,"manager"]]){
+    const b=branches.find(b=>actor===other?b.name!==branch:b.name===branch);
+    const role=actor===manager?"branch_manager":"employee";
+    await rpc("contract_staff_assignment",admin,"create",{company,target:actor,username:name,name:"موظف تجريبي",department:"contracts",role,active:true,branchRoles:{[b.id]:role}});
+  }
+  const id=randomUUID(),date=new Date().toISOString().slice(0,10),data={contractType:"cash",buyer:"مشتري تجريبي",buyerId:"111",vin:"DEMO123",car:"مركبة تجريبية",total:"500",cashReceived:"500",contractDate:date,notes:"ملاحظات الاستمارة"};
+  const form={company,branch,id,data},sale=(a,p)=>rpc("sales_forms",admin,a,{...form,...p});
+  const saved=await sale("form_save",{version:0}),published=await sale("form_publish",saved);
+  const approved=await sale("form_approve",{version:published.version,approval_note:"تم التدقيق"});
+  const {record}=await sale("form_convert",{version:approved.version});
+  const entry=async key=>(await db.query("select draft,version::int from contract_private.workspace_records where client_key=$1",[key])).rows[0];
+  const original=await entry(record),printed={...original.draft,notes:"ملاحظات النسخة المطبوعة",verificationCodes:{"1":{id:randomUUID()}},pendingQr:[{id:randomUUID()}]};
+  const finance={mode:"cash",total:500,deposit:500,depositDate:date,count:0,payment:0,interval:1,earlyCount:0,earlyPayment:0,split:false,rows:[{kind:"initial",amount:500,label:"واصل",date}]};
+  const issue=(actor,key,fields,version)=>rpc("contract_archive",actor,"issue",{company,record:key,version,data:fields,config:{},finance:{...finance,total:Number(fields.total)}});
+  const {revision}=await issue(admin,record,printed,original.version);
+  const pdf=await PDFDocument.create();pdf.addPage();const bytes=Buffer.from(await pdf.save());
+  const file={company,record,revision,purpose:"signed_pdf",request:randomUUID(),size:bytes.length,hash:createHash("sha256").update(bytes).digest("hex")};
+  const {path:signedPath}=await rpc("contract_archive",admin,"reserve_file",file);
+  await rpc("contract_archive",admin,"publish_file",file);
+  const repeat=(actor,action,p={})=>rpc("repeat_contract",actor,action,{company,id,...p});
+  const source={record,revision,request:randomUUID()};
+  await assert.rejects(repeat(other,"repeat_create",source),{code:"42501"});
+  await assert.rejects(repeat(staff,"repeat_create",{...source,revision:randomUUID()}),{code:"42501"});
+  const child=await repeat(staff,"repeat_create",source);
+  assert.equal(await repeat(staff,"repeat_create",source),child);
+  const draft=await entry(child);
+  await assert.rejects(db.query("update contract_private.reservations set branch_id=$1 where client_key=$2",[branches.find(b=>b.name!==branch).id,child]),{code:"42501"});
+  assert.notEqual(draft.draft.number,printed.number);assert.equal(draft.draft.notes,printed.notes);
+  for(const key of ["signedFile","pendingQr","verificationCodes"])assert.equal(draft.draft[key],undefined);
+  const verify=async(actor,key,label,fields)=>(await db.query("select public.contract_number($1,$2) as v",[actor,{company,branch,record:key,label,mode:"verify",deal:fields}])).rows[0].v;
+  const check=async fields=>(await verify(staff,child,draft.draft.number,fields)).number===draft.draft.number;
+  await assert.rejects(verify(staff,child,draft.draft.number),{code:"P4031"});
+  assert.equal(await check({...draft.draft,vin:"demo123",total:"٥٠٠"}),true);
+  for(const change of [{buyer:"اسم آخر"},{buyerId:"222"},{vin:"OTHER"},{total:"600"}]){
+    assert.equal(await check({...draft.draft,...change}),false);
+    await assert.rejects(issue(staff,child,{...draft.draft,...change,repeatFormId:""},draft.version),{code:"P4031"});
+  }
+  const rows=await repeat(admin,"repeat_list"),pending=rows.find(r=>r.record===child).pending;
+  assert.equal(pending.price,"600");
+  assert.equal((await repeat(staff,"repeat_list")).find(r=>r.record===child).pending,null);
+  await assert.rejects(repeat(other,"repeat_list"),{code:"42501"});
+  await assert.rejects(repeat(staff,"repeat_approve",{record:child,terms:pending}),{code:"42501"});
+  await assert.rejects(repeat(admin,"repeat_approve",{record:child,terms:{...pending,price:"501"}}),{code:"PT409"});
+  assert.equal(await repeat(manager,"repeat_approve",{record:child,terms:pending}),true);
+  await assert.rejects(issue(staff,child,{...draft.draft,total:"601"},draft.version),{code:"P4031"});
+  const revised={...draft.draft,total:"600"};
+  assert.equal(await check(revised),true);
+  const issued=await issue(staff,child,revised,draft.version);
+  assert.notEqual(issued.revision,revision);
+  const independent=await repeat(staff,"repeat_create",{record:child,revision:issued.revision,request:randomUUID()});
+  const again=await entry(independent);assert.equal(again.draft.total,"600");
+  await issue(staff,independent,again.draft,again.version);
+  const unchanged=await repeat(staff,"repeat_create",{...source,request:randomUUID()});
+  const normal=await entry(unchanged);await issue(staff,unchanged,normal.draft,normal.version);
+  assert.equal(await rpc("contract_archive",admin,"download",file),signedPath);
+  assert.deepEqual((await db.query("select custom_fields from app.revisions where id=$1",[revision])).rows[0].custom_fields,printed);
+  console.log("PASS numbered copies, printed fields, signed original, retry, unchanged issue, term changes, manager approval, private and branch access");
+
+  server=await serve(path.resolve(process.argv[2]||"work/repeat-contract-hosted"),{staticHost:true});
+  browser=await chromium.launch({channel:"msedge"});const page=await browser.newPage({serviceWorkers:"block"}),errors=[];
+  page.setDefaultTimeout(12000);page.on("pageerror",e=>errors.push(e.message));
+  const profile={...await rpc("contract_portal",admin,"session",{}),formsWorkspace:true,documentPages:true};
+  await page.route("**/functions/v1/contract-access",async route=>{
+    const p=route.request().postDataJSON();
+    try{
+      if(p.action==="file")return route.fulfill({body:bytes,contentType:"application/pdf"});
+      const fixtures={login:{access_token:"dummy",refresh_token:"dummy",expires_at:Date.now()/1000+3600,account:profile},session:profile,layout_revision:"0",layouts:{revision:"0",layouts:{}},paper_fields:{},agent_directory:[],alerts:[],form_sellers:[]};
+      let result;
+      if(Object.hasOwn(fixtures,p.action))result=fixtures[p.action];
+      else if(p.action==="document_page")result=(await db.query("select public.workspace_documents($1,$2) as v",[admin,p])).rows[0].v;
+      else if(p.action==="number"){
+        result=(await db.query("select public.contract_number($1,$2) as v",[admin,p])).rows[0].v;
+        if(result.code==="repeat_pending")return route.fulfill({status:409,json:{error:"أُرسلت بيانات الصفقة الجديدة للاعتماد."}});
+      }
+      else result=await rpc(p.action.startsWith("repeat_")?"repeat_contract":p.action.startsWith("form")?"sales_forms":"contract_archive",admin,p.action,p);
+      await route.fulfill({json:result});
+    }catch(e){errors.push(p.action+" "+e.message);await route.fulfill({status:400,json:{error:e.message}});}
+  });
+  await page.goto(server.url);
+  await page.locator("[name=username]").fill("admin");await page.locator("[name=password]").fill("dummy");
+  await page.getByRole("button",{name:"تسجيل الدخول",exact:true}).click();
+  await page.waitForFunction(()=>SalesForms.listing);
+  const reg=page.locator("#salesWorkspace");
+  const originalRow=reg.getByRole("row").filter({has:page.getByRole("cell",{name:printed.number,exact:true})});
+  await originalRow.getByRole("button",{name:data.buyer,exact:true}).click();
+  await page.locator("#archiveViewer iframe").waitFor();
+  await page.locator("#viewRepeat").click();
+  await page.waitForFunction(key=>d.repeatFormId===key&&!Services.home,id);
+  const firstKey=await page.evaluate(()=>d.recordId);
+  assert.equal(await page.evaluate(()=>d.notes),printed.notes);
+  await page.evaluate(()=>SalesForms.open("forms"));
+  await reg.getByRole("button",{name:data.buyer,exact:true}).click();
+  await reg.getByRole("button",{name:"إنشاء عقد جديد من الاستمارة",exact:true}).click();
+  const dialog=reg.getByRole("dialog");
+  await dialog.getByText("عقد "+printed.number,{exact:true}).waitFor();
+  await dialog.locator("section").filter({has:page.getByText("عقد "+printed.number,{exact:true})}).getByRole("button",{name:"إنشاء عقد جديد من هذه النسخة"}).click();
+  await page.waitForFunction(key=>d.repeatFormId&&d.recordId!==key&&SalesForms.panel.hidden,firstKey);
+  const currentNumber=await page.evaluate(()=>d.number);
+  const verifyInEditor=()=>page.evaluate(async()=>{try{await BranchNumbers.verify(d);return "allowed";}catch(e){return e.message;}});
+  assert.equal(await verifyInEditor(),"allowed");
+  await page.evaluate(async()=>{d.total="650";Services.saveCurrent(d);await Services.flush();});
+  assert.match(await verifyInEditor(),/للاعتماد/);
+  await page.evaluate(()=>SalesForms.open("forms"));await reg.getByRole("button",{name:data.buyer,exact:true}).click();
+  await reg.getByRole("button",{name:"إنشاء عقد جديد من الاستمارة",exact:true}).click();
+  const pendingRow=dialog.locator("section").filter({has:page.getByText("مسودة "+currentNumber,{exact:true})});
+  await pendingRow.getByText(/650 د.ع/).waitFor();
+  await pendingRow.getByRole("button",{name:"اعتماد هذه البيانات"}).click();await page.locator("#feedbackAccept").click();
+  await pendingRow.getByRole("button",{name:"اعتماد هذه البيانات"}).waitFor({state:"detached"});
+  await pendingRow.getByRole("button",{name:"فتح",exact:true}).click();
+  await page.waitForFunction(n=>SalesForms.panel.hidden&&d.number===n,currentNumber);
+  assert.equal(await page.evaluate(()=>d.total),"650");assert.equal(await verifyInEditor(),"allowed");
+  const edited=await page.evaluate(()=>({...d}));
+  await sale("form_reject",{version:(await sale("form_read",{})).version,note:"مراجعة تجريبية"});
+  await assert.rejects(repeat(admin,"repeat_create",{...source,request:randomUUID()}),{code:"42501"});
+  await assert.rejects(verify(admin,edited.recordId,edited.number,edited),{code:"42501"});
+  assert.equal(await rpc("contract_archive",admin,"download",file),signedPath);
+  assert.deepEqual(errors,[]);
+  console.log("PASS both entry points, saved edits, pre-print check, exact manager review and reopening in Edge");
+ }finally{await browser?.close();await server?.close();await db.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

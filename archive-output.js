@@ -98,6 +98,8 @@ const ArchiveOutput = {
     this.entry = entry;
     this.rows = entry ? [entry] : [];
     $("viewSigned").hidden=true;
+    $("viewRepeat").hidden=true;
+    $("viewRepeat").onclick=null;
     $("viewTitle").textContent = title;
     $("viewCopy").hidden = !entry || !!Archive.signed(entry);
     $("viewEdit").hidden = $("viewCopy").hidden || !Cloud.canEditDocument(entry);
@@ -133,6 +135,12 @@ const ArchiveOutput = {
         body.replaceChildren(pages);
       }
       this.rows=[entry];this.viewerActions(true);
+      if(entry===parent && entry.repeatFormId){
+        const btn=$("viewRepeat"),source={record:entry.data.recordId,revision:entry.cloudRevision};
+        btn.hidden=false;
+        btn.onclick=()=>Activity.run(()=>SalesForms.repeatDraft(entry.repeatFormId,entry.data.companyId,source,dlg,current),btn)
+          .catch(error=>Feedback.notice(error.message));
+      }
       $("viewCopy").hidden=!!signed||entry!==parent;
       $("viewEdit").hidden=$("viewCopy").hidden || !Cloud.canEditDocument(entry);
       $("viewSigned").hidden=entry.kind!=="printed"||entry!==parent||Cloud.restricted;

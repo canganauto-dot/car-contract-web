@@ -466,6 +466,7 @@ function normalizeData(raw) {
       result[k] = raw[k];
   }
   if(raw.transferExcluded===true)result.transferExcluded=true;
+  if(typeof raw.repeatFormId==="string" && raw.repeatFormId)result.repeatFormId=raw.repeatFormId;
   result.verificationCodes=DocumentQR.clean(raw.verificationCodes);
   if(Array.isArray(raw.pendingQr))result.pendingQr=raw.pendingQr.filter(v=>DocumentQR.uuid.test(v?.id)&&typeof v.signature==="string"&&v.signature.length<80000);
   result.plate=Plate.clean(result.plate);result.oldPlate=Plate.clean(result.oldPlate);
@@ -1073,10 +1074,11 @@ async function prepareDocumentOutput(issueOnly){
     }
     try{
       if(!current())throw Error("تغيّر المستند أو الشركة. اختر الطباعة من المستند المطلوب.");
+      const deal=BranchNumbers.repeatSignature(d);
       await BranchNumbers.verify(d);
-      if(!current())throw Error("تغيّر المستند أو الشركة. اختر الطباعة من المستند المطلوب.");
+      if(!current()||deal!==BranchNumbers.repeatSignature(d))throw Error("تغيّرت بيانات المستند. راجعها وأعد المحاولة.");
       await DocumentQR.issueSelected();
-      if(!current())throw Error("تغيّر المستند أو الشركة. اختر الطباعة من المستند المطلوب.");
+      if(!current()||deal!==BranchNumbers.repeatSignature(d))throw Error("تغيّرت بيانات المستند. راجعها وأعد المحاولة.");
       if(issueOnly){
         Services.printCandidate=Services.issueSnapshot();
         await Services.confirmPrint();

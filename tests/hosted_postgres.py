@@ -69,16 +69,18 @@ def check_postgrest(db, dsn, password, directory, executable):
     def draft(expected, buyer):
         return {'company': company, 'record': record, 'version': expected, 'data': {**data, 'buyer': buyer}}
 
-    def write(actor, expected, buyer):
-        request = Request(host+'/rpc/contract_archive', data=json.dumps({
-            'actor': actor, 'action': 'draft', 'p': draft(expected, buyer)
-        }).encode(), headers={'Content-Type': 'application/json', 'Authorization': authorization})
+    def post_rpc(name, args):
+        request = Request(host+'/rpc/'+name, data=json.dumps(args).encode(),
+                          headers={'Content-Type': 'application/json', 'Authorization': authorization})
         try:
             response = urlopen(request, timeout=6)
         except HTTPError as error:
             response = error
         with response:
             return response.status, json.load(response)
+
+    def write(actor, expected, buyer):
+        return post_rpc('contract_archive', {'actor': actor, 'action': 'draft', 'p': draft(expected, buyer)})
 
     def attempts():
         return db.execute("select last_value from public.fixture_archive_attempts").fetchone()[0]
@@ -142,6 +144,31 @@ def check_postgrest(db, dsn, password, directory, executable):
                     raise AssertionError('Genuine PostgreSQL serialization failure was not preserved')
             assert stored() == (3, 'new committed version')
             print('PASS genuine PostgreSQL serialization failure remains SQLSTATE 40001', flush=True)
+
+            # A deliberate HTTP 409 must still commit the manager's pending review.
+            fields = {**data, 'buyer': 'Dummy', 'vin': 'DEMO123', 'total': '500'}
+            finance = dict(mode='cash', total=500, deposit=0, count=0, payment=0, interval=1,
+                           earlyCount=0, earlyPayment=0, split=False, rows=[])
+            status, receipt = post_rpc('contract_archive', {'actor': admin, 'action': 'issue', 'p': {
+                'company': company, 'record': record, 'data': fields, 'version': 3, 'config': {}, 'finance': finance}})
+            assert status == 200, receipt
+            form = db.execute("""
+                insert into contract_private.sales_forms(id,company_id,branch_id,author,contract_key,data,published,approved)
+                select gen_random_uuid(),company_id,branch_id,assigned_by,client_key,%s::jsonb,now(),now()
+                from contract_private.reservations where client_key=%s returning id::text
+            """, (json.dumps(fields), record)).fetchone()[0]
+            args = {'company': company, 'id': form, 'record': record, 'revision': receipt['revision'],
+                    'request': secrets.token_hex(16)}
+            status, child = post_rpc('repeat_contract', {'actor': admin, 'action': 'repeat_create', 'p': args})
+            assert status == 200, child
+            label = db.execute("select label from contract_private.reservations where client_key=%s", (child,)).fetchone()[0]
+            verify = {**claim, 'record': child, 'label': label, 'mode': 'verify', 'deal': fields}
+            assert post_rpc('contract_number', {'actor': admin, 'p': verify}) == (200, {'number': label})
+            verify['deal'] = {**fields, 'total': '600'}
+            assert post_rpc('contract_number', {'actor': admin, 'p': verify}) == (409, {'code': 'repeat_pending'})
+            status, linked = post_rpc('repeat_contract', {'actor': admin, 'action': 'repeat_list', 'p': args})
+            assert status == 200 and next(r for r in linked if r['record'] == child)['pending']['price'] == '600'
+            print(f'PASS {version}: unchanged deal prints; changed deal returns HTTP 409 and commits review', flush=True)
         finally:
             server.terminate()
             server.wait(timeout=10)
