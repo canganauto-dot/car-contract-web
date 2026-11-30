@@ -31,9 +31,13 @@ const FormPaper = {
     const headingHeight=18,rowHeight=26,sectionGap=8;
     const rowY=index=>y+headingHeight+index*rowHeight;
     const advance=rows=>{y=rowY(rows)+sectionGap;};
-    const field=(key,label,x,y,w,h=rowHeight,type="text",band=Math.min(w*.44,Math.max(48,Math.ceil((label.length*6+6)/24)*24)))=>{
+    const defaultBand=(label,width)=>Math.min(width*.44,Math.max(48,Math.ceil((label.length*6+6)/24)*24));
+    let totalBand;
+    const field=(key,label,x,y,w,h=rowHeight,type="text",band=defaultBand(label,w))=>{
       const spec=style[key];if(spec?.label&&spec.label!==key)label=String(spec.label).slice(0,60);else if(label===key)label=FieldStudio.label(key);
       if(spec&&Number.isFinite(spec.band))band=w*Math.max(0,Math.min(60,spec.band))/100;
+      if(key==="total")totalBand=band;
+      if((key==="deposit"||key==="cashReceived")&&totalBand!=null&&!Number.isFinite(spec?.band))band=Math.min(w*.6,totalBand);
       const raw=key==="branch"?f.branch:key==="contractType"&&contract?(v.templateId||v.contractType):key==="companyId"?selected:SalesForms.value(v,key);
       if(contract&&key==="formSellerId"){text(x,y,w,h,f.sellerDisplay||f.author_name||"",18,"center",true);return;}
       const size=Math.min(26,Math.max(12,Number(spec?.size)||18));
@@ -134,8 +138,9 @@ const FormPaper = {
     for(let i=0;i<terms.length;i+=3){if(y+26>980)newPage();grid(terms.slice(i,i+3),left,y,wide);y+=26;}
     if(y>980){const k=(980-138)/(y-138);for(const item of sheet){if(item.y>=138){item.y=138+(item.y-138)*k;item.h*=k;if(item.section)item.section.y=item.y;}}}
     // Place signatures directly after the final row, with a consistent writing area.
-    y+=12;lane("الاعتماد",right,y,half);lane("البائع والتوقيع",left,y,half);
-    rect(right,rowY(0),half,88);rect(left,rowY(0),half,88);
+    y+=12;
+    if(!f.approved||f.rejected_at){lane("الاعتماد",right,y,half);rect(right,rowY(0),half,88);}
+    lane("البائع والتوقيع",left,y,half);rect(left,rowY(0),half,88);
     const seller=v.formSellerId||"";
     lists.formSellerId=[["",(!seller&&f.author_name)||Cloud.account?.name||""]];
     if(seller)lists.formSellerId.push([seller,f.sellerDisplay||f.author_name||""]);
@@ -147,9 +152,10 @@ const FormPaper = {
       else text(right+half-105,y+35,100,38,"مرفوضة",23,"center",true,"#a52c3a");
       sheet.push({kind:"text",x:right+9,y:y+28,w:half-125,h:68,value:f.rejection_note||"",size:16,align:"right",color:this.ink,multi:true});
     }else if(f.approved){
-      sheet.push({kind:"logo",src:"assets/media/be239c2d2d9d6204824d16f6d7d51f5885a8319f2d7236bf2f96cffb4206b545.png",x:right+half-93,y:y+24,w:70,h:57});
-      text(right+half-143,y+81,132,23,f.approved_by||"",17,"center",true);
-      if(f.approval_note)sheet.push({kind:"text",x:right+9,y:y+30,w:half-148,h:64,value:f.approval_note,size:16,align:"right",color:this.ink,multi:true});
+      const signerWidth=146,signerLeft=right+half-signerWidth,stampSize=88;
+      sheet.push({kind:"logo",src:"assets/media/be239c2d2d9d6204824d16f6d7d51f5885a8319f2d7236bf2f96cffb4206b545.png",x:signerLeft+(signerWidth-stampSize)/2,y,w:stampSize,h:stampSize,opacity:.73});
+      text(signerLeft,y+stampSize,signerWidth,21,f.approved_by||"",17,"center",true);
+      if(f.approval_note)sheet.push({kind:"text",x:right+6,y:y+23,w:half-signerWidth-14,h:73,value:f.approval_note,size:16,align:"right",color:this.ink,multi:true});
     }
     // Use the available writing area on shorter forms. Signatures stay with
     // their content, and custom multi-page forms retain their page breaks.
@@ -209,7 +215,10 @@ const FormPaper = {
       if(s.kind==="rect"){ctx.fillStyle=s.fill;ctx.fillRect(s.x,s.y,s.w,s.h);if(s.stroke){ctx.strokeStyle=s.stroke;ctx.strokeRect(s.x+.5,s.y+.5,s.w-1,s.h-1);}}
       if(s.kind==="text")write(s);
       if(s.kind==="logo"&&/^(?:data:image\/(?:png|jpeg|webp);base64,|(?:\.\/)?assets\/media\/)/i.test(s.src)){
-        const img=await this.logo(s.src);const k=Math.min(s.w/img.width,s.h/img.height);ctx.drawImage(img,s.x+(s.w-img.width*k)/2,s.y+(s.h-img.height*k)/2,img.width*k,img.height*k);
+        const img=await this.logo(s.src),k=Math.min(s.w/img.width,s.h/img.height);
+        ctx.save();ctx.globalAlpha=s.opacity??1;
+        ctx.drawImage(img,s.x+(s.w-img.width*k)/2,s.y+(s.h-img.height*k)/2,img.width*k,img.height*k);
+        ctx.restore();
       }
       if(s.kind!=="field")continue;
       ctx.strokeStyle=this.line;ctx.beginPath();ctx.moveTo(s.x+.5,s.y);ctx.lineTo(s.x+.5,s.y+s.h-.5);ctx.lineTo(s.x+s.w,s.y+s.h-.5);ctx.stroke();
@@ -230,7 +239,7 @@ const FormPaper = {
       if(s.kind==="rect"){make("rect",{x,y,width,height,fill:s.fill,stroke:s.stroke||"none"},svg);continue;}
       if(s.kind==="logo"){
         if(/^(?:data:image\/(?:png|jpeg|webp);base64,|(?:\.\/)?assets\/media\/)/i.test(s.src))
-          make("image",{x,y,width,height,href:WebResources.url(s.src.replace(/^\.\//,""))},svg);
+          make("image",{x,y,width,height,opacity:s.opacity??1,href:WebResources.url(s.src.replace(/^\.\//,""))},svg);
         continue;
       }
       if(s.kind==="field"){
@@ -285,7 +294,7 @@ const FormPaper = {
         input.setAttribute("aria-label",s.label);input.dataset.key=s.key;
         if(readOnly){const val=s.options?s.options.find(([k])=>k===s.value)?.[1]:s.value;const item=document.createElement("span");item.className="paper-sr";item.textContent=s.label+" "+(val??"");input.disabled=true;input.className="paper-sr";input.value=s.value;page.append(input,item);continue;}
         if(s.type==="checkbox"||s.type==="manual"){input.type="checkbox";input.checked=s.type==="manual"?s.value==="1":!!s.value;}
-        else{if(["date","tel"].includes(s.type))input.type=s.type;if(["money","number"].includes(s.type))input.inputMode="numeric";if(s.type==="car")input.setAttribute("list",adapter?"contractPaperCars":"salesCars");input.value=s.value;}
+        else{if(["date","tel"].includes(s.type))input.type=s.type;if(["money","number"].includes(s.type))input.inputMode="numeric";input.value=s.value;}
         if(s.type==="plate")Plate.bind(input);
         if(s.type==="tel"||s.type==="vin")input.dir="ltr";
         if(s.key==="formSellerId"&&!adapter)SalesForms.sellerOptions(input,f);
@@ -312,6 +321,7 @@ const FormPaper = {
               if(SalesForms.active===f&&page.isConnected)SalesForms.edit();
             }).catch(error=>SalesForms.status.textContent=error.message);
         };
+        if(s.type==="car")Workspace.bindCar(input,adapter?undefined:()=>input.oninput());
         if(s.type==="date"){
           EntryDates.attach(input);const wrap=input.parentElement;wrap.classList.add("paper-date");
           wrap.firstElementChild.placeholder="يوم/شهر/سنة";wrap.firstElementChild.dataset.key=s.key;delete input.dataset.key;
@@ -410,9 +420,7 @@ const ContractPaper={
     if(!force&&this.data===d&&this.config===cfg&&this.key===key)return;
     this.data=d;this.config=cfg;this.key=key;
     const data=d,form={data,branch:d.numberBranch||cfg.fixed.branch,author_name:d.organizer||cfg.fixed.organizer};
-    const catalog=document.createElement("datalist");catalog.id="contractPaperCars";
-    for(const car of cfg.cars||[])catalog.append(new Option(car.name));
-    this.host.replaceChildren(catalog,...FormPaper.editor(form,false,{
+    this.host.replaceChildren(...FormPaper.editor(form,false,{
       commit:(field,input)=>this.commit(data,field,input).catch(e=>Feedback.notice(e.message))
     }));
     this.zoomActions?.remove();

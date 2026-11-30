@@ -121,6 +121,29 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   }
   for(const buyer of ["زبون أول","زبون ثان"]){
    await panel.getByRole("button",{name:"إضافة استمارة"}).click();
+   if(buyer==="زبون أول"){
+     const kind=panel.locator('[data-key="contractType"]'),initial=await kind.inputValue();
+     await kind.selectOption("exchange");
+     const oldCar=panel.locator('[data-key="oldCar"]'),car=panel.locator('[data-key="car"]');
+     await oldCar.click();
+     const list=panel.getByRole("listbox",{name:"قائمة المركبات"});
+     const colors=await list.evaluate(el=>{
+       const style=s=>getComputedStyle(el.querySelector(s));
+       return {
+         changan:style('[data-brand="changan"]').borderInlineStartColor,deepal:style('[data-brand="deepal"]').borderInlineStartColor,
+         cs:style('[data-series="CS"]').backgroundColor,uni:style('[data-series="UNI"]').backgroundColor
+       };
+     });
+     assert.notEqual(colors.changan,colors.deepal);assert.notEqual(colors.cs,colors.uni);
+     await list.getByRole("option",{name:/HUNTER.*حمل/}).click();
+     const oldValue=await oldCar.inputValue();assert(oldValue.includes("HUNTER"));
+     await car.fill("S07");await car.press("ArrowDown");await car.press("Enter");
+     assert.deepEqual(await page.evaluate(()=>[SalesForms.active.data.oldCar,SalesForms.active.data.car]),[oldValue,await car.inputValue()]);
+     assert((await car.inputValue()).includes("S07"));
+     await car.fill("مركبة أخرى");await car.press("Tab");
+     assert.equal(await page.evaluate(()=>SalesForms.active.data.car),"مركبة أخرى");
+     await kind.selectOption(initial);await oldCar.waitFor({state:"detached"});
+   }
    const note=panel.locator('[data-key="notes"]');
    const notePosition=()=>note.evaluate(el=>el.getBoundingClientRect().top-el.closest(".sales-paper").getBoundingClientRect().top);
    const before=await notePosition();
@@ -182,6 +205,31 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await page.waitForFunction(()=>typeof startReady!=="undefined"&&startReady&&!WorkspacePosition.restoring&&SalesForms.active?.data.buyer==="زبون ثان");
   assert.equal(await paperView.evaluate(v=>v.scale),chosenZoom);
   console.log("PASS published A4 page fits the viewport on desktop and phone; zoom and fit work");
+  const approvalLayout=await page.evaluate(async()=>{
+    const note="ملاحظة تجريبية",name="معتمد تجريبي";
+    const f={...SalesForms.active,approved:true,approved_by:name,approval_note:note};
+    const results=[];
+    for(const contractType of ["installment","cash","exchange","external"]){
+      const sheet=FormPaper.layout({...f,data:{...f.data,contractType}}).flat();
+      const stamp=sheet.find(s=>s.kind==="logo"&&s.opacity<1),signer=sheet.find(s=>s.value===name),annotation=sheet.find(s=>s.value===note);
+      const band=label=>sheet.find(s=>s.kind==="text"&&s.value===label);
+      const total=band("المبلغ الكلي"),received=band("الواصل");
+      results.push(!!stamp&&signer.x+signer.w/2===stamp.x+stamp.w/2&&signer.y>=stamp.y+stamp.h-.01&&annotation.x+annotation.w<=signer.x&&
+        !sheet.some(s=>s.kind==="rect"&&s.x<=stamp.x&&s.y<=stamp.y&&s.x+s.w>=stamp.x+stamp.w&&s.y+s.h>=stamp.y+stamp.h)&&
+        total.x===received.x&&total.w===received.w&&total.h===received.h);
+    }
+    const stamp=FormPaper.layout(f).flat().find(s=>s.kind==="logo"&&s.opacity<1);
+    const svg=FormPaper.screen([stamp],true);
+    const patch=async opacity=>{
+      const canvas=await FormPaper.draw([{...stamp,x:0,y:0,w:88,h:88,opacity}],true,1);
+      return canvas.getContext("2d").getImageData(0,0,88,88).data;
+    };
+    const translucent=await patch(stamp.opacity),opaque=await patch(1);
+    return {layouts:results,svg:Number(svg.querySelector("image").getAttribute("opacity"))===stamp.opacity,
+      pdf:translucent.some((value,i)=>i%4!==3&&value>opaque[i]+10)};
+  });
+  assert.deepEqual(approvalLayout,{layouts:[true,true,true,true],svg:true,pdf:true});
+  console.log("PASS colored vehicle choices, matching payment labels and translucent approval on screen and in print");
   assert.equal(await panel.getByLabel("المشتري",{exact:true}).inputValue(),"زبون ثان");
   console.log("PASS slow form shows progress and a late response cannot replace the newer form");
   assert.equal(await panel.getByLabel("المشتري",{exact:true}).isDisabled(),true);
@@ -447,6 +495,9 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   }),"contract uses the assigned branch mandate in its printed fields");
   const paper=page.locator("#contractPaper");await paper.locator('[data-key="buyer"]').fill("عقد مباشر");await paper.locator('[data-key="buyer"]').press("Tab");
   assert.equal(await page.evaluate(()=>d.buyer),"عقد مباشر");
+  await paper.locator('[data-key="car"]').click();
+  await paper.getByRole("option",{name:/CS15/}).click();
+  assert((await page.evaluate(()=>d.car)).includes("CS15"));
   assert.equal(await paper.locator('[data-key^="extras."][data-key$=".amount"]').count(),4);
   const first=paper.locator('[data-key="extras.0.amount"]');await first.fill("90000");await first.press("Tab");assert.equal(await page.evaluate(()=>d.extras[0].amount),"90000");
   await first.fill("");await first.press("Tab");assert.equal(await page.evaluate(()=>d.extras.some(r=>r.enabled)),false);

@@ -150,36 +150,36 @@ class WorkspaceUI {
     }
     ContractPaper.markRequired();
   }
-  bindCar(input) {
+  bindCar(input, commit = () => input.dispatchEvent(new Event("change", {bubbles:true}))) {
     input.setAttribute("role", "combobox");
-    input.setAttribute("aria-controls", "carChoices");
+    input.setAttribute("aria-autocomplete", "list");
     input.setAttribute("aria-expanded", "false");
     input.autocomplete = "off";
-    input.onfocus = input.onclick = () => this.showCars(input);
-    input.addEventListener("input", () => this.showCars(input, input.value));
+    const open = (query = "") => this.showCars(input, query, commit);
+    input.onfocus = () => open();
+    input.onclick = () => { if (!this.carList?.matches(":popover-open")) open(); };
+    input.addEventListener("input", () => open(input.value));
     input.onblur = () => this.closeCars(input);
     input.onkeydown = (e) => {
-      const list = $("carChoices"),
-        open = list.matches(":popover-open");
+      const visible = this.carList?.matches(":popover-open");
       if (e.key === "Escape") {
         this.closeCars(input);
         return;
       }
       if (!["ArrowDown", "ArrowUp", "Enter"].includes(e.key)) return;
       if (e.key === "Enter") {
-        if (open && this.carIndex >= 0) {
+        if (visible && this.carIndex >= 0) {
           e.preventDefault();
-          list.children[this.carIndex]?.click();
+          this.carList.children[this.carIndex]?.click();
         }
         return;
       }
       e.preventDefault();
-      if (!open) this.showCars(input);
-      const items = [...list.children];
+      if (!visible) open();
+      const items = [...this.carList.children];
       if (!items.length) return;
-      this.carIndex =
-        (this.carIndex + (e.key === "ArrowDown" ? 1 : -1) + items.length) %
-        items.length;
+      if(this.carIndex<0)this.carIndex=e.key==="ArrowDown"?0:items.length-1;
+      else this.carIndex=(this.carIndex+(e.key==="ArrowDown"?1:-1)+items.length)%items.length;
       items.forEach((b, i) =>
         b.setAttribute("aria-selected", String(i === this.carIndex)),
       );
@@ -188,15 +188,26 @@ class WorkspaceUI {
     };
   }
   closeCars(input) {
-    const list = $("carChoices");
-    if (list.matches(":popover-open")) list.hidePopover();
+    const list = this.carList;
+    if (list?.matches(":popover-open")) list.hidePopover();
+    list?.remove();
+    list?.replaceChildren();
     input.setAttribute("aria-expanded", "false");
     input.removeAttribute("aria-activedescendant");
+    input.removeAttribute("aria-controls");
   }
-  showCars(input, query = "") {
-    const list = $("carChoices"),
-      q = normalizeName(query);
+  showCars(input, query, commit) {
+    if (!this.carList) {
+      this.carList=document.createElement("div");
+      this.carList.id="carChoices";
+      this.carList.popover="manual";
+      this.carList.setAttribute("role","listbox");
+      this.carList.setAttribute("aria-label","قائمة المركبات");
+    }
+    const list=this.carList,q=normalizeName(query);
+    if(list.previousElementSibling!==input.parentElement)input.parentElement.after(list);
     this.carIndex = -1;
+    input.removeAttribute("aria-activedescendant");
     list.replaceChildren();
     for (const car of [...cfg.cars]
       .sort((a, b) => a.order - b.order)
@@ -209,15 +220,21 @@ class WorkspaceUI {
       b.type = "button";
       b.id = "vehicle-choice-" + list.children.length;
       b.dataset.brand = car.brand || "";
+      const series=car.name.match(/\b(CS|UNI|S|G)(?=\s*[-\d])/i);
+      if(series)b.dataset.series=series[1].toUpperCase();
       if (car.cargo === true) b.dataset.cargo = "true";
       b.tabIndex = -1;
       b.setAttribute("role", "option");
       b.textContent = car.order + " · " + car.name;
+      if(car.cargo===true){
+        const tag=document.createElement("span");
+        tag.className="car-cargo";tag.textContent="حمل";b.append(tag);
+      }
       b.onpointerdown = (e) => e.preventDefault();
       b.onclick = () => {
-        input.value = d.car = car.name;
         this.closeCars(input);
-        render();
+        input.value = car.name;
+        commit();
       };
       list.append(b);
     }
@@ -226,7 +243,7 @@ class WorkspaceUI {
       return;
     }
     const r = input.getBoundingClientRect(),
-      w = Math.max(220, r.width),
+      w = Math.min(innerWidth-8,Math.max(220, r.width)),
       below = innerHeight - r.bottom - 8,
       above = r.top - 8,
       down = below >= 180 || below >= above;
@@ -238,6 +255,7 @@ class WorkspaceUI {
       maxHeight: Math.min(270, down ? below : above) + "px",
     });
     list.showPopover();
+    input.setAttribute("aria-controls", list.id);
     input.setAttribute("aria-expanded", "true");
   }
 

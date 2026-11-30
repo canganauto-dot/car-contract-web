@@ -286,7 +286,6 @@ function buildInputs() {
   renderExtraInputs();
   Cash.buildInputs();
   companyOptions();
-  renderCatalogOptions();
   Services.decorateForm();
   External.build();
   EditorEnhancements.exchangeFields();
@@ -371,9 +370,6 @@ function fillCompany() {
     )
     .join("");
   Services.companyPanel();
-}
-function renderCatalogOptions() {
-  if ($("carChoices").matches(":popover-open")) Workspace.showCars($("car"));
 }
 function renderCatalog() {
   $("catalogRows").innerHTML = cfg.cars
@@ -964,7 +960,6 @@ function bindEvents() {
       );
     cfg.cars = arr;
     Images.ensure();
-    renderCatalogOptions();
     Images.vehiclePanel();
     render();
     scheduleConfig();

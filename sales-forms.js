@@ -922,8 +922,7 @@ const SalesForms = {
     if(!f.revising)this.commands.append(this.tool("طباعة","print",()=>this.singleOutput(0)),this.tool("تنزيل PDF","download",()=>this.singleOutput(1)));
     if(readOnly&&!f.rejected_at&&this.canApprove(f))this.commands.append(this.tool("مراجعة الاستمارة","check",()=>this.approval(f)));
     if(readOnly&&this.canOpenContract(f))this.commands.append(this.contractAction(f));
-    const cars=this.el("datalist");cars.id="salesCars";for(const c of cfg.cars||[])cars.append(new Option(c.name));
-    this.showContent("form:"+f.id+":"+readOnly,cars,...FormPaper.editor(f,readOnly));
+    this.showContent("form:"+f.id+":"+readOnly,...FormPaper.editor(f,readOnly));
   },
 
   canOpenContract(f){

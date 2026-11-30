@@ -484,15 +484,31 @@
 }
 #carChoices [data-brand="changan"] { --vehicle-color: #377ec3; }
 #carChoices [data-brand="deepal"] { --vehicle-color: #9763b9; }
-#carChoices [data-cargo="true"] { --vehicle-color: #aa742e; }
+#carChoices [data-series="CS"] { --series-color: #398b98; }
+#carChoices [data-series="UNI"] { --series-color: #5469b5; }
+#carChoices [data-series="G"] { --series-color: #966185; }
+#carChoices [data-cargo="true"] { --series-color: #b58035; }
+#carChoices .car-cargo {
+  margin-inline-start: auto;
+  padding: 0 .45em;
+  border-radius: .3em;
+  color: #4e330c;
+  background: #f3d19b;
+  font-size: .85em;
+}
 #carChoices button[role="option"] {
+  display: flex;
+  align-items: center;
+  gap: .6em;
+  padding: .3em .65em;
+  font: inherit;
   border-inline-start: 4px solid var(--vehicle-color, #718595);
-  background: color-mix(in srgb, var(--vehicle-color, #718595) 12%, var(--ui-surface));
+  background: color-mix(in srgb, var(--series-color, var(--vehicle-color, #718595)) 22%, var(--ui-surface));
   color: var(--ui-ink);
 }
 #carChoices button[role="option"]:hover,
 #carChoices button[aria-selected="true"] {
-  background: color-mix(in srgb, var(--vehicle-color, #718595) 32%, var(--ui-surface)) !important;
+  background: color-mix(in srgb, var(--series-color, var(--vehicle-color, #718595)) 38%, var(--ui-surface)) !important;
   color: var(--ui-ink) !important;
   border-inline-start-color: var(--vehicle-color, #718595) !important;
 }
