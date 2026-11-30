@@ -770,8 +770,14 @@ class ContractServices {
     Workbench.lockForm(false);
     this.emptyRecord=copyCurrent ? null : {id:next.recordId,signature:this.fingerprint(next)};
     saveDraft();
-    if(!next.standaloneBook)($("contractPaper")?.querySelector('[data-key="buyer"]')||$("buyer")).focus({preventScroll:true});
     await painting;
+    if(d===next&&!next.standaloneBook){
+      if(matchMedia("(max-width:850px), (pointer:coarse)").matches){
+        // A new document starts at its form, even when the previous preview was scrolled.
+        const panel=$("fillPanel");
+        panel.closest(".workspace").scrollTop=0;panel.scrollTop=0;
+      }else ($("contractPaper")?.querySelector('[data-key="buyer"]')||$("buyer")).focus({preventScroll:true});
+    }
     return d===next;
   }
   async openEntry(entry, current=()=>true, empty=false) {
@@ -970,6 +976,13 @@ class ContractServices {
   zoomWheel(e) {
     if (!(e.ctrlKey || e.metaKey)) return;
     e.preventDefault();
+    if(e.target.closest("#fillPanel")&&!this.home&&App.mode==="fill"){
+      const viewer=$("contractPaper")?.querySelector("form-paper-viewer");
+      if(viewer&&viewer.offsetWidth){viewer.setZoom(viewer.scale*FormPaper.wheelFactor(e,viewer.area.clientHeight),e);return;}
+      const fields=$("bookFields");
+      if(fields)fields.style.zoom=String(Math.max(.5,Math.min(3,(Number(fields.style.zoom)||1)*FormPaper.wheelFactor(e,$("fillPanel").clientHeight))));
+      return;
+    }
     if (!e.target.closest("#canvas") || this.home) return;
     const canvas = $("canvas"),
       r = canvas.getBoundingClientRect(),

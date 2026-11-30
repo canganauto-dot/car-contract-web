@@ -121,7 +121,6 @@ const assert = require("node:assert/strict");
     assert(!(await p.evaluate(() => Schedule.enabled(0))));
     await p.locator('#contractPaper [data-key="cashTransferLetter"]').check();
     for (let i = 0; i < 4; i++) {
-      await p.locator("#contractPaper .paper-add:not(.paper-remove)").click();
       await p.locator('#contractPaper [data-key="cashPayments.'+i+'.amount"]').fill("2000000");
       await p.locator('#contractPaper [data-key="cashPayments.'+i+'.date"]').fill("12/0" + (i + 1) + "/2027");
     }

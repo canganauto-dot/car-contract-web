@@ -124,12 +124,12 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
    const note=panel.locator('[data-key="notes"]');
    const notePosition=()=>note.evaluate(el=>el.getBoundingClientRect().top-el.closest(".sales-paper").getBoundingClientRect().top);
    const before=await notePosition();
-   assert.equal(await panel.locator('[data-key="extras.0.amount"]').count(),0);
-   await panel.getByRole("button",{name:"إضافة دفعة"}).click();
+   assert.equal(await panel.locator('[data-key^="extras."][data-key$=".amount"]').count(),4);
+   assert.equal(await panel.getByRole("button",{name:"إضافة دفعة"}).count(),0);
+   const fourth=panel.locator('[data-key="extras.3.amount"]');
+   await fourth.fill("12000");assert(await page.evaluate(()=>SalesForms.active.data.extras[3].enabled));
+   await fourth.fill("");assert(!await page.evaluate(()=>SalesForms.active.data.extras[3].enabled));
    assert(Math.abs((await notePosition())-before)<1);
-   await panel.locator('[data-key="extras.0.amount"]').fill("12000");
-   await panel.getByRole("button",{name:"حذف الدفعة 1"}).click();
-   assert.equal(await panel.locator('[data-key="extras.0.amount"]').count(),0);
    await panel.getByLabel("المشتري",{exact:true}).fill(buyer);
    await page.waitForFunction(()=>SalesForms.active?.version>0);
    await panel.getByRole("button",{name:"نشر الاستمارة"}).click();await panel.getByRole("button",{name:buyer,exact:true}).waitFor();
@@ -149,6 +149,18 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await page.waitForFunction(()=>SalesForms.active?.data.buyer==="زبون ثان");releaseForm();
   await panel.locator(".sales-paper .form-art").first().waitFor();
   const paperView=panel.locator("form-paper-viewer").first();
+  async function checkWheel(view){
+    const area=view.locator(".form-paper-area"),scale=()=>view.evaluate(v=>v.scale);
+    await area.hover();await view.evaluate(v=>v.resize());
+    const before=await scale(),preview=await page.evaluate(()=>typeof App!=="undefined"?App.scale:null);
+    await page.keyboard.down("Control");
+    try{
+      await page.mouse.wheel(0,-120);await page.waitForFunction(([v,s])=>v.scale>s,[await view.elementHandle(),before]);
+      await page.mouse.wheel(0,120);await page.waitForFunction(([v,s])=>Math.abs(v.scale-s)<.001,[await view.elementHandle(),before]);
+    }finally{await page.keyboard.up("Control");}
+    await page.mouse.wheel(0,80);assert(Math.abs(await scale()-before)<.001);
+    assert.equal(await page.evaluate(()=>typeof App!=="undefined"?App.scale:null),preview);
+  }
   const fits=()=>paperView.evaluate(view=>{
     const area=view.area.getBoundingClientRect(),paper=view.area.firstElementChild.getBoundingClientRect();
     return {width:paper.width,height:paper.height,inside:paper.width>100&&paper.height>150&&paper.left>=area.left-1&&paper.right<=area.right+1&&paper.top>=0&&paper.bottom<=area.bottom+1&&paper.bottom<=innerHeight+1};
@@ -163,6 +175,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     await paperView.getByRole("button",{name:"ملاءمة الورقة للشاشة"}).click();assert((await fits()).inside);
   }
   await page.setViewportSize(desktop);
+  await checkWheel(paperView);
   await paperView.getByRole("button",{name:"تكبير الاستمارة"}).click();
   const chosenZoom=await paperView.evaluate(v=>v.scale);
   await page.reload();await panel.getByLabel("المشتري",{exact:true}).waitFor({state:"attached"});
@@ -384,6 +397,8 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await page.getByRole("dialog",{name:"إضافة عقد"}).getByRole("button",{name:"اختيار استمارة منشورة"}).click();
   await panel.getByRole("heading",{name:"اختيار استمارة العقد"}).waitFor();
   await panel.getByRole("navigation",{name:"مساحة العمل"}).getByRole("button",{name:"الأرشيف"}).click();
+  const desktopSize=page.viewportSize();
+  await page.setViewportSize({width:390,height:800});
   await panel.getByRole("button",{name:"إضافة عقد",exact:true}).click();
   const finishNumber=hold("number");
   const startedNumber=page.waitForRequest(req=>req.method()==="POST"&&req.postDataJSON()?.action==="number");
@@ -391,17 +406,18 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await startedNumber;assert(await page.locator(".workspace").isHidden());finishNumber();
   await page.waitForFunction(()=>!!d.number&&!Services.home&&SalesForms.panel.hidden);
   await page.locator(".workspace").waitFor();
-  const desktopSize=page.viewportSize();
-  await page.setViewportSize({width:390,height:800});
   await page.waitForFunction(()=>{
     const paper=document.querySelector("#contractPaper .sales-paper");
     const input=paper?.querySelector('[data-key="buyer"]');
     if(!input)return false;
     const sheet=paper.getBoundingClientRect(),panel=document.getElementById("fillPanel").getBoundingClientRect();
     const size=parseFloat(getComputedStyle(input).fontSize);
-    return sheet.height>350&&panel.height>=sheet.height&&sheet.top>=0&&sheet.bottom<=innerHeight&&size>5&&size<sheet.width*.035;
+    const box=input.getBoundingClientRect();
+    return sheet.height>350&&panel.height>=sheet.height&&sheet.top>=0&&sheet.bottom<=innerHeight&&size>5&&size<sheet.width*.035&&
+      document.elementFromPoint(box.left+box.width/2,box.top+box.height/2)===input;
   });
   await page.setViewportSize(desktopSize);
+  await checkWheel(page.locator("#contractPaper form-paper-viewer"));
   async function copyCurrent(book){
     const oldNumber=await page.evaluate(()=>d.number);
     const source=await page.evaluate(async()=>{
@@ -431,9 +447,9 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   }),"contract uses the assigned branch mandate in its printed fields");
   const paper=page.locator("#contractPaper");await paper.locator('[data-key="buyer"]').fill("عقد مباشر");await paper.locator('[data-key="buyer"]').press("Tab");
   assert.equal(await page.evaluate(()=>d.buyer),"عقد مباشر");
-  await paper.getByRole("button",{name:"إضافة دفعة"}).click();
+  assert.equal(await paper.locator('[data-key^="extras."][data-key$=".amount"]').count(),4);
   const first=paper.locator('[data-key="extras.0.amount"]');await first.fill("90000");await first.press("Tab");assert.equal(await page.evaluate(()=>d.extras[0].amount),"90000");
-  await paper.getByRole("button",{name:"حذف الدفعة 1"}).click();assert.equal(await page.evaluate(()=>d.extras.some(r=>r.enabled)),false);
+  await first.fill("");await first.press("Tab");assert.equal(await page.evaluate(()=>d.extras.some(r=>r.enabled)),false);
   await page.evaluate(()=>{cfg.requiredFields=["vin"];Workspace.markMissing(calculate(d));});
   assert.equal(await paper.locator('[data-key="vin"]').getAttribute("aria-invalid"),"true");
   await paper.locator('[data-key="vin"]').fill("DUMMY-VIN");await paper.locator('[data-key="vin"]').press("Tab");
@@ -445,7 +461,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     const scope=ContractTemplates.scopeKey(),base=cfg.design.documentLayouts||{},opts=base[scope]||{};
     cfg.design.documentLayouts={...base,[scope]:{...opts,paperFields:{...opts.paperFields,buyer:{label:"المشتري المختار",size:21,ink:"#294555"}}}};
     try{
-      const make=contract=>FormPaper.layout({data:d,branch:cfg.fixed.branch},{interactive:true,contract}).flat().find(s=>s.key==="buyer");
+      const make=contract=>FormPaper.layout({data:d,branch:cfg.fixed.branch},{contract}).flat().find(s=>s.key==="buyer");
       const normal=make(true),sales=make(false);
       return [normal.label,normal.size,normal.ink,sales.label,sales.size,sales.ink];
     }finally{cfg.design.documentLayouts=base;}

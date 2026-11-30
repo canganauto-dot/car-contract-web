@@ -219,7 +219,7 @@ const WorkspaceShell={
   },
   editPaper(scope){
     const scene=ContractTemplates.scoped(cfg.design,scope),type=scope.slice(9),data=fresh();data.contractType=ContractTemplates.find(type)?.baseType||type;data.templateId=ContractTemplates.find(type)?type:"";
-    const fields=FormPaper.layout({data,branch:cfg.fixed.branch},{interactive:true,contract:true}).flat().filter(f=>f.kind==="field");
+    const fields=FormPaper.layout({data,branch:cfg.fixed.branch},{contract:true}).flat().filter(f=>f.kind==="field");
     const dialog=document.createElement("dialog"),form=document.createElement("form"),select=document.createElement("select"),label=document.createElement("input"),width=document.createElement("input");
     dialog.className="template-dialog";dialog.dataset.paperScope=scope;form.innerHTML="<h3>خانات الاستمارة والملء</h3>";width.type="number";width.min="0";width.max="60";width.step="1";
     const opts=clone(scene.paperFields||{});for(const f of fields)if(![...select.options].some(o=>o.value===f.key))select.add(new Option(f.label,f.key));
