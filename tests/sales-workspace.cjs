@@ -1,6 +1,6 @@
 // Run against a hosted build. All network responses are local fixtures.
 const assert=require("node:assert/strict"),path=require("node:path"),fs=require("node:fs");
-const {chromium}=require("playwright"),serve=require("./server.cjs");
+const {chromium,devices}=require("playwright"),serve=require("./server.cjs");
 const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
 (async()=>{
  const server=await serve(process.env.CONTRACT_TEST_BUILD || path.resolve(__dirname,"../work/forms-hosted")),browser=await chromium.launch({channel:"msedge"});
@@ -23,7 +23,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   let storedPdf=signedPdf;
   let failRead=false,denyDrafts=false,clerk=false;
   const account=()=>({formsWorkspace:true,name:"موظف",userId:dept,companies:[{id:"bakheet",sharedBrand:true,name:"لؤلؤة البخيت",role:dept==="contracts"&&!clerk?"administrator":"employee",department:dept,canTransfer:false,branches:[{name:"الدورة",id:"b"}],branchRoles:{b:"employee"}},...(dept==="contracts"?[{id:"imad",sharedBrand:true,name:"عماد الأرض",role:clerk?"employee":"administrator",department:"contracts",branches:[{name:"الدورة",id:"i"}],branchRoles:{}}]:[])]});
-  await ctx.route("**/functions/v1/contract-access",async route=>{
+  const contractAccess=async route=>{
    const p=route.request().postDataJSON();let data;
    const rejectRead=p.action==="read"&&failRead;
    if(rejectRead)failRead=false;
@@ -83,7 +83,8 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
    }
    else if(p.action==="logout")data=true;else throw Error("unexpected operation "+p.action);
    await route.fulfill({json:data});
-  });
+  };
+  await ctx.route("**/functions/v1/contract-access",contractAccess);
   const page=await ctx.newPage();page.on("pageerror",e=>errors.push(e.message));await page.goto(server.url);
   const login=async(remember)=>{const form=page.locator("#startupThread form");await form.locator("[name=username]").fill(dept);await form.locator("[name=password]").fill("fixture");if(remember)await form.locator("[name=remember]").check();await form.getByRole("button",{name:"تسجيل الدخول"}).click();};
   const firstRegister=hold("forms_list");
@@ -124,30 +125,48 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await page.waitForFunction(()=>SalesForms.active?.id==="sales-private");
   assert.equal(await panel.getByLabel("المشتري",{exact:true}).inputValue(),ownDraft.data.buyer);
   async function checkNarrowEntry(viewer){
-    const old=page.viewportSize();
-    await page.setViewportSize({width:390,height:800});
-    const buyer=viewer.locator('[data-key="buyer"]');await buyer.focus();
-    await page.setViewportSize({width:390,height:445});
-    const client=await ctx.newCDPSession(page);
+    const old=page.viewportSize(),buyer=viewer.locator('[data-key="buyer"]');
+    const original=await buyer.elementHandle();await buyer.focus();
     try{
-      const point=await viewer.evaluate(v=>{
-        const el=v.scrollHost,r=el.getBoundingClientRect(),top=Math.max(r.top,0),bottom=Math.min(r.bottom,innerHeight);
-        const b=v.querySelector('[data-key="buyer"]');
-        return {x:Math.round(r.left+r.width*.6),y:Math.floor(bottom-22),dy:Math.min(110,Math.floor((bottom-top)/2)),offset:el.scrollTop,
-          font:parseFloat(getComputedStyle(b).fontSize),caption:getComputedStyle(b.parentElement.firstChild).display,width:el.scrollWidth-el.clientWidth};
-      });
-      assert(point.font>=16&&point.caption!=="none"&&point.width<=2,JSON.stringify(point));
-      await client.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:point.x,y:point.y}]});
-      for(let step=1;step<=6;step++)await client.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:point.x,y:point.y-point.dy*step/6}]});
-      await client.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
-      await page.waitForFunction(([v,offset])=>v.scrollHost.scrollTop>offset+15,[await viewer.elementHandle(),point.offset]);
-      assert(await buyer.evaluate(el=>document.activeElement===el));
-      const last=viewer.locator('input:not(:disabled):visible,textarea:not(:disabled):visible,select:not(:disabled):visible').last();
-      await last.focus();await page.waitForFunction(el=>{const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1;},await last.elementHandle());
-    }finally{await client.detach();await page.setViewportSize(old);}
+      for(const height of [800,445]){
+        await page.setViewportSize({width:390,height});
+        await viewer.evaluate(v=>v.resize());
+        assert(await buyer.evaluate((input,previous)=>input===previous&&document.activeElement===input,original));
+        assert(await viewer.evaluate(v=>!v.phone&&v.querySelector(".form-art").viewBox.baseVal.width===794&&v.scale>0));
+      }
+    }finally{await original.dispose();await page.setViewportSize(old);}
   }
   await checkNarrowEntry(panel.locator("form-paper-viewer"));
   console.log("PASS authenticated shell is navigable during startup and sales opens its own form draft");
+  const phoneContext=await browser.newContext(devices["Pixel 7"]);
+  try{
+    await phoneContext.route("**/functions/v1/contract-access",contractAccess);
+    const mobile=await phoneContext.newPage();await mobile.goto(server.url);
+    const auth=mobile.locator("#startupThread form");
+    await auth.locator("[name=username]").fill(dept);await auth.locator("[name=password]").fill("fixture");
+    await auth.getByRole("button",{name:"تسجيل الدخول"}).click();
+    const sales=mobile.locator("#salesWorkspace");
+    await sales.getByRole("button",{name:"مسوداتي",exact:true}).click();
+    await sales.getByRole("button",{name:ownDraft.data.buyer,exact:true}).click();
+    const view=sales.locator("form-paper-viewer.phone-paper"),buyer=view.locator('[data-key="buyer"]');
+    await buyer.focus();
+    await mobile.setViewportSize({width:393,height:435});
+    const point=await view.evaluate(v=>{
+      const box=v.scrollHost.getBoundingClientRect(),r=v.querySelector(".sales-paper").getBoundingClientRect();
+      return {x:Math.round(box.left+box.width/2),y:Math.min(innerHeight,box.bottom)-12,offset:v.scrollHost.scrollTop,
+        fits:r.width<=box.width+1&&r.height>box.height};
+    });
+    assert(point.fits);
+    const session=await phoneContext.newCDPSession(mobile);
+    await session.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:point.x,y:point.y}]});
+    for(let i=1;i<=6;i++)await session.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:point.x,y:point.y-i*15}]});
+    await session.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});await session.detach();
+    await mobile.waitForFunction(([v,offset])=>v.scrollHost.scrollTop>offset+10,[await view.elementHandle(),point.offset]);
+    assert(await buyer.evaluate(el=>el===document.activeElement));
+    await view.locator('[data-key="formSellerId"]').focus();
+    await mobile.waitForFunction(el=>{const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1;},await view.locator('[data-key="formSellerId"]').elementHandle());
+    console.log("PASS phone sales form scrolls by touch while editing and the last section is reachable");
+  }finally{await phoneContext.close();}
 
   {
     staleForm=ownDraft.id;
@@ -256,7 +275,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await page.reload();await panel.getByLabel("المشتري",{exact:true}).waitFor({state:"attached"});
   await page.waitForFunction(()=>typeof startReady!=="undefined"&&startReady&&!WorkspacePosition.restoring&&SalesForms.active?.data.buyer==="زبون ثان");
   assert.equal(await paperView.evaluate(v=>v.scale),chosenZoom);
-  console.log("PASS published A4 page fits the viewport on desktop and phone; zoom and fit work");
+  console.log("PASS published A4 page fits wide and narrow desktop windows; zoom and fit work");
   const approvalLayout=await page.evaluate(async()=>{
     const note="ملاحظة تجريبية",name="معتمد تجريبي";
     const f={...SalesForms.active,approved:true,approved_by:name,approval_note:note};

@@ -7,7 +7,13 @@ const FormPaper = {
     "الدفع":"#dde7f2","الدفعات":"#e9e4ed","الملاحظة":"#f2ecd9","الأقساط":"#dcebee",
     "تفاصيل إضافية":"#e5e9ed","الاعتماد":"#deede5","البائع والتوقيع":"#e9e5ed"
   },
-  layout(f,{contract=false}={}){
+  phoneWidth:378,
+  isPhone(device=navigator){
+    const ua=device.userAgent||"";
+    if(/iPad|Tablet|PlayBook|Silk\//i.test(ua)||(/Macintosh/i.test(ua)&&device.maxTouchPoints>1))return false;
+    return device.userAgentData?.mobile===true||/iPhone|iPod|Windows Phone|Android.*\bMobile\b|\bMobi\//i.test(ua);
+  },
+  layout(f,{contract=false,phone=false}={}){
     const v=f.data,brands=Cloud.formsReady?Cloud.brands:cfg.companies,selected=v.companyId||f.company||brands[0]?.id;
     const company=cfg.companies.find(c=>c.id===selected)||{id:selected,name:brands.find(c=>c.id===selected)?.name||""};
     const types=SalesForms.types,external=v.contractType==="external",exchange=v.contractType==="exchange",cash=v.contractType==="cash";
@@ -19,16 +25,18 @@ const FormPaper = {
     const sheets=[];let sheet,y;
     const text=(x,y,w,h,value,size=18,align="right",bold=false,color=this.ink)=>sheet.push({kind:"text",x,y,w,h,value,size,align,bold,color});
     const rect=(x,y,w,h,fill="#fff",stroke=this.line)=>sheet.push({kind:"rect",x,y,w,h,fill,stroke});
+    const left=phone?8:32,wide=phone?this.phoneWidth-2*left:730,half=phone?wide:362,right=left+wide-half;
     const newPage=()=>{
       sheet=[];sheets.push(sheet);y=98;
       const logo=company.imageValues?.headerLogo??ContractAssets.logos?.[selected];
-      if(logo)sheet.push({kind:"logo",x:38,y:28,w:115,h:49,src:logo});
-      text(167,26,587,35,company.name,27,"right",true);
-      text(167,60,587,24,"استمارة مبيعات  /  "+(types[v.contractType]||""),19,"right",false,this.muted);
-      rect(38,88,718,2,this.accent,null);
+      const logoX=left+6,logoWidth=phone?66:115,titleX=logoX+logoWidth+14,titleWidth=left+wide-8-titleX;
+      if(logo)sheet.push({kind:"logo",x:logoX,y:28,w:logoWidth,h:49,src:logo});
+      text(titleX,26,titleWidth,35,company.name,phone?21:27,"right",true);
+      text(titleX,60,titleWidth,24,"استمارة مبيعات  /  "+(types[v.contractType]||""),19,"right",false,this.muted);
+      rect(logoX,88,wide-12,2,this.accent,null);
     };
     // Measurements are page pixels. Weighted columns reserve room for actual values.
-    const headingHeight=18,rowHeight=26,sectionGap=8;
+    const headingHeight=phone?25:18,rowHeight=phone?40:26,sectionGap=8;
     const rowY=index=>y+headingHeight+index*rowHeight;
     const advance=rows=>{y=rowY(rows)+sectionGap;};
     const defaultBand=(label,width)=>Math.min(width*.44,Math.max(48,Math.ceil((label.length*6+6)/24)*24));
@@ -49,7 +57,6 @@ const FormPaper = {
       const color=this.sectionColors[title];
       rect(x,top,w,headingHeight,color,null);
       text(x+9,top,w-19,headingHeight,title,15,"right",true,this.ink);
-      sheet.at(-1).section={x,y:top,w,title};
     };
     const grid=(defs,x,top,width,h=rowHeight)=>{
       const weightOf=d=>Math.max(.3,Math.min(12,Number(style[d[0]]?.weight)||d[3]||1));
@@ -58,9 +65,10 @@ const FormPaper = {
         const [key,label,type]=def,w=width*weightOf(def)/units;edge-=w;field(key,label,edge,top,w,h,type);
       }
     };
-    const left=32,wide=730,half=362,right=left+wide-half;
     newPage();
-    grid([["companyId","الشركة",null,4],["contractType","نوع العقد",null,3],["branch","الفرع",null,3]],left,y,wide,30);y+=38;
+    const meta=[["companyId","الشركة",null,4],["contractType","نوع العقد",null,3],["branch","الفرع",null,3]];
+    if(phone){grid(meta.slice(0,1),left,y,wide);y+=rowHeight;}
+    grid(phone?meta.slice(1):meta,left,y,wide,phone?rowHeight:30);y+=(phone?rowHeight:30)+sectionGap;
     const party=(role,title,x,externalParty=false)=>{
       lane(title,x,y,half);
       const k=externalParty?"external"+role:role.toLowerCase();
@@ -80,15 +88,17 @@ const FormPaper = {
       }
     };
     party("Buyer","المشتري",right,external);
+    const partyRows=external?(contract?5:4):6;
+    if(phone&&!cash)advance(partyRows);
     if(!external&&!cash)party("Guarantor","الكفيل",left);
     if(external)party("Seller","البائع",left,true);
-    advance(external?(contract?5:4):6);
+    advance(partyRows);
     const vehicle=(old,x,w)=>{
-      const key=k=>old?"old"+k[0].toUpperCase()+k.slice(1):k,compact=w===half;
+      const key=k=>old?"old"+k[0].toUpperCase()+k.slice(1):k,compact=exchange;
       lane(old?"المركبة القديمة":exchange?"المركبة الجديدة":"المركبة",x,y,w);
       const short=1.7;
-      const car=[key("car"),"المركبة","car",5],color=[key("color"),"اللون","text",compact?5:short],model=[key("model"),"الموديل","number",short];
-      const long=compact?5:5+short;
+      const car=[key("car"),"المركبة","car",phone?3.4:5],color=[key("color"),"اللون","text",compact?5:short],model=[key("model"),"الموديل","number",short];
+      const long=phone?3.8:compact?5:5+short;
       const plate=[key("plate"),"اللوحة","plate",long],mileage=[key("mileage"),"العداد","number",short],vin=[key("vin"),"الشاصي","vin",long];
       const guarantee=external?["externalKeys","بصمة / مفتاح","text",2]:["warrantyYears","الضمان","number",short];
       const lines=compact?[[car,model],[plate,mileage],[color],[vin]]:[[car,color,model],[plate,mileage],[vin,guarantee]];
@@ -96,22 +106,28 @@ const FormPaper = {
       if(contract&&v.noWarranty&&!external)for(const line of lines){const i=line.indexOf(guarantee);if(i>=0)line.splice(i,1);}
       lines.forEach((defs,i)=>grid(defs,x,rowY(i),w));
     };
-    if(exchange){vehicle(true,right,half);vehicle(false,left,half);}else vehicle(false,left,wide);
+    if(exchange){vehicle(true,right,half);if(phone)advance(4);vehicle(false,left,half);}else vehicle(false,left,wide);
     advance(exchange?4:3);
     lane("الدفع",left,y,wide);
-    grid([["total","المبلغ الكلي","money",2],["formFees","الرسوم","money",1]],left,rowY(0),wide);
-    grid([[cash||external?"cashReceived":"deposit","الواصل","money",2],["depositDate","تاريخه","date",1]],left,rowY(1),wide);y=rowY(2);
-    if(exchange&&!contract){grid([["exchangeOldDebt","ذمة المركبة القديمة"]],left,y,wide);y+=26;}
-    y+=8;lane("الدفعات",right,y,half);lane("الملاحظة",left,y,half);
+    const amountWeight=phone?1.35:2;
+    grid([["total","المبلغ الكلي","money",amountWeight],["formFees","الرسوم","money",1]],left,rowY(0),wide);
+    grid([[cash||external?"cashReceived":"deposit","الواصل","money",amountWeight],["depositDate","تاريخه","date",1]],left,rowY(1),wide);y=rowY(2);
+    if(exchange&&!contract){grid([["exchangeOldDebt","ذمة المركبة القديمة"]],left,y,wide);y+=rowHeight;}
+    y+=sectionGap;lane("الدفعات",right,y,half);
     const list=cash||external?"cashPayments":"extras";
     for(let i=0;i<4;i++){
       grid([[list+"."+i+".amount","الدفعة "+(i+1),"money",.62],[list+"."+i+".date","التاريخ","date",.44]],right,rowY(i),half);
     }
-    field("notes","الملاحظة",left,rowY(0),half,104,"textarea",0);advance(4);
+    if(phone)advance(4);
+    lane("الملاحظة",left,y,half);
+    const noteRows=phone?2:4;
+    field("notes","الملاحظة",left,rowY(0),half,noteRows*rowHeight,"textarea",0);advance(noteRows);
     const installment=!external&&!cash&&(!exchange||v.exchangeManual!=="1");
     if(installment){
       lane("الأقساط",left,y,wide);
-      grid([["payment","القسط","money",1.45],["count","عددها","number",.85],contract?["firstDate","بداية الأقساط","date",3.4]:["formInstallmentNote","ملاحظة الأقساط","text",3.4]],left,rowY(0),wide);advance(1);
+      const schedule=[["payment","القسط","money",1.45],["count","عددها","number",.85],contract?["firstDate","بداية الأقساط","date",3.4]:["formInstallmentNote","ملاحظة الأقساط","text",3.4]];
+      if(phone){grid(schedule.slice(0,2),left,rowY(0),wide);grid(schedule.slice(2),left,rowY(1),wide);advance(2);}
+      else{grid(schedule,left,rowY(0),wide);advance(1);}
     }
     const terms=[];
     if(contract&&!external)terms.push(["brand","تصنيف المركبة"]);
@@ -135,18 +151,20 @@ const FormPaper = {
         terms.push(["bookValues."+key,spec.title||key,spec.type||"text"]);
     }
     if(terms.length){lane("تفاصيل إضافية",left,y,wide);y+=headingHeight;}
-    for(let i=0;i<terms.length;i+=3){if(y+26>980)newPage();grid(terms.slice(i,i+3),left,y,wide);y+=26;}
-    if(y>980){const k=(980-138)/(y-138);for(const item of sheet){if(item.y>=138){item.y=138+(item.y-138)*k;item.h*=k;if(item.section)item.section.y=item.y;}}}
+    const columns=phone?2:3;
+    for(let i=0;i<terms.length;i+=columns){if(!phone&&y+rowHeight>980)newPage();grid(terms.slice(i,i+columns),left,y,wide);y+=rowHeight;}
+    if(!phone&&y>980){const k=(980-138)/(y-138);for(const item of sheet){if(item.y>=138){item.y=138+(item.y-138)*k;item.h*=k;}}}
     // Place signatures directly after the final row, with a consistent writing area.
     y+=12;
     if(!f.approved||f.rejected_at){lane("الاعتماد",right,y,half);rect(right,rowY(0),half,88);}
-    lane("البائع والتوقيع",left,y,half);rect(left,rowY(0),half,88);
+    const sellerY=phone?rowY(0)+88+sectionGap:y;
+    lane("البائع والتوقيع",left,sellerY,half);rect(left,sellerY+headingHeight,half,88);
     const seller=v.formSellerId||"";
     lists.formSellerId=[["",(!seller&&f.author_name)||Cloud.account?.name||""]];
     if(seller)lists.formSellerId.push([seller,f.sellerDisplay||f.author_name||""]);
-    field("formSellerId","البائع",left+8,y+30,half-16,28);
-    text(left+12,y+64,half-26,24,"التوقيع",16,"right",false,this.muted);
-    rect(left+22,y+88,half-87,1,this.line,null);
+    field("formSellerId","البائع",left+8,sellerY+30,half-16,28);
+    text(left+12,sellerY+64,half-26,24,"التوقيع",16,"right",false,this.muted);
+    rect(left+22,sellerY+88,half-87,1,this.line,null);
     if(f.rejected_at){
       if(ContractAssets.rejectStamp)sheet.push({kind:"logo",src:ContractAssets.rejectStamp,x:right+half-93,y:y+24,w:70,h:59});
       else text(right+half-105,y+35,100,38,"مرفوضة",23,"center",true,"#a52c3a");
@@ -159,11 +177,10 @@ const FormPaper = {
     }
     // Use the available writing area on shorter forms. Signatures stay with
     // their content, and custom multi-page forms retain their page breaks.
-    if(sheets.length===1){
+    if(!phone&&sheets.length===1){
       const start=98,edge=y+106,scale=Math.min(1.26,(this.height-42-start)/(edge-start));
       for(const item of sheet)if(item.y>=start){
         item.y=start+(item.y-start)*scale;item.h*=scale;
-        if(item.section)item.section.y=start+(item.section.y-start)*scale;
       }
     }
     return sheets;
@@ -225,14 +242,14 @@ const FormPaper = {
       if(values)write(s);
     }return canvas;
   },
-  screen(sheet,values){
+  screen(sheet,values,pageWidth=this.width,pageHeight=this.height){
     const ns="http://www.w3.org/2000/svg";
     const make=(tag,attrs,parent)=>{
       const el=document.createElementNS(ns,tag);
       for(const [key,value] of Object.entries(attrs))el.setAttribute(key,value);
       parent?.append(el);return el;
     };
-    const svg=make("svg",{viewBox:"0 0 "+this.width+" "+this.height,"aria-hidden":"true",class:"form-art"});
+    const svg=make("svg",{viewBox:"0 0 "+pageWidth+" "+pageHeight,"aria-hidden":"true",class:"form-art"});
     const ctx=this.measureContext??=document.createElement("canvas").getContext("2d");
     for(const s of sheet){
       const {x,y,w:width,h:height}=s;
@@ -273,23 +290,13 @@ const FormPaper = {
     return Math.exp(-Math.max(-240,Math.min(240,event.deltaY*unit))*.002);
   },
   editor(f,readOnly,adapter=null){
-    const pages=this.layout(f,{contract:!!adapter}).map(sheet=>{
-      const page=document.createElement("article");page.className="sales-paper";page.ariaLabel="استمارة مبيعات A4";
-      page.append(this.screen(sheet,readOnly));
-      const groups=new Map(),sections=sheet.filter(s=>s.section).map(s=>s.section);
+    const phone=this.isPhone(),width=phone?this.phoneWidth:this.width;
+    const pages=this.layout(f,{contract:!!adapter,phone}).map(sheet=>{
+      const height=phone?Math.ceil(sheet.reduce((edge,s)=>Math.max(edge,s.y+s.h),0))+8:this.height;
+      const page=document.createElement("article");page.className="sales-paper";page.ariaLabel="استمارة مبيعات";
+      page.style.aspectRatio=width+" / "+height;
+      page.append(this.screen(sheet,readOnly,width,height));
       page.classList.toggle("paper-editable",!readOnly);
-      const groupFor=s=>{
-        const mid=s.x+s.w/2;
-        const section=sections.filter(b=>b.y<s.y&&mid>=b.x&&mid<=b.x+b.w).at(-1);
-        const name=section?.title||"بيانات الاستمارة";
-        if(!groups.has(name)){
-          const group=document.createElement("div");group.className="paper-group";group.dataset.section=name;
-          group.style.setProperty("--group-color",this.sectionColors[name]||this.sectionColors["بيانات الاستمارة"]);
-          const heading=document.createElement("h2");heading.textContent=name;
-          group.append(heading);page.append(group);groups.set(name,group);
-        }
-        return groups.get(name);
-      };
       for(const s of sheet.filter(s=>s.kind==="field")){
         const input=s.options?SalesForms.select(s.label,s.options,s.value):document.createElement(s.type==="textarea"?"textarea":"input");
         input.setAttribute("aria-label",s.label);input.dataset.key=s.key;
@@ -302,10 +309,9 @@ const FormPaper = {
         if(adapter&&["formSellerId","branch"].includes(s.key))input.disabled=true;
         if(s.key==="branch")input.disabled=!!adapter||!!f.version;
         if(s.key==="companyId"&&(f.revising||f.first_release))input.disabled=true;
-        const wrap=document.createElement("label"),caption=document.createElement("span");
-        wrap.className="paper-field";wrap.style.setProperty("--paper-ink",s.ink);wrap.style.setProperty("--paper-size",s.size/this.width*100+"cqw");caption.textContent=s.label;wrap.append(caption,input);groupFor(s).append(wrap);
-        if(s.type==="textarea"||s.type==="vin"||s.key==="exchangeOldDebt"||["buyer","guarantor","car","oldCar","formInstallmentNote"].includes(s.key))wrap.classList.add("paper-wide");
-        Object.assign(wrap.style,{left:s.x/this.width*100+"%",top:s.y/this.height*100+"%",width:s.w/this.width*100+"%",height:s.h/this.height*100+"%"});
+        const wrap=document.createElement("label");
+        wrap.className="paper-field";wrap.style.setProperty("--paper-ink",s.ink);wrap.style.setProperty("--paper-size",s.size/width*100+"cqw");wrap.append(input);page.append(wrap);
+        Object.assign(wrap.style,{left:s.x/width*100+"%",top:s.y/height*100+"%",width:s.w/width*100+"%",height:s.h/height*100+"%"});
         if(adapter)input.onchange=()=>adapter.commit(s,input);
         else input.oninput=()=>{
           if(s.key==="formSellerId")f.sellerDisplay=input.selectedOptions[0]?.text;
@@ -329,38 +335,36 @@ const FormPaper = {
         }
       }return page;
     });
-    const viewer=document.createElement("form-paper-viewer");viewer.setup(pages,f.data);
+    const viewer=document.createElement("form-paper-viewer");viewer.setup(pages,f.data,phone);
     return [viewer];
   }
 };
 
 customElements.define("form-paper-viewer",class extends HTMLElement{
-  setup(pages,data){
-    this.data=data;
+  setup(pages,data,phone){
+    this.data=data;this.phone=phone;this.classList.toggle("phone-paper",phone);
     const toolbar=document.createElement("nav");toolbar.ariaLabel="عرض الاستمارة";
     this.area=document.createElement("div");this.area.className="form-paper-area";
     this.addEventListener("wheel",event=>{
       if(!(event.ctrlKey||event.metaKey))return;
-      if(this.mobile?.matches){event.stopPropagation();return;}
       event.preventDefault();event.stopPropagation();
       const next=this.scale*FormPaper.wheelFactor(event,this.area.clientHeight);
       this.setZoom(next,event);
     },{passive:false});
     const control=(label,caption,fn)=>{const b=document.createElement("button");b.type="button";b.title=b.ariaLabel=label;b.textContent=caption;b.onclick=fn;toolbar.append(b);return b;};
     this.minus=control("تصغير الاستمارة","−",()=>this.step(-1));
-    this.fit=control("ملاءمة الورقة للشاشة","ملاءمة",()=>{FormPaper.scales.delete(this.data);this.resize();this.area.scrollTo(0,0);});
+    this.fit=control("ملاءمة الورقة للشاشة","ملاءمة",()=>{FormPaper.scales.delete(this.data);this.resize();this.scrollHost.scrollTo(0,0);});
     this.plus=control("تكبير الاستمارة","+",()=>this.step(1));
     this.area.append(...pages);this.append(toolbar,this.area);
   }
   connectedCallback(){
     this.observer=new ResizeObserver(()=>this.resize());this.observer.observe(this.area);
-    if(this.area.querySelector(".paper-editable")){
-      this.mobile=matchMedia("(max-width:850px)");
+    if(this.phone&&this.area.querySelector(".paper-editable")){
       this.updateKeyboard=()=>{
         cancelAnimationFrame(this.keyboardFrame);
         this.keyboardFrame=requestAnimationFrame(()=>{
           const viewport=window.visualViewport,field=document.activeElement;
-          const editing=this.mobile.matches&&field?.matches("input,textarea,select")&&this.contains(field);
+          const editing=field?.matches("input,textarea,select")&&this.contains(field);
           const covered=editing&&viewport&&viewport.scale===1?Math.max(0,document.documentElement.clientHeight-viewport.height):0;
           this.style.setProperty("--keyboard-cover",covered+"px");
           if(!editing||!viewport||viewport.scale!==1)return;
@@ -373,7 +377,6 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
       };
       for(const event of ["focusin","focusout"])this.addEventListener(event,this.updateKeyboard);
       window.visualViewport?.addEventListener("resize",this.updateKeyboard);
-      this.mobile.addEventListener("change",this.updateKeyboard);
     }
     this.resize();
   }
@@ -383,9 +386,8 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
     cancelAnimationFrame(this.keyboardFrame);
     for(const event of ["focusin","focusout"])this.removeEventListener(event,this.updateKeyboard);
     window.visualViewport?.removeEventListener("resize",this.updateKeyboard);
-    this.mobile.removeEventListener("change",this.updateKeyboard);
   }
-  get scrollHost(){return (this.mobile?.matches&&this.closest("#contractPaper")?.closest(".workspace"))||this.area;}
+  get scrollHost(){return (this.phone&&getComputedStyle(this.area).overflowY==="visible"&&this.closest(".workspace"))||this.area;}
   step(direction){
     this.setZoom(this.scale+direction*.2);
   }
@@ -399,14 +401,19 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
       const after=page.getBoundingClientRect(),factor=this.area.getBoundingClientRect().width/this.area.offsetWidth;
       const dx=after.left+(pointer.clientX-before.left)*after.width/before.width-pointer.clientX;
       const dy=after.top+(pointer.clientY-before.top)*after.height/before.height-pointer.clientY;
-      if(factor>0)this.area.scrollBy(dx/factor,dy/factor);
+      if(factor>0)this.scrollHost.scrollBy(dx/factor,dy/factor);
     }
   }
   resize(){
     const {clientWidth:w,clientHeight:h}=this.area;if(!w||!h)return;
-    const auto=Math.min((w-8)/FormPaper.width,(h-8)/FormPaper.height);
-    this.scale=FormPaper.scales.get(this.data)??auto;
-    this.style.setProperty("--sheet-width",Math.max(1,Math.floor(FormPaper.width*this.scale))+"px");
+    const width=this.phone?FormPaper.phoneWidth:FormPaper.width;
+    const auto=this.phone?Math.min(1.25,(w-8)/width):Math.min((w-8)/width,(h-8)/FormPaper.height);
+    if(auto<=0)return;
+    const scale=FormPaper.scales.get(this.data)??auto;
+    if(scale===this.scale&&auto===this.fitScale)return;
+    this.scale=scale;this.fitScale=auto;
+    if(this.phone)this.style.setProperty("--paper-input-min",16*scale/auto+"px");
+    this.style.setProperty("--sheet-width",Math.max(1,Math.floor(width*this.scale))+"px");
     this.fit.textContent="ملاءمة · "+Math.round(this.scale*100)+"٪";
     this.minus.disabled=this.scale<=.1;this.plus.disabled=this.scale>=3;
   }

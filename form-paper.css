@@ -18,8 +18,6 @@ form-paper-viewer>nav{display:flex;flex:none;gap:4px;align-items:center;justify-
    #contractPaper .form-paper-area{overscroll-behavior-y:auto}
  }
 }
-:is(#salesWorkspace,#contractPaper) .paper-group{display:contents}
-:is(#salesWorkspace,#contractPaper) .paper-group>h2,:is(#salesWorkspace,#contractPaper) .paper-field>span:first-child{display:none}
 :is(#salesWorkspace,#contractPaper) .sales-paper .paper-field{display:block;position:absolute}
 :is(#salesWorkspace,#contractPaper) .paper-field :is(input,select,textarea),:is(#salesWorkspace,#contractPaper) .paper-date{
   display:block;position:static;width:100%;height:100%;min-height:0;min-width:0;margin:0;
@@ -41,23 +39,13 @@ form-paper-viewer>nav{display:flex;flex:none;gap:4px;align-items:center;justify-
 #contractPaper{display:block;min-width:0;width:100%;direction:rtl}
 #contractPaper .sales-paper{width:100%;height:auto}
 
-@media screen and (max-width:850px){
-  #contractPaper>form-paper-viewer:has(.paper-editable),#contractPaper .form-paper-area:has(.paper-editable){display:block;height:auto;overflow:visible}
-  #salesWorkspace .form-paper-area:has(.paper-editable){overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:auto}
-  form-paper-viewer:has(.paper-editable)>nav,#documentActions .form-zoom-actions{display:none}
-  .form-paper-area:has(.paper-editable){box-sizing:border-box;padding:6px 6px calc(16px + var(--keyboard-cover,0px) + env(safe-area-inset-bottom,0px));scroll-padding-block:8px}
-  :is(#salesWorkspace,#contractPaper) .form-paper-area>.sales-paper.paper-editable{container-type:normal;box-sizing:border-box;width:100%;height:auto;aspect-ratio:auto;overflow:visible;margin:0 auto;box-shadow:none;background:transparent}
-  .paper-editable>.form-art{display:none}
-  :is(#salesWorkspace,#contractPaper) .paper-editable .paper-group{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:1px;margin:0 0 9px;overflow:hidden;border:1px solid #c5cfd6;border-radius:8px;background:#ccd5d9}
-  :is(#salesWorkspace,#contractPaper) .paper-editable .paper-group>h2{display:block;grid-column:1/-1;margin:0;padding:4px 10px;color:#183647;background:var(--group-color,#e3eaf0);font:700 19px/1.3 Alyamama,sans-serif}
-  :is(#salesWorkspace,#contractPaper) .sales-paper.paper-editable label.paper-field{position:static;display:grid;grid-template-rows:auto minmax(40px,auto);min-width:0;width:auto!important;height:auto!important;background:white}
-  .paper-editable .paper-field{grid-column:span 3}
-  .paper-editable .paper-wide,.paper-editable .paper-field:has([type="tel"],[data-key="branch"],[data-key$="Address"],[data-key$="IdFrom"],[data-key="externalBuyer"],[data-key="externalSeller"]){grid-column:1/-1}
-  .paper-editable .paper-field:has([data-key$="district" i],[data-key$="street" i],[data-key$="house" i]){grid-column:span 2}
-  :is(#salesWorkspace,#contractPaper) .paper-editable .paper-field>span:first-child{display:block;padding:2px 7px;background:#40596b;color:white;font:400 16px/1.2 Alyamama,sans-serif}
-  :is(#salesWorkspace,#contractPaper) .paper-editable .paper-field :is(input,select,textarea){box-sizing:border-box;padding-inline:5px;font-size:20px}
-  :is(#salesWorkspace,#contractPaper) .paper-editable .paper-field textarea{min-height:66px;padding:6px}
-  :is(#salesWorkspace,#contractPaper) .paper-editable .paper-field input[type=checkbox]{width:20px;height:20px;align-self:center}
+@media screen{
+  .phone-paper .form-paper-area{box-sizing:border-box;padding-bottom:calc(10px + var(--keyboard-cover,0px) + env(safe-area-inset-bottom,0px));scroll-padding-block:8px}
+  :is(#salesWorkspace,#contractPaper) .phone-paper .paper-field :is(input,select,textarea){font-size:max(var(--paper-input-min,16px),var(--paper-size))}
+  @media (max-width:850px){
+    #contractPaper>form-paper-viewer.phone-paper,#contractPaper .phone-paper .form-paper-area{display:block;height:auto;overflow:visible}
+    #contractPaper>form-paper-viewer:not(.phone-paper){height:clamp(300px,75dvh,900px);flex:none}
+  }
 }
 
 #contractPaper[hidden]{display:none!important}
