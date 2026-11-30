@@ -4,6 +4,8 @@ const Archive = {
   metrics: new WeakMap(),
   tables: new Map(),
   paths: {
+    grid:"M3 3h18v18H3z M9 3v18 M15 3v18 M3 9h18 M3 15h18",
+    switchCamera:"M2 8h3l2-3h8l2 3h4v11H3v-6 M8 13a4 4 0 0 1 7-2l1 1 M16 9v3h-3 M15 14a4 4 0 0 1-6 1",
     settings:"M4 6h16M4 12h16M4 18h16M8 3v6M16 9v6M10 15v6",
     share:"M8 12l8-6M8 12l8 6M8 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0M20 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0M20 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0",
     history:"M3 10a9 9 0 1 1 1 7M3 4v6h6M12 7v5l4 2",

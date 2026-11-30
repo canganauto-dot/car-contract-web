@@ -8,10 +8,34 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
    if($("setupDialog").open)$("setupDialog").close();
    const source=document.createElement("canvas");source.width=1280;source.height=720;
    const g=source.getContext("2d");const paint=()=>{g.fillStyle="red";g.fillRect(0,0,1280,720);g.fillStyle="lime";g.fillRect(377,0,526,720);};
-   paint();navigator.mediaDevices.getUserMedia=async()=>{const stream=source.captureStream(12);window.fixtureTrack=stream.getVideoTracks()[0];window.paintInterval=setInterval(paint,85);return stream;};
+   paint();window.paintInterval=setInterval(paint,85);
+   navigator.mediaDevices.getUserMedia=window.openFixtureCamera=async options=>{
+    window.requestedLens=options?.video?.deviceId?.exact;
+    const stream=source.captureStream(12);window.fixtureTrack=stream.getVideoTracks()[0];return stream;
+   };
+   navigator.mediaDevices.enumerateDevices=async()=>["back","front"].map(deviceId=>({kind:"videoinput",deviceId}));
    ContractFiles.open({data:{}});
   });
-  await page.locator("#signedCamera").click();await page.locator("#signedCapture").waitFor();await page.locator("#signedCapture").click();
+  const signed=page.locator("#signedDialog"),portrait=page.locator("#cameraDialog");
+  await page.locator("#signedCamera").click();await page.waitForFunction(()=>$("signedDialog").dataset.cameraState==="live");
+  async function fits(dialog,button){
+   for(const size of [{width:1280,height:800},{width:390,height:844},{width:844,height:390}]){
+    await page.setViewportSize(size);
+    assert(await dialog.evaluate((el,selector)=>{
+     const box=el.getBoundingClientRect(),shutter=el.querySelector(selector).getBoundingClientRect();
+     return box.left>=0&&box.top>=0&&box.right<=innerWidth+1&&box.bottom<=innerHeight+1&&
+       shutter.left>=box.left&&shutter.right<=box.right&&shutter.bottom<=box.bottom&&el.scrollWidth<=el.clientWidth+1;
+    },button),"camera controls fit "+size.width+"x"+size.height);
+   }
+   await page.setViewportSize({width:390,height:844});
+  }
+  await fits(signed,"#signedCapture");
+  await page.evaluate(()=>{window.firstTrack=fixtureTrack;});
+  await signed.getByRole("button",{name:"تبديل الكاميرا"}).click();
+  await page.waitForFunction(()=>requestedLens==="front"&&firstTrack.readyState==="ended"&&fixtureTrack.readyState==="live"&&!$("signedCapture").disabled);
+  await signed.getByRole("button",{name:"شبكة المحاذاة"}).click();
+  assert(await signed.locator(".capture-grid").isVisible());
+  await page.locator("#signedCapture").click();assert(await signed.locator("[data-captured]").count());
   const info=await page.evaluate(async()=>{
    const video=$("signedVideo").getBoundingClientRect(),im=new Image();im.src=ContractFiles.shots[0];await im.decode();
    const c=document.createElement("canvas");c.width=im.width;c.height=im.height;const g=c.getContext("2d");g.drawImage(im,0,0);
@@ -30,7 +54,39 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   });
   assert.ok(ink.paper[0]>235&&ink.text[0]<60&&ink.stamp[2]>ink.stamp[0]+80);
   assert.ok(ink.bytes<70000);
+  await page.waitForFunction(()=>!$("signedCapture").disabled);
+  await page.locator("#signedCapture").press("Enter");await page.waitForFunction(()=>ContractFiles.shots.length===2);
+  await signed.getByRole("button",{name:"حذف الصفحة 1",exact:true}).click();assert.equal(await page.locator("#signedShots button").count(),1);
   await page.locator("#signedClose").click();await page.waitForFunction(()=>window.fixtureTrack.readyState==="ended");
-  console.log("PASS portrait A4 preview matches the saved central crop; camera released");
+  await page.evaluate(()=>Services.openCamera());await fits(portrait,"#takeCustomerPhoto");
+  assert.equal(await portrait.locator("#cameraZoomValue").innerText(),"110%");
+  await portrait.locator("#cameraFrame").hover();await page.mouse.wheel(0,-100);
+  await page.waitForFunction(()=>Services.cameraZoom>1.1);
+  await portrait.locator("#takeCustomerPhoto").press("Space");
+  await page.waitForFunction(()=>$("cameraFrame").hasAttribute("data-captured"));
+  await page.waitForFunction(()=>!$("cameraDialog").open && fixtureTrack.readyState==="ended");
+  const square=await page.evaluate(async()=>{const img=new Image();img.src=d.customerPhoto;await img.decode();return img.width>0&&img.width===img.height;});assert(square);
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.evaluate(()=>{navigator.mediaDevices.getUserMedia=async()=>{throw new DOMException("denied","NotAllowedError")};return Services.openCamera();});
+  assert(await portrait.getByText(/اسمح باستخدام الكاميرا/).isVisible());
+  assert(await portrait.getByRole("button",{name:"تحميل صورة"}).isEnabled());
+  await page.evaluate(()=>{navigator.mediaDevices.getUserMedia=openFixtureCamera;});
+  await portrait.getByRole("button",{name:"إعادة المحاولة"}).click();
+  await portrait.locator("#takeCustomerPhoto").click();
+  assert.equal(await portrait.locator(".capture-frame").evaluate(el=>getComputedStyle(el,"::after").animationName),"none");
+  await page.waitForFunction(()=>!$("cameraDialog").open);
+  await page.evaluate(()=>{
+   navigator.mediaDevices.getUserMedia=()=>new Promise(resolve=>{window.grantLate=resolve;});
+   Services.openCamera();
+  });
+  await portrait.locator("#closeCamera").click();
+  await page.evaluate(()=>{navigator.mediaDevices.getUserMedia=openFixtureCamera;return Services.openCamera();});
+  await page.evaluate(async()=>{
+   window.currentTrack=fixtureTrack;
+   const late=await openFixtureCamera();window.lateTrack=late.getVideoTracks()[0];grantLate(late);
+  });
+  await page.waitForFunction(()=>lateTrack.readyState==="ended"&&currentTrack.readyState==="live");
+  await portrait.locator("#closeCamera").click();
+  console.log("PASS square and A4 captures, shutter feedback, keyboard, responsive controls, lens switch, permission recovery, reduced motion and stream release");
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

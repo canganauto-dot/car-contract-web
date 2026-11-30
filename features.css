@@ -179,16 +179,6 @@ dialog .primary {
   display: grid;
   gap: 8px;
 }
-#cameraVideo {
-  width: 100%;
-  max-height: 380px;
-  background: #172831;
-  border-radius: 8px;
-}
-#cameraStatus {
-  color: #8d5b2b;
-  min-height: 20px;
-}
 .home-mode .workspace,
 .home-mode .fill-tools,
 .home-mode .design-tools,

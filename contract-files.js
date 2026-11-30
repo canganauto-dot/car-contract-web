@@ -2,7 +2,6 @@ const ContractFiles = {
   folder: null,
   entry: null,
   shots: [],
-  stream: null,
   customer(data) {
     if(data.contractType!=="external")return data.buyer;
     const buyer=data.externalBuyer?.trim(),seller=data.externalSeller?.trim();
@@ -116,44 +115,25 @@ const ContractFiles = {
       e.target.value = "";
       if (files.length) await this.attach(files);
     };
-    $("signedCamera").onclick = async () => {
-      try {
-        this.stream?.getTracks().forEach(track=>track.stop());
-        const opening=this.cameraOpening=Symbol(),stream=await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "environment" }, width: { ideal: 2560 }, height: { ideal: 2560 }, aspectRatio:{ideal:210/297} },
-          audio: false,
-        });
-        if(this.cameraOpening!==opening || !$("signedDialog").open){stream.getTracks().forEach(t=>t.stop());return;}
-        this.stream=stream;$("signedVideo").hidden=false;
-        $("signedVideo").srcObject = stream;
-        await $("signedVideo").play();
-        $("signedCapture").hidden = false;
-      } catch (e) {
-        this.stream?.getTracks().forEach(t=>t.stop());this.stream=null;
-        $("signedVideo").hidden=true;
-        Feedback.notice("تعذر فتح الكاميرا. يمكنك تحميل السكان من الجهاز.");
-      }
+    this.camera=new CaptureView($("signedDialog"),{
+      facingMode:{ideal:"environment"},width:{ideal:2560},height:{ideal:2560},aspectRatio:{ideal:210/297}
+    });
+    $("signedCamera").onclick = () => {
+      $("signedStage").hidden=false;$("signedCapture").hidden=false;
+      $("signedCamera").hidden=true;$("signedStatus").hidden=true;
+      return this.camera.start();
     };
     $("signedCapture").onclick = () => {
-      const v = $("signedVideo"),
-        c = document.createElement("canvas");
-      if (!v.videoWidth) return;
-      const ratio=210/297, width=Math.min(v.videoWidth,v.videoHeight*ratio), height=width/ratio;
-      const scale=Math.min(1,2340/height);
-      c.width=Math.round(width*scale);c.height=Math.round(height*scale);
-      c.getContext("2d").drawImage(v,(v.videoWidth-width)/2,(v.videoHeight-height)/2,width,height,0,0,c.width,c.height);
-      this.enhanceScan(c);
-      this.shots.push(c.toDataURL("image/jpeg", 0.84));
+      if(this.uploading)return;
+      const canvas=this.camera.capture(210/297,1,2340,2340);
+      if(!canvas)return;
+      this.camera.feedback("التُقطت الصفحة "+(this.shots.length+1));
+      this.enhanceScan(canvas);
+      this.shots.push(canvas.toDataURL("image/jpeg",.84));
       this.showShots();
     };
     $("signedFinish").onclick = () => this.attach(this.shots);
     $("signedClose").onclick = () => $("signedDialog").close();
-    $("signedDialog").onclose = () => {
-      this.cameraOpening=null;$("signedVideo").hidden=true;
-      this.stream?.getTracks().forEach((t) => t.stop());
-      this.stream = null;
-      $("signedVideo").srcObject = null;
-    };
     $("layoutPrint").onclick = () => this.editLayout();
   },
   enhanceScan(canvas) {
@@ -202,7 +182,9 @@ const ContractFiles = {
     this.shots.forEach((src, i) => {
       const b = document.createElement("button");
       const preview=new Image();preview.src=src;preview.alt="";
-      b.append(preview,"حذف الصفحة " + (i + 1));
+      const number=document.createElement("span");number.className="capture-page-number";number.textContent=i+1;
+      const remove=document.createElement("span");remove.className="capture-remove";remove.innerHTML=Archive.icon("close");
+      b.type="button";b.title=b.ariaLabel="حذف الصفحة "+(i+1);b.append(preview,number,remove);
       b.onclick = () => {
         this.shots.splice(i, 1);
         this.showShots();
@@ -217,7 +199,8 @@ const ContractFiles = {
       if(!replace)return;
     }
     this.entry = entry;
-    $("signedVideo").hidden=true;
+    this.camera.stop();$("signedStage").hidden=true;
+    $("signedCamera").hidden=false;$("signedStatus").hidden=false;
     this.shots = [];
     this.showShots();
     $("signedFolder").hidden=Cloud.enabled||typeof showDirectoryPicker!=="function";
@@ -315,6 +298,7 @@ const ContractFiles = {
     } finally {
       this.uploading=false;dialog.removeAttribute("aria-busy");dialog.oncancel=null;
       controls.forEach(b=>{b.disabled=false;});
+      this.camera.shutter.disabled=dialog.dataset.cameraState!=="live"||this.camera.frame.hasAttribute("data-captured");
     }
   },
   refreshSigned(entry) {

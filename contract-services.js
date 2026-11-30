@@ -106,7 +106,6 @@ class ContractServices {
     this.queue = Promise.resolve();
     this.pendingData = null;
     this.timer = null;
-    this.stream = null;
     this.clipboard = null;
     this.printCandidate = null;
     this.initialized = false;
@@ -341,9 +340,8 @@ class ContractServices {
     else img.removeAttribute("src");
   }
   async openCamera() {
-    this.stopCamera();
     const zoom = (value) => {
-      this.cameraZoom = Math.max(1, Math.min(3, value));
+      this.cameraZoom = Math.max(1, Math.min(3, Math.round(value*20)/20));
       $("cameraVideo").style.transform = "scale(" + this.cameraZoom + ")";
       $("cameraZoom").value = Math.round(this.cameraZoom * 100);
       $("cameraZoomValue").textContent =
@@ -355,64 +353,20 @@ class ContractServices {
       e.preventDefault();
       zoom(this.cameraZoom + (e.deltaY < 0 ? 0.05 : -0.05));
     };
-    $("cameraStatus").textContent = "جاري فتح الكاميرا…";
-    $("takeCustomerPhoto").disabled = true;
+    this.photoPreview();
     $("cameraDialog").showModal();
-    try {
-      if (!navigator.mediaDevices?.getUserMedia)
-        throw Error("الكاميرا غير متاحة في هذا المتصفح. استخدم تحميل الصورة.");
-      this.stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user", width: { ideal: 1280 } },
-        audio: false,
-      });
-      if (!$("cameraDialog").open) {
-        this.stopCamera();
-        return;
-      }
-      $("cameraVideo").srcObject = this.stream;
-      await $("cameraVideo").play();
-      $("cameraStatus").textContent = "";
-      $("takeCustomerPhoto").disabled = false;
-      $("takeCustomerPhoto").focus();
-    } catch (e) {
-      $("cameraStatus").textContent =
-        "تعذر فتح الكاميرا. اسمح باستخدامها أو حمّل صورة من الكمبيوتر.";
-    }
+    await this.portraitCamera.start();
   }
-  stopCamera() {
-    this.stream?.getTracks().forEach((t) => t.stop());
-    this.stream = null;
-    if ($("cameraVideo")) $("cameraVideo").srcObject = null;
-  }
-  takePhoto() {
-    const video = $("cameraVideo");
-    if (!video.videoWidth) return;
-    const canvas = document.createElement("canvas");
-    const side =
-      Math.min(video.videoWidth, video.videoHeight) / (this.cameraZoom || 1.1);
-    canvas.width = canvas.height = Math.min(
-      1280,
-      Math.min(video.videoWidth, video.videoHeight),
-    );
-    canvas
-      .getContext("2d")
-      .drawImage(
-        video,
-        (video.videoWidth - side) / 2,
-        (video.videoHeight - side) / 2,
-        side,
-        side,
-        0,
-        0,
-        canvas.width,
-        canvas.height,
-      );
-    d.customerPhoto = canvas.toDataURL("image/jpeg", 0.9);
-    this.stopCamera();
-    $("cameraDialog").close();
+  async takePhoto() {
+    const camera=this.portraitCamera,canvas=camera.capture(1,this.cameraZoom,1280,1280);
+    if(!canvas)return;
+    const feedback=camera.feedback("تم التقاط الصورة");
+    camera.video.pause();
+    d.customerPhoto=canvas.toDataURL("image/jpeg",.9);
     this.photoPreview();
     render();
     saveDraft();
+    if(await feedback)$("cameraDialog").close();
   }
   companyPanel() {
     if (!$("companyFieldValues")) return;
@@ -1097,21 +1051,10 @@ class ContractServices {
         $("customerPhotoFile").value = "";
       }
     };
-    $("closeCamera").onclick = () => {
-      this.stopCamera();
-      $("cameraDialog").close();
-    };
-    $("cameraDialog").addEventListener("cancel", () => this.stopCamera());
-    $("cameraDialog").addEventListener("close", () => this.stopCamera());
+    this.portraitCamera=new CaptureView($("cameraDialog"),{facingMode:{ideal:"user"},width:{ideal:1280},height:{ideal:1280}});
+    $("closeCamera").onclick = () => $("cameraDialog").close();
     $("takeCustomerPhoto").onclick = () => this.takePhoto();
-    $("cameraDialog").addEventListener("keydown", e=>{
-      if(!["Enter"," "].includes(e.key) || e.target.matches("input"))return;
-      if(e.target.closest("button") && e.target.closest("button")!==$("takeCustomerPhoto"))return;
-      e.preventDefault();
-      if(!e.repeat && !$("takeCustomerPhoto").disabled)this.takePhoto();
-    });
     $("cameraUploadFallback").onclick = () => {
-      this.stopCamera();
       $("cameraDialog").close();
       $("customerPhotoFile").click();
     };
@@ -1210,7 +1153,6 @@ class ContractServices {
       },
       true,
     );
-    window.addEventListener("beforeunload", () => this.stopCamera());
     Workspace.init();
     Images.init();
     this.decorateForm();

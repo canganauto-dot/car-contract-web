@@ -210,8 +210,7 @@ const FillDesigner = {
       if(event.target.id==="notes") this.sizeNotes(this.root());
     });
     $("fillPanel").addEventListener("keydown", event => this.tabBetweenFields(event));
-    for(const [id,icon] of [["customerCapture","camera"],["takeCustomerPhoto","shutter"],["cameraUploadFallback","upload"],["customerPhotoRemove","trash"]])
-      $(id).innerHTML=Archive.icon(icon);
+    $("customerCapture").innerHTML=Archive.icon("camera");
     const remeasure = () => {
       this.notesMeasurement = null;
       FillLayout.lastApplied = null;

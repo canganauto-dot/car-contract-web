@@ -1156,9 +1156,6 @@
   #fillPanel #cards :is(#buyerInputs,#guarantorInputs) .entry-date:has(:is(#buyerIdDate,#guarantorIdDate)) .date-text {padding-inline:1px!important;font-variant-numeric:tabular-nums}
   #paymentCard .metrics, #installmentSummaryOptions {display:flex;align-items:center;flex-wrap:wrap;gap:3px 8px}
   #installmentSummaryOptions[hidden] {display:none!important}
-  #cameraDialog .row-buttons {display:flex;justify-content:center;align-items:center;gap:12px}
-  #cameraDialog .row-buttons button {width:40px;height:40px;padding:0;border-radius:50%;display:grid;place-items:center}
-  #cameraDialog #customerPhotoPreview {width:40px;height:40px;object-fit:cover}
 }
 @media screen {
   #pageRail {box-sizing:border-box;padding:4px;scrollbar-width:thin;min-width:0}

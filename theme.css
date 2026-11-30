@@ -348,7 +348,7 @@
   .theme-font-size output {direction: ltr; font-variant-numeric: tabular-nums}
 
   [data-palette] :is(.app-ui,#toolbar,#workbench,#homeScreen,#fillPanel,#settingsDrawer,#editorPanel,dialog,.preview-controls,.fill-layout-panel)
-  :is(button,input:not([type=checkbox],[type=radio],[type=range],[type=color]),select,textarea,h2,h3,.card-heading):not(.paper *, .sales-paper *) {
+  :is(button,input:not([type=checkbox],[type=radio],[type=range],[type=color]),select,textarea,h2,h3,.card-heading):not(.paper *, .sales-paper *, .capture-studio *) {
     border:0!important;box-shadow:none!important;
     background-image:linear-gradient(145deg,color-mix(in srgb,var(--ui-zone) 34%,transparent),color-mix(in srgb,var(--ui-zone) 16%,transparent) 52%,transparent 100%)!important;
   }

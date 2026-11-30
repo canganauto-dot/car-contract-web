@@ -1,0 +1,117 @@
+@media screen {
+  :is(#cameraDialog,#signedDialog).capture-studio {
+    --camera-accent: #90e4ce;
+    --ui-surface: #20282d; --ui-ink: #f4f7f8; --ui-muted: #b9c8cd;
+    --ui-border: #46545b; --ui-accent: var(--camera-accent); --ui-accent-ink: #152721;
+    box-sizing: border-box; color-scheme: dark; width: min(480px,calc(100vw - 24px));
+    max-width: none; max-height: calc(100dvh - 20px); margin: auto; padding: 0;
+    overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+    border: 1px solid #455258; border-radius: 18px; color: #f4f7f8;
+    background: #151c20; box-shadow: 0 24px 90px #0007; font: 18px/1.3 Alyamama,sans-serif;
+  }
+  dialog.capture-studio::backdrop {background: #060c10bf; backdrop-filter: blur(4px)}
+  .capture-studio [hidden] {display: none !important}
+  .capture-studio .capture-head {
+    display:flex; align-items:center; justify-content:space-between; gap:8px;
+    margin:0; padding:10px 16px; border-bottom:1px solid #ffffff14; background:#1d252a;
+  }
+  .capture-studio .capture-head h2 {display:flex;align-items:center;gap:9px;margin:0;color:#f3f7f8;font:700 22px/1.3 Alyamama,sans-serif}
+  .capture-head h2 span {display:grid;place-items:center;color:var(--camera-accent)}
+  .capture-studio svg {display:block;width:21px;height:21px;flex:none}
+  :is(#signedDialog,#cameraDialog) button {font:inherit;cursor:pointer}
+  :is(#signedDialog,#cameraDialog) button:focus-visible {outline:2px solid var(--camera-accent);outline-offset:2px}
+  :is(#signedDialog,#cameraDialog) button:disabled {cursor:default;opacity:.4}
+  :is(#signedDialog,#cameraDialog) .capture-tool {
+    box-sizing:border-box; display:grid;place-items:center;width:38px;height:38px;min-height:0;
+    margin:0;padding:0;border:1px solid #ffffff26;border-radius:50%;background:#121b20e6;color:#ebf1f3;
+  }
+  .capture-studio .capture-stage {position:relative;display:grid;place-items:center;background:#0b1013;padding:12px;isolation:isolate}
+  .capture-studio .capture-frame {
+    width:min(100%,396px,max(150px,calc(100dvh - 245px)));aspect-ratio:1;position:relative;
+    overflow:hidden;background:radial-gradient(ellipse at center,#263439,#121b20 74%);border-radius:4px;
+  }
+  #signedFrame.capture-frame {width:min(100%,315px,max(110px,calc(70.707dvh - 191px)));aspect-ratio:210 / 297}
+  .capture-frame video {display:block;width:100%;height:100%;object-fit:cover;object-position:center;transform-origin:center}
+  .capture-studio:not([data-camera-state="live"]) .capture-frame video {visibility:hidden}
+  .capture-studio .capture-rail {position:absolute;inset:10px 12px auto;display:flex;align-items:center;gap:5px;pointer-events:none}
+  .capture-rail button {pointer-events:auto}
+  .capture-rail button:first-of-type {margin-inline-start:auto!important}
+  :is(#signedDialog,#cameraDialog) .capture-tool[aria-pressed="true"] {color:#102720;background-color:var(--camera-accent)}
+  .capture-ratio {
+    display:inline-flex;align-items:center;gap:6px;border-radius:6px;padding:5px 8px;
+    color:white;background:#0d151bdc;font:600 12px/1.2 system-ui,sans-serif;letter-spacing:.075em;
+  }
+  [data-camera-state="live"] .capture-ratio::before {content:"";width:6px;height:6px;border-radius:50%;background:var(--camera-accent)}
+  .capture-studio .capture-guides,.capture-studio .capture-grid,.capture-frame::after {position:absolute;pointer-events:none}
+  .capture-studio .capture-guides {
+    inset:6%;color:#f5fffdc9;--corner:linear-gradient(currentColor,currentColor);
+    background:var(--corner) left top / 18px 2px,var(--corner) left top / 2px 18px,
+      var(--corner) right top / 18px 2px,var(--corner) right top / 2px 18px,
+      var(--corner) left bottom / 18px 2px,var(--corner) left bottom / 2px 18px,
+      var(--corner) right bottom / 18px 2px,var(--corner) right bottom / 2px 18px;
+    background-repeat:no-repeat;filter:drop-shadow(0 1px 1px #0008);
+  }
+  .capture-studio #signedFrame .capture-guides {inset:2.5%;color:var(--camera-accent)}
+  .capture-studio .capture-grid {display:none;inset:0;background:
+    linear-gradient(90deg,transparent calc(33.333% - 1px),#ffffff5c 33.333%,transparent calc(33.333% + 1px),transparent calc(66.666% - 1px),#ffffff5c 66.666%,transparent calc(66.666% + 1px)),
+    linear-gradient(0deg,transparent calc(33.333% - 1px),#ffffff5c 33.333%,transparent calc(33.333% + 1px),transparent calc(66.666% - 1px),#ffffff5c 66.666%,transparent calc(66.666% + 1px))}
+  [data-camera-state="live"] .with-grid .capture-grid {display:block}
+  .capture-message {position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:20px;pointer-events:none;text-align:center}
+  .capture-message span:not(:empty),.capture-message button {padding:5px 12px;background:#101a20ed;color:#fff;border-radius:8px;font-size:17px;line-height:1.4}
+  .capture-message button {border:1px solid #6c9e93;pointer-events:auto}
+  .capture-frame[data-captured] .capture-message {justify-content:end;z-index:1}
+  .capture-frame[data-captured] .capture-message span {color:var(--camera-accent)}
+  .capture-frame[data-captured] .capture-guides {color:var(--camera-accent)}
+  @media (prefers-reduced-motion:no-preference){
+    .capture-frame[data-captured]::after {content:"";inset:0;background:#fff;animation:capture-exposure 260ms ease-out both}
+    @keyframes capture-exposure {0%{opacity:.48}100%{opacity:0}}
+  }
+  .capture-studio .capture-zoom {display:flex;justify-content:center;align-items:center;gap:12px;margin:0;padding:8px 18px;color:#cfdbdf;background:#192126;font-size:16px}
+  #cameraDialog #cameraZoom {width:min(44%,180px);min-height:24px;margin:0;padding:0;accent-color:var(--camera-accent);background:transparent;box-shadow:none;border:0}
+  #cameraZoomValue {min-width:4ch;text-align:center;font:600 13px/1.1 system-ui,sans-serif;color:#e7f7f1}
+  .capture-studio .capture-dock {display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);justify-items:center;align-items:center;gap:8px;margin:0;padding:13px 12px;background:#1d252a}
+  :is(#signedDialog,#cameraDialog) .capture-shutter {
+    display:grid;place-items:center;width:66px;height:66px;padding:4px;margin:0;border:2px solid #e5eeee;border-radius:50%;background:#11181c;box-shadow:none;
+  }
+  .capture-shutter::before {content:"";display:block;width:100%;height:100%;border-radius:50%;background:#f4f8f7}
+  .capture-shutter:active::before {transform:scale(.89)}
+  .capture-studio:has([data-captured]) .capture-shutter::before {background:var(--camera-accent)}
+  :is(#signedDialog,#cameraDialog) .capture-side {
+    display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:44px;
+    margin:0;padding:4px 7px;background:transparent;border:0;color:#dee8eb;border-radius:8px;font:600 16px/1.2 Alyamama,sans-serif;
+  }
+  .capture-side>span {display:grid;place-items:center}
+  .capture-thumb {position:relative}
+  #customerPhotoPreview {width:30px;height:30px;object-fit:cover;border-radius:5px}
+  .capture-thumb:has(img:not([hidden])) span {position:absolute;bottom:-2px;left:-5px;background:#20282d;border-radius:3px}
+  .capture-thumb:has(img:not([hidden])) svg {width:14px;height:14px}
+  #signedDialog .capture-notice {margin:0;padding:16px 18px 4px;font:18px/1.45 Alyamama,sans-serif;color:#d1dee1}
+  #signedDialog:not(:has(#signedStage:not([hidden]))) .capture-dock {grid-template-columns:repeat(2,minmax(0,1fr));padding:12px 16px 16px;background:transparent}
+  #signedDialog:not(:has(#signedStage:not([hidden]))) .capture-side {width:100%;min-height:66px;border:1px solid #405159;background:#263238}
+  #signedDialog:not(:has(#signedStage:not([hidden]))) #signedFinish:disabled {display:none}
+  #signedDialog #signedFinish:not(:disabled) {color:var(--camera-accent)}
+  #signedDialog .capture-folder {display:block;margin:0 auto 8px;padding:4px 10px;background:transparent;color:#bfcbd0;border:0}
+  #signedShots:not(:empty) {display:flex;align-items:center;gap:8px;padding:7px 12px;overflow-x:auto;scrollbar-width:thin}
+  #signedShots button {position:relative;flex:none;width:36px;height:49px;margin:0;padding:0;border:1px solid #54646b;border-radius:4px;background:#12191d;color:white}
+  #signedShots img {display:block;width:100%;height:100%;object-fit:cover;border-radius:3px}
+  .capture-page-number,.capture-remove {position:absolute;display:grid;place-items:center;color:white;background:#111b20e6}
+  .capture-page-number {inset:auto auto 1px 1px;min-width:14px;border-radius:2px;font:600 10px/14px system-ui,sans-serif}
+  .capture-remove {inset:-3px -3px auto auto;border-radius:50%}
+  .capture-remove svg {width:14px;height:14px}
+  @media(max-width:540px) {
+    :is(#cameraDialog,#signedDialog).capture-studio {width:calc(100vw - 12px);max-height:calc(100dvh - 12px);border-radius:14px}
+    .capture-studio .capture-stage {padding:8px}
+    .capture-studio .capture-head {padding:8px 12px}
+  }
+  @media(max-height:520px) and (orientation:landscape) {
+    .capture-studio:is(#cameraDialog,#signedDialog):has(.capture-stage:not([hidden]))[open] {
+      display:grid;grid-template-columns:minmax(0,1fr) minmax(160px,.65fr);align-items:center;width:min(690px,96vw);
+    }
+    .capture-studio .capture-head {grid-column:1/-1}
+    .capture-studio .capture-stage:not([hidden]) {grid-column:1;grid-row:2/span 5}
+    .capture-studio .capture-frame {width:min(100%,calc(100dvh - 108px))}
+    #signedFrame.capture-frame {width:min(100%,calc(70.707dvh - 76px))}
+    .capture-studio .capture-dock {gap:3px;padding:8px 3px}
+    :is(#signedDialog,#cameraDialog) .capture-shutter {width:49px;height:49px}
+  }
+}

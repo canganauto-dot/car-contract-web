@@ -188,20 +188,22 @@
     <div id="vehicleHistoryList" data-build></div>
   </details>
 </section>
-<dialog id="cameraDialog">
-  <header>
-    <h2>التقاط صورة الزبون</h2>
-    <button id="closeCamera">×</button>
+<dialog id="cameraDialog" class="capture-studio" dir="rtl" aria-labelledby="portraitCameraTitle">
+  <header class="capture-head">
+    <h2 id="portraitCameraTitle"><span data-archive-icon="camera"></span>صورة الزبون</h2>
+    <button id="closeCamera" class="capture-tool" aria-label="إغلاق" title="إغلاق" data-archive-icon="close" ></button>
   </header>
-  <div id="cameraFrame"><video id="cameraVideo" autoplay playsinline muted></video></div>
-  <label class="camera-zoom">التكبير <input id="cameraZoom" type="range" min="100" max="300" value="110" step="5"><output id="cameraZoomValue">110%</output></label>
-  <p id="cameraStatus" role="status"></p>
-  <div class="row-buttons">
-    <button id="cameraUploadFallback" title="تحميل صورة" aria-label="تحميل صورة"></button>
-    <button id="takeCustomerPhoto" class="primary" title="التقاط صورة" aria-label="التقاط صورة"></button>
-    <button id="customerPhotoRemove" title="حذف الصورة الحالية" aria-label="حذف الصورة الحالية"></button>
-    <img id="customerPhotoPreview" alt="الصورة الحالية" hidden>
+  <div class="capture-stage">
+    <div id="cameraFrame" class="capture-frame">
+      <video id="cameraVideo" autoplay playsinline muted></video>
+    </div>
   </div>
+  <label class="capture-zoom"><span>التكبير</span><input id="cameraZoom" type="range" dir="ltr" aria-label="التكبير" min="100" max="300" value="110" step="5"><output id="cameraZoomValue" dir="ltr">110%</output></label>
+  <footer class="capture-dock">
+    <button id="cameraUploadFallback" class="capture-side" aria-label="تحميل صورة"><span data-archive-icon="upload"></span>تحميل صورة</button>
+    <button id="takeCustomerPhoto" class="capture-shutter" title="التقاط صورة" aria-label="التقاط صورة" disabled></button>
+    <button id="customerPhotoRemove" class="capture-side" aria-label="حذف الصورة الحالية"><span class="capture-thumb"><img id="customerPhotoPreview" alt="" hidden><span data-archive-icon="trash"></span></span>حذف الصورة</button>
+  </footer>
 </dialog>
 <dialog id="printResultDialog">
   <h2>هل اكتملت الطباعة؟</h2>
@@ -214,6 +216,26 @@
   </div>
 </dialog>
 <input id="contractJSON" type="file" accept=".json,application/json" hidden>
-<dialog id="signedDialog"><header><strong>رفع النسخة الموقعة</strong><button id="signedClose">إغلاق</button></header><div class="row-buttons"><button id="signedFolder">مجلد حفظ السكان</button><button id="signedDevice">تحميل من الجهاز</button><button id="signedCamera">فتح الكاميرا</button></div><p id="signedStatus"></p><input id="signedInput" type="file" accept="application/pdf,image/jpeg,image/png" multiple hidden><video id="signedVideo" autoplay playsinline muted></video><button id="signedCapture" hidden>التقاط صفحة</button><div id="signedShots"></div><button id="signedFinish" disabled>حفظ صفحات السكان</button></dialog>
+<dialog id="signedDialog" class="capture-studio" dir="rtl" aria-labelledby="signedCameraTitle">
+  <header class="capture-head">
+    <h2 id="signedCameraTitle"><span data-archive-icon="scan"></span>النسخة الموقّعة</h2>
+    <button id="signedClose" class="capture-tool" aria-label="إغلاق" title="إغلاق" data-archive-icon="close" ></button>
+  </header>
+  <div class="capture-stage" id="signedStage" hidden>
+    <div id="signedFrame" class="capture-frame">
+      <video id="signedVideo" autoplay playsinline muted></video>
+    </div>
+  </div>
+  <p id="signedStatus" class="capture-notice" role="status"></p>
+  <input id="signedInput" type="file" accept="application/pdf,image/jpeg,image/png" multiple hidden>
+  <div id="signedShots" aria-label="الصفحات الملتقطة"></div>
+  <footer class="capture-dock">
+    <button id="signedDevice" class="capture-side"><span data-archive-icon="upload"></span>تحميل من الجهاز</button>
+    <button id="signedCamera" class="capture-side"><span data-archive-icon="camera"></span>فتح الكاميرا</button>
+    <button id="signedCapture" class="capture-shutter" aria-label="التقاط صفحة" title="التقاط صفحة" hidden disabled></button>
+    <button id="signedFinish" class="capture-side" disabled><span data-archive-icon="check"></span>حفظ الصفحات</button>
+  </footer>
+  <button id="signedFolder" class="capture-folder">مجلد حفظ النسخة</button>
+</dialog>
 <dialog id="printLayoutDialog"><header><strong>ترتيب الصفحات</strong><button id="printLayoutClose">إغلاق</button></header><p>تغيير الرمز يفصل تصميم الصفحة عن نسخها. احفظ ثم اعتمد التصميم.</p><div id="printLayoutRows"></div><div class="row-buttons"><button id="printLayoutSave">حفظ</button><button id="printLayoutReset">الترتيب التلقائي</button></div></dialog>
 
