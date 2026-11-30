@@ -73,7 +73,8 @@ const SalesForms = {
     for(const {anchor,node} of this.editorGroups||[])anchor.after(node);
     this.refreshButton?.remove();
     const identity=this.el("div");identity.className="shell-identity";
-    const heading=this.el("div");heading.append(this.el("h1",title),this.el("small",[cfg.fixed.branch,Cloud.account.name].filter(Boolean).join(" / ")));heading.title=title;
+    const scope=Cloud.company.role==="administrator"?"":cfg.fixed.branch;
+    const heading=this.el("div");heading.append(this.el("h1",title),this.el("small",[scope,Cloud.account.name].filter(Boolean).join(" / ")));heading.title=title;
     const back=this.button("رجوع",onBack||(()=>this.open(this.historyTabs.pop(),false,false,true)));back.className="shell-back";
     back.disabled=!onBack&&!this.historyTabs?.length;identity.append(back,heading);
     this.commands=this.el("div");this.commands.className="shell-commands";

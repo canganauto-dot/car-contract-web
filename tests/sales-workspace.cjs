@@ -86,6 +86,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await login(true);
   const panel=page.locator("#salesWorkspace");await panel.getByRole("button",{name:"إضافة استمارة"}).waitFor();
   await page.waitForFunction(()=>startReady&&!document.body.inert);
+  assert.equal(await panel.locator(".shell-identity small").textContent(),"الدورة / موظف");
   assert.equal(await panel.getByRole("button",{name:"تعديل مسودة"}).count(),0);
   assert.equal(await page.locator("#homeScreen #archiveSearch").count(),0);
   const ownDraft={id:"sales-private",mine:true,kind:"cash",company:"bakheet",branch:"الدورة",version:1,changed:issued,
@@ -241,6 +242,8 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   assert.equal(await page.locator("#setupDialog").isVisible(),false);
   const archiveRow=panel.getByRole("button",{name:"عقد تجريبي مطبوع",exact:true}),viewer=page.locator("#archiveViewer");
   await archiveRow.waitFor();
+  assert.equal(await panel.locator(".shell-identity small").textContent(),"موظف");
+  assert.equal(await panel.getByLabel("سجل الفرع").inputValue(),"");
   contractDraft={record:"picker-demo",version:7,changed:issued,draft:{companyId:"bakheet",recordId:"picker-demo",number:"P-12",buyer:"مسودة اختبار",contractType:"cash",numberBranch:"الدورة"}};
   {
   assert.equal(await panel.getByRole("button",{name:"تعديل مسودة"}).count(),0);
