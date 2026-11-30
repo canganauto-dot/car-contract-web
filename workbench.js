@@ -1,3 +1,49 @@
+// Order the editable variables on the actual letter, independently of node stacking
+// order and of the document that happened to be opened first on this device.
+const BookEntry = {
+  get sections(){return [
+    ["document","بيانات الكتاب",["number","contractDate","contractTime","bookTitle","transferAddressee"]],
+    ["parties","الأطراف",["externalSeller","externalBuyer","buyer","buyerPhone","buyerId","buyerIdDate","buyerIdFrom","buyerAddress","district","street","house",...dataDefs.guarantorInputs.map(([key])=>key)]],
+    ["oldVehicle","المركبة القديمة",dataDefs.oldVehicleInputs.map(([key])=>key)],
+    ["vehicle","المركبة",["car","model","color","plate","mileage","vin","brand","externalKeys","warrantyYears"]],
+    ["payment","الدفع",["total","deposit","depositDate","cashReceived","cashDueDate","payment","count","firstDate"]],
+    ["content","تفاصيل الكتاب",["bookBody"]],
+    ["notes","الملاحظات",["cashTransferNote","notes","note"]],
+    ["signatures","التوقيع",["manager","organizer","agent","agencyNo","agencyDate","agencyFrom"]]
+  ];},
+  arrange(fields,page) {
+    const roles=DocumentQR.parties(page)||{};
+    const usage=page?.id===12002||page?.sourcePage===12002;
+    const driving=page?.id===4||page?.sourcePage===4;
+    const captions={contractDate:"تاريخ الكتاب",contractTime:"وقت الكتاب",car:"نوع المركبة",
+      ...(driving?{buyer:"المخوّل بالقيادة"}:usage?{buyer:"اسم المستخدم",field_5e73409a8a:"تاريخ انتهاء الاستخدام"}:{}),...roles};
+    const groups=this.sections.map(([id,title,keys])=>({id,title,keys,fields:[]}));
+    const fallback={buyerInputs:"parties",guarantorInputs:"parties",carInputs:"vehicle",oldVehicleInputs:"oldVehicle",
+        noteInputs:"vehicle",paymentInputs:"payment",installmentInputs:"payment",financialNotes:"notes"};
+    for(const field of fields){
+      const {key,spec}=field;
+      const id=usage&&key==="field_5e73409a8a"?"document":null;
+      const group=groups.find(group=>group.id===id||group.keys.includes(key))||
+        groups.find(group=>group.id===(/^external(?:Seller|Buyer)/.test(key)?"parties":fallback[spec?.group]))||
+        groups.find(group=>group.id==="content");
+      if(captions[key])field.label=captions[key];
+      group.fields.push(field);
+    }
+    for(const group of groups){
+      const rank=key=>{const idx=group.keys.indexOf(key);return idx<0?group.keys.length:idx;};
+      group.fields.sort((a,b)=>rank(a.key)-rank(b.key));
+    }
+    return groups.filter(g=>g.id==="document"||g.fields.length);
+  },
+  section(panel,group){
+    const card=document.createElement("section"),heading=document.createElement("div"),
+      title=document.createElement("h2"),grid=document.createElement("div");
+    card.className="card book-entry-section";card.id="bookSection-"+group.id;
+    heading.className="card-heading";title.textContent=group.title;heading.append(title);
+    grid.className="grid book-entry-grid";grid.id=card.id+"-fields";
+    card.append(heading,grid);panel.append(card);return grid;
+  }
+};
 const Workbench = {
   archiveKind: "contracts",
   ready: false,
@@ -387,14 +433,11 @@ const Workbench = {
     for (const defs of Object.values(dataDefs))
       for (const [key, label] of defs) labels[key] = label;
     Object.assign(labels, cfg.variableLabels, App.scene?.variableLabels);
-    const bookOrders=cfg.design.bookFillOrders ||= {};
     const scope=ContractTemplates.scopeKey();
-    const savedOrder=bookOrders[scope] ||= [...FieldStudio.sorted(keys)];
-    const orderedKeys=[...savedOrder.filter(key=>keys.has(key)),...FieldStudio.sorted(keys).filter(key=>!savedOrder.includes(key))];
     const values = context();
     const managed=FillLayout.bindings();
     const fields = [];
-    for (const key of orderedKeys) {
+    for (const key of FieldStudio.sorted(keys)) {
       const spec = FieldStudio.fields()[key];
       if (managed.has(key) || !FieldStudio.applies(spec) || spec?.hidden || ["company","vehicle"].includes(spec?.source)) continue;
       const dynamic = !(key in d) && (spec || !(key in values) || Object.hasOwn(d.bookValues || {},key));
@@ -407,8 +450,9 @@ const Workbench = {
         continue;
       fields.push({ key, spec, dynamic, label:FieldStudio.label(key,spec?.label||labels[key]) });
     }
+    const groups=BookEntry.arrange(fields,page);
     const schema = JSON.stringify([scope, d.bookTitle, cfg.companies.map(c => [c.id,c.name]),
-      fields.map(({key,label,spec,dynamic}) => [key,label,spec?.source,dynamic])]);
+      groups.map(g=>[g.id,g.fields.map(({key,label,spec,dynamic})=>[key,label,spec?.source,dynamic])])]);
     const fieldValue = ({key,spec,dynamic}) => (key==="number" && d.numberUnconfirmed ? d.numberRequest :
       dynamic ? d.bookValues?.[key] ?? spec?.value : d[key]) ?? "";
     if (this.bookPanel === panel && this.bookSchema === schema) {
@@ -432,27 +476,31 @@ const Workbench = {
     const title = document.createElement("h3");
     title.textContent = d.bookTitle;
     const companyLabel=document.createElement("label"), companyCaption=document.createElement("span");
-    companyCaption.textContent="الشركة";companyLabel.append(companyCaption,company);panel.append(title,companyLabel);
-    for (const field of fields) {
-      const {key,spec,dynamic} = field;
-      const l = document.createElement("label");
-      l.textContent = field.label;
-      const input = document.createElement(
-        key === "bookBody" ? "textarea" : "input",
-      );
-      input.id = "bookInput-" + key;
-      input.value = fieldValue(field);
-      if (/Date$/.test(key)) input.type = "date";
-      if (spec?.source === "toggle") {input.type="checkbox"; input.checked=!!d.bookValues?.[key];}
-      input.onchange = () => {
-        if (spec?.source === "toggle") (d.bookValues ||= {})[key]=input.checked;
-        else if (dynamic) (d.bookValues ||= {})[key] = input.value;
-        else d[key] = input.value;
-        updateInputPreview();
-      };
-      l.append(input);
-      if(key==="number")BranchNumbers.bind(input);
-      panel.append(l);
+    companyCaption.textContent="الشركة";companyLabel.append(companyCaption,company);panel.append(title);
+    for(const group of groups){
+      const grid=BookEntry.section(panel,group);
+      if(group.id==="document")grid.append(companyLabel);
+      for (const field of group.fields) {
+        const {key,spec,dynamic} = field;
+        const l = document.createElement("label");
+        l.textContent = field.label;
+        const input = document.createElement(
+          (key==="bookBody"||group.id==="notes")&&spec?.source!=="toggle" ? "textarea" : "input",
+        );
+        input.id = "bookInput-" + key;
+        input.value = fieldValue(field);
+        if (/Date$/.test(key)) input.type = "date";
+        if (spec?.source === "toggle") {input.type="checkbox"; input.checked=!!d.bookValues?.[key];}
+        input.onchange = () => {
+          if (spec?.source === "toggle") (d.bookValues ||= {})[key]=input.checked;
+          else if (dynamic) (d.bookValues ||= {})[key] = input.value;
+          else d[key] = input.value;
+          updateInputPreview();
+        };
+        l.append(input);
+        if(key==="number")BranchNumbers.bind(input);
+        grid.append(l);
+      }
     }
   },
 };

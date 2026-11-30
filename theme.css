@@ -435,3 +435,24 @@
   width: 15ch;
   max-width: 40vw;
 }
+@media screen {
+  #fillPanel #bookFields .book-entry-section {--section-border:var(--ui-border);container:book-entry / inline-size}
+  #fillPanel #bookFields .book-entry-grid {display:grid;grid-template-columns:repeat(12,minmax(0,1fr));align-items:start;gap:5px}
+  #fillPanel #bookFields .book-entry-grid > label {grid-column:span 6;min-inline-size:0;margin:0}
+  #fillPanel #bookFields .book-entry-grid > label:only-child,
+  #fillPanel #bookFields .book-entry-grid > label:has(textarea,#bookInput-vin,#bookInput-oldVin,#bookInput-buyerAddress,#bookInput-bookTitle) {grid-column:1/-1}
+  #fillPanel #bookFields .book-entry-grid > label:has(#bookInput-model,#bookInput-color,#bookInput-oldModel,#bookInput-oldColor) {grid-column:span 3}
+  #fillPanel #bookFields .book-entry-grid > label:has(#bookCompany) {grid-column:span 6}
+  #fillPanel #bookFields .book-entry-grid > label:has(#bookInput-number,#bookInput-contractDate) {grid-column:span 3}
+  #fillPanel #bookFields .book-entry-grid:has(#bookInput-field_5e73409a8a) > label {grid-column:span 6}
+  #fillPanel #bookFields .book-entry-grid:has(#bookInput-vin):not(:has(#bookInput-mileage)) > label:has(#bookInput-plate) {grid-column:span 4}
+  #fillPanel #bookFields .book-entry-grid:has(#bookInput-plate):not(:has(#bookInput-mileage)) > label:has(#bookInput-vin) {grid-column:span 8}
+  @container book-entry (max-width:440px) {
+    #fillPanel #bookFields .book-entry-grid > label:has(#bookCompany,#bookInput-car,#bookInput-oldCar) {grid-column:1/-1}
+    #fillPanel #bookFields .book-entry-grid > label:has(#bookInput-model,#bookInput-color,#bookInput-oldModel,#bookInput-oldColor,#bookInput-number,#bookInput-contractDate) {grid-column:span 6}
+    #fillPanel #bookFields .book-entry-grid:has(#bookInput-vin):not(:has(#bookInput-mileage)) > label:has(#bookInput-vin,#bookInput-plate) {grid-column:1/-1}
+  }
+  @container book-entry (max-width:240px) {
+    #fillPanel #bookFields .book-entry-grid > label:nth-child(n) {grid-column:1/-1}
+  }
+}

@@ -27,7 +27,7 @@ const Letters = {
         name: template?.name || d.bookTitle || "كتاب",
         nodes: [
           ...(base?.nodes
-            .filter((n) => n.type === "image")
+            .filter((n) => n.type === "image" && n.binding !== "documentQR")
             .map((n) => ({ ...clone(n), id: "letter-" + id + "-" + n.id })) ||
             []),
           text("number", "العدد: {{number}}     التاريخ: {{date}}", 35, 12, 19),

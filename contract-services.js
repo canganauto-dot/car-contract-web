@@ -927,6 +927,7 @@ class ContractServices {
     if(source.some(n=>n.binding==="documentQR")){
       page.nodes=page.nodes.filter(n=>n.binding!=="documentQR");
       delete page.qrRemoved;
+      delete page.qrFields;
     }
     const copies = clone(source).map((n, i) => ({
       ...n,

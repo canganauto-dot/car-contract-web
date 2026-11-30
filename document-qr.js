@@ -27,8 +27,11 @@ const DocumentQR={
     const key=data?.standaloneBook;
     return key!=null && key!=="" && key!==false && this.mandatory({id:Number(key),name:data.bookTitle});
   },
+  selection(page,node){
+    return [page?.qrFields,node?.qrFields].find(Array.isArray)??["buyer","vin"];
+  },
   make(page){
-    const n={id:"verification-"+page.id,type:"image",name:"رمز التحقق",binding:"documentQR",w:30,h:30,x:12,y:101,z:50,fit:"contain",lockAspect:true,qrFields:["buyer","vin"]};
+    const n={id:"verification-"+page.id,type:"image",name:"رمز التحقق",binding:"documentQR",w:30,h:30,x:12,y:101,z:50,fit:"contain",lockAspect:true,qrFields:[...this.selection(page)]};
     const obstacles=page.nodes.filter(o=>o.w<200&&o.h<275&&!o.firstFormHeader);
     for(let y=42;y<=243;y+=4)for(const x of [10,170,48,132,90]){
       if(!obstacles.some(o=>x<o.x+o.w+2&&x+32>o.x&&y<o.y+o.h+2&&y+32>o.y))return {...n,x,y};
@@ -36,17 +39,22 @@ const DocumentQR={
     return n;
   },
   ensure(page){
-    const first=page.nodes.find(n=>n.binding==="documentQR");
-    if(first){if(page.nodes.some(n=>n!==first&&n.binding==="documentQR"))page.nodes=page.nodes.filter(n=>n===first||n.binding!=="documentQR");}
-    else if(!page.qrRemoved&&this.mandatory(page))page.nodes.push(this.make(page));
+    const codes=page.nodes.filter(n=>n.binding==="documentQR");
+    if(codes.length>1){
+      // A placeholder with no disclosure settings must not discard the configured node.
+      const keep=codes.find(n=>Array.isArray(n.qrFields))||codes[0];
+      page.nodes=page.nodes.filter(n=>n===keep||n.binding!=="documentQR");
+    }else if(!codes.length&&!page.qrRemoved&&this.mandatory(page))page.nodes.push(this.make(page));
   },
   remove(page){
+    const existing=page.nodes.find(n=>n.binding==="documentQR");
+    if(existing)page.qrFields=[...this.selection(page,existing)];
     page.qrRemoved=true;
     page.nodes=page.nodes.filter(n=>n.binding!=="documentQR");
   },
-  options(page){
+  options(page,selected=[]){
     const all={...this.labels},names={...cfg.variableLabels,...App.scene?.variableLabels};
-    for(const key of documentVariables(page))if(/^[A-Za-z][A-Za-z0-9_]{0,64}$/.test(key)&&!Object.hasOwn(all,key))all[key]=FieldStudio.label(key,names[key]);
+    for(const key of [...documentVariables(page),...selected])if(/^[A-Za-z][A-Za-z0-9_]{0,64}$/.test(key)&&!Object.hasOwn(all,key))all[key]=FieldStudio.label(key,names[key]);
     return {...all,...this.parties(page)};
   },
   dialog(title){
@@ -59,13 +67,19 @@ const DocumentQR={
     const current=p.nodes.find(n=>n.binding==="documentQR"),dlg=this.dialog("الباركود · "+p.name);
     const note=document.createElement("p");note.textContent="المعلومات التي تظهر للزائر عند مسح الرمز";dlg.append(note);
     const grid=document.createElement("div");grid.className="qr-choices";
-    const parties=this.parties(p)||{};
-    for(const [key,label] of Object.entries(this.options(p))){const l=document.createElement("label"),i=document.createElement("input");i.type="checkbox";i.value=key;i.disabled=Object.hasOwn(parties,key);i.checked=i.disabled||(current?.qrFields||["buyer","vin"]).includes(key);l.append(i,document.createTextNode(label));grid.append(l);}
+    const parties=this.parties(p)||{},selected=this.selection(p,current);
+    for(const [key,label] of Object.entries(this.options(p,selected))){const l=document.createElement("label"),i=document.createElement("input");i.type="checkbox";i.value=key;i.disabled=Object.hasOwn(parties,key);i.checked=i.disabled||selected.includes(key);l.append(i,document.createTextNode(label));grid.append(l);}
     const foot=document.createElement("footer");
     foot.append(this.button(current?"حفظ":"إضافة باركود",()=>{const fields=[...grid.querySelectorAll(":checked")].map(i=>i.value);
       if(fields.length>24){note.textContent="اختر 24 خانة كحد أقصى.";return;}
-      editor.checkpoint();const n=current||this.make(p);if(!current)p.nodes.push(n);delete p.qrRemoved;n.qrFields=fields;editor.selection=new Set([n.id]);editor.render();editor.persist();dlg.close();
-      $("saveStatus").textContent="اسحب الباركود المحدد إلى المكان المطلوب."; }));
+      const page=editor.current(p.id);
+      if(!page||page.id!==p.id)return;
+      editor.checkpoint();
+      page.qrFields=fields;
+      const n=page.nodes.find(node=>node.binding==="documentQR")||this.make(page);
+      if(!page.nodes.includes(n))page.nodes.push(n);
+      delete page.qrRemoved;n.qrFields=[...fields];editor.selection=new Set([n.id]);editor.render();editor.persist();dlg.close();
+      $("saveStatus").textContent="حُفظ اختيار الحقول في المسودة. اعتمد التصميم لتطبيقه على الإصدارات الجديدة."; }));
     if(current)foot.append(this.button("حذف الباركود",()=>{editor.checkpoint();this.remove(p);editor.selection.clear();editor.render();editor.persist();dlg.close();}));
     foot.append(this.button("إلغاء",()=>dlg.close()));dlg.append(grid,foot);dlg.showModal();
   },
@@ -82,7 +96,7 @@ const DocumentQR={
     if(code.pending){const status=document.createElement("small");status.className="qr-pending";status.textContent="بانتظار التسجيل";el.append(status);}},
   draw(el,n,pageId,values,frozen,page){
     const labels=this.labels,parties=this.parties(page)||{};
-    const selected=n.qrFields||["buyer","vin"],keys=[...new Set([...Object.keys(parties),...selected])];
+    const selected=this.selection(page,n),keys=[...new Set([...Object.keys(parties),...selected])];
     const field=(key,label)=>({key,label:label||String(FieldStudio.label(key,labels[key])).slice(0,80),value:String(values[key]??"").replace(/[\u2066-\u2069]/g,"")});
     const fields=keys.map(key=>field(key,parties[key]));
     if(parties.externalBuyer&&(d.pendingQr?.length||d.verificationCodes?.[pageId]?.privateUnverified))

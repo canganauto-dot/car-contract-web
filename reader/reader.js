@@ -14,6 +14,8 @@ let stream,
   generation = 0,
   promptInstall;
 const validId=/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
+let staffReader=false;
+try{staffReader=!!window.frameElement?.closest("dialog.reader-window");}catch{}
 let decoder;
 function loadDecoder(){
   if(!decoder)decoder=new Promise((resolve,reject)=>{
@@ -47,7 +49,11 @@ async function showResult(id){
 }
 const scanId=()=>new URLSearchParams(location.search).get("id");
 get("#retry").onclick=()=>showResult(scanId());
-if(scanId()!==null)showResult(scanId());
+if(scanId()!==null){
+  // A link on a printed sheet opens only its public verification result.
+  get("#result nav a").hidden=!staffReader;
+  showResult(scanId());
+}
 window.addEventListener("pageshow",e=>{if(e.persisted&&scanId()!==null)showResult(scanId());});
 function stop() {
   generation++;
@@ -163,8 +169,11 @@ get("#install").onclick = async () => {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
   out.textContent = "احفظ ملف الاختصار على سطح المكتب.";
 };
-navigator.serviceWorker?.register("../sw.js").catch(() => {});
+if(staffReader||scanId()===null)navigator.serviceWorker?.register("../sw.js").catch(() => {});
 
-if(window.parent!==window)get('a[href="../"]').onclick=event=>{
-  event.preventDefault();stop();window.parent.postMessage({type:"close-document-reader"},location.origin);
-};
+// Only the staff workspace opens the reader as its own dialog.
+if(staffReader){
+  const back=document.createElement("button");back.type="button";back.textContent="رجوع";
+  back.setAttribute("aria-label","العودة للعقود");get("header").append(back);
+  back.onclick=()=>{stop();window.parent.postMessage({type:"close-document-reader"},location.origin);};
+}
