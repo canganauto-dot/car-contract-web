@@ -10,7 +10,7 @@ const { chromium } = require("playwright"),
   serve = require("./server.cjs");
 // Run from the repository root with the hosted build, PGlite, Deno, Edge and pdftoppm available.
 // CONTRACT_HOSTED=1 python rebuild.py --out work/forms-hosted
-// Optionally set QR_VERIFIER_HTML to a local copy of the public scan page to exercise its UI.
+// Optionally point QR_VERIFIER_HTML to index.html in the QR repository.
 fs.mkdirSync("work", { recursive: true });
 const out = fs.mkdtempSync(path.resolve("work", "ownership-roundtrip-"));
 async function main() {
@@ -296,7 +296,7 @@ async function main() {
     const verify = () => send("verify", { id }, "", "ownership-qr");
     // The scanner is maintained in a separate project. When supplied, serve its
     // unmodified HTML at the decoded URL and intercept every request locally.
-    let scanner;
+    let scanner, publicResult;
     if (process.env.QR_VERIFIER_HTML) {
       const scanContext = await browser.newContext({ serviceWorkers: "block" });
       const html = read(process.env.QR_VERIFIER_HTML);
@@ -309,6 +309,9 @@ async function main() {
           });
         }
         const pathName=new URL(request.url()).pathname;
+        if(new URL(request.url()).origin===new URL(url).origin && pathName==="/QR/verify.html"){
+          return route.fulfill({contentType:"text/html; charset=utf-8",body:read(path.join(path.dirname(process.env.QR_VERIFIER_HTML),"verify.html"))});
+        }
         if(new URL(request.url()).origin===new URL(url).origin&&pathName.startsWith("/car-contract-web/")){
           const asset=await fetch(new URL(pathName.slice("/car-contract-web/".length),server.url));
           return route.fulfill({status:asset.status,contentType:asset.headers.get("content-type"),body:Buffer.from(await asset.arrayBuffer())});
@@ -335,7 +338,9 @@ async function main() {
       scanner = await scanContext.newPage();
       scanner.on("pageerror", (e) => pageErrors.push(e.message));
       await scanner.goto(url);
-      await scanner.getByText("الرمز غير موجود",{exact:true}).waitFor();
+      publicResult=scanner.frameLocator("iframe");
+      await publicResult.getByText("الرمز غير موجود",{exact:true}).waitFor();
+      assert.equal(await publicResult.getByRole("link").count(),0);
     }
     assert.equal((await verify()).status, 404);
     const payload = JSON.parse(exportedData.pendingQr[0].signature);
@@ -418,10 +423,10 @@ async function main() {
     );
     assert.deepEqual(await (await verify()).json(), review);
     if (scanner) {
-      await scanner.locator("#retry").click();
-      await scanner.getByRole("heading",{name:"معتمد",exact:true}).waitFor();
+      await publicResult.locator("#retry").click();
+      await publicResult.getByRole("heading",{name:"معتمد",exact:true}).waitFor();
       assert.deepEqual(
-        await scanner.locator("#details dd").allTextContents(),
+        await publicResult.locator("#details dd").allTextContents(),
         review.fields.map((f) => f.value),
       );
       await scanner.screenshot({ path: path.join(out, "verified.png") });
