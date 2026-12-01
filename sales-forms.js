@@ -278,7 +278,7 @@ const SalesForms = {
     }
   },
   async openOwnership(ownership,source){
-    if(!Cloud.agent&&source)return this.openRegisterDocument(source,false);
+    if(!Cloud.agent&&source&&!ownership.separate_signed)return this.openRegisterDocument(source,false);
     return OwnershipOutput.view(ownership);
   },
   async ownershipPage(cursor,ticket,dates){
@@ -327,7 +327,7 @@ const SalesForms = {
         number:values.number||data.number||"",buyer:values.buyer||data.buyer||values.externalBuyer||data.externalBuyer||"",
         vin:values.vin||data.vin||"",car:values.car||data.car||""};
       const title=ownership.title||linked?.data.bookTitle||cfg.letterTemplates?.find(t=>t.id===pageId)?.name||"نقل ملكية";
-      return {id:ownership.id,ownership,source:linked,entry:linked||{kind:"printed",data:summary},title,kind:"letter",company:ownership.company,branch:ownership.branch,when:ownership.issued_at,
+      return {id:ownership.id,ownership,source:linked,entry:linked||OwnershipOutput.uploadEntry(ownership,summary),title,kind:"letter",company:ownership.company,branch:ownership.branch,when:ownership.issued_at,
         buyer:summary.buyer,number:summary.number,car:summary.car,vin:summary.vin,seller:source?.seller||values.organizer,total:data.total,approved:ownership.approved};
   },
   async changeOwnership(row){
@@ -457,7 +457,7 @@ const SalesForms = {
           if(!f.scope||f.scope==="ownership"){let cursor={};while(online){
             const batch=await Cloud.request("ownership_list",{...cursor,includePrinted:true,branch:f.branch},true,signal);
             for(const q of batch){const v=Object.fromEntries((q.fields||[]).map(x=>[x.key,x.value]));loggedTransfers.add(q.record);
-              add({scope:"ownership",title:"نقل ملكية",number:v.number,car:v.car,buyer:v.buyer,vin:v.vin,company:q.company,branch:q.branch,seller:v.organizer,when:q.issued_at,approved:q.approved,signed:signedTransfers.has(q.record)});}
+              add({scope:"ownership",title:"نقل ملكية",number:v.number,car:v.car,buyer:v.buyer,vin:v.vin,company:q.company,branch:q.branch,seller:v.organizer,when:q.issued_at,approved:q.approved,signed:q.signed??signedTransfers.has(q.record)});}
             if(batch.length<25)break;const last=batch.at(-1);cursor={before:last.issued_at,cursor:last.id};}
             for(const [id,row] of transfers)if(!loggedTransfers.has(id))add(row);}
         }
@@ -617,7 +617,7 @@ const SalesForms = {
         if((state.company&&r.company!==state.company)||(state.kind&&r.kind!==state.kind))return false;
         if(forms&&this.formTab!=="history"&&state.approval&&((r.rejected_at?"rejected":r.approved?"yes":"no")!==state.approval||!r.published))return false;
         if(ownership&&state.transferApproval&&(r.approved?"yes":"no")!==state.transferApproval)return false;
-        if(!forms&&state.signed){const e=r.ownership?r.source:r.entry;if(!!(e&&(e.cloudSigned||Archive.signed(e)))!==(state.signed==="yes"))return false;}
+        if(!forms&&state.signed){const e=r.source||r.entry;if(!!(r.ownership?.signed||e&&(e.cloudSigned||Archive.signed(e)))!==(state.signed==="yes"))return false;}
         if(!forms&&state.balance){if(r.kind==="letter")return false;const n=calculate(r.entry.data).remaining;if((n>0)!==(state.balance==="due"))return false;}
         if(state.period==="range"||(!forms&&period)){
           const timestamp=new Date(r.when).getTime();
@@ -662,10 +662,10 @@ const SalesForms = {
           icon("trash","حذف من الأرشيف",()=>this.deleteRows([r],forms));
         if(forms&&!r.published&&!r.removed_at){icon("upload","نشر",()=>this.publishRow(r));icon("trash","حذف",()=>this.deleteRows([r],true));}
         if(drafts)icon("trash","حذف",()=>this.deleteRows([r],false));
-        if(!forms&&!drafts&&(!ownership||r.source)){
+        if(!forms&&!drafts&&!Cloud.restricted){
           const entry=r.source||r.entry;
-          const signed=!!(entry.cloudSigned||Archive.signed(entry));
-          const upload=this.button("",()=>ContractFiles.open(entry));upload.className="form-print register-upload";
+          const signed=!!(r.ownership?.signed||entry.cloudSigned||Archive.signed(entry));
+          const upload=this.button("",()=>{if(signed)entry.cloudSigned=true;return ContractFiles.open(entry);});upload.className="form-print register-upload";
           rowActions.append(Archive.signedButton(upload,signed,r.buyer));
         }
       }
@@ -701,12 +701,14 @@ const SalesForms = {
     return Activity.transition(Symbol(),"جارٍ تجهيز نقل الملكية",async()=>{
       const entries=[];
       for(const item of rows){
-        if(item.source){
+        if(item.source&&!item.ownership.separate_signed){
           const entry=await Cloud.hydrateDocument(item.source,ticket);
           await Cloud.materialize(entry);entries.push(entry);
         }else{
           const packet=await Cloud.call("ownership_open",{company:item.company,id:item.ownership.unit_id||item.ownership.id},true,ticket);
-          entries.push({...item.entry,transferPacket:packet});
+          const entry={...item.entry,transferPacket:packet};
+          if(packet.signed)entry.signedFile=await Cloud.fileDataURL(await OwnershipOutput.signed(packet,ticket));
+          entries.push(entry);
         }
         if(ticket!==this.listTicket||ticket?.aborted)return;
       }
@@ -742,9 +744,11 @@ const SalesForms = {
     }finally{this.registerCache?.clear();await this.open(forms?"forms":archived?"archive":"drafts");}
   },
   async publishRow(row){
-    const f=await Cloud.call("form_read",{company:row.company,id:row.id});
-    if(![f.data.buyer,f.data.externalBuyer,f.data.externalSeller].some(v=>v?.trim()))throw Error("أدخل اسم الزبون قبل النشر.");
-    await Cloud.call("form_publish",{company:row.company,id:row.id,version:row.version,data:f.data});this.formTab="published";await this.list();
+    return Activity.blocking("جارٍ نشر الاستمارة",async()=>{
+      const f=await Cloud.call("form_read",{company:row.company,id:row.id});
+      if(![f.data.buyer,f.data.externalBuyer,f.data.externalSeller].some(v=>v?.trim()))throw Error("أدخل اسم الزبون قبل النشر.");
+      await Cloud.call("form_publish",{company:row.company,id:row.id,version:row.version,data:f.data});this.formTab="published";await this.list();
+    });
   },
   get managesBranches(){return Cloud.brands.some(c=>c.role==="administrator"||Object.values(c.branchRoles||{}).includes("branch_manager"));},
   historyLabels:{form_correct:"تصحيح",form_withdraw:"سحب",form_republish:"إعادة نشر",form_reject:"رفض",form_remove_published:"حذف",form_approve:"اعتماد"},
@@ -909,7 +913,7 @@ const SalesForms = {
     const admin=Cloud.brands.find(c=>c.id===f.company)?.role==="administrator",manager=this.canApprove(f);
     if(f.revising){
       this.status.textContent="تصحيح النسخة المنشورة. تحتاج النسخة الجديدة إلى اعتماد.";
-      this.commands.append(this.button("حفظ نسخة جديدة",async()=>{await Cloud.call("form_correct",{company:f.company,id:f.id,version:f.version,data:v});await this.view(f);}),this.button("إلغاء التعديل",()=>this.view(f)));
+      this.commands.append(this.button("حفظ نسخة جديدة",()=>Activity.blocking("جارٍ نشر النسخة المعدّلة",async()=>{await Cloud.call("form_correct",{company:f.company,id:f.id,version:f.version,data:v});await this.view(f);})),this.button("إلغاء التعديل",()=>this.view(f)));
     }else if(readOnly){
       if(f.can_withdraw)this.commands.append(this.button("سحب إلى مسوداتي",()=>this.reviewAction(f,"form_withdraw","ستعود الاستمارة إلى مسوداتك ويُلغى اعتمادها. تنتهي مهلة إعادة النشر في "+this.time(new Date(Date.parse(f.first_release)+30*60000))+". هل تريد سحبها؟")));
       if(admin||manager&&f.rejected_at)this.commands.append(this.tool("تصحيح الاستمارة","edit",()=>{f.revising=true;this.edit();}));
@@ -919,7 +923,7 @@ const SalesForms = {
       }
       if(admin)this.commands.append(this.tool("حذف المنشورة","trash",()=>this.reviewAction(f,"form_remove_published","حذف الاستمارة من المنشورات وحفظها في سجل المحذوفات؟")));
     }
-    if(!readOnly&&!f.revising)this.commands.append(this.button("نشر الاستمارة",async()=>{if(![v.buyer,v.externalBuyer,v.externalSeller].some(s=>s?.trim()))throw Error("أدخل اسم الزبون قبل النشر.");await this.flush();if(!f.version){f.dirty=true;await this.flush();}await Cloud.call("form_publish",{id:f.id,company:v.companyId,version:f.version,data:v});this.active=null;this.formTab="published";await this.list();}));
+    if(!readOnly&&!f.revising)this.commands.append(this.button("نشر الاستمارة",()=>Activity.blocking("جارٍ نشر الاستمارة",async()=>{if(![v.buyer,v.externalBuyer,v.externalSeller].some(s=>s?.trim()))throw Error("أدخل اسم الزبون قبل النشر.");await this.flush();if(!f.version){f.dirty=true;await this.flush();}await Cloud.call("form_publish",{id:f.id,company:v.companyId,version:f.version,data:v});this.active=null;this.formTab="published";await this.list();})));
     if(!f.revising)this.commands.append(this.tool("طباعة","print",()=>this.singleOutput(0)),this.tool("تنزيل PDF","download",()=>this.singleOutput(1)));
     if(readOnly&&!f.rejected_at&&this.canApprove(f))this.commands.append(this.tool("مراجعة الاستمارة","check",()=>this.approval(f)));
     if(readOnly&&this.canOpenContract(f))this.commands.append(this.contractAction(f));

@@ -33,6 +33,19 @@ const Activity = {
       ["workbench","open-document","design","contract-type","conversion"].some(key=>this.foreground.has(key)));
     host.setAttribute("aria-label",label||"جارٍ تنفيذ الطلب");
   },
+  lock(label){
+    const dialog=document.createElement("dialog");
+    dialog.className="operation-wait";dialog.dir="rtl";dialog.ariaLabel=label;
+    dialog.append(this.indicator(label));dialog.oncancel=event=>event.preventDefault();
+    const trap=event=>{event.stopImmediatePropagation();if(["Escape","Tab","Enter"," "].includes(event.key))event.preventDefault();};
+    window.addEventListener("keydown",trap,true);
+    document.body.append(dialog);dialog.showModal();
+    return ()=>{window.removeEventListener("keydown",trap,true);dialog.close();dialog.remove();};
+  },
+  async blocking(label,work){
+    const release=this.lock(label);
+    try{await this.afterPaint();return await work();}finally{release();}
+  },
   async transition(scope,label,work){
     const task={label};this.foreground.delete(scope);this.foreground.set(scope,task);this.sync();
     try{return await (task.done=this.run(async()=>{
@@ -366,10 +379,10 @@ const Cloud = {
   },
   async fileResponse(entry,purpose,blob,signal){
     if(this.tokens.expires_at*1000<Date.now()+60000)await this.renew();
-    const meta={company:entry.data.companyId,record:entry.data.recordId,revision:entry.cloudRevision,purpose};
+    const meta={company:entry.data.companyId,record:entry.data.recordId,revision:entry.cloudRevision||"",purpose,...(entry.transferId?{transfer:entry.transferId}:{})};
     const url=new URL(this.endpoint);
     if(blob){if(blob.size>15000000)throw Error("حجم النسخة يتجاوز ١٥ ميغابايت.");url.search=new URLSearchParams({...meta,request:crypto.randomUUID()});}
-    const response=await fetch(url,{method:"POST",credentials:"omit",redirect:"error",signal:blob?signal:this.readTimeout(signal,90000),
+    const response=await fetch(url,{method:"POST",credentials:"omit",redirect:"error",signal:this.readTimeout(signal,blob?180000:90000),
       headers:{Authorization:"Bearer "+this.tokens.access_token,"Content-Type":blob?"application/pdf":"application/json"},
       body:blob||JSON.stringify({...meta,action:"file"})}).catch(e=>{throw Diagnostics.failure(e,blob?"upload":"download");});
     if(!response.ok&&(blob||response.status!==404))throw Diagnostics.failure(Object.assign(Error((await response.json().catch(()=>null))?.error||"تعذّر نقل نسخة المستند."),{status:response.status}),blob?"upload":"download");
@@ -392,9 +405,11 @@ const Cloud = {
     delete entry.signedFile;
     if(previewSignal)return {file,signed:!!file};
     if(file){
-      const url=await new Promise((res,rej)=>{const reader=new FileReader();reader.onload=()=>res(reader.result);reader.onerror=()=>rej(reader.error);reader.readAsDataURL(file);});
-      entry.signedFile=url;
+      entry.signedFile=await this.fileDataURL(file);
     }
+  },
+  fileDataURL(file){
+    return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(file);});
   },
   issue(data,ownershipPages,bookPages){
     return this.write("issue",data,{config:{...cfg,issuedOwnershipPages:ownershipPages||[],...(bookPages?{issuedBookPages:bookPages}:{})}});

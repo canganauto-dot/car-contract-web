@@ -828,20 +828,22 @@ class ContractServices {
     if (!this.printCandidate) return;
     const candidate = this.printCandidate;
     this.printCandidate = null;
-    try{await this.flush();}catch(error){this.printCandidate=candidate;throw error;}
+    try{await Activity.blocking("جارٍ حفظ المستند في الأرشيف",()=>this.savePrinted(candidate));}
+    catch(error){this.printCandidate=candidate;await Feedback.error(error);}
+  }
+  async savePrinted(candidate){
+    await this.flush();
     if(Cloud.enabled){
-      try{
-        const data=candidate.data, result=await Cloud.issue(data,candidate.ownershipPages,candidate.bookPages);
-        const previous=this.library.entries.find(e=>e.kind==="printed"&&e.data.recordId===data.recordId);
-        const same=!!previous&&previous.cloudRevision===result.revision;
-        const entry={kind:"printed",id:"printed:"+data.recordId,data:result.transferExcluded?{...data,transferExcluded:true}:data,
-          cloudRevision:result.revision,cloudVersion:result.version,cloudSigned:result.signed??(same&&!!previous.cloudSigned),
-          seller:previous?.seller||data.organizer,updatedAt:Date.parse(result.issuedAt)||(same?previous.updatedAt:Date.now())};
-        this.library.entries=[entry,...this.library.entries.filter(e=>e.data.recordId!==data.recordId)];
-        if($("printResultDialog").open)$("printResultDialog").close();
-        $("saveStatus").textContent="حُفظت بيانات المستند في أرشيف الفرع.";
-        this.archivePanel();
-      }catch(error){this.printCandidate=candidate;await Feedback.error(error);}
+      const data=candidate.data, result=await Cloud.issue(data,candidate.ownershipPages,candidate.bookPages);
+      const previous=this.library.entries.find(e=>e.kind==="printed"&&e.data.recordId===data.recordId);
+      const same=!!previous&&previous.cloudRevision===result.revision;
+      const entry={kind:"printed",id:"printed:"+data.recordId,data:result.transferExcluded?{...data,transferExcluded:true}:data,
+        cloudRevision:result.revision,cloudVersion:result.version,cloudSigned:result.signed??(same&&!!previous.cloudSigned),
+        seller:previous?.seller||data.organizer,updatedAt:Date.parse(result.issuedAt)||(same?previous.updatedAt:Date.now())};
+      this.library.entries=[entry,...this.library.entries.filter(e=>e.data.recordId!==data.recordId)];
+      if($("printResultDialog").open)$("printResultDialog").close();
+      $("saveStatus").textContent="حُفظت بيانات المستند في أرشيف الفرع.";
+      this.archivePanel();
       return;
     }
     const key = candidate.data.recordId || "legacy-" + candidate.data.number;

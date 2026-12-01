@@ -256,11 +256,14 @@ const ContractFiles = {
     if(this.uploading||!files.length)return;
     const dialog=$("signedDialog"),entry=this.entry;
     if(!entry)return;
+    const release=Activity.lock("جارٍ حفظ النسخة الموقّعة");
     this.uploading=true;dialog.setAttribute("aria-busy","true");
     const controls=[...dialog.querySelectorAll("button")].filter(b=>!b.disabled);
     controls.forEach(b=>{b.disabled=true;});
     dialog.oncancel=e=>e.preventDefault();
+    let message,error;
     try {
+      await Activity.afterPaint();
       await WebResources.pdf();
       let directoryAllowed = false;
       if (this.folder&&!Cloud.enabled) {
@@ -308,50 +311,58 @@ const ContractFiles = {
         name = this.name(entry.data, "pdf");
       if(Cloud.enabled){
         await Cloud.file(entry,"signed_pdf",blob);entry.cloudSigned=true;delete entry.signedFile;
-        $("signedDialog").close();this.refreshSigned(entry);await Feedback.notice("حُفظت النسخة الموقّعة في أرشيف الفرع.");return;
+        message="حُفظت النسخة الموقّعة في أرشيف الفرع.";
+      }else{
+        let saved = false;
+        if (this.folder && directoryAllowed) {
+          const f = await this.folder.getFileHandle(name, { create: true }),
+            w = await f.createWritable();
+          await w.write(blob);
+          await w.close();
+          saved = true;
+        }
+        if (!saved) download(name, blob, "application/pdf");
+        const dataUrl = await new Promise((res, rej) => {
+          const r = new FileReader();
+          r.onload = () => res(r.result);
+          r.onerror = () => rej(r.error);
+          r.readAsDataURL(blob);
+        });
+        entry.signedFile = { name, dataUrl, savedToDirectory: saved };
+        entry.updatedAt = Date.now();
+        await Services.persistLibrary();
+        message=saved?"حُفظت النسخة الموقّعة داخل المجلد ورُبطت بالعقد.":"نُزّلت النسخة الموقّعة ورُبطت بالعقد.";
       }
-      let saved = false;
-      if (this.folder && directoryAllowed) {
-        const f = await this.folder.getFileHandle(name, { create: true }),
-          w = await f.createWritable();
-        await w.write(blob);
-        await w.close();
-        saved = true;
-      }
-      if (!saved) download(name, blob, "application/pdf");
-      const dataUrl = await new Promise((res, rej) => {
-        const r = new FileReader();
-        r.onload = () => res(r.result);
-        r.onerror = () => rej(r.error);
-        r.readAsDataURL(blob);
-      });
-      entry.signedFile = { name, dataUrl, savedToDirectory: saved };
-      entry.updatedAt = Date.now();
-      await Services.persistLibrary();
-      $("signedDialog").close();
-      this.refreshSigned(entry);
-      await Feedback.notice(
-        saved
-          ? "تم حفظ النسخة الموقعة داخل المجلد وربطها بالعقد."
-          : "تم تنزيل النسخة الموقعة وربطها بالعقد.",
-      );
+      dialog.close();this.refreshSigned(entry);
     } catch (e) {
-      await Feedback.error(e);
+      error=e;
     } finally {
+      release();
       this.uploading=false;dialog.removeAttribute("aria-busy");dialog.oncancel=null;
       controls.forEach(b=>{b.disabled=false;});
       this.camera.shutter.disabled=dialog.dataset.cameraState!=="live"||this.camera.frame.hasAttribute("data-captured");
     }
+    if(error)await Feedback.error(error);else if(message)await Feedback.notice(message);
   },
   refreshSigned(entry) {
     if(Cloud.formsReady){
       SalesForms.registerCache?.clear();
       for(const row of SalesForms.displayedRows||[]){
-        for(const item of [row.entry,row.source])if(item?.cloudRevision===entry.cloudRevision)item.cloudSigned=true;
+        const sameTransfer=entry.transferId&&row.ownership&&(row.ownership.unit_id||row.ownership.id)===entry.transferId;
+        for(const item of [row.entry,row.source]){
+          if(!item)continue;
+          const sameDocument=!entry.transferId&&entry.cloudRevision&&item.cloudRevision===entry.cloudRevision&&!item.transferId;
+          if(sameTransfer||sameDocument){
+            item.cloudSigned=true;
+            if(row.ownership){row.ownership.signed=true;row.ownership.separate_signed=!!entry.transferId;}
+          }
+        }
       }
       SalesForms.registerView?.update(SalesForms.displayedRows||[]);
     }else Archive.refresh();
-    if($("archiveViewer").open&&ArchiveOutput.entry?.id===entry.id)ArchiveOutput.view(entry);
+    if(!$("archiveViewer").open)return;
+    if(ArchiveOutput.transferUpload===entry&&ArchiveOutput.transferRow)OwnershipOutput.view(ArchiveOutput.transferRow);
+    else if(entry.id&&ArchiveOutput.entry?.id===entry.id)ArchiveOutput.view(entry);
   },
   rail() {
     const input = document.createElement("input");

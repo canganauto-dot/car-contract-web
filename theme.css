@@ -561,3 +561,15 @@
   height: 100%;
   border: 0;
 }
+
+@media screen {
+  dialog.operation-wait[open] {
+    position:fixed;inset:0;box-sizing:border-box;zoom:1;width:100%;height:100%;
+    max-inline-size:none;max-block-size:none;max-width:none;max-height:none;
+    display:grid;place-items:center;margin:0;padding:0;border:0;border-radius:0;
+    background:var(--ui-canvas,#182431);color:var(--ui-ink);cursor:progress;
+  }
+  dialog.operation-wait::backdrop {background:var(--ui-canvas,#182431)}
+  dialog.operation-wait .loading-state {color:inherit}
+}
+@media print {dialog.operation-wait {display:none!important}}

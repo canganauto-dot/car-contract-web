@@ -81,7 +81,7 @@ const Archive = {
       if(Cloud.formsReady)return SalesForms.launchDocument("جارٍ فتح المستند للتعديل",()=>Services.openEntry(entry));
       return Services.openEntry(entry);
     };
-    $("viewSigned").onclick=()=>{if(ArchiveOutput.entry)ContractFiles.open(ArchiveOutput.entry);};
+    $("viewSigned").onclick=()=>{const entry=ArchiveOutput.transferUpload||ArchiveOutput.entry;if(entry)ContractFiles.open(entry);};
     $("viewPrint").onclick = () => this.handlePrintShortcut();
     $("viewCopy").onclick = () => {
       const entry = ArchiveOutput.entry;

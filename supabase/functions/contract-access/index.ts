@@ -107,21 +107,23 @@ async function digest(data:ArrayBuffer){return Array.from(new Uint8Array(await c
 async function upload(req:Request){
  const user=await actor(req), p=Object.fromEntries(new URL(req.url).searchParams);
  if(!["generated_pdf","signed_pdf"].includes(p.purpose)||Number(req.headers.get("content-length"))>15000000)throw new Failure(400,"راجع نوع الملف وحجمه.");
- // Check branch and revision before decoding the PDF. The upload RPC checks write permission again.
- await archive(user.id,"read",p);
+ const transfer=Boolean(p.transfer);
+ if(transfer&&p.purpose!=="signed_pdf")throw new Failure(400,"اختر نسخة نقل الملكية الموقعة.");
+ const scan=(action:string,args:Record<string,unknown>)=>rpc("workspace_tools",{actor:user.id,action,p:{...args,id:p.transfer,revision:p.revision||null}});
+ if(transfer)await scan("ownership_scan_check",p);else await archive(user.id,"read",p);
  const bytes=await req.arrayBuffer();
  if(bytes.byteLength>15000000||new TextDecoder().decode(bytes.slice(0,5))!=="%PDF-")throw new Failure(400,"اختر PDF بحجم لا يتجاوز ١٥ ميغابايت.");
  try{if(!(await PDFDocument.load(bytes)).getPageCount())throw Error();}catch{throw new Failure(400,"تعذّرت قراءة صفحات PDF.");}
  const meta={...p,hash:await digest(bytes),size:bytes.byteLength};
  if(await rpc("workspace_tools",{actor:user.id,action:"agent_gate",p:meta}))throw new Failure(403,"رفع المستندات غير متاح للوكيل.");
- const job=await archive(user.id,"reserve_file",meta);
+ const job=transfer?await scan("ownership_scan_reserve",meta):await archive(user.id,"reserve_file",meta);
  if(!job.done){
   const result=await fetch(storage(job.path),{method:"POST",headers:{...fileHeaders,"Content-Type":"application/pdf","x-upsert":"false"},body:bytes});
   if(!result.ok){
    const old=await fetch(storage(job.path),{headers:fileHeaders});
    if(!old.ok || await digest(await old.arrayBuffer())!==meta.hash)throw new Failure(503,"تعذّر حفظ الملف. أعد المحاولة.");
   }
-  await archive(user.id,"publish_file",meta);
+  if(transfer)await scan("ownership_scan_publish",meta);else await archive(user.id,"publish_file",meta);
  }
  return reply(200,true);
 }

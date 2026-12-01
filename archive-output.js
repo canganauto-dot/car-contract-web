@@ -83,6 +83,7 @@ const ArchiveOutput = {
     $("archiveViewBody").replaceChildren();
     if (this.url) URL.revokeObjectURL(this.url);
     this.url = "";
+    this.transferUpload=null;this.transferRow=null;
     this.entry = null;
     this.file = null;
     this.printFrame = null;

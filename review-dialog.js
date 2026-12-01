@@ -56,22 +56,17 @@ const ReviewDialog = {
         return;
       }
       busy = submit.disabled = close.disabled = select.disabled = true;
-      status.replaceChildren(Activity.indicator("جارٍ حفظ القرار"));
+      let saved=false;
       try {
-        await c.apply(value);
-        dialog.close();
+        await Activity.blocking("جارٍ حفظ القرار",async()=>{
+          await c.apply(value);saved=true;dialog.close();
+          if(after)await after();
+        });
       } catch (error) {
-        status.textContent = error.message;
-        return;
+        if(saved)await Feedback.error(error);else status.textContent=error.message;
       } finally {
         busy = submit.disabled = close.disabled = select.disabled = false;
       }
-      if (after)
-        try {
-          await after();
-        } catch (error) {
-          await Feedback.error(error);
-        }
     };
     dialog.oncancel = (e) => {
       if (busy) e.preventDefault();

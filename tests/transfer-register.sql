@@ -49,6 +49,21 @@ BEGIN
   q:=jsonb_build_object('company','bakheet','record',key,'branch','الدورة','sheet','book:12001/100000001','ownership',true,
                         'fields','[{"key":"buyer","label":"المشتري","value":"زبون اختبار الصفحتين"}]'::jsonb);
   id:=(public.document_qr(clerk,'issue',q)->>'id')::uuid;
+  -- A QR-only transfer accepts a scoped scan before the parent book is finalized.
+  file_request:=jsonb_build_object('company','bakheet','id',id,'revision',NULL,'request',gen_random_uuid(),'hash',repeat('a',64),'size',120);
+  ASSERT public.workspace_tools(clerk,'ownership_scan_check',file_request)='true';
+  BEGIN PERFORM public.workspace_tools(agent,'ownership_scan_check',file_request);RAISE EXCEPTION 'agent upload allowed';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+  BEGIN PERFORM public.workspace_tools(clerk,'ownership_scan_check',file_request||'{"company":"imad"}');RAISE EXCEPTION 'wrong company upload';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+  ASSERT public.workspace_tools(clerk,'ownership_scan_reserve',file_request)->'done'='false';
+  ASSERT public.workspace_tools(agent,'ownership_file',file_request) IS NULL;
+  PERFORM public.workspace_tools(clerk,'ownership_scan_publish',file_request);
+  PERFORM public.workspace_tools(clerk,'ownership_scan_publish',file_request);
+  ASSERT (SELECT count(*) FROM contract_private.transfer_scans WHERE unit_id=id)=1;
+  ASSERT public.workspace_tools(agent,'ownership_file',file_request)#>>'{}' LIKE '%/transfers/%';
+  file_request:=file_request||jsonb_build_object('request',gen_random_uuid(),'hash',repeat('c',64));
+  PERFORM public.workspace_tools(clerk,'ownership_scan_publish',file_request);
+  ASSERT public.workspace_tools(agent,'ownership_file',file_request)#>>'{}' LIKE '%'||repeat('c',64)||'.pdf';
+  ASSERT (SELECT count(*) FROM contract_private.transfer_scans WHERE unit_id=id)=2;
   root_page:='{"id":12001,"name":"نقل ملكية من زبون لآخر","nodes":[{"type":"text","html":"{{externalBuyer}}"}]}';
   attachment:='{"id":100000001,"addedFor":"book:12001","name":"كتاب نقل الملكية","nodes":[{"type":"text","html":"{{vin}}"},{"binding":"documentQR"}]}';
   data:=jsonb_build_object('recordId',key,'companyId','bakheet','numberBranch','الدورة','contractDate','2026-12-01','number',number,'buyer','زبون اختبار الصفحتين','externalBuyer','الزبون القديم',
@@ -62,14 +77,14 @@ BEGIN
   ASSERT group_row->>'id'=id::text AND (group_row->>'approved')::boolean AND group_row->'paper_only'='false' AND group_row->'page_ids'='[12001,100000001]';
   q:=jsonb_build_object('id',group_row->'unit_id','company','bakheet','revision',rev);
   packet:=public.workspace_tools(agent,'ownership_open',q);
-  ASSERT packet->'signed'='false' AND jsonb_array_length(packet->'pages')=2;
+  ASSERT packet->'signed'='true' AND jsonb_array_length(packet->'pages')=2;
   ASSERT packet#>>'{pages,0,values,externalBuyer}'='الزبون القديم' AND packet#>>'{pages,1,qr}'=id::text AND packet#>>'{pages,0,qr}' IS NULL;
   ASSERT packet::text NOT LIKE '%NOT-FOR-AGENT%' AND NOT(packet?'config');
-  ASSERT public.workspace_tools(agent,'ownership_file',q) IS NULL;
+  ASSERT public.workspace_tools(agent,'ownership_file',q)#>>'{}' LIKE '%/transfers/%';
   file_request:=request||jsonb_build_object('revision',rev,'request',gen_random_uuid(),'hash',repeat('b',64),'size',120,'purpose','signed_pdf');
   PERFORM public.contract_archive(clerk,'reserve_file',file_request);PERFORM public.contract_archive(clerk,'publish_file',file_request);
   ASSERT public.workspace_tools(agent,'ownership_open',q)->'signed'='true';
-  ASSERT public.workspace_tools(agent,'ownership_file',q) IS NOT NULL;
+  ASSERT public.workspace_tools(agent,'ownership_file',q)#>>'{}' NOT LIKE '%/transfers/%';
   BEGIN PERFORM public.workspace_tools(agent,'ownership_file',q||jsonb_build_object('revision',gen_random_uuid()));RAISE EXCEPTION 'stale revision download';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
   BEGIN PERFORM public.workspace_tools(agent,'ownership_open',q||'{"company":"imad"}');RAISE EXCEPTION 'wrong company';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
   SELECT unit_id INTO id FROM contract_private.transfer_units WHERE record='transfer-foreign' LIMIT 1;

@@ -35,6 +35,14 @@ const OwnershipOutput={
     if(!response.ok)throw Object.assign(Error("تعذّر فتح النسخة الموقعة."),{status:response.status});
     return response.blob();
   },
+  uploadEntry(row,summary={}){
+    const fields=Object.fromEntries((row.fields||[]).map(f=>[f.key,f.value]));
+    return {kind:"printed",id:"ownership:"+row.id,cloudSigned:!!row.signed,cloudRevision:row.revision_id||null,
+      transferId:row.standalone&&row.revision_id?null:row.unit_id||row.id,
+      data:{...summary,companyId:row.company,recordId:row.record||"",number:fields.number||summary.number||"",
+        numberBranch:row.branch,buyer:fields.buyer||summary.buyer||fields.externalBuyer||"",vin:fields.vin||summary.vin||"",
+        standaloneBook:String(row.page_id??0),contractDate:row.issued_at?.slice(0,10)}};
+  },
   async view(row){
     const dlg=$("archiveViewer"),body=$("archiveViewBody"),agent=Cloud.agent;
     ArchiveOutput.show(row.title||"نقل ملكية",null);
@@ -48,11 +56,12 @@ const OwnershipOutput={
     ArchiveOutput.viewerActions(false);
     try{
       const packet=await Cloud.call("ownership_open",{company:row.company,id:row.unit_id||row.id},true,signal);signal.throwIfAborted();
-      const entry={kind:"printed",transferPacket:packet,data:{companyId:packet.company,buyer:row.fields?.find(f=>f.key==="buyer")?.value||"",number:packet.number||"",standaloneBook:String(packet.pages[0].id)}};
+      const entry=this.uploadEntry(row);entry.transferPacket=packet;entry.cloudSigned=packet.signed;
       $("viewTitle").textContent=[entry.data.buyer,packet.title||"نقل ملكية",packet.number,packet.signed?"النسخة الموقعة":""].filter(Boolean).join(" · ");
       if(packet.signed){
         const blob=await this.signed(packet,signal);signal.throwIfAborted();
-        await ArchiveOutput.displayPDF(blob,signal,agent);
+        if(!agent)entry.signedFile=await Cloud.fileDataURL(blob);
+        signal.throwIfAborted();await ArchiveOutput.displayPDF(blob,signal,agent);
       }else{
         if(!DocumentInk.k){
           this.ink??=Promise.all([WebResources.loadDocumentFont(),DocumentInk.init()]).catch(e=>{this.ink=null;throw e;});
@@ -62,7 +71,13 @@ const OwnershipOutput={
         new ArchiveViewport(body,signal);
       }
       signal.throwIfAborted();busy.remove();
-      if(!agent){ArchiveOutput.rows=[entry];ArchiveOutput.viewerActions(true);}
+      if(!agent){
+        ArchiveOutput.rows=[entry];ArchiveOutput.viewerActions(true);
+        if(!Cloud.restricted){
+          ArchiveOutput.transferRow=row;ArchiveOutput.transferUpload=entry;
+          const upload=$("viewSigned");upload.hidden=false;Archive.signedButton(upload,packet.signed,"",true);
+        }
+      }
     }catch(e){
       if(signal.aborted)return;busy.remove();const msg=document.createElement("p"),retry=document.createElement("button");
       msg.textContent=Diagnostics.failure(e,"read").message;retry.textContent="إعادة المحاولة";retry.onclick=()=>this.view(row);body.replaceChildren(msg,retry);

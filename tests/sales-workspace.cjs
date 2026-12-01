@@ -227,7 +227,14 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
    assert(Math.abs((await notePosition())-before)<1);
    await panel.getByLabel("المشتري",{exact:true}).fill(buyer);
    await page.waitForFunction(()=>SalesForms.active?.version>0);
-   await panel.getByRole("button",{name:"نشر الاستمارة"}).click();await panel.getByRole("button",{name:buyer,exact:true}).waitFor();
+   const finishPublish=hold("form_publish");
+   await panel.getByRole("button",{name:"نشر الاستمارة"}).click();
+   const blocker=page.locator("dialog.operation-wait:modal");
+   await blocker.waitFor();
+   assert(await blocker.evaluate(el=>el.contains(document.elementFromPoint(5,5))));
+   await page.keyboard.press("Escape");assert(await blocker.isVisible());
+   finishPublish();await panel.getByRole("button",{name:buyer,exact:true}).waitFor();
+   await blocker.waitFor({state:"detached"});
   }
   await page.reload();await panel.getByRole("button",{name:"زبون أول",exact:true}).waitFor();
   await panel.getByLabel("تحديد كل الاستمارات المعروضة").check();
@@ -466,6 +473,39 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await tabs.getByRole("button",{name:"نقل الملكية"}).click();
   const transferRow=panel.getByRole("row").filter({hasText:"مشتري النقل"});
   await transferRow.waitFor();
+  const scanUpload=transferRow.locator(".register-upload");
+  assert.equal(await scanUpload.getAttribute("data-signed"),"false");
+  await scanUpload.click();
+  const scan=page.locator("#signedDialog"),save=scan.locator("#signedFinish"),device=scan.locator("#signedDevice"),block=page.locator(".operation-wait:modal");
+  assert((await save.boundingBox()).x>(await device.boundingBox()).x);
+  await page.evaluate(()=>{
+    $("signedCamera").hidden=true;$("signedStage").hidden=false;$("signedCapture").hidden=false;
+    const c=document.createElement("canvas");c.width=80;c.height=100;
+    ContractFiles.shots=[c.toDataURL("image/jpeg")];ContractFiles.showShots();
+  });
+  assert((await save.boundingBox()).x>(await device.boundingBox()).x);
+  let finishUpload,failScan=true,attempts=0;
+  await page.route("**/functions/v1/contract-access?**",async route=>{
+    const p=new URL(route.request().url()).searchParams;
+    assert.equal(p.get("transfer"),ownership.id);assert.equal(p.get("revision"),"");attempts++;
+    await new Promise(r=>{finishUpload=r;});
+    await route.fulfill(failScan?{status:503,json:{error:"تعذّر الحفظ"}}:{json:true});
+  });
+  for(const failed of [true,false]){
+    failScan=failed;finishUpload=null;
+    await save.click();await block.waitFor();
+    const deadline=Date.now()+10000;
+    while(!finishUpload&&Date.now()<deadline)await new Promise(r=>setTimeout(r,15));
+    assert(finishUpload,"saving a scanned page should start an upload");
+    assert(await block.evaluate(el=>el.contains(document.elementFromPoint(innerWidth/2,innerHeight/2))));
+    await page.keyboard.press("Escape");assert(await block.isVisible());
+    finishUpload();await page.locator("#feedbackAccept").click();await block.waitFor({state:"detached"});
+    if(failed){assert(await scan.isVisible());assert.equal(await scan.locator(".capture-thumbnail").count(),1);}
+  }
+  await page.unroute("**/functions/v1/contract-access?**");
+  assert.equal(attempts,2);await scan.waitFor({state:"hidden"});
+  assert.equal(await scanUpload.getAttribute("data-signed"),"true");
+  console.log("PASS orphan QR upload, blocked publication and scan saving, recoverable failure and confirmation");
   assert.equal(await tabs.getByRole("button",{name:"نقل الملكية",exact:true}).getAttribute("aria-current"),"true");
   assert(await tabs.evaluate(nav=>{const active=nav.querySelector('[aria-current=true]'),inactive=nav.querySelector('[aria-current=false]');return getComputedStyle(active).backgroundColor!==getComputedStyle(inactive).backgroundColor;}));
   assert.equal(await panel.getByRole("columnheader").count(),8);
