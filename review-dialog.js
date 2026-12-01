@@ -70,7 +70,7 @@ const ReviewDialog = {
         try {
           await after();
         } catch (error) {
-          await Feedback.notice(error.message);
+          await Feedback.error(error);
         }
     };
     dialog.oncancel = (e) => {

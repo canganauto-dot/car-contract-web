@@ -182,7 +182,7 @@ class ContractEditor extends DocumentSceneRenderer {
     this.persist();
     await this.draftQueue;
     try {SharedDefaults.requirePublisher();}
-    catch(error){await Feedback.notice(error.message);return;}
+    catch(error){await Feedback.error(error);return;}
     await putDB("beforeApprovalBackup", {
       config: clone(cfg),
       time: Date.now(),
@@ -190,7 +190,7 @@ class ContractEditor extends DocumentSceneRenderer {
     const scene = clone(this.scene);
     const originalDesign=cfg.design;
     try{ContractTemplates.stamp(scene,this.sheetBaseline||this.approved,originalDesign,ContractTemplates.scopeKey());}
-    catch(error){await Feedback.notice(error.message);return;}
+    catch(error){await Feedback.error(error);return;}
     const originalExtraPages = cfg.extraPages;
     const layout={approvedLayout:true};
     for(const key of ContractTemplates.layoutKeys)if(scene[key]!==undefined)layout[key]=clone(scene[key]);
@@ -203,7 +203,7 @@ class ContractEditor extends DocumentSceneRenderer {
     } catch (error) {
       cfg.design = originalDesign;
       cfg.extraPages = originalExtraPages;
-      await Feedback.notice(error.message);
+      await Feedback.error(error);
       return;
     }
     this.approved = scene;
@@ -1763,7 +1763,7 @@ class ContractEditor extends DocumentSceneRenderer {
           this.persist();
         }
       } catch (e) {
-        Feedback.notice(e.message);
+        Feedback.error(e);
       } finally {
         $("editorImageFile").value = "";
         this.imageTarget = null;

@@ -17,7 +17,7 @@ const WorkspaceShell={
     const toggle=document.createElement("summary");toggle.title="قائمة الأدوات";toggle.ariaLabel=toggle.title;
     toggle.innerHTML='<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg>';
     const list=document.createElement("div");box.append(toggle,list);
-    const item=(name,icon,fn)=>{const b=document.createElement("button");b.type="button";b.innerHTML=Archive.icon(icon);const label=document.createElement("span");label.textContent=name;b.append(label);b.onclick=()=>{box.open=false;Promise.resolve().then(fn).catch(e=>Feedback.notice(e.message));};list.append(b);return b;};
+    const item=(name,icon,fn)=>{const b=document.createElement("button");b.type="button";b.innerHTML=Archive.icon(icon);const label=document.createElement("span");label.textContent=name;b.append(label);b.onclick=()=>{box.open=false;Promise.resolve().then(fn).catch(e=>Feedback.error(e));};list.append(b);return b;};
     if(!Cloud.restricted){
       const save=item("حفظ بيانات المستند","download",()=>$("exportShortcut").click());
       const load=item("استيراد ملف JSON","upload",()=>$("loadContract").click());
@@ -65,7 +65,7 @@ const WorkspaceShell={
     add(general,"storage","الحفظ والنسخ السابقة",[$("storageSettings")],()=>refreshBackups());
     const variable=$("fieldActions")?.querySelector("button");
     add(templates,"fill","المتغيرات",[variable,$("formulaDetails"),$("requiredChoices")?.closest("details")],()=>Workspace.requiredSettings());
-    const action=(title,fn)=>{const b=document.createElement("button");b.textContent=title;b.onclick=()=>Promise.resolve().then(fn).catch(e=>Feedback.notice(e.message));return b;};
+    const action=(title,fn)=>{const b=document.createElement("button");b.textContent=title;b.onclick=()=>Promise.resolve().then(fn).catch(e=>Feedback.error(e));return b;};
     add(templates,"design","التصاميم والملء",[$("openDesign"),action("تعديل خانات الملء",()=>this.chooseDesign(true))]);
     add(templates,"new-contract","إضافة قالب عقد",[action("إنشاء قالب من عقد موجود",()=>ContractTemplates.open())]);
     add(templates,"new-book","إضافة قالب كتاب",[action("إنشاء قالب كتاب",()=>FieldStudio.book())]);
@@ -107,7 +107,7 @@ const WorkspaceShell={
       e.preventDefault();const target=scope.value;if(!sources.has(target)||this.launchingEditor)return;
       const selectedPage=page.value===""?null:Number(page.value);
       dialog.close("open");
-      Activity.transition("design","جارٍ فتح القالب",()=>this.startDesign(target,sources.get(target),selectedPage,fill)).catch(err=>Feedback.notice(err.message));
+      Activity.transition("design","جارٍ فتح القالب",()=>this.startDesign(target,sources.get(target),selectedPage,fill)).catch(err=>Feedback.error(err));
     };
     dialog.append(form);document.body.append(dialog);dialog.showModal();scope.focus();
   },
@@ -148,7 +148,7 @@ const WorkspaceShell={
     this.previewContext=null;d=prior.data;Services.home=prior.home;App.scene=null;App.page=prior.page;
     document.body.classList.toggle("home-mode",prior.home&&!Cloud.formsReady);$("homeScreen").hidden=Cloud.formsReady||!prior.home;buildInputs();render();
     if(Cloud.formsReady){
-      if(prior.tab||prior.home){if(!this.launchingEditor&&!SalesForms.navigationFromDesign)SalesForms.open(prior.tab||"archive").catch(e=>Feedback.notice(e.message));}
+      if(prior.tab||prior.home){if(!this.launchingEditor&&!SalesForms.navigationFromDesign)SalesForms.open(prior.tab||"archive").catch(e=>Feedback.error(e));}
       else SalesForms.editorHeader();
     }
   },

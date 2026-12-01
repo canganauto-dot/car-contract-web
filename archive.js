@@ -124,7 +124,7 @@ const Archive = {
         dlg.close();$("archiveViewer").close();
         const open=()=>Services.openEntry(target);
         if(Cloud.formsReady)await SalesForms.launchDocument("جارٍ فتح المستند",open);else await open();
-      }catch(e){await Feedback.notice(e.message);}finally{delete dlg.dataset.busy;}
+      }catch(e){await Feedback.error(e);}finally{delete dlg.dataset.busy;}
     };
     for(const [label,copy] of [["نسخة جديدة بعدد جديد",true],["إعادة النشر بنفس العدد",false]]){
       const b=document.createElement("button");b.textContent=label;b.onclick=()=>run(copy);dlg.append(b);
@@ -422,7 +422,7 @@ const Archive = {
     )
       return;
     await Services.flush();
-    if(Cloud.enabled){try{await Cloud.write("remove",entry.data);}catch(error){await Feedback.notice(error.message);return;}}
+    if(Cloud.enabled){try{await Cloud.write("remove",entry.data);}catch(error){await Feedback.error(error);return;}}
     const active = entry.id === "draft:" + d.recordId;
     if (active) {
       d = fresh();

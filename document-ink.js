@@ -31,7 +31,7 @@ const DocumentInk = {
       // Make the draft editable once its current sheet is ready. Output still drains
       // all remaining text before reading or printing the pages.
       try{await paint(work.indexOf(first)+1);}catch(error){finish();throw error;}
-      paint(work.length).catch(error=>{void Feedback.notice(error.message);}).finally(finish);
+      paint(work.length).catch(error=>{void Feedback.error(error);}).finally(finish);
     }else{
       try{await paint(work.length);}finally{finish();}
     }

@@ -273,7 +273,7 @@ const Cloud = {
   async switchCompany(id){
     if(this.company?.id===id || !this.account.companies.some(c=>c.id===id))return;
     try{document.activeElement?.blur();if(SalesForms.active || this.restricted)await SalesForms.flush();else await Services.flush();sessionStorage.setItem("contract-company",id);location.reload();}
-    catch(error){await Feedback.notice(error.message);}
+    catch(error){await Feedback.error(error);}
   },
   accessScope(){
     const companies=this.account.companies.map(c=>[c.id,c.role,c.department,c.sharedBrand,c.canTransfer,

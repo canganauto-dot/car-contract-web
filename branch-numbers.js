@@ -97,7 +97,7 @@ const BranchNumbers = {
     input.onchange=()=>{
       const data=d, value=input.value;
       if(!data.recordId || value===data.number){data.numberRequest="";data.numberUnconfirmed=false;return;}
-      this.edit(data,value).then(()=>input.removeAttribute("aria-invalid")).catch(error=>{if(data===d){input.setAttribute("aria-invalid","true");saveDraft();Feedback.notice(error.message);}});
+      this.edit(data,value).then(()=>input.removeAttribute("aria-invalid")).catch(error=>{if(data===d){input.setAttribute("aria-invalid","true");saveDraft();Feedback.error(error);}});
     };
   },
   readyToPrint(data) {

@@ -88,7 +88,7 @@ const ContractFiles = {
         await Services.flush();
       }
     } catch (e) {
-      await Feedback.notice(e.message);
+      await Feedback.error(e);
     }
   },
   async init() {
@@ -106,7 +106,7 @@ const ContractFiles = {
         await putDB("signedDirectory", this.folder);
         $("signedStatus").textContent = "مجلد الحفظ: " + this.folder.name;
       } catch (e) {
-        if (e.name !== "AbortError") Feedback.notice(e.message);
+        if (e.name !== "AbortError") Feedback.error(e);
       }
     };
     $("signedDevice").onclick = () => $("signedInput").click();
@@ -336,7 +336,7 @@ const ContractFiles = {
           : "تم تنزيل النسخة الموقعة وربطها بالعقد.",
       );
     } catch (e) {
-      await Feedback.notice(e.message);
+      await Feedback.error(e);
     } finally {
       this.uploading=false;dialog.removeAttribute("aria-busy");dialog.oncancel=null;
       controls.forEach(b=>{b.disabled=false;});

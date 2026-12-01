@@ -92,6 +92,10 @@ const Feedback = {
       });
     return (this.queue = this.queue.then(display, display));
   },
+  error(error,stage="runtime") {
+    if(error?.name==="AbortError")return Promise.resolve();
+    return this.open(Diagnostics.failure(error,stage).message,false);
+  },
   notice(message) {
     return this.open(message, false);
   },
@@ -834,7 +838,7 @@ class ContractServices {
         if($("printResultDialog").open)$("printResultDialog").close();
         $("saveStatus").textContent="حُفظت بيانات المستند في أرشيف الفرع.";
         this.archivePanel();
-      }catch(error){this.printCandidate=candidate;await Feedback.notice(error.message);}
+      }catch(error){this.printCandidate=candidate;await Feedback.error(error);}
       return;
     }
     const key = candidate.data.recordId || "legacy-" + candidate.data.number;
@@ -1057,7 +1061,7 @@ class ContractServices {
         render();
         saveDraft();
       } catch (e) {
-        Feedback.notice(e.message);
+        Feedback.error(e);
       } finally {
         $("customerPhotoFile").value = "";
       }

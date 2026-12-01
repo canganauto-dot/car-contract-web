@@ -676,7 +676,7 @@ const FillLayout = {
       cfg.design={...before,fillAppearance:{...before.fillAppearance,[scope]:fields}};
       try {
         await saveConfig();
-      }catch(error){cfg.design=before;button.disabled=false;await Feedback.notice(error.message);return;}
+      }catch(error){cfg.design=before;button.disabled=false;await Feedback.error(error);return;}
       this.close();
       if(!d.standaloneBook)buildInputs();
       render();

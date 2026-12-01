@@ -56,7 +56,7 @@ const SalesForms = {
     }
     FormInbox.init(this).catch(e=>this.status.textContent=e.message);
     if(!Cloud.restricted){
-      $("homeButton").onclick=()=>Activity.run(()=>this.open("archive"),$("homeButton")).catch(e=>Feedback.notice(e.message));
+      $("homeButton").onclick=()=>Activity.run(()=>this.open("archive"),$("homeButton")).catch(e=>Feedback.error(e));
       $("homeButton").hidden=true;
       $("settingsShortcut").hidden=true;
     }
@@ -129,7 +129,7 @@ const SalesForms = {
     const tab=this.settingsReturn;this.settingsReturn=null;
     if(!this.panel.hidden)return;
     this.editorHeader();
-    if(tab&&!WorkspaceShell.launchingEditor)this.open(tab).catch(e=>Feedback.notice(e.message));
+    if(tab&&!WorkspaceShell.launchingEditor)this.open(tab).catch(e=>Feedback.error(e));
   },
   beginNavigation(){
     Workbench.draftDialog?.close();
@@ -975,7 +975,7 @@ const SalesForms = {
         if(!rows.length)body.append(this.el("p","لا توجد عقود متاحة حالياً."));
         for(const row of rows){
           const line=this.el("section");line.append(this.el("strong",(row.revision?"عقد ":"مسودة ")+row.number));
-          const action=(label,fn)=>line.append(this.button(label,async()=>{try{await fn();}catch(e){if(current())await Feedback.notice(e.message);}}));
+          const action=(label,fn)=>line.append(this.button(label,async()=>{try{await fn();}catch(e){if(current())await Feedback.error(e);}}));
           if(this.canOpenContract(f)&&(row.revision||row.mine))action("فتح",()=>open(row));
           if(this.canOpenContract(f)&&row.revision)
             action("إعادة كتابة عقد",()=>this.repeatDraft(f.id,company,row,modal,current));

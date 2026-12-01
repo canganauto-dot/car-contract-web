@@ -127,7 +127,7 @@ const BookEntry = {
       try{SharedDefaults.requirePublisher();save.disabled=true;
         cfg.design={...before,documentLayouts:{...before.documentLayouts,[scope]:{...current,approvedLayout:true,pages:current.pages||before.pages,bookFieldsLayout:clone(this.draft)}}};
         await saveConfig(scope);dlg.close();
-      }catch(e){cfg.design=before;save.disabled=false;Feedback.notice(e.message);}
+      }catch(e){cfg.design=before;save.disabled=false;Feedback.error(e);}
     };
     dlg.onclose=()=>{this.draft=null;anchor.replaceWith(host);dlg.remove();Workbench.bookSchema=null;Workbench.form();EntryDates.sync(host);WorkspaceShell.restorePreview();};
     const add=document.createElement("button");add.textContent="إضافة خانة";
@@ -193,7 +193,7 @@ const Workbench = {
     menu.append(rail);
     const item=(id,label,run)=>{
       const b=document.createElement("button");b.type="button";b.id=id;b.textContent=label;
-      b.onclick=()=>run().catch(error=>Feedback.notice(error.message));menu.append(b);return b;
+      b.onclick=()=>run().catch(error=>Feedback.error(error));menu.append(b);return b;
     };
     item("copyDocument","إنشاء نسخة من المستند",()=>Services.createContract(undefined,true));
     if(Cloud.enabled)item("issueDocument","إصدار المستند وأرشفته",()=>prepareDocumentOutput(true));
@@ -251,7 +251,7 @@ const Workbench = {
     heading.textContent=title;options.className="letter-options";close.className="close";close.textContent="رجوع";
     for(const [label,action] of choices){
       const button=document.createElement("button");button.type="button";button.textContent=label;
-      button.onclick=()=>{dialog.close();Activity.run(action).catch(error=>Feedback.notice(error.message));};
+      button.onclick=()=>{dialog.close();Activity.run(action).catch(error=>Feedback.error(error));};
       options.append(button);
     }
     close.onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();
@@ -486,7 +486,7 @@ const Workbench = {
         const id=Number(bookType.value),record=d;
         return Activity.transition("contract-type","جارٍ تغيير نوع الكتاب",()=>{
           if(d===record&&!this.switching)this.switchBook(id);
-        }).catch(e=>Feedback.notice(e.message));
+        }).catch(e=>Feedback.error(e));
       };
     }
     bookType.closest("label").hidden = !isBook;

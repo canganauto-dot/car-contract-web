@@ -223,7 +223,7 @@ class ImageLibrary {
       try {
         if (file.files[0]) save(await readImage(file.files[0]));
       } catch (e) {
-        Feedback.notice(e.message);
+        Feedback.error(e);
       } finally {
         file.value = "";
       }
@@ -260,7 +260,7 @@ class ImageLibrary {
           c.imageValues ||= {};
           c.imageValues[slot.id] = value;
           if (slot.builtin === "company") c.background = value;
-          if(Cloud.enabled)Cloud.saveBrand(c).catch(e=>Feedback.notice(e.message));
+          if(Cloud.enabled)Cloud.saveBrand(c).catch(e=>Feedback.error(e));
           this.companyPanel();
           render();
           scheduleConfig();

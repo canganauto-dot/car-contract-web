@@ -139,7 +139,7 @@ const ArchiveOutput = {
         const btn=$("viewRepeat"),source={record:entry.data.recordId,revision:entry.cloudRevision};
         btn.hidden=false;
         btn.onclick=()=>Activity.run(()=>SalesForms.repeatDraft(entry.repeatFormId,entry.data.companyId,source,dlg,current),btn)
-          .catch(error=>Feedback.notice(error.message));
+          .catch(error=>Feedback.error(error));
       }
       $("viewCopy").hidden=!!signed||entry!==parent;
       $("viewEdit").hidden=entry!==parent || !Cloud.canEditDocument(entry);

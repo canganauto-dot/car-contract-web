@@ -268,7 +268,7 @@ function buildInputs() {
       App.page = 1;
       $("canvas").scrollTop = 0;
       return DocumentInk.progressive(render);
-    }).catch(error=>Feedback.notice(error.message));
+    }).catch(error=>Feedback.error(error));
   };
   for (const [where, defs] of Object.entries(dataDefs))
     buildFields(where, defs, d, updateInputPreview);
@@ -871,7 +871,7 @@ function bindEvents() {
       buildInputs();
       render();
     } catch (e) {
-      Feedback.notice(e.message);
+      Feedback.error(e);
     } finally {
       $("dataFile").value = "";
     }
@@ -894,7 +894,7 @@ function bindEvents() {
       render();
       scheduleConfig();
     } catch (e) {
-      Feedback.notice(e.message);
+      Feedback.error(e);
     }
   };
   $("addCompany").onclick = async () => {
@@ -907,7 +907,7 @@ function bindEvents() {
       address: "",
       phone: "",
     };
-    if(Cloud.enabled){try{await Cloud.saveBrand(c);}catch(e){await Feedback.notice(e.message);return;}}
+    if(Cloud.enabled){try{await Cloud.saveBrand(c);}catch(e){await Feedback.error(e);return;}}
     cfg.companies.push(c);
     if(!Cloud.enabled)d.companyId = c.id;
     companyOptions();
@@ -971,7 +971,7 @@ function bindEvents() {
       await saveConfig();
       $("fileStatus").textContent = "حُفظت الإعدادات في هذا المتصفح";
     } catch (error) {
-      Feedback.notice(error.message);
+      Feedback.error(error);
     }
   };
   $("restoreBackup").onclick = async () => {
@@ -997,7 +997,7 @@ function bindEvents() {
       }else cfg={...restored,fixed:prior.fixed,setupComplete:prior.setupComplete};
       await saveConfig(shared?scope:undefined);
       App.scene=null;buildInputs();render();$("backupStatus").textContent="استُعيدت النسخة السابقة.";
-    }catch(error){cfg=prior;Feedback.notice(error.message);}
+    }catch(error){cfg=prior;Feedback.error(error);}
   };
   $("downloadBackup").onclick = async () => {
     const b = ((await getDB("backups")) || []).find(
@@ -1087,7 +1087,7 @@ async function prepareDocumentOutput(issueOnly){
         BranchNumbers.printing=BranchNumbers.signature(d);
         window.print();
       }
-    }catch(error){await Feedback.notice(error.message);}
+    }catch(error){await Feedback.error(error);}
     finally{if(!App.printing)BranchNumbers.printing=null;}
     $("pagePreview").value = old;
     applyPageVisibility();

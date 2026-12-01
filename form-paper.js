@@ -459,7 +459,7 @@ const ContractPaper={
     this.data=d;this.config=cfg;this.key=key;
     const data=d,form={data,branch:d.numberBranch||cfg.fixed.branch,author_name:d.organizer||cfg.fixed.organizer};
     this.host.replaceChildren(...FormPaper.editor(form,false,{
-      commit:(field,input)=>this.commit(data,field,input).catch(e=>Feedback.notice(e.message))
+      commit:(field,input)=>this.commit(data,field,input).catch(e=>Feedback.error(e))
     }));
     this.zoomActions?.remove();
     this.zoomActions=this.host.querySelector("form-paper-viewer > nav");
