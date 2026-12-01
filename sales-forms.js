@@ -247,7 +247,7 @@ const SalesForms = {
       const titles=table.createTHead().insertRow();for(const t of ["الزبون / المركبة","الفرع","التاريخ","الحالة"])titles.append(this.el("th",t));
       const body=table.createTBody();for(const r of rows){
         const tr=body.insertRow(),name=r.fields?.find(f=>f.key==="buyer")?.value||r.fields?.[0]?.value||"نقل ملكية";
-        tr.insertCell().append(this.button(name,()=>this.ownershipDetails(r,()=>load(true))));tr.insertCell().textContent=r.branch;tr.insertCell().textContent=this.time(r.issued_at);tr.insertCell().textContent=r.paper_only?"دون باركود":r.approved?"معتمد":"غير معتمد";
+        tr.insertCell().append(this.button(name,()=>this.openOwnership(r)));tr.insertCell().textContent=r.branch;tr.insertCell().textContent=this.time(r.issued_at);tr.insertCell().textContent=r.paper_only?"دون باركود":r.approved?"معتمد":"غير معتمد";
       }if(body.rows.length)list.append(table);else list.append(this.el("p","لا توجد كتب نقل ملكية مطابقة."));};
     let request=0,searchTimer,updated=0;
     const load=async reset=>{
@@ -277,17 +277,9 @@ const SalesForms = {
       const previous=rows.length;await load(false);if(previous===rows.length)break;
     }
   },
-  ownershipDetails(r,refresh){
-      const dlg=this.el("dialog");dlg.className="template-dialog";dlg.dataset.ownershipId=r.id;const form=this.el("form"),msg=this.el("output"),inputs=new Map();
-      form.onsubmit=e=>e.preventDefault();
-      form.append(this.el("h3","كتاب نقل الملكية"));for(const f of r.fields||[]){const l=this.el("label",f.label),i=this.el("input");i.value=f.value;i.readOnly=!r.editable;l.append(i);form.append(l);inputs.set(f.key,i);}
-      if(r.editable){
-        const save=this.el("button","حفظ التصحيح");form.append(save);form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{
-          const values=Object.fromEntries([...inputs].map(([k,i])=>[k,i.value]));
-          await Cloud.call("ownership_correct",{id:r.id,company:r.company,revision:r.revision,values});dlg.close();await refresh();
-        }catch(err){msg.textContent=err.message;}finally{save.disabled=false;}};
-      }
-      form.append(msg,this.button("إغلاق",()=>dlg.close()));dlg.append(form);document.body.append(dlg);dlg.onclose=()=>dlg.remove();dlg.showModal();
+  async openOwnership(ownership,source){
+    if(!Cloud.agent&&source)return this.openRegisterDocument(source,false);
+    return OwnershipOutput.view(ownership);
   },
   async ownershipPage(cursor,ticket,dates){
     const items=await Cloud.request("ownership_list",{
@@ -328,17 +320,15 @@ const SalesForms = {
   ownershipRow(ownership,source){
       const data=source?.data||{};
       const values=Object.fromEntries((ownership.fields||[]).map(f=>[f.key,f.value]));
-      const matchedKey=Object.entries(data.verificationCodes||{}).find(([,code])=>code?.id===ownership.id)?.[0];
-      const pageId=Number(ownership.page_id??ownership.sheet_key?.split("/").at(-1)??matchedKey??(DocumentQR.transferBook(data)?data.standaloneBook:0));
-      const single=source&&DocumentQR.transferBook(data)&&String(data.standaloneBook)===String(pageId)&&
-        (ownership.paper_only||(source.qrIds||Object.values(data.verificationCodes||{}).map(code=>code.id)).includes(ownership.id));
-      const entry={kind:"printed",id:ownership.id,updatedAt:Date.parse(ownership.issued_at),config:cfg,letterValues:values,
-        onlyPage:pageId,data:{...data,companyId:ownership.company,contractType:"cash",templateId:"",standaloneBook:String(pageId),numberBranch:ownership.branch,
-          number:values.number||data.number||"",buyer:values.buyer??data.buyer??"",externalBuyer:values.externalBuyer??data.externalBuyer??"",vin:values.vin||data.vin||"",car:values.car||data.car||"",plate:values.plate||data.plate||"",model:values.model||data.model||"",color:values.color||data.color||"",
-          cashTransferNote:values.cashTransferNote||"",printSelection:{},verificationCodes:ownership.paper_only?{}:{[pageId]:{id:ownership.id,signature:"issued",local:!!seed.localQr}}}};
-      const title=ownership.title||(String(data.standaloneBook)===String(pageId)&&data.bookTitle)||cfg.letterTemplates?.find(t=>t.id===pageId)?.name||"نقل ملكية";
-      return {id:ownership.id,ownership,source:single?source:null,original:source,entry,title,kind:"letter",company:ownership.company,branch:ownership.branch,when:ownership.issued_at,
-        buyer:entry.data.buyer,number:entry.data.number,car:entry.data.car,vin:entry.data.vin,seller:source?.seller||values.organizer,total:data.total,approved:ownership.approved};
+      const pageId=Number(ownership.page_id??ownership.sheet_key?.split("/").at(-1)??0);
+      const standalone=ownership.standalone??(DocumentQR.transferBook(data)&&String(data.standaloneBook)===String(pageId));
+      const linked=standalone&&source&&(!ownership.revision_id||source.cloudRevision===ownership.revision_id)?source:null;
+      const summary={companyId:ownership.company,numberBranch:ownership.branch,standaloneBook:String(pageId),
+        number:values.number||data.number||"",buyer:values.buyer||data.buyer||values.externalBuyer||data.externalBuyer||"",
+        vin:values.vin||data.vin||"",car:values.car||data.car||""};
+      const title=ownership.title||linked?.data.bookTitle||cfg.letterTemplates?.find(t=>t.id===pageId)?.name||"نقل ملكية";
+      return {id:ownership.id,ownership,source:linked,entry:linked||{kind:"printed",data:summary},title,kind:"letter",company:ownership.company,branch:ownership.branch,when:ownership.issued_at,
+        buyer:summary.buyer,number:summary.number,car:summary.car,vin:summary.vin,seller:source?.seller||values.organizer,total:data.total,approved:ownership.approved};
   },
   async changeOwnership(row){
     if(!await Feedback.ask((row.approved?"إلغاء اعتماد":"اعتماد")+" كتاب نقل الملكية"+(row.buyer?" باسم "+row.buyer:"")+"؟"))return;
@@ -648,7 +638,7 @@ const SalesForms = {
         const row=body.insertRow();
         const cell=(i,value)=>{const td=row.insertCell();td.dataset.label=columns[i];if(value!=null){td.textContent=value;td.title=String(value);}return td;};
         const ck=this.el("input");ck.type="checkbox";ck.checked=this.selected.has(r.id);ck.ariaLabel="تحديد "+r.buyer;ck.onchange=()=>{ck.checked?this.selected.add(r.id):this.selected.delete(r.id);sync();};cell(0).append(...(r.history_only?[]:[ck]),this.el("small",String(idx+1)));
-        const open=this.button(r.buyer||(forms?"استمارة جديدة":"مستند"),()=>{if(forms)return r.history_only?this.history(r):this.view(r);if(r.ownership)return this.ownershipDetails(r.ownership,()=>{this.registerCache?.clear();return this.open("archive");});return this.openRegisterDocument(r.entry,drafts);});open.className="forms-name";cell(1).append(open);
+        const open=this.button(r.buyer||(forms?"استمارة جديدة":"مستند"),()=>{if(forms)return r.history_only?this.history(r):this.view(r);if(r.ownership)return this.openOwnership(r.ownership,r.source);return this.openRegisterDocument(r.entry,drafts);});open.className="forms-name";cell(1).append(open);
         if(r.ownership&&r.title)open.after(this.el("small",r.title));
         const vin=String(r.vin??"").trim();
         cell(2,vin.slice(-9)||"—").dir="ltr";
@@ -711,18 +701,14 @@ const SalesForms = {
     return Activity.transition(Symbol(),"جارٍ تجهيز نقل الملكية",async()=>{
       const entries=[];
       for(const item of rows){
-        const row=item.original?.summary?this.ownershipRow(item.ownership,await Cloud.hydrateDocument(item.original,ticket)):item;
-        if(ticket!==this.listTicket||ticket?.aborted)return;
-        if(row.source?.cloudSigned){await Cloud.materialize(row.source);entries.push(row.source);}
-        else{
-          const original=row.original,storedCode=original?.data.verificationCodes?.[row.entry.onlyPage]?.id;
-          if(original?.cloudRevision){
-            const saved=await Cloud.call("read",{company:original.data.companyId,record:original.data.recordId,revision:original.cloudRevision},true,ticket);
-            row.entry.config=saved.config;
-            if(row.ownership.paper_only||storedCode===row.id)row.entry.data={...original.data,verificationCodes:row.entry.data.verificationCodes};
-          }
-          entries.push(row.entry);
+        if(item.source){
+          const entry=await Cloud.hydrateDocument(item.source,ticket);
+          await Cloud.materialize(entry);entries.push(entry);
+        }else{
+          const packet=await Cloud.call("ownership_open",{company:item.company,id:item.ownership.unit_id||item.ownership.id},true,ticket);
+          entries.push({...item.entry,transferPacket:packet});
         }
+        if(ticket!==this.listTicket||ticket?.aborted)return;
       }
       if(ticket===this.listTicket&&!ticket?.aborted)return ArchiveOutput.output(entries,action);
     });

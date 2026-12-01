@@ -36,6 +36,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
    if(denyDrafts&&p.action==="list")return route.fulfill({status:403,json:{error:"غير مخول"}});
    if(p.action==="login")data={access_token:"a",refresh_token:"r",expires_at:Date.now()/1000+3000,account:account()};
    else if(p.action==="layout_revision")data="0";
+   else if(p.action==="diagnostic_report")data=true;
    else if(p.action==="paper_fields")data={};
    else if(["alerts","alerts_seen","form_sellers","agent_directory"].includes(p.action))data=[];
    else if(p.action==="session")data=account();
@@ -397,7 +398,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   assert(await page.locator("#viewPrint").isDisabled());await page.locator("#viewClose").click();releasePreview();
   failRead=true;await archiveRow.click();await viewer.getByRole("button",{name:"إعادة المحاولة"}).click();
   await viewer.locator("iframe").waitFor();assert(await page.locator("#viewPrint").isEnabled());
-  assert(await page.locator("#viewEdit").isHidden());assert.equal(await page.evaluate(()=>ArchiveOutput.file.size),signedPdf.length);
+  assert(await page.locator("#viewEdit").isVisible());assert.equal(await page.evaluate(()=>ArchiveOutput.file.size),signedPdf.length);
   await page.reload();await viewer.locator("iframe").waitFor();assert.equal(await page.evaluate(()=>ArchiveOutput.entry.data.recordId),archived.record);
   await page.locator("#viewClose").click();
   // An unsigned revision renders its filled sheets. Completing it uploads exactly
@@ -468,18 +469,13 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   assert.equal(await tabs.getByRole("button",{name:"نقل الملكية",exact:true}).getAttribute("aria-current"),"true");
   assert(await tabs.evaluate(nav=>{const active=nav.querySelector('[aria-current=true]'),inactive=nav.querySelector('[aria-current=false]');return getComputedStyle(active).backgroundColor!==getComputedStyle(inactive).backgroundColor;}));
   assert.equal(await panel.getByRole("columnheader").count(),8);
-  const archivedTransfer=await page.evaluate(()=>{
-    const row=SalesForms.displayedRows.find(r=>r.ownership),papers=ArchiveOutput.papers(row.entry,false);
-    return {pages:[...papers.children].map(p=>p.dataset.page),qr:papers.querySelector("[data-issued]")?.dataset.issued};
+  const link=await page.evaluate(()=>{
+    const row=SalesForms.displayedRows.find(r=>r.ownership);
+    const source={cloudRevision:"rev",data:{companyId:"bakheet",recordId:"variant",standaloneBook:"12001",bookTitle:"نقل ملكية من زبون لآخر"}};
+    const variant=SalesForms.ownershipRow({id:"variant-qr",standalone:true,page_id:12001,page_ids:[12001,100000001],revision_id:"rev",sheet_key:"book:12001/100000001",record:"variant",company:"bakheet",branch:"الدورة",fields:[]},source);
+    return {embedded:row.source,standalone:variant.source===source,usesFullEntry:variant.entry===source};
   });
-  assert.deepEqual(archivedTransfer,{pages:["0"],qr:ownership.id});
-  const variant=await page.evaluate(()=>{
-    const source={data:{companyId:"bakheet",recordId:"variant",standaloneBook:"12001",bookTitle:"نقل ملكية من زبون لآخر"},qrIds:["variant-qr"]};
-    const row=SalesForms.ownershipRow({id:"variant-qr",sheet_key:"book:12001/12001",record:"variant",company:"bakheet",branch:"الدورة",fields:[]},source);
-    return [row.source===source,DocumentQR.transferBook(source.data),DocumentQR.transferBook({standaloneBook:"12345",bookTitle:"نقل ملكية تجار"}),
-      [...ArchiveOutput.papers(row.entry,false).children].map(p=>p.dataset.page)];
-  });
-  assert.deepEqual(variant,[true,true,true,["12001"]]);
+  assert.deepEqual(link,{embedded:null,standalone:true,usesFullEntry:true});
   await panel.getByRole("searchbox",{name:"بحث"}).fill("TEST-TRANSFER");
   await page.reload();await transferRow.waitFor();
   assert.equal(await panel.getByRole("searchbox",{name:"بحث"}).inputValue(),"TEST-TRANSFER");

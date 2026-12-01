@@ -396,8 +396,8 @@ const Cloud = {
       entry.signedFile=url;
     }
   },
-  issue(data,ownershipPages){
-    return this.write("issue",data,{config:{...cfg,issuedOwnershipPages:ownershipPages||[]}});
+  issue(data,ownershipPages,bookPages){
+    return this.write("issue",data,{config:{...cfg,issuedOwnershipPages:ownershipPages||[],...(bookPages?{issuedBookPages:bookPages}:{})}});
   },
   staff(){
     return {session:async()=>Cloud.setAccount(await Cloud.call("session")),logout:()=>Cloud.logout(),

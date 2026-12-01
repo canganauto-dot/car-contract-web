@@ -621,3 +621,6 @@ dialog button.primary {
     display: none !important;
   }
 }
+
+#archiveViewer[data-read-only] .archive-view-actions > :not(#viewClose){display:none!important}
+@media print{body:has(#archiveViewer[open][data-read-only]){display:none!important}}

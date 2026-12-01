@@ -791,9 +791,12 @@ class ContractServices {
     if (!seed.offline) this.printCandidate = this.issueSnapshot();
   }
   issueSnapshot(){
-    const ownershipPages=(App.displayPages||[]).filter(page=>DocumentQR.mandatory(page)&&Schedule.enabled(page.id))
-      .map(({id,name})=>({id,name:name||"نقل ملكية"}));
-    return {data:SmartTables.snapshot(d),ownershipPages};
+    const papers=new Map([...$("pages").querySelectorAll(".paper[data-page]")].map(el=>[Number(el.dataset.page),el]));
+    const selected=(App.displayPages||[]).filter(page=>Schedule.enabled(page.id));
+    const snapshot=page=>({id:page.id,name:page.name,values:papers.get(page.id)?.transferValues});
+    const transfers=selected.filter(page=>DocumentQR.mandatory(page));
+    const bookPages=d.standaloneBook&&transfers.length?selected.map(snapshot):undefined;
+    return {data:SmartTables.snapshot(d),ownershipPages:bookPages?transfers.map(({id,name})=>({id,name})):transfers.map(snapshot),bookPages};
   }
   afterPrint() {
     if (seed.offline) { this.printCandidate = null; return; }
@@ -828,7 +831,7 @@ class ContractServices {
     try{await this.flush();}catch(error){this.printCandidate=candidate;throw error;}
     if(Cloud.enabled){
       try{
-        const data=candidate.data, result=await Cloud.issue(data,candidate.ownershipPages);
+        const data=candidate.data, result=await Cloud.issue(data,candidate.ownershipPages,candidate.bookPages);
         const previous=this.library.entries.find(e=>e.kind==="printed"&&e.data.recordId===data.recordId);
         const same=!!previous&&previous.cloudRevision===result.revision;
         const entry={kind:"printed",id:"printed:"+data.recordId,data:result.transferExcluded?{...data,transferExcluded:true}:data,

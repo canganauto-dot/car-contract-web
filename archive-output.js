@@ -5,6 +5,11 @@ const ArchiveOutput = {
   // Document rendering uses the archived company and template for this entry.
   // Restore the live form before yielding to any input, storage or image event.
   papers(entry, face, printing = false, mode = PrintPlan.mode()) {
+    if(entry.transferPacket){
+      const sheets=OwnershipOutput.papers(entry.transferPacket);
+      if(face&&sheets.firstChild)sheets.replaceChildren(sheets.firstChild);
+      return sheets;
+    }
     const live = {
       cfg,
       d,
@@ -43,12 +48,12 @@ const ArchiveOutput = {
       const { papers } = App.documentPages(
         scene,
         false,
-        (id) => entry.onlyPage!=null?id===entry.onlyPage:(face ? id === (d.standaloneBook ? Number(d.standaloneBook) : 1) : Schedule.enabled(id)),
+        (id) => face ? id === (d.standaloneBook ? Number(d.standaloneBook) : 1) : Schedule.enabled(id),
         !!(entry.configKey || entry.config?.design),undefined,entry.kind!=="draft",entry.letterValues,
       );
       if (!papers.childElementCount)
         throw Error("لم تُحدّد صفحات للعقد " + d.number);
-      if (printing && entry.onlyPage==null)
+      if (printing)
         papers.replaceChildren(
           ...PrintPlan.arrange(
             papers.children,
@@ -70,6 +75,7 @@ const ArchiveOutput = {
     }
   },
   clearViewer() {
+    delete $("archiveViewer").dataset.readOnly;delete $("archiveViewer").dataset.ownershipId;
     this.previewRequest?.abort();this.previewRequest=null;
     this.viewerActions(true);
     $("archiveVersion").hidden=true;
@@ -250,7 +256,7 @@ const ArchiveOutput = {
         else if (entry.snapshot?.pdf) await this.appendSigned(pdf, entry.snapshot.pdf, face, entry.snapshot.facePages);
         else {
           const papers = Array.from(this.papers(entry, face, true, mode).children);
-          await DocumentQR.issue(papers.flatMap(p=>[...p.querySelectorAll("[data-qr-payload]")]),entry.data);
+          if(entry.kind==="draft")await DocumentQR.issue(papers.flatMap(p=>[...p.querySelectorAll("[data-qr-payload]")]),entry.data);
           const images = new Map();
           for (const paper of papers) {
             const page = pdf.addPage(PDFLib.PageSizes.A4);
@@ -402,7 +408,7 @@ const ArchiveOutput = {
       const signed = Archive.signed(entry);
       if (signed) await this.signedSheets(doc, signed, face);
       else if (entry.snapshot?.pdf) await this.signedSheets(doc, entry.snapshot.pdf, face, entry.snapshot.facePages);
-      else {const sheets=this.papers(entry,face,true,mode);await DocumentQR.issue([...sheets.querySelectorAll("[data-qr-payload]")],entry.data);doc.body.append(sheets);}
+      else {const sheets=this.papers(entry,face,true,mode);if(entry.kind==="draft")await DocumentQR.issue([...sheets.querySelectorAll("[data-qr-payload]")],entry.data);doc.body.append(sheets);}
     }
     await Promise.all([...doc.images].map((img) => img.decode()));
     await WebResources.loadDocumentFont(doc);

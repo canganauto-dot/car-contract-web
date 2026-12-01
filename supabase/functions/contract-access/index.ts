@@ -219,6 +219,14 @@ Deno.serve(async(req)=>{
   if(!user?.id)throw new Failure(401,"سجّل الدخول.");
   const workspace=(op:string,args=p)=>rpc("workspace_tools",{actor:user.id,action:op,p:args});
   if(action==="diagnostic_report"||action==="diagnostic_list")return reply(200,await rpc("workspace_diagnostics",{actor:user.id,action,p}));
+  if(action==="ownership_open")return reply(200,await workspace(action));
+  if(action==="ownership_file"){
+   const path=await workspace(action);
+   if(!path)throw new Failure(404,"لا توجد نسخة موقعة لهذا الكتاب.");
+   const file=await fetch(storage(path),{headers:fileHeaders});
+   if(!file.ok)throw new Failure(503,"تعذّر استرجاع النسخة الموقعة.");
+   return new Response(file.body,{headers:{...headers,"Content-Type":"application/pdf","Cache-Control":"private, no-store"}});
+  }
   if(action==="document_page")return reply(200,await rpc("workspace_documents",{actor:user.id,p}));
   if(["ownership_list","ownership_correct","ownership_remove","agent_directory","agent_directory_save","province_create","paper_fields","layout_revision"].includes(action))return reply(200,await workspace(action));
   // document_qr checks agent, company and branch permissions inside the transaction.

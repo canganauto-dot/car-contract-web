@@ -168,7 +168,7 @@ const WorkspacePosition={
       }
       if(p.ownership){
         const item=ui.displayedRows?.find(r=>r.ownership?.id===p.ownership)?.ownership||ui.agentRows?.find(r=>r.id===p.ownership);
-        if(item)ui.ownershipDetails(item,()=>Cloud.agent?ui.ownership():ui.open("archive"));
+        if(item)await ui.openOwnership(item,ui.displayedRows?.find(r=>r.ownership?.id===item.id)?.source);
       }
       if(p.paper){
         const viewer=(ui.active?ui.panel:$("contractPaper"))?.querySelector("form-paper-viewer");

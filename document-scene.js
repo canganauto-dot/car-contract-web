@@ -98,6 +98,10 @@ class DocumentSceneRenderer {
       const paper = document.createElement("article");
       paper.className = "paper scene-page";
       paper.dataset.page = page.id;
+      if(!archived&&!design&&(d.standaloneBook||DocumentQR.mandatory(page))){
+        paper.transferValues=Object.fromEntries([...documentVariables(page)].filter(key=>["string","number","boolean"].includes(typeof ctx[key]))
+          .map(key=>[key,String(ctx[key]).slice(0,10000)]));
+      }
       if (page.id < 0) paper.classList.add("schedule-page");
       for (const original of [...page.nodes].sort(
         (a, b) => (a.z || 0) - (b.z || 0),
@@ -142,6 +146,7 @@ class DocumentSceneRenderer {
             ["company", "companySlot"].includes(n.binding)
           )
             continue;
+          if(frozenCodes&&n.binding==="documentQR"&&!d.verificationCodes?.[page.id])continue;
           const element = this.renderNode(n,page.id,frozenCodes,page);
           const ordinal =
             n.clauseNumber ||
