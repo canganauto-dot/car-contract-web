@@ -75,6 +75,7 @@ const Archive = {
     $("viewEdit").onclick = () => {
       const entry = ArchiveOutput.entry;
       if (!Cloud.canEditDocument(entry)) return;
+      if(entry.kind==="printed")return this.rewrite(entry);
       $("archiveViewer").close();
       if(Cloud.formsReady)return SalesForms.launchDocument("جارٍ فتح المستند للتعديل",()=>Services.openEntry(entry));
       return Services.openEntry(entry);
@@ -97,6 +98,39 @@ const Archive = {
             ArchiveOutput.rows,
             ArchiveOutput.face ? "downloadFace" : "download",
           );
+  },
+  rewrite(entry){
+    if(!Cloud.canEditDocument(entry))return;
+    const dlg=document.createElement("dialog");dlg.className="template-dialog";dlg.dir="rtl";
+    const title=document.createElement("h3");title.textContent="إعادة كتابة المستند";dlg.append(title);
+    const source={record:entry.data.recordId,revision:entry.cloudRevision},copyId="contract-"+crypto.randomUUID();
+    const run=async(copy)=>{
+      if(dlg.dataset.busy)return;dlg.dataset.busy="1";
+      try{
+        if(copy&&entry.repeatFormId&&Cloud.enabled){
+          await SalesForms.repeatDraft(entry.repeatFormId,entry.data.companyId,source,dlg,()=>dlg.open);
+          if(!dlg.open)$("archiveViewer").close();return;
+        }
+        const data=normalizeData(clone(entry.data));
+        if(copy){
+          for(const key of ["number","numberBranch","numberRequest","numberUnconfirmed","offlineNumber","verificationCodes","pendingQr"])data[key]=fresh()[key];
+          delete data.rewriteRevision;delete data.signedFile;data.recordId=copyId;
+          await BranchNumbers.begin(data);
+          if(!data.number)throw Error("تعذّر حجز عدد جديد. تحقق من الاتصال وأعد المحاولة.");
+        }else{
+          data.rewriteRevision=entry.cloudRevision||String(entry.updatedAt);
+        }
+        const target={kind:"draft",id:"draft:"+data.recordId,data,...(!copy&&entry.cloudVersion!=null?{cloudVersion:entry.cloudVersion}:{})};
+        dlg.close();$("archiveViewer").close();
+        const open=()=>Services.openEntry(target);
+        if(Cloud.formsReady)await SalesForms.launchDocument("جارٍ فتح المستند",open);else await open();
+      }catch(e){await Feedback.notice(e.message);}finally{delete dlg.dataset.busy;}
+    };
+    for(const [label,copy] of [["نسخة جديدة بعدد جديد",true],["إعادة النشر بنفس العدد",false]]){
+      const b=document.createElement("button");b.textContent=label;b.onclick=()=>run(copy);dlg.append(b);
+    }
+    const cancel=document.createElement("button");cancel.textContent="رجوع";cancel.onclick=()=>dlg.close();dlg.append(cancel);
+    dlg.onclose=()=>dlg.remove();document.body.append(dlg);dlg.showModal();
   },
   signed(entry) {
     const f = entry.signedFile ?? entry.data?.signedFile;

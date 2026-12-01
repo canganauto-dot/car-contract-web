@@ -9,12 +9,20 @@ const serve = require("./server.cjs");
   try {
     const page = await browser.newPage();
     // Hold startup so the real shell can be printed while its indicator is visible.
-    await page.route("**/assets/js/**", route => route.abort());
-    await page.goto(server.url);
+    let release;
+    const held=new Promise(resolve=>{release=resolve;});
+    await page.route("**/assets/js/**", async route=>{await held;await route.abort();});
+    await page.goto(server.url,{waitUntil:"commit"});
     const startup = page.locator("#startupThread .wait-dots");
-    assert(await startup.isVisible());
+    await startup.waitFor({state:"visible"});
     await page.emulateMedia({media:"print"});
     assert(await startup.isHidden(), "startup dots appeared in print");
+    release();
+    await page.waitForLoadState();
+    await page.emulateMedia({media:"screen"});
+    assert(await page.locator("#startupThread").getByRole("button",{name:"إعادة المحاولة"}).isVisible());
+    await page.emulateMedia({media:"print"});
+    assert(await page.locator("#startupThread").isHidden(),"startup retry leaked into print");
 
     await page.evaluate(() => {
       delete document.documentElement.dataset.starting;

@@ -102,9 +102,9 @@ const ArchiveOutput = {
     $("viewRepeat").onclick=null;
     $("viewTitle").textContent = title;
     $("viewCopy").hidden = !entry || !!Archive.signed(entry);
-    $("viewEdit").hidden = $("viewCopy").hidden || !Cloud.canEditDocument(entry);
+    $("viewEdit").hidden = !entry || !Cloud.canEditDocument(entry);
     $("viewEdit").textContent =
-      entry?.kind === "draft" ? "إكمال العقد" : "فتح للتعديل";
+      entry?.kind === "draft" ? "إكمال العقد" : "إعادة كتابة المستند";
     if (!$("archiveViewer").open) $("archiveViewer").showModal();
   },
   async view(entry, parent=entry) {
@@ -142,7 +142,8 @@ const ArchiveOutput = {
           .catch(error=>Feedback.notice(error.message));
       }
       $("viewCopy").hidden=!!signed||entry!==parent;
-      $("viewEdit").hidden=$("viewCopy").hidden || !Cloud.canEditDocument(entry);
+      $("viewEdit").hidden=entry!==parent || !Cloud.canEditDocument(entry);
+      if(entry.history?.length)$("viewTitle").textContent+=" · معاد نشره";
       $("viewSigned").hidden=entry.kind!=="printed"||entry!==parent||Cloud.restricted;
       Archive.signedButton($("viewSigned"),signed,"",true);
     }catch(error){

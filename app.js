@@ -40,7 +40,9 @@ function render({persist = true} = {}) {
 (async () => {
   if(Cloud.enabled && new URLSearchParams(location.search).has("verify"))return DocumentQR.verifyLocal();
   if(Cloud.enabled)UIPreferences.apply(UIPreferences.read());
+  if(window.contractBootMissing)return;
   await Cloud.gate();
+  try{const previous=sessionStorage.getItem("contract-startup-interrupted");if(previous){Diagnostics.record("startup",previous);sessionStorage.removeItem("contract-startup-interrupted");}}catch{}
   WorkspacePosition.init();
   if(Cloud.enabled && Cloud.restricted){
     cfg=normalizeConfig(clone(seed.config));Cloud.prepare(cfg);
@@ -93,21 +95,10 @@ function render({persist = true} = {}) {
     cfg.printSides = $("printSides").value;
     scheduleConfig();
   };
-  try {
-    await Promise.all([WebResources.loadDocumentFont(),DocumentInk.init()]);
-  } catch (error) {
-    const cover = $("startupThread");
-    cover.replaceChildren();
-    const standalone=seed.offline || location.protocol==="file:";
-    const retry = document.createElement(standalone?"p":"button");
-    retry.textContent = standalone ? "تعذّر فتح النسخة. نزّل ملف HTML مجدداً من زر التنزيل في الموقع." :
-      "تعذّر تحميل خط العقد أو محرّك الرسم. إعادة المحاولة";
-    retry.title=error.message || "";
-    if(!standalone)retry.onclick = () => location.reload();
-    cover.append(retry);
-    document.body.inert = false;
-    return;
-  }
+  await Promise.all([
+    Diagnostics.load("font",WebResources.loadDocumentFont()),
+    Diagnostics.load("renderer",DocumentInk.init())
+  ]);
   buildInputs();
   await App.init();
   BranchNumbers.migration=BranchNumbers.registerExisting();
@@ -136,7 +127,7 @@ function render({persist = true} = {}) {
   const cover=$("startupThread"),box=document.createElement("form"),detail=document.createElement("output");
   document.documentElement.setAttribute("data-starting","");cover.classList.add("cloud-signin");
   const heading=document.createElement("h1");heading.textContent="تعذّر فتح مساحة العمل";
-  detail.textContent=error?.message||"انقطع الاتصال أثناء تحميل مساحة العمل.";
+  detail.textContent=Diagnostics.failure(error,"startup").message;
   const retry=document.createElement("button");retry.textContent="إعادة المحاولة";box.onsubmit=e=>{e.preventDefault();location.reload();};
   box.append(heading,detail,retry);
   if(Cloud.enabled){const signout=document.createElement("button");signout.type="button";signout.textContent="العودة إلى تسجيل الدخول";

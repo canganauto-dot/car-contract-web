@@ -135,6 +135,7 @@ const FillDesigner = {
   apply(force=true) {
     if(!d || Services.home || !this.root())return;
     const root=this.root();
+    if(d.standaloneBook){EntryDates.sync(root);return;}
     if(!FillLayout.apply(root,force)){this.sizeNotes(root);return;}
     for(const label of this.observedLabels||[]){
       if(!label.isConnected){this.frameObserver.unobserve(label);const cap=this.caption(label);if(cap)this.frameObserver.unobserve(cap);this.observedLabels.delete(label);}

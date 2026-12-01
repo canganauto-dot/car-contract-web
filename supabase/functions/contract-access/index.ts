@@ -218,6 +218,7 @@ Deno.serve(async(req)=>{
   const user=await upstream("/auth/v1/user","GET",anon,undefined,bearer);
   if(!user?.id)throw new Failure(401,"سجّل الدخول.");
   const workspace=(op:string,args=p)=>rpc("workspace_tools",{actor:user.id,action:op,p:args});
+  if(action==="diagnostic_report"||action==="diagnostic_list")return reply(200,await rpc("workspace_diagnostics",{actor:user.id,action,p}));
   if(action==="document_page")return reply(200,await rpc("workspace_documents",{actor:user.id,p}));
   if(["ownership_list","ownership_correct","ownership_remove","agent_directory","agent_directory_save","province_create","paper_fields","layout_revision"].includes(action))return reply(200,await workspace(action));
   // document_qr checks agent, company and branch permissions inside the transaction.

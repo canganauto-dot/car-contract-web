@@ -2,7 +2,7 @@
 // order and of the document that happened to be opened first on this device.
 const BookEntry = {
   get sections(){return [
-    ["document","بيانات الكتاب",["number","contractDate","contractTime","bookTitle","transferAddressee"]],
+    ["document","بيانات الكتاب",["companyId","number","contractDate","contractTime","bookTitle","transferAddressee"]],
     ["parties","الأطراف",["externalSeller","externalBuyer","buyer","buyerPhone","buyerId","buyerIdDate","buyerIdFrom","buyerAddress","district","street","house",...dataDefs.guarantorInputs.map(([key])=>key)]],
     ["oldVehicle","المركبة القديمة",dataDefs.oldVehicleInputs.map(([key])=>key)],
     ["vehicle","المركبة",["car","model","color","plate","mileage","vin","brand","externalKeys","warrantyYears"]],
@@ -33,15 +33,106 @@ const BookEntry = {
       const rank=key=>{const idx=group.keys.indexOf(key);return idx<0?group.keys.length:idx;};
       group.fields.sort((a,b)=>rank(a.key)-rank(b.key));
     }
+    const layout=this.layout();
+    if(layout){
+      const saved=new Map(layout.rows.map((r,i)=>[r.key,{...r,i}]));
+      const all=groups.flatMap(g=>g.fields.map(f=>({...f,group:g.id})));
+      for(const g of groups)g.fields=[];
+      for(const f of all){
+        const r=saved.get(f.key);if(r?.hidden)continue;const g=groups.find(x=>x.id===r?.group)||groups.find(x=>x.id===f.group);
+        g.fields.push({...f,label:r?.label||f.label,wide:r?.wide===true});
+      }
+      for(const g of groups)g.fields.sort((a,b)=>(saved.get(a.key)?.i??Infinity)-(saved.get(b.key)?.i??Infinity));
+    }
     return groups.filter(g=>g.id==="document"||g.fields.length);
   },
+  layout(){
+    const layout=this.draft||cfg.design?.documentLayouts?.[ContractTemplates.scopeKey()]?.bookFieldsLayout;
+    return layout?.version===2&&Array.isArray(layout.rows)?layout:null;
+  },
   section(panel,group){
-    const card=document.createElement("section"),heading=document.createElement("div"),
-      title=document.createElement("h2"),grid=document.createElement("div");
-    card.className="card book-entry-section";card.id="bookSection-"+group.id;
-    heading.className="card-heading";title.textContent=group.title;heading.append(title);
-    grid.className="grid book-entry-grid";grid.id=card.id+"-fields";
-    card.append(heading,grid);panel.append(card);return grid;
+    const section=document.createElement("section"),title=document.createElement("h2"),grid=document.createElement("div");
+    section.className="book-entry-section";section.id="bookSection-"+group.id;
+    title.textContent=group.title;grid.className="book-entry-grid";grid.id=section.id+"-fields";
+    section.append(title,grid);panel.append(section);return grid;
+  },
+  edit(){
+    if(this.draft)return;
+    const scope=ContractTemplates.scopeKey(),rows=this.groups.flatMap(g=>g.fields.map(f=>({key:f.key,label:f.label,group:g.id,wide:!!f.wide})));
+    const existing=this.layout()?.rows||[];
+    for(const row of rows)row.extra=existing.find(x=>x.key===row.key)?.extra||!(this.nativeKeys?.has(row.key));
+    rows.push(...existing.filter(x=>x.hidden).map(x=>({...x})));
+    this.draft={version:2,rows};
+    const dlg=document.createElement("dialog");dlg.className="template-dialog book-order-editor";dlg.dir="rtl";
+    const heading=document.createElement("h3");heading.textContent="ترتيب خانات الكتاب";
+    const list=document.createElement("div"),footer=document.createElement("footer"),surface=document.createElement("div");
+    const host=$("bookFields"),anchor=document.createComment("book entry"),pick=document.createElement("select");
+    host.before(anchor);surface.className="book-editor-surface";surface.append(host);
+    list.className="book-editor-properties";pick.ariaLabel="الخانة المحددة";
+    let selected=rows[0]?.key;
+    const redraw=()=>{Workbench.bookSchema=null;Workbench.form();decorate();};
+    const move=(source,group,target)=>{
+      const i=rows.findIndex(r=>r.key===source);if(i<0||source===target)return;
+      const [r]=rows.splice(i,1);r.group=group;selected=r.key;
+      const next=rows.findIndex(r=>r.key===target);rows.splice(next<0?rows.length:next,0,r);draw();redraw();
+    };
+    const decorate=()=>{
+      for(const label of host.querySelectorAll("label")){
+        const key=label.querySelector("select,input,textarea")?.id;
+        label.dataset.bookKey=key==="bookCompany"?"companyId":key?.replace(/^bookInput-/,"")||"";
+        label.draggable=true;label.classList.toggle("book-selected",label.dataset.bookKey===selected);
+        for(const input of label.querySelectorAll("input,select,textarea"))input.inert=true;
+      }
+    };
+    const choose=key=>{selected=key;draw();decorate();};
+    surface.onclick=e=>{const row=e.target.closest("[data-book-key]");if(row){e.preventDefault();choose(row.dataset.bookKey);}};
+    surface.ondragstart=e=>{const row=e.target.closest("[data-book-key]");if(row)e.dataTransfer.setData("text/plain",row.dataset.bookKey);};
+    surface.ondragover=e=>{if(e.target.closest(".book-entry-section"))e.preventDefault();};
+    surface.ondrop=e=>{
+      e.preventDefault();const section=e.target.closest(".book-entry-section");
+      if(section)move(e.dataTransfer.getData("text/plain"),section.id.slice("bookSection-".length),e.target.closest("[data-book-key]")?.dataset.bookKey);
+    };
+    const draw=()=>{
+      list.replaceChildren(pick);pick.replaceChildren(...rows.map(r=>new Option(r.label,r.key)));
+      const r=rows.find(x=>x.key===selected);if(!r)return;pick.value=r.key;
+      const line=document.createElement("div"),name=document.createElement("input"),to=document.createElement("select");
+      line.dataset.key=r.key;name.value=r.label;name.ariaLabel="عنوان الخانة";
+      name.onchange=()=>{r.label=name.value.trim()||r.label;pick.selectedOptions[0].textContent=r.label;redraw();};
+      for(const [id,title] of this.sections)to.add(new Option(title,id));to.value=r.group;to.ariaLabel="القسم";
+      to.onchange=()=>move(r.key,to.value);
+      const visible=document.createElement("input");visible.type="checkbox";visible.checked=!r.hidden;visible.ariaLabel="إظهار الخانة";
+      visible.onchange=()=>{r.hidden=!visible.checked;redraw();};
+      const wide=document.createElement("button");wide.type="button";wide.textContent=r.wide?"سطر كامل":"نصف سطر";wide.title="تغيير عرض الخانة";
+      wide.onclick=()=>{r.wide=!r.wide;draw();redraw();};
+      const field=(title,control)=>{const label=document.createElement("label");label.append(title,control);line.append(label);};
+      field("العنوان",name);field("القسم",to);field("إظهار الخانة",visible);
+      const actions=document.createElement("footer");actions.append(wide);
+      const members=rows.filter(x=>x.group===r.group),index=members.indexOf(r);
+      for(const [symbol,step] of [["↑",-1],["↓",1]]){
+        const btn=document.createElement("button");btn.type="button";btn.textContent=symbol;btn.ariaLabel=step<0?"نقل لأعلى":"نقل لأسفل";btn.disabled=!members[index+step];
+        btn.onclick=()=>{if(step<0)move(r.key,r.group,members[index-1].key);else{move(members[index+1].key,r.group,r.key);choose(r.key);}};actions.append(btn);
+      }
+      if(r.extra){
+        const remove=document.createElement("button");remove.type="button";remove.textContent="حذف الخانة";
+        remove.onclick=()=>{rows.splice(rows.indexOf(r),1);selected=rows[0]?.key;draw();redraw();};actions.append(remove);
+      }
+      const binding=document.createElement("code");binding.dir="ltr";binding.textContent="{{"+r.key+"}}";binding.title="المتغير المرتبط بالخانة";
+      line.append(binding,actions);list.append(line);
+    };
+    pick.onchange=()=>choose(pick.value);
+    const save=document.createElement("button"),cancel=document.createElement("button");save.textContent="اعتماد الترتيب";cancel.textContent="رجوع";
+    cancel.onclick=()=>dlg.close();
+    save.onclick=async()=>{
+      const before=cfg.design,current=before.documentLayouts?.[scope]||{};
+      try{SharedDefaults.requirePublisher();save.disabled=true;
+        cfg.design={...before,documentLayouts:{...before.documentLayouts,[scope]:{...current,approvedLayout:true,pages:current.pages||before.pages,bookFieldsLayout:clone(this.draft)}}};
+        await saveConfig(scope);dlg.close();
+      }catch(e){cfg.design=before;save.disabled=false;Feedback.notice(e.message);}
+    };
+    dlg.onclose=()=>{this.draft=null;anchor.replaceWith(host);dlg.remove();Workbench.bookSchema=null;Workbench.form();EntryDates.sync(host);WorkspaceShell.restorePreview();};
+    const add=document.createElement("button");add.textContent="إضافة خانة";
+    add.onclick=()=>{const key="field_"+crypto.randomUUID().replaceAll("-","").slice(0,10);rows.push({key,label:"خانة جديدة",group:"content",extra:true});selected=key;draw();redraw();list.querySelector('[data-key="'+key+'"] input:not([type=checkbox])')?.focus();};
+    footer.append(add,save,cancel);dlg.append(heading,surface,list,footer);document.body.append(dlg);draw();redraw();dlg.showModal();
   }
 };
 const Workbench = {
@@ -435,11 +526,14 @@ const Workbench = {
     Object.assign(labels, cfg.variableLabels, App.scene?.variableLabels);
     const scope=ContractTemplates.scopeKey();
     const values = context();
-    const managed=FillLayout.bindings();
+    BookEntry.nativeKeys=new Set([...keys,"companyId"]);
+    for(const row of BookEntry.layout()?.rows||[])if(row.extra)keys.add(row.key);
+    const legacy=cfg.design?.fillAppearance?.[scope]||{};
+    for(const [id,spec] of Object.entries(legacy))if(spec?.kind==="field"){keys.add(spec.binding||id);labels[spec.binding||id]=spec.title||labels[spec.binding||id];}
     const fields = [];
     for (const key of FieldStudio.sorted(keys)) {
       const spec = FieldStudio.fields()[key];
-      if (managed.has(key) || !FieldStudio.applies(spec) || spec?.hidden || ["company","vehicle"].includes(spec?.source)) continue;
+      if (!FieldStudio.applies(spec) || spec?.hidden || ["company","vehicle"].includes(spec?.source)) continue;
       const dynamic = !(key in d) && (spec || !(key in values) || Object.hasOwn(d.bookValues || {},key));
       if (
         (!(key in d) && !dynamic) ||
@@ -450,13 +544,13 @@ const Workbench = {
         continue;
       fields.push({ key, spec, dynamic, label:FieldStudio.label(key,spec?.label||labels[key]) });
     }
-    const groups=BookEntry.arrange(fields,page);
+    const groups=BookEntry.groups=BookEntry.arrange([{key:"companyId",label:"الشركة"},...fields],page);
     const schema = JSON.stringify([scope, d.bookTitle, cfg.companies.map(c => [c.id,c.name]),
-      groups.map(g=>[g.id,g.fields.map(({key,label,spec,dynamic})=>[key,label,spec?.source,dynamic])])]);
+      groups.map(g=>[g.id,g.fields.map(({key,label,spec,dynamic,wide})=>[key,label,spec?.source,dynamic,wide])])]);
     const fieldValue = ({key,spec,dynamic}) => (key==="number" && d.numberUnconfirmed ? d.numberRequest :
       dynamic ? d.bookValues?.[key] ?? spec?.value : d[key]) ?? "";
     if (this.bookPanel === panel && this.bookSchema === schema) {
-      $("bookCompany").value = d.bookNoCompany ? "none" : d.companyId;
+      if($("bookCompany"))$("bookCompany").value = d.bookNoCompany ? "none" : d.companyId;
       for (const field of fields) {
         const input = $("bookInput-" + field.key);
         if (!input || document.activeElement === input) continue;
@@ -476,14 +570,15 @@ const Workbench = {
     const title = document.createElement("h3");
     title.textContent = d.bookTitle;
     const companyLabel=document.createElement("label"), companyCaption=document.createElement("span");
-    companyCaption.textContent="الشركة";companyLabel.append(companyCaption,company);panel.append(title);
+    companyCaption.className="book-row-title";companyCaption.textContent="الشركة";companyLabel.append(companyCaption,company);panel.append(title);
     for(const group of groups){
       const grid=BookEntry.section(panel,group);
-      if(group.id==="document")grid.append(companyLabel);
+
       for (const field of group.fields) {
         const {key,spec,dynamic} = field;
-        const l = document.createElement("label");
-        l.textContent = field.label;
+        if(key==="companyId"){companyCaption.textContent=field.label;companyLabel.classList.toggle("book-wide",!!field.wide);grid.append(companyLabel);continue;}
+        const l = document.createElement("label");l.classList.toggle("book-wide",!!field.wide);
+        const caption=document.createElement("span");caption.className="book-row-title";caption.textContent=field.label;l.append(caption);
         const input = document.createElement(
           (key==="bookBody"||group.id==="notes")&&spec?.source!=="toggle" ? "textarea" : "input",
         );

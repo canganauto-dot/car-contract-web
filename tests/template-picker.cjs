@@ -12,7 +12,7 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     await page.route("**/functions/v1/contract-access",route=>{
       const p=route.request().postDataJSON();actions.push(p.action);
       if(p.action==="publish"){published.push(p.scope);return route.fulfill({json:{revision:"1"}});}
-      const fixtures={login:{access_token:"fixture",refresh_token:"fixture",expires_at:Date.now()/1000+3600,account},session:account,layout_revision:"0",layouts:{revision:"0",layouts:{}},paper_fields:{},list:[],agent_directory:[],alerts:[],form_sellers:[],forms_list:[]};
+      const fixtures={login:{access_token:"fixture",refresh_token:"fixture",expires_at:Date.now()/1000+3600,account},session:account,layout_revision:"0",layouts:{revision:"0",layouts:{}},diagnostic_report:true,diagnostic_list:[],paper_fields:{},list:[],agent_directory:[],alerts:[],form_sellers:[],forms_list:[]};
       if(!Object.hasOwn(fixtures,p.action))return route.fulfill({status:400,json:{error:"Unexpected operation "+p.action}});
       return route.fulfill({json:fixtures[p.action]});
     });
@@ -22,6 +22,21 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     await page.waitForFunction(()=>typeof startReady!=="undefined"&&startReady);
     const bar=page.locator("#workspaceHeader"),settings=page.locator("#settingsDrawer"),picker=page.getByRole("dialog",{name:"اختيار قالب للتعديل"});
     await page.waitForFunction(()=>SalesForms.listing);
+    const errorCheck=await page.evaluate(async()=>{
+      const fetcher=window.fetch;
+      try{
+        const cases=[];
+        for(const fail of [()=>Promise.reject(new TypeError("Failed to fetch")),()=>Promise.reject(new DOMException("deadline","TimeoutError")),()=>Promise.resolve(new Response("bad",{status:502}))]){
+          window.fetch=fail;
+          try{await Cloud.send('{"action":"document_page"}',"test",false);}catch(e){cases.push(e.diagnostic);}
+        }
+        return cases;
+      }finally{window.fetch=fetcher;}
+    });
+    assert.deepEqual(errorCheck,["network","timeout","server"]);
+    await bar.locator(".workspace-menu summary").click();
+    await bar.getByRole("button",{name:"سجل الأخطاء"}).click();
+    await page.getByRole("dialog").filter({hasText:"لا توجد أخطاء مسجّلة"}).getByRole("button",{name:"إغلاق"}).click();
     const steady=await page.evaluate(async()=>{
       const search=SalesForms.panel.querySelector("input[type=search]");
       search.focus();search.value="اختبار";search.dispatchEvent(new Event("input"));
@@ -166,6 +181,7 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     await page.reload();await page.locator("#salesWorkspace .forms-register").waitFor();
     assert.equal(await page.evaluate(()=>SalesForms.currentTab),"forms");
     assert.equal(await page.evaluate(()=>App.mode==="design"),false);
+    assert.equal(await page.locator(".workspace-menu button").filter({hasText:"سجل الأخطاء"}).count(),0);
     assert.equal(await page.getByRole("button",{name:"الأدوات والإعدادات"}).count(),0);
     assert(!actions.some(a=>["reserve","issue","draft","propose"].includes(a)));
     assert.deepEqual(errors,[]);console.log("PASS template selection and resume, double-click text editing and dragging, page order and page code validation");

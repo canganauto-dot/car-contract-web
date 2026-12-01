@@ -24,6 +24,8 @@ const WorkspaceShell={
       box.addEventListener("toggle",()=>{if(!box.open)return;const editing=!(Services.home||Cloud.formsReady&&SalesForms.panel&&!SalesForms.panel.hidden||!$("settingsDrawer").hidden);save.hidden=!editing;load.hidden=false;});
 
     }
+    if(Cloud.enabled&&(Cloud.company?.role==="administrator"||Cloud.company?.role==="branch_manager"||Object.values(Cloud.company?.branchRoles||{}).includes("branch_manager")))item("سجل الأخطاء","history",()=>Diagnostics.show());
+    if(!Cloud.restricted)item("طباعة نموذج فارغ","print",()=>BlankModel.open());
     if(Cloud.enabled)item("تثبيت التطبيق","download",()=>FormInbox.install());
     if(Cloud.enabled&&!Cloud.agent)item("ماسح الباركود","scan",()=>this.reader());
     if(!Cloud.agent){

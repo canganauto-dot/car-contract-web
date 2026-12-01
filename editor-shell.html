@@ -4,6 +4,24 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content" />
     <title>منظومة عقود السيارات</title>
+    <script>
+      // This fallback also works when the main application script never arrives.
+      addEventListener("error",function(event){
+        var script=event.target;
+        if(script.tagName!=="SCRIPT"||!script.defer||!document.documentElement.hasAttribute("data-starting"))return;
+        window.contractBootMissing=true;
+        function retryScreen(){
+          var host=document.getElementById("startupThread");
+          if(!host)return;
+          var form=document.createElement("form"),message=document.createElement("p"),retry=document.createElement("button");
+          message.textContent=navigator.onLine===false?"الاتصال بالإنترنت مقطوع. اتصل بالشبكة ثم أعد المحاولة.":"لم يكتمل تنزيل ملفات التطبيق. تحقق من الاتصال ثم أعد المحاولة.";
+          retry.textContent="إعادة المحاولة";form.onsubmit=function(e){e.preventDefault();location.reload();};
+          host.classList.add("cloud-signin");form.append(message,retry);host.replaceChildren(form);document.body.inert=false;
+          try{sessionStorage.setItem("contract-startup-interrupted",navigator.onLine===false?"offline":"network");}catch{}
+        }
+        if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",retryScreen,{once:true});else retryScreen();
+      },true);
+    </script>
     <style media="screen">
       #startupThread { display:none }
       html[data-starting], html[data-starting] body { background:#17222d !important }

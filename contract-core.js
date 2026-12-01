@@ -448,7 +448,7 @@ function normalizeConfig(c) {
   c.clauses = c.clauses || clone(seed.config.clauses);
   c.assets = { ...seed.config.assets, ...c.assets };
   if(c.design)for(const [scope,layout] of Object.entries(c.design.documentLayouts||{})){
-    if(scope.startsWith("book:")&&layout?.bookFieldsLayout)(c.design.fillAppearance||={})[scope]=clone(layout.bookFieldsLayout);
+    if(scope.startsWith("book:")&&layout?.bookFieldsLayout&&layout.bookFieldsLayout.version!==2)(c.design.fillAppearance||={})[scope]=clone(layout.bookFieldsLayout);
   }
   FillLayout.upgrade(c.design);
   if (c.design?.version === 6) arrangeBillPages(c.design);
@@ -465,6 +465,7 @@ function normalizeData(raw) {
     } else if (typeof raw[k] === "string" || typeof raw[k] === "number")
       result[k] = raw[k];
   }
+  if(typeof raw.rewriteRevision==="string")result.rewriteRevision=raw.rewriteRevision;
   if(raw.transferExcluded===true)result.transferExcluded=true;
   if(typeof raw.repeatFormId==="string" && raw.repeatFormId)result.repeatFormId=raw.repeatFormId;
   result.verificationCodes=DocumentQR.clean(raw.verificationCodes);

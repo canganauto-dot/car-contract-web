@@ -436,23 +436,24 @@
   max-width: 40vw;
 }
 @media screen {
-  #fillPanel #bookFields .book-entry-section {--section-border:var(--ui-border);container:book-entry / inline-size}
-  #fillPanel #bookFields .book-entry-grid {display:grid;grid-template-columns:repeat(12,minmax(0,1fr));align-items:start;gap:5px}
-  #fillPanel #bookFields .book-entry-grid > label {grid-column:span 6;min-inline-size:0;margin:0}
-  #fillPanel #bookFields .book-entry-grid > label:only-child,
-  #fillPanel #bookFields .book-entry-grid > label:has(textarea,#bookInput-vin,#bookInput-oldVin,#bookInput-buyerAddress,#bookInput-bookTitle) {grid-column:1/-1}
-  #fillPanel #bookFields .book-entry-grid > label:has(#bookInput-model,#bookInput-color,#bookInput-oldModel,#bookInput-oldColor) {grid-column:span 3}
-  #fillPanel #bookFields .book-entry-grid > label:has(#bookCompany) {grid-column:span 6}
-  #fillPanel #bookFields .book-entry-grid > label:has(#bookInput-number,#bookInput-contractDate) {grid-column:span 3}
-  #fillPanel #bookFields .book-entry-grid:has(#bookInput-field_5e73409a8a) > label {grid-column:span 6}
-  #fillPanel #bookFields .book-entry-grid:has(#bookInput-vin):not(:has(#bookInput-mileage)) > label:has(#bookInput-plate) {grid-column:span 4}
-  #fillPanel #bookFields .book-entry-grid:has(#bookInput-plate):not(:has(#bookInput-mileage)) > label:has(#bookInput-vin) {grid-column:span 8}
-  @container book-entry (max-width:440px) {
-    #fillPanel #bookFields .book-entry-grid > label:has(#bookCompany,#bookInput-car,#bookInput-oldCar) {grid-column:1/-1}
-    #fillPanel #bookFields .book-entry-grid > label:has(#bookInput-model,#bookInput-color,#bookInput-oldModel,#bookInput-oldColor,#bookInput-number,#bookInput-contractDate) {grid-column:span 6}
-    #fillPanel #bookFields .book-entry-grid:has(#bookInput-vin):not(:has(#bookInput-mileage)) > label:has(#bookInput-vin,#bookInput-plate) {grid-column:1/-1}
-  }
-  @container book-entry (max-width:240px) {
-    #fillPanel #bookFields .book-entry-grid > label:nth-child(n) {grid-column:1/-1}
-  }
+  :is(#fillPanel,.book-editor-surface) #bookFields {display:grid;align-content:start;gap:.75rem}
+  :is(#fillPanel,.book-editor-surface) #bookFields[hidden]{display:none}
+  #bookFields .book-entry-section {container-type:inline-size}
+  #bookFields .book-entry-section h2,#bookFields h3 {margin:0 0 .25rem;font-size:1em}
+  #bookFields .book-entry-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.3rem .6rem}
+  :is(#fillPanel,.book-editor-surface) #bookFields .book-entry-grid label {display:grid;grid-template-columns:minmax(5rem,34%) minmax(0,1fr);gap:3px;align-items:stretch;min-width:0;margin:0}
+  #bookFields .book-entry-grid label:has(textarea),#bookFields .book-entry-grid .book-wide,#bookFields .book-entry-grid label:only-child {grid-column:1/-1}
+  #bookFields .book-entry-grid label>span:first-child {display:grid;place-items:center;text-align:center;padding:.2em .4em;border-radius:3px;background:#304e5a;color:white;line-height:1.25}
+  #bookFields .book-entry-grid :is(input,select,textarea,.entry-date){width:100%;min-width:0;box-sizing:border-box;margin:0;align-self:stretch}
+  #bookFields .book-entry-grid textarea{min-height:3.2em}
+  @container (max-width:36rem){#bookFields .book-entry-grid{grid-template-columns:minmax(0,1fr)}}
+  dialog.book-order-editor[open]{display:grid;grid-template-columns:minmax(0,1fr) minmax(12rem,16rem);gap:.8rem;width:min(90vw,72rem);max-width:94vw;max-height:88dvh;overflow:auto}
+  .book-order-editor>h3,.book-order-editor>footer{grid-column:1/-1}
+  .book-editor-surface{min-width:0;max-height:65dvh;overflow:auto}
+  .book-editor-surface #bookFields{max-height:none;padding:.4rem}
+  .book-editor-surface [data-book-key]{cursor:grab}
+  .book-editor-surface .book-selected{outline:2px solid var(--ui-accent,#3783b7);outline-offset:1px}
+  .book-editor-properties,.book-editor-properties [data-key]{display:grid;align-content:start;gap:.5rem;min-width:0}
+  .book-editor-properties :is(select,input){min-width:0}
+  @media(max-width:670px){dialog.book-order-editor[open]{grid-template-columns:1fr}.book-editor-surface{max-height:44dvh}}
 }

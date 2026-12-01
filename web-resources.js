@@ -15,7 +15,7 @@ const WebResources = {
         script.onerror = () => {
           script.remove();
           this.pdfLoad = null;
-          reject(Error("تعذر تحميل مكتبة PDF. أعد المحاولة."));
+          reject(Diagnostics.failure(seed.offline?Error("ملف النسخة المحلية ينقصه مكوّن PDF. نزّل النسخة مجدداً."):Object.assign(Error(),{diagnostic:"network"}),"print"));
         };
         document.head.append(script);
       });

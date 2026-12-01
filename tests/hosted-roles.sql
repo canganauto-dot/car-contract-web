@@ -80,6 +80,38 @@ BEGIN
   PERFORM public.contract_archive(worker,'issue',p);
   ASSERT public.document_qr(worker,'issue',jsonb_build_object('company','bakheet','branch','الدورة','record','letter-after-legacy-setting','sheet','book:0/0','fields','[]'::jsonb))->>'id' IS NOT NULL;
   SELECT id INTO doc FROM app.contracts WHERE client_key='fixture-1';
+  -- A different contracts employee can correct an issued letter but cannot read
+  -- someone else's draft or open the diagnostics register.
+  DECLARE label text; source jsonb; issue jsonb; amended jsonb; diag jsonb;
+  BEGIN
+   label:=public.contract_number(admin,'{"company":"bakheet","branch":"الدورة","record":"rewrite-test","mode":"claim"}')->>'number';
+   source:=jsonb_build_object('company','bakheet','record','rewrite-test','version',0,'config','{}'::jsonb,
+     'data',jsonb_build_object('recordId','rewrite-test','number',label,'numberBranch','الدورة','companyId','bakheet','standaloneBook','4','contractDate','2026-12-01','buyer','أ'));
+   issue:=public.contract_archive(admin,'issue',source);
+   source:=jsonb_set(source,'{data,buyer}','"ب"')||jsonb_build_object('version',issue->'version');
+   amended:=public.contract_archive(worker,'draft',source);
+   BEGIN PERFORM public.contract_archive(admin,'draft',source); RAISE EXCEPTION 'overwrote another employee draft'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+   source:=source||jsonb_build_object('version',amended->'version');
+   amended:=public.contract_archive(worker,'issue',source);
+   ASSERT amended->>'revision'<>issue->>'revision';
+   ASSERT public.contract_archive(worker,'read',source||jsonb_build_object('revision',amended->'revision'))#>>'{history,0,data,buyer}'='أ';
+   diag:=jsonb_build_object('company','bakheet','branch',branch,'events',jsonb_build_array(jsonb_build_object('minute',floor(extract(epoch from now())/60),'stage','startup','category','network')));
+   PERFORM public.workspace_diagnostics(worker,'diagnostic_report',diag);
+   PERFORM public.workspace_diagnostics(worker,'diagnostic_report',diag);
+   ASSERT jsonb_array_length(public.workspace_diagnostics(admin,'diagnostic_list',diag))=1;
+   BEGIN PERFORM public.workspace_diagnostics(worker,'diagnostic_list',diag);RAISE EXCEPTION 'staff read diagnostics';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+   ASSERT NOT has_function_privilege('authenticated','public.workspace_diagnostics(uuid,text,jsonb)','EXECUTE');
+   UPDATE app.branch_memberships SET role='branch_manager' WHERE branch_id=branch AND employee_id=worker;
+   ASSERT jsonb_array_length(public.workspace_diagnostics(worker,'diagnostic_list',diag))=1;
+   DECLARE other uuid;
+   BEGIN
+    SELECT b.id INTO STRICT other FROM app.branches b JOIN app.companies c ON c.id=b.company_id WHERE c.code='bakheet' AND b.name='النجف';
+    PERFORM public.workspace_diagnostics(admin,'diagnostic_report',diag||jsonb_build_object('branch',other));
+    ASSERT jsonb_array_length(public.workspace_diagnostics(worker,'diagnostic_list',diag))=1;
+    ASSERT jsonb_array_length(public.workspace_diagnostics(admin,'diagnostic_list',diag))=2;
+   END;
+   UPDATE app.branch_memberships SET role='employee' WHERE branch_id=branch AND employee_id=worker;
+  END;
   deleted:=jsonb_build_object('company','bakheet','record','fixture-1','version',2,'revision',rev,'purpose','signed_pdf');
   BEGIN PERFORM public.contract_archive(worker,'remove_issued',deleted);RAISE EXCEPTION 'employee removed archived document';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
   ASSERT public.contract_archive(admin,'remove_issued',deleted||'{"version":0}')->>'code'='archive_stale';

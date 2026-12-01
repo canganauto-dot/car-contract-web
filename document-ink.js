@@ -51,7 +51,7 @@ const DocumentInk = {
     if(seed.offline && (!binary || !globalThis.contractPack?.[prefix+"js"]))throw Error("ملف النسخة غير المتصلة ينقصه محرّك الرسم. نزّل نسخة HTML جديدة من زر التنزيل في الموقع.");
     await new Promise((resolve,reject)=>{
       const script=document.createElement("script");
-      script.src=WebResources.url(prefix+"js");script.onload=resolve;script.onerror=reject;
+      script.src=WebResources.url(prefix+"js");script.onload=resolve;script.onerror=()=>reject(seed.offline?Error("ملف النسخة المحلية ينقصه مكوّن الرسم. نزّل نسخة جديدة."):Object.assign(Error("تعذّر تنزيل مكوّن العرض."),{diagnostic:"network"}));
       document.head.append(script);
     });
     const options={locateFile:()=>WebResources.url(prefix+"wasm")};

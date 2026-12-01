@@ -19,7 +19,7 @@ SCRIPTS = [
     'payment-schedule.js', 'cash-contract.js', 'exchange-contract.js',
     'external-contract.js', 'transfer-letter.js', 'paper-layout.js',
     'image-library.js', 'workspace-ui.js', 'contract-services.js', 'archive.js',
-    'archive-output.js', 'editor-settings.js', 'document-text.js', 'document-ink.js', 'document-renderer.js', 'document-scene.js', 'editor-clean.js', 'table-tools.js', 'ui-preferences.js', 'field-studio.js', 'fill-designer.js', 'fill-layout.js', 'review-dialog.js', 'staff-console.js', 'cloud.js', 'form-paper.js', 'form-inbox.js', 'sales-forms.js', 'workspace-shell.js', 'app.js',
+    'archive-output.js', 'blank-model.js', 'editor-settings.js', 'document-text.js', 'document-ink.js', 'document-renderer.js', 'document-scene.js', 'editor-clean.js', 'table-tools.js', 'ui-preferences.js', 'field-studio.js', 'fill-designer.js', 'fill-layout.js', 'review-dialog.js', 'staff-console.js', 'diagnostics.js', 'cloud.js', 'form-paper.js', 'form-inbox.js', 'sales-forms.js', 'workspace-shell.js', 'app.js',
 ]
 STYLES = ['document.css', 'editor-clean.css', 'features.css', 'workspace.css',
           'archive.css', 'box-appearance.css', 'workbench.css', 'smart-tables.css', 'ui-refinements.css', 'fill-fields.css']
@@ -96,6 +96,8 @@ def build(output):
         shell = shell.replace(marker_text, content)
     # Drop indentation from the static head, including the inline startup styles.
     head, end_head, body = shell.partition('</head>')
+    # The body contains static controls. Strip indentation before their tags only.
+    body = '\n'.join(line.lstrip() if line.lstrip().startswith('<') else line for line in body.split('\n'))
     shell = '\n'.join(line.lstrip() for line in head.split('\n')) + end_head + body
     files = {'index.html': shell.encode('utf-8'),
              'assets/css/theme.css': (read('theme.css') + '\n' + read('form-paper.css') + ('\n' + read('sales-forms.css') if os.environ.get('CONTRACT_HOSTED') == '1' else '') + '\n' + read('camera.css')).encode('utf-8')}

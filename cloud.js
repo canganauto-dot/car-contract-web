@@ -126,15 +126,22 @@ const Cloud = {
   // The server sends no-store for responses. A request cache bypass would also
   // disable Chromium preflight reuse.
   async send(body,token,authenticated,signal){
-    const response=await fetch(this.endpoint,{method:"POST",headers:{"Content-Type":"application/json",
-      ...(token?{Authorization:"Bearer "+token}:{})},
-      credentials:"omit",redirect:"error",signal:this.readTimeout(signal,30000),body});
-    const result=await response.json().catch(()=>null);
-    if(!response.ok){
-      if(authenticated && response.status===401 && this.tokens?.access_token===token){this.clearLogin();location.reload();}
-      throw Object.assign(Error(result?.error || "تعذّر الاتصال بالخادم."),{status:response.status});
+    const action=JSON.parse(body).action;
+    try{
+      const response=await fetch(this.endpoint,{method:"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},
+        credentials:"omit",redirect:"error",signal:this.readTimeout(signal,30000),body});
+      let result;
+      try{result=await response.json();}catch{if(response.ok)throw Object.assign(Error(),{diagnostic:"response"});}
+      if(!response.ok){
+        const error=Diagnostics.failure(Object.assign(Error(result?.error||""),{status:response.status}),action);
+        if(authenticated&&response.status===401&&this.tokens?.access_token===token){this.clearLogin();location.reload();}
+        throw error;
+      }
+      return result;
+    }catch(e){
+      if(signal?.aborted)throw e;
+      throw Diagnostics.failure(e,action);
     }
-    return result;
   },
   async sharedList(body,token,signal){
     const key=JSON.stringify([this.endpoint,token,body]);
@@ -178,7 +185,7 @@ const Cloud = {
     if(!this.enabled||entry.kind==="draft")return true;
     const membership=this.account?.companies.find(c=>c.id===entry.data.companyId);
     const branch=membership?.branches.find(b=>b.name===entry.data.numberBranch);
-    return !!membership&&(membership.role==="administrator"||membership.branchRoles?.[branch?.id]==="branch_manager");
+    return !!membership&&(membership.role==="administrator"||!!branch&&(membership.department==="contracts"||membership.branchRoles?.[branch.id]==="branch_manager"));
   },
   get restricted(){return ["agent","sales","finance"].includes(this.company?.department) && this.company?.role==="employee";},
   clearLogin(){
@@ -204,7 +211,7 @@ const Cloud = {
   },
   setAccount(value){
     const previous=this.documentPages&&this.company?this.accessScope():null;
-    this.account=this.profile(value);
+    this.account=this.profile(value);Diagnostics.schedule();
     if(previous&&previous!==this.accessScope())this.clearRegisterAccess();
     return this.account;
   },
@@ -364,8 +371,8 @@ const Cloud = {
     if(blob){if(blob.size>15000000)throw Error("حجم النسخة يتجاوز ١٥ ميغابايت.");url.search=new URLSearchParams({...meta,request:crypto.randomUUID()});}
     const response=await fetch(url,{method:"POST",credentials:"omit",redirect:"error",signal:blob?signal:this.readTimeout(signal,90000),
       headers:{Authorization:"Bearer "+this.tokens.access_token,"Content-Type":blob?"application/pdf":"application/json"},
-      body:blob||JSON.stringify({...meta,action:"file"})});
-    if(!response.ok&&(blob||response.status!==404))throw Error((await response.json().catch(()=>null))?.error||"تعذّر نقل نسخة المستند.");
+      body:blob||JSON.stringify({...meta,action:"file"})}).catch(e=>{throw Diagnostics.failure(e,blob?"upload":"download");});
+    if(!response.ok&&(blob||response.status!==404))throw Diagnostics.failure(Object.assign(Error((await response.json().catch(()=>null))?.error||"تعذّر نقل نسخة المستند."),{status:response.status}),blob?"upload":"download");
     return response;
   },
   async file(entry,purpose,blob,signal){

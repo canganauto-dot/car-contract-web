@@ -710,6 +710,7 @@ class ContractServices {
     await this.flush();
     const defaults = fresh(), next = copyCurrent ? clone(d) : defaults;
     if(copyCurrent){
+      delete next.rewriteRevision;
       for(const key of ["number","numberBranch","numberRequest","numberUnconfirmed","offlineNumber","verificationCodes","pendingQr","updatedAt"])
         next[key]=defaults[key];
     }

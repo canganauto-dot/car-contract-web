@@ -516,6 +516,7 @@ const FillLayout = {
   },
   refresh() { FillDesigner.apply(); },
   open() {
+    if(d.standaloneBook)return BookEntry.edit();
     if (this.panel) return;
     this.scope=FillDesigner.scope();
     this.draft=clone(cfg.design.fillAppearance?.[this.scope] || {});
@@ -674,12 +675,7 @@ const FillLayout = {
       const scope=this.scope,before=cfg.design,fields=clone(this.draft);
       cfg.design={...before,fillAppearance:{...before.fillAppearance,[scope]:fields}};
       try {
-        if(scope.startsWith("book:")){
-          SharedDefaults.requirePublisher();
-          const current=before.documentLayouts?.[scope]||{};
-          cfg.design.documentLayouts={...before.documentLayouts,[scope]:{...current,approvedLayout:true,pages:current.pages||before.pages,bookFieldsLayout:fields}};
-          await saveConfig(scope);
-        }else await saveConfig();
+        await saveConfig();
       }catch(error){cfg.design=before;button.disabled=false;await Feedback.notice(error.message);return;}
       this.close();
       if(!d.standaloneBook)buildInputs();
