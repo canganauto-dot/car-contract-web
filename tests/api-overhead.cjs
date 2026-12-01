@@ -56,6 +56,8 @@ async function edgeFunction(upstream, entry) {
   return { url, close: () => child.kill() };
 }
 function fixture(trace) {
+  const dueActor="00000000-0000-4000-8000-000000000002";
+  let completed=false;
   return listen(async (request, response) => {
     const url = new URL(request.url, "http://localhost");
     const input = await body(request);
@@ -68,8 +70,18 @@ function fixture(trace) {
       const token = request.headers.authorization;
       return json(response, token === "Bearer revoked" ? 401 : 200, { id: token === "Bearer agent" ? "agent" : actor });
     }
+    if(operation==="contract_portal:identity")return json(response,200,payload.payload.username+"@dummy.invalid");
+    if(url.pathname==="/auth/v1/token"&&(payload.email==="rotating@dummy.invalid"||payload.refresh_token==="old-refresh"))
+      return json(response,200,{...auth,user:{id:dueActor},access_token:"due-session"});
+    if(url.pathname==="/auth/v1/admin/users/"+dueActor&&request.method==="PUT"){
+      assert.equal(payload.password,"حساب٢٠٢٦جديد");assert.equal(payload.app_metadata.staff_password_receipt,"test-receipt");
+      completed=true;return json(response,200,{id:dueActor});
+    }
+    if(operation.startsWith("staff_password_state:")&&payload.actor===dueActor)
+      return json(response,200,completed?{status:"signed_out"}:{status:"required",...(payload.claim_change?{receipt:"test-receipt"}:{})});
     if (url.pathname === "/auth/v1/token") return json(response,payload.password==="wrong-current"?400:200,auth);
     if (url.pathname === "/auth/v1/admin/users/"+actor && request.method==="PUT") return json(response,200,{id:actor});
+    if (operation.startsWith("staff_password_state:")) return json(response,200,{status:"ok",cacheUntil:new Date(Date.now()+86400000).toISOString()});
     if (operation === "contract_portal:session") return json(response, 200, profile);
     if (operation === "workspace_tools:agent_gate") return json(response, 200, payload.actor === "agent");
     if (operation.startsWith("sales_forms:") || operation.startsWith("contract_archive:") || operation.startsWith("contract_number:")) {
@@ -141,7 +153,7 @@ async function run(browser, ref) {
       if (request.url === "/cloud.js") return response.writeHead(200, { "Content-Type": "application/javascript" }).end(cloud);
       response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(
         '<meta name="contract-cloud" content="'+proxy.url+'"><div id="startupThread"></div>' +
-        '<script>const seed={};const clone=structuredClone;const SalesForms={},Workbench={},WorkspacePosition={forget(){}};</script>' +
+        '<script>const Diagnostics={schedule(){},failure(e){return e}};const seed={};const clone=structuredClone;const SalesForms={},Workbench={},WorkspacePosition={forget(){}};</script>' +
         '<script src="/cloud.js"></script>');
     });
     context = await browser.newContext();
@@ -237,6 +249,15 @@ async function run(browser, ref) {
         headers: { Origin: allowedOrigin, "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
         body: JSON.stringify(params),
       });
+      const rotation={username:"rotating",password:"old-staff-password"};
+      const gate=await request({action:"login",...rotation});
+      assert.deepEqual(await gate.json(),{passwordChangeRequired:true});
+      assert.equal((await request({action:"refresh",refresh_token:"old-refresh"})).status,401);
+      for(const next of ["abc123","123456789","abcdefgh","old-staff-password"]){
+        assert.equal((await request({...rotation,action:"rotate_password",newPassword:next})).status,400);
+      }
+      assert.equal((await request({...rotation,action:"rotate_password",newPassword:"حساب٢٠٢٦جديد"})).status,200);
+      console.log("PASS scheduled login, stale refresh and forced password policy");
       for(const value of ["12345678","abcdefgh","!!!!!!!!","1234567"]){
         const response=await request({action:"password",current:"current-fixture",password:value},"staff");
         assert.equal(response.status,value.length===8?200:400);

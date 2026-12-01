@@ -29,6 +29,11 @@ Deno.serve(async req => {
     if (!token) return reply(401,{error:"سجّل الدخول بحساب العقود."});
     const {data:{user},error:authError} = await db.auth.getUser(token);
     if (authError || !user) return reply(401,{error:"انتهت جلسة الدخول."});
+    let sid=null;
+    try{sid=JSON.parse(atob(token.split(".")[1].replaceAll("-","+").replaceAll("_","/"))).session_id||null;}catch{/* Older verified tokens may omit a session ID. */}
+    const {data:state,error:stateError}=await db.rpc("staff_password_state",{actor:user.id,sid});
+    if(stateError)throw stateError;
+    if(state?.status!=="ok")return reply(401,{error:"انتهت الجلسة. سجّل الدخول مجدداً."});
     const {data:profile,error:accessError} = await db.rpc("contract_portal",{actor:user.id,action:"session",payload:{}});
     if (accessError) throw accessError;
     if (!profile?.companies?.some((c:{id:string,department:string,canTransfer:boolean}) => c.id===p.company && c.canTransfer && ["contracts","management"].includes(c.department)))

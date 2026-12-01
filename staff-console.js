@@ -475,6 +475,19 @@ const StaffConsole = {
       status,
       staffButton("إضافة مستخدم", () => this.edit(c)),
     );
+    const selected=new Set();
+    const rotation=Cloud.enabled&&Cloud.account?.passwordRotation&&c.role==="administrator";
+    const schedule=staffButton("طلب تغيير كلمة المرور",async()=>{
+      if(!selected.size)return;
+      if(!await Feedback.ask("عند منتصف الليل بتوقيت بغداد تنتهي جلسات الحسابات المحددة ويُطلب منها تغيير كلمة المرور. عدد الحسابات: "+selected.size))return;
+      schedule.disabled=true;
+      try{
+        const result=await Cloud.call("schedule_passwords",{company:c.id,targets:[...selected]});
+        selected.clear();draw();
+        this.notice.textContent="تم تأكيد طلب تغيير كلمة المرور للحسابات المحددة ("+result.count+").";
+      }catch(error){this.notice.textContent=error.message;}finally{schedule.disabled=!selected.size;}
+    });
+    if(rotation){schedule.disabled=true;bar.append(schedule);}
     const list = staffElement("ul");
     const draw = () => {
       list.replaceChildren();
@@ -508,6 +521,12 @@ const StaffConsole = {
           staffElement("span", (m.department==="agent"?"وكيل نقل الملكية":staffRoles[m.role]) + " · " + scope),
           staffElement("span", m.active ? "نشط" : "موقوف"),
         );
+        if(rotation&&m.active){
+          const box=staffElement("input");box.type="checkbox";box.checked=selected.has(m.id);
+          box.setAttribute("aria-label","تحديد "+m.name+" لتغيير كلمة المرور");
+          box.onchange=()=>{if(box.checked)selected.add(m.id);else selected.delete(m.id);schedule.disabled=!selected.size;};
+          identity.classList.add("staff-selectable");identity.prepend(box);
+        }
         if (m.id !== c.memberId || Cloud.formsReady&&c.role==="administrator")
           li.append(staffButton("تعديل", () => this.edit(c, m)));
         list.append(li);

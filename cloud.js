@@ -202,6 +202,7 @@ const Cloud = {
   },
   get restricted(){return ["agent","sales","finance"].includes(this.company?.department) && this.company?.role==="employee";},
   clearLogin(){
+    clearTimeout(this.passwordTimer);
     this.pendingLists.clear();
     this.clearRegisterAccess();
     WorkspacePosition.forget();sessionStorage.removeItem("contract-auth");if(this.remember)localStorage.removeItem("contract-auth");this.tokens=null;},
@@ -225,8 +226,49 @@ const Cloud = {
   setAccount(value){
     const previous=this.documentPages&&this.company?this.accessScope():null;
     this.account=this.profile(value);Diagnostics.schedule();
+    if(value.passwordRotation)this.watchPasswordDeadline(value.passwordChangeAt,value.passwordClock);
     if(previous&&previous!==this.accessScope())this.clearRegisterAccess();
     return this.account;
+  },
+  watchPasswordDeadline(dueAt,serverClock=Date.now()){
+    clearTimeout(this.passwordTimer);
+    this.passwordDue=dueAt?Date.now()+(Date.parse(dueAt)-serverClock):0;
+    const expire=()=>{this.clearLogin();location.reload();};
+    const check=async()=>{
+      if(!this.tokens)return;
+      if(this.passwordDue&&this.passwordDue<=Date.now()){expire();return;}
+      try{const state=await this.call("password_status");this.watchPasswordDeadline(state.dueAt,state.passwordClock);}
+      catch{if(this.tokens)this.passwordTimer=setTimeout(check,30000);}
+    };
+    const now=new Date(serverClock);
+    const [h,m,s]=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Baghdad",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).format(now).split(":").map(Number);
+    const midnight=((24-h)*3600-m*60-s)*1000-now.getMilliseconds()+200;
+    this.passwordTimer=setTimeout(check,this.passwordDue?Math.max(0,this.passwordDue-Date.now()):midnight);
+    if(!this.passwordWatching){
+      this.passwordWatching=true;
+      document.addEventListener("visibilitychange",()=>{if(!document.hidden&&this.tokens&&this.passwordDue&&this.passwordDue<=Date.now())expire();});
+      this.watchRefresh("password-deadline",()=>{if(this.tokens&&this.account?.passwordRotation)this.request("password_status").then(r=>{if(this.tokens)this.watchPasswordDeadline(r.dueAt,r.passwordClock);}).catch(()=>{});});
+    }
+  },
+  askNewPassword(host,login,username,current){
+    const form=document.createElement("form");
+    form.innerHTML='<h1>تغيير كلمة المرور</h1><p>اختر كلمة مرور جديدة من ٨ أحرف على الأقل، تتضمن حرفاً ورقماً.</p><label>كلمة المرور الجديدة<input name="next" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label><label>تأكيد كلمة المرور<input name="repeat" type="password" autocomplete="new-password" required maxlength="128"></label><button>حفظ ومتابعة</button><button type="button">رجوع</button><output role="status"></output>';
+    host.replaceChildren(form);form.elements.next.focus();
+    return new Promise(resolve=>{
+      const back=form.querySelector('[type="button"]'),save=form.querySelector("button"),note=form.querySelector("output");
+      const finish=result=>{form.reset();host.replaceChildren(login);resolve(result);};
+      back.onclick=()=>finish(null);
+      form.onsubmit=async e=>{e.preventDefault();const next=form.elements.next.value;
+        if([...next].length<8||!(/\p{L}/u.test(next)&&/\p{Nd}/u.test(next))||next===current){note.textContent="اختر كلمة مختلفة تتضمن حرفاً ورقماً وطولها ٨ على الأقل.";return;}
+        if(next!==form.elements.repeat.value){note.textContent="كلمتا المرور غير متطابقتين.";return;}
+        save.disabled=back.disabled=true;
+        try{
+          await this.call("rotate_password",{username,password:current,newPassword:next},false);
+          finish(next);
+        }catch(error){note.textContent=error.message;}
+        finally{save.disabled=back.disabled=false;}
+      };
+    });
   },
   accept(s){
     this.tokens={userId:s.account.userId,access_token:s.access_token,refresh_token:s.refresh_token,expires_at:s.expires_at};
@@ -242,7 +284,8 @@ const Cloud = {
           this.tokens=saved;
           if(this.tokens.expires_at*1000>Date.now()+60000)return;
         }
-        this.accept(await this.call("refresh",{refresh_token:this.tokens.refresh_token},false));
+        try{this.accept(await this.call("refresh",{refresh_token:this.tokens.refresh_token},false));}
+        catch(error){if([400,401,403].includes(error.status)){this.clearLogin();location.reload();}throw error;}
         return true;
       };
       this.refreshing=(this.remember && navigator.locks?navigator.locks.request("contracts-auth-refresh",refresh):refresh()).finally(()=>{this.refreshing=null;});
@@ -276,7 +319,19 @@ const Cloud = {
     };
     host.replaceChildren(form);form.elements.username.focus();
     await new Promise(resolve=>{form.onsubmit=async e=>{e.preventDefault();const button=form.querySelector("button");button.disabled=true;button.setAttribute("aria-busy","true");const dots=document.querySelector("#taskProgress .wait-dots").cloneNode(true);button.append(dots);
-      try{this.remember=form.elements.remember.checked;this.accept(await this.call("login",{username:form.elements.username.value,password:form.elements.password.value},false));resolve();}
+      try{
+        this.remember=form.elements.remember.checked;
+        const username=form.elements.username.value,current=form.elements.password.value;
+        let session=await this.call("login",{username,password:current},false);
+        if(session.passwordChangeRequired){
+          form.elements.password.value="";
+          const next=await this.askNewPassword(host,form,username,current);
+          if(!next){form.elements.password.focus();return;}
+          form.querySelector("output").textContent="تم تغيير كلمة المرور.";
+          session=await this.call("login",{username,password:next},false);
+        }
+        this.accept(session);form.elements.password.value="";resolve();
+      }
       catch(error){form.querySelector("output").textContent=error.message;form.elements.password.select();}
       finally{dots.remove();button.disabled=false;button.removeAttribute("aria-busy");}
     };});

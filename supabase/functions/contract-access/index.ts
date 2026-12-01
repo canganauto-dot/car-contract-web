@@ -16,6 +16,7 @@ async function upstream(path:string,method:string,key:string,body?:unknown,beare
  const data=await response.json().catch(()=>null);
  if(!response.ok){
   const code=data?.code;
+  if(code==="55P03")throw new Failure(409,"يجري تغيير كلمة المرور. انتظر قليلاً ثم سجّل الدخول مجدداً.");
   if(code==="P4031")throw new Failure(409,"تعذّر تأكيد اعتماد بيانات العقد. حدّث الصفحة وافتح المسودة ثم اضغط إصدار.");
   if(code==="repeat_pending")throw new Failure(409,"أُرسلت بيانات الصفقة الجديدة للاعتماد. يمكن لمدير الفرع أو مدير النظام مراجعتها من العقود المرتبطة بالاستمارة.");
   if(response.status===409 && code==="archive_open_draft")throw new Failure(409,"للمستند مسودة مفتوحة. أكمل المسودة أو احذفها قبل حذف النسخة المطبوعة.");
@@ -93,19 +94,56 @@ async function createAccount(actor:string|null,action:string,p:Record<string,any
  }
  return {id};
 }
-async function actor(req:Request){
+// Read the session ID only after GoTrue has authenticated this exact token.
+function sessionId(token:string){
+ try{return JSON.parse(atob(token.split(".")[1].replaceAll("-","+").replaceAll("_","/"))).session_id||null;}
+ catch{return null;}
+}
+const credentialState=(id:string,token:string,claim=false)=>rpc("staff_password_state",{actor:id,sid:sessionId(token),claim_change:claim});
+function requireCurrent(state:{status:string}){
+ if(state.status!=="ok")throw new Failure(401,"انتهت الجلسة. سجّل الدخول لتحديث كلمة المرور.");
+}
+async function closeAuthSession(token:string){
+ // The SQL gate already prevents access. Release the server-side session and refresh token as well.
+ try{const res=await fetch(root+"/auth/v1/logout?scope=local",{method:"POST",headers:{apikey:anon,Authorization:"Bearer "+token},signal:AbortSignal.timeout(3500)});await res.body?.cancel();}
+ catch{/* A subsequent request is still denied by the database. */}
+}
+async function signIn(p:Record<string,any>){
+ const name=username(p.username);
+ if(typeof p.password!=="string"||p.password.length>128)throw new Failure(401,"راجع اسم المستخدم وكلمة المرور.");
+ const email=await portal(null,"identity",{username:name})||"unused@staff.invalid";
+ try{return await upstream("/auth/v1/token?grant_type=password","POST",anon,{email,password:p.password});}
+ catch(e){if(e instanceof Failure&&e.status===429)throw e;throw new Failure(401,"راجع اسم المستخدم وكلمة المرور.");}
+}
+function rotatedPassword(next:unknown,current:string){
+ if(typeof next!=="string"||[...next].length<8||next.length>128||!(/\p{L}/u.test(next)&&/\p{Nd}/u.test(next)))
+   throw new Failure(400,"اختر كلمة مرور من ٨ أحرف على الأقل، تتضمن حرفاً ورقماً.");
+ if(next===current)throw new Failure(400,"اختر كلمة مرور تختلف عن الحالية.");
+ return next;
+}
+// The only administrative deadline is midnight. Respect the database clock boundary on every cached grant.
+const checkedSessions=new Map<string,{until:number,state:{status:string,dueAt?:string}}>();
+async function actor(req:Request,fresh=false){
  const token=req.headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1];
  if(!token)throw new Failure(401,"سجّل الدخول.");
  const user=await upstream("/auth/v1/user","GET",anon,undefined,token);
  if(!user?.id)throw new Failure(401,"سجّل الدخول.");
- return user;
+ const key=user.id+":"+(sessionId(token)||token),hit=checkedSessions.get(key);
+ if(!fresh&&hit&&hit.until>Date.now())return {user,passwordState:hit.state};
+ const passwordState=await credentialState(user.id,token);
+ if(passwordState.status==="ok"){
+   if(checkedSessions.size>=512)checkedSessions.delete(checkedSessions.keys().next().value!);
+   checkedSessions.set(key,{until:Math.min(Date.now()+30000,Date.parse(passwordState.cacheUntil)-1000),state:passwordState});
+ }else{checkedSessions.delete(key);await closeAuthSession(token);}
+ requireCurrent(passwordState);
+ return {user,passwordState};
 }
 const archive=(actor:string,action:string,p:Record<string,any>)=>rpc("contract_archive",{actor,action,p});
 const fileHeaders={apikey:service,Authorization:"Bearer "+service};
 const storage=(path:string)=>root+"/storage/v1/object/contract-archive/"+path;
 async function digest(data:ArrayBuffer){return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",data)),b=>b.toString(16).padStart(2,"0")).join("");}
 async function upload(req:Request){
- const user=await actor(req), p=Object.fromEntries(new URL(req.url).searchParams);
+ const {user}=await actor(req), p=Object.fromEntries(new URL(req.url).searchParams);
  if(!["generated_pdf","signed_pdf"].includes(p.purpose)||Number(req.headers.get("content-length"))>15000000)throw new Failure(400,"راجع نوع الملف وحجمه.");
  const transfer=Boolean(p.transfer);
  if(transfer&&p.purpose!=="signed_pdf")throw new Failure(400,"اختر نسخة نقل الملكية الموقعة.");
@@ -199,26 +237,33 @@ Deno.serve(async(req)=>{
   if(action==="push_key")return reply(200,{key:publicPushKey(await signingKey())});
   if(action==="qr_verify"){const v=await rpc("document_qr",{actor:null,action:"verify",p:{id:p.id}});return v?reply(200,v):reply(404,{error:"الرمز غير موجود."});}
   if(action==="request_access")return reply(200,await rpc("contract_review",{actor:null,action,p:{company:p.company,name:p.name,username:username(p.username)}}));
-  if(action==="login"){
-   const name=username(p.username);if(typeof p.password!=="string"||p.password.length>128)throw new Failure(401,"راجع اسم المستخدم وكلمة المرور.");
-   const email=await portal(null,"identity",{username:name}) || "unused@staff.invalid";
-   let session;try{session=await upstream("/auth/v1/token?grant_type=password","POST",anon,{email,password:p.password});}
-   catch(e){if(e instanceof Failure && e.status===429)throw e;throw new Failure(401,"راجع اسم المستخدم وكلمة المرور.");}
-   const account=await portal(session.user.id,"session");
-   if(!account?.companies?.length)throw new Failure(403,"الحساب موقوف أو بانتظار تفعيل المدير.");
-   return reply(200,{access_token:session.access_token,refresh_token:session.refresh_token,expires_at:session.expires_at,account});
-  }
-  if(action==="refresh"){
-   const s=await upstream("/auth/v1/token?grant_type=refresh_token","POST",anon,{refresh_token:p.refresh_token});
+  if(action==="login"||action==="refresh"||action==="rotate_password"){
+   const rotating=action==="rotate_password";
+   const next=rotating?rotatedPassword(p.newPassword,p.password):null;
+   const s=action==="refresh"?await upstream("/auth/v1/token?grant_type=refresh_token","POST",anon,{refresh_token:p.refresh_token}):await signIn(p);
    const account=await portal(s.user.id,"session");
-   if(!account?.companies?.length)throw new Failure(403,"الحساب موقوف.");
+   if(!account?.companies?.length)throw new Failure(403,"الحساب موقوف أو بانتظار تفعيل المدير.");
+   const state=await credentialState(s.user.id,s.access_token,rotating);
+   if(rotating){
+    if(state.status!=="required"||!state.receipt)throw new Failure(409,"تغيّرت حالة الحساب. سجّل الدخول مجدداً.");
+    await upstream("/auth/v1/admin/users/"+s.user.id,"PUT",service,{password:next,app_metadata:{staff_password_receipt:state.receipt}});
+    await credentialState(s.user.id,s.access_token);
+    return reply(200,{changed:true});
+   }
+   if(state.status!=="ok")await closeAuthSession(s.access_token);
+   if(action==="login"&&state.status==="required")return reply(200,{passwordChangeRequired:true});
+   requireCurrent(state);
+   account.passwordClock=Date.now();account.passwordRotation=true;
+   account.passwordChangeAt=state.dueAt||null;
    return reply(200,{access_token:s.access_token,refresh_token:s.refresh_token,expires_at:s.expires_at,account});
   }
   if(action==="bootstrap")return reply(200,await createAccount(null,"bootstrap",p));
   const bearer=req.headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1];
   if(!bearer)throw new Failure(401,"سجّل الدخول.");
-  const user=await upstream("/auth/v1/user","GET",anon,undefined,bearer);
-  if(!user?.id)throw new Failure(401,"سجّل الدخول.");
+  const {user,passwordState}=await actor(req,action==="password_status");
+  if(action==="password_status")return reply(200,{dueAt:passwordState.dueAt||null,passwordClock:Date.now()});
+  if(action==="session")return reply(200,{...await portal(user.id,"session"),passwordRotation:true,passwordClock:Date.now(),passwordChangeAt:passwordState.dueAt||null});
+  if(action==="schedule_passwords")return reply(200,await rpc("schedule_staff_passwords",{actor:user.id,company:p.company,targets:p.targets}));
   const workspace=(op:string,args=p)=>rpc("workspace_tools",{actor:user.id,action:op,p:args});
   if(action==="diagnostic_report"||action==="diagnostic_list")return reply(200,await rpc("workspace_diagnostics",{actor:user.id,action,p}));
   if(action==="ownership_open")return reply(200,await workspace(action));

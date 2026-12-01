@@ -102,6 +102,8 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
 .settings-option>button,.settings-option>select{margin:.35em}
 .settings-option form>div>label{display:flex;justify-content:space-between;gap:1em}
 .staff-directory li>div:first-child{display:grid;text-align:start;justify-items:start;direction:rtl}
+.staff-directory .staff-selectable{grid-template-columns:auto 1fr;column-gap:.5rem}
+.staff-directory .staff-selectable input[type="checkbox"]{grid-row:span 2;align-self:center;width:1.1rem;height:1.1rem;margin:0}
 .staff-directory li>div:first-child small{direction:ltr;text-align:right}
 :is(#salesWorkspace,#contractPaper) .sales-paper label.paper-field{padding:0;border:0;border-radius:0;box-shadow:none;background:transparent}
 #salesWorkspace .inbox-toggle,.workspace-utilities button.inbox-toggle{display:inline-flex;gap:2px;align-items:center;justify-content:center}

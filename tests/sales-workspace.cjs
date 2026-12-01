@@ -20,9 +20,9 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     printed:{companyId:"bakheet",recordId:"printed-demo",number:"T-100",buyer:"عقد تجريبي مطبوع",vin:"TESTCAR1XAB123456",contractType:"cash",numberBranch:"الدورة"}};
   const ownership={id:"00000000-0000-4000-8000-000000000001",record:"printed-demo",company:"bakheet",branch:"الدورة",issued_at:issued,approved:true,can_change:true,editable:false,revision:1,fields:[{key:"buyer",label:"المشتري",value:"مشتري النقل"},{key:"vin",label:"الشاصي",value:"TEST-TRANSFER"}]};
   const sample=await PDFDocument.create();sample.addPage();const signedPdf=Buffer.from(await sample.save());
-  let storedPdf=signedPdf;
+  let storedPdf=signedPdf,needsPassword=true,scheduled;
   let failRead=false,denyDrafts=false,clerk=false;
-  const account=()=>({formsWorkspace:true,name:"موظف",userId:dept,companies:[{id:"bakheet",sharedBrand:true,name:"لؤلؤة البخيت",role:dept==="contracts"&&!clerk?"administrator":"employee",department:dept,canTransfer:false,branches:[{name:"الدورة",id:"b"}],branchRoles:{b:"employee"}},...(dept==="contracts"?[{id:"imad",sharedBrand:true,name:"عماد الأرض",role:clerk?"employee":"administrator",department:"contracts",branches:[{name:"الدورة",id:"i"}],branchRoles:{}}]:[])]});
+  const account=()=>({formsWorkspace:true,passwordRotation:true,name:"موظف",userId:dept,companies:[{id:"bakheet",sharedBrand:true,name:"لؤلؤة البخيت",role:dept==="contracts"&&!clerk?"administrator":"employee",department:dept,canTransfer:false,branches:[{name:"الدورة",id:"b"}],branchRoles:{b:"employee"}},...(dept==="contracts"?[{id:"imad",sharedBrand:true,name:"عماد الأرض",role:clerk?"employee":"administrator",department:"contracts",branches:[{name:"الدورة",id:"i"}],branchRoles:{}}]:[])]});
   const contractAccess=async route=>{
    const p=route.request().postDataJSON();let data;
    const rejectRead=p.action==="read"&&failRead;
@@ -34,7 +34,15 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
      return route.fulfill({status:409,json:{error:"تغيّرت نسخة المستند."}});
    }
    if(denyDrafts&&p.action==="list")return route.fulfill({status:403,json:{error:"غير مخول"}});
-   if(p.action==="login")data={access_token:"a",refresh_token:"r",expires_at:Date.now()/1000+3000,account:account()};
+   if(p.action==="login"&&needsPassword)data={passwordChangeRequired:true};
+   else if(p.action==="rotate_password"){
+     assert.equal(p.password,"fixture");assert.equal(p.newPassword,"حساب٢٠٢٦جديد");needsPassword=false;data={changed:true};
+   }
+   else if(p.action==="login")data={access_token:"a",refresh_token:"r",expires_at:Date.now()/1000+3000,account:account()};
+   else if(p.action==="password_status")data={dueAt:null,passwordClock:Date.now()};
+   else if(p.action==="members")data=["one","two"].map(id=>({id,name:"موظف "+id,email:id,username:id,active:true,role:"employee",branchIds:["b"]}));
+   else if(p.action==="pending")data=[];
+   else if(p.action==="schedule_passwords"){scheduled=p.targets;data={count:scheduled.length};}
    else if(p.action==="layout_revision")data="0";
    else if(p.action==="diagnostic_report")data=true;
    else if(p.action==="paper_fields")data={};
@@ -90,6 +98,19 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   const login=async(remember)=>{const form=page.locator("#startupThread form");await form.locator("[name=username]").fill(dept);await form.locator("[name=password]").fill("fixture");if(remember)await form.locator("[name=remember]").check();await form.getByRole("button",{name:"تسجيل الدخول"}).click();};
   const firstRegister=hold("forms_list");
   await login(true);
+  const changeForm=page.locator("#startupThread form");
+  await changeForm.getByRole("heading",{name:"تغيير كلمة المرور"}).waitFor();
+  assert.equal(await page.evaluate(()=>localStorage.getItem("contract-auth")),null);
+  for(const invalid of ["123456789","abcdefgh"]){
+    await changeForm.locator("[name=next]").fill(invalid);
+    await changeForm.locator("[name=repeat]").fill(invalid);
+    await changeForm.getByRole("button",{name:"حفظ ومتابعة"}).click();
+    assert(await changeForm.locator("output").textContent());assert(needsPassword);
+  }
+  await changeForm.locator("[name=next]").fill("حساب٢٠٢٦جديد");
+  await changeForm.locator("[name=repeat]").fill("حساب٢٠٢٦جديد");
+  await changeForm.getByRole("button",{name:"حفظ ومتابعة"}).click();
+  console.log("PASS required password screen before entering the workspace");
   const panel=page.locator("#salesWorkspace");await panel.getByRole("button",{name:"إضافة استمارة"}).waitFor();
   await page.waitForFunction(()=>startReady&&!document.body.inert);
   assert.equal(await panel.locator(".shell-identity small").textContent(),"الدورة / موظف");
@@ -320,6 +341,18 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   assert.equal(await page.locator("#setupDialog").isVisible(),false);
   const archiveRow=panel.getByRole("button",{name:"عقد تجريبي مطبوع",exact:true}),viewer=page.locator("#archiveViewer");
   await archiveRow.waitFor();
+  await page.waitForFunction(()=>WorkspaceShell.options&&!WorkspacePosition.restoring&&startReady);
+  await page.evaluate(async()=>{await SalesForms.settings(SalesForms.currentTab);Workspace.tab("staff");});
+  const directory=page.locator("#staffSettings");
+  const schedule=directory.getByRole("button",{name:"طلب تغيير كلمة المرور"});
+  await schedule.waitFor();assert(await schedule.isDisabled());
+  await directory.getByLabel("تحديد موظف one لتغيير كلمة المرور").check();
+  await directory.getByLabel("تحديد موظف two لتغيير كلمة المرور").check();
+  await schedule.click();await page.locator("#feedbackAccept").click();
+  await page.waitForFunction(()=>document.querySelector("#staffSettings .staff-status").textContent.includes("تم تأكيد"));
+  assert.deepEqual(scheduled,["one","two"]);
+  await page.evaluate(()=>document.getElementById("closeSettings").click());
+  console.log("PASS administrator selects and confirms a midnight change for two employees");
   assert.equal(await panel.locator(".shell-identity small").textContent(),"موظف");
   assert.equal(await panel.getByLabel("سجل الفرع").inputValue(),"");
   const externalNames=await page.evaluate(()=>{
