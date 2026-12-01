@@ -23,6 +23,7 @@ const Archive = {
     search: "M20 20l-5-5 M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0",
     filter: "M3 6h18M3 12h18M3 18h18M8 3v6M16 9v6M9 15v6",
     print: "M6 9V3h12v6M6 18H3V9h18v9h-3M6 14h12v7H6z",
+    sheets:"M4 7h11v14H4z M8 3h11v14",
     face: "M5 2h9l5 5v15H5zM14 2v6h5M8 12h8M8 16h5",
     download: "M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5",
     close: "M6 6l12 12M18 6 6 18",
@@ -48,7 +49,7 @@ const Archive = {
     this.labelButton(button,signed?"check":"upload",[label,subject].filter(Boolean).join(" "));
     button.classList.add("signed-copy-action");
     button.dataset.signed=String(!!signed);
-    if(showText)button.append(document.createTextNode(action));
+    if(showText){const caption=document.createElement("span");caption.textContent=action;button.append(caption);}
     return button;
   },
   init() {

@@ -79,6 +79,7 @@ const ArchiveOutput = {
     this.previewRequest?.abort();this.previewRequest=null;
     this.viewerActions(true);
     $("archiveVersion").hidden=true;
+    $("viewZoom").hidden=true;
     $("archiveViewBody").replaceChildren();
     if (this.url) URL.revokeObjectURL(this.url);
     this.url = "";
@@ -94,6 +95,7 @@ const ArchiveOutput = {
   },
   show(title, entry) {
     this.clearViewer();
+    for(const icon of $("archiveViewer").querySelectorAll("[data-archive-icon]:empty"))icon.innerHTML=Archive.icon(icon.dataset.archiveIcon);
     $("archivePrintSides").value = PrintPlan.mode();
     $("archivePrintSides").onchange = (e) => {
       $("printSides").value = e.target.value;
@@ -109,8 +111,8 @@ const ArchiveOutput = {
     $("viewTitle").textContent = title;
     $("viewCopy").hidden = !entry || !!Archive.signed(entry);
     $("viewEdit").hidden = !entry || !Cloud.canEditDocument(entry);
-    $("viewEdit").textContent =
-      entry?.kind === "draft" ? "إكمال العقد" : "إعادة كتابة المستند";
+    const edit=$("viewEdit"),label=entry?.kind==="draft"?"إكمال العقد":"إعادة كتابة المستند";
+    edit.querySelector("span").textContent=edit.title=edit.ariaLabel=label;
     if (!$("archiveViewer").open) $("archiveViewer").showModal();
   },
   async view(entry, parent=entry) {
@@ -133,13 +135,13 @@ const ArchiveOutput = {
       if(!current())return;
       if(file){
         if(signed)$("viewTitle").textContent=title+" · النسخة الموقّعة";
-        this.displayPDF(file);
+        await this.displayPDF(file,request.signal);
       }else{
         const pages=this.papers(entry,false);
-        const fit=Math.min(1,(body.clientWidth-32)/(210*MM));
-        for(const paper of pages.children)paper.style.zoom=fit;
         body.replaceChildren(pages);
+        new ArchiveViewport(body,request.signal);
       }
+      if(!current())return;
       this.rows=[entry];this.viewerActions(true);
       if(entry===parent && entry.repeatFormId){
         const btn=$("viewRepeat"),source={record:entry.data.recordId,revision:entry.cloudRevision};
@@ -315,8 +317,16 @@ const ArchiveOutput = {
       if(!request.signal.aborted){this.rows=rows;this.viewerActions(true);notice.remove();}
     }
   },
-  displayPDF(blob) {
-    this.file = blob;
+  async displayPDF(blob,signal,readOnly=false) {
+    const body=$("archiveViewBody");
+    if(!readOnly)this.file=blob;
+    if(readOnly||matchMedia("(max-width:900px), (pointer:coarse)").matches){
+      const view=new ArchiveViewport(body,signal),notice=Activity.indicator("جارٍ عرض ملف PDF");
+      body.replaceChildren(notice);
+      await view.scans(blob,signal);
+      notice.remove();
+      return;
+    }
     this.url = URL.createObjectURL(blob);
     const frame = document.createElement("iframe");
     frame.title = $("viewTitle").textContent;

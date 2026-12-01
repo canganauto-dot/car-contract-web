@@ -45,18 +45,19 @@
     </section>
   </div>
 </section>
-<dialog id="archiveViewer">
+<dialog id="archiveViewer" aria-labelledby="viewTitle">
   <header><strong id="viewTitle"></strong><div class="archive-view-actions">
-    <select id="archivePrintSides" aria-label="طريقة الطباعة" title="اختر نفس وضع الوجهين من إعدادات الطابعة"><option value="simplex">وجه واحد</option><option value="duplex">وجهان</option></select>
-    <select id="archiveVersion" aria-label="نسخة المستند" hidden></select>
-    <button id="viewEdit">متابعة التعديل</button>
-    <button id="viewRepeat" hidden>إنشاء عقد جديد من الاستمارة</button>
+    <label class="view-choice" title="تكبير المعاينة"><i data-archive-icon="search" aria-hidden="true"></i><select id="viewZoom" aria-label="تكبير المعاينة" hidden><option value="1">ملاءمة</option><option value="1.5">150٪</option><option value="2">200٪</option><option value="3">300٪</option><option value="4">400٪</option></select></label>
+    <label class="view-choice" title="طريقة الطباعة"><i data-archive-icon="sheets" aria-hidden="true"></i><select id="archivePrintSides" aria-label="طريقة الطباعة" title="اختر نفس وضع الوجهين من إعدادات الطابعة"><option value="simplex">وجه واحد</option><option value="duplex">وجهان</option></select></label>
+    <label class="view-choice" title="نسخة المستند"><i data-archive-icon="history" aria-hidden="true"></i><select id="archiveVersion" aria-label="نسخة المستند" hidden></select></label>
+    <button id="viewEdit"><i data-archive-icon="edit"></i><span>متابعة التعديل</span></button>
+    <button id="viewRepeat" title="إنشاء عقد جديد من الاستمارة" aria-label="إنشاء عقد جديد من الاستمارة" hidden><i data-archive-icon="add"></i><span>إنشاء عقد جديد من الاستمارة</span></button>
     <button id="viewSigned" hidden><i data-archive-icon="upload"></i> <span>رفع نسخة موقّعة</span></button>
     <button id="viewCopy" title="حفظ بيانات العقد JSON" aria-label="حفظ بيانات العقد JSON">JSON</button>
     <button id="viewSave" title="تنزيل PDF" aria-label="تنزيل PDF"><i data-archive-icon="download"></i></button>
     <button id="viewPrint" title="طباعة" aria-label="طباعة"><i data-archive-icon="print"></i></button>
-    <button id="viewClose" title="إغلاق" aria-label="إغلاق"><i data-archive-icon="close"></i></button>
-  </div></header>
+  </div><button id="viewClose" title="إغلاق" aria-label="إغلاق"><i data-archive-icon="close"></i></button>
+  </header>
   <div id="archiveViewBody" data-build></div>
 </dialog>
 <div id="customerPhotoTools">

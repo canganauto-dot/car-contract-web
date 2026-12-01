@@ -281,46 +281,6 @@ body.home-mode {
   color: var(--archive-muted);
   padding: 34px 12px;
 }
-#archiveViewer {
-  width: min(1020px, 96vw);
-  max-width: 96vw;
-  height: 92vh;
-  max-height: 96vh;
-  padding: 0;
-  overflow: hidden;
-}
-#archiveViewer[open] {
-  display: flex;
-  flex-direction: column;
-}
-#archiveViewer header {
-  padding: 9px 16px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 0;
-}
-#archiveViewBody {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  background: #dce3e2;
-  padding: 12px;
-}
-#archiveViewBody .paper {
-  display: block;
-  margin: 0 auto 12px;
-}
-#archiveViewBody:has(iframe) {
-  padding: 0;
-  overflow: hidden;
-}
-#archiveViewBody iframe {
-  width: 100%;
-  height: 100%;
-  border: 0;
-}
 @media (max-width: 850px) {
   .archive-columns {
     grid-template-columns: 1fr;
@@ -622,5 +582,5 @@ dialog button.primary {
   }
 }
 
-#archiveViewer[data-read-only] .archive-view-actions > :not(#viewClose){display:none!important}
+#archiveViewer[data-read-only] .archive-view-actions > :not(:has(#viewZoom)){display:none!important}
 @media print{body:has(#archiveViewer[open][data-read-only]){display:none!important}}

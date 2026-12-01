@@ -35,19 +35,6 @@ const OwnershipOutput={
     if(!response.ok)throw Object.assign(Error("تعذّر فتح النسخة الموقعة."),{status:response.status});
     return response.blob();
   },
-  async agentPDF(blob,body,signal){
-    const reader=await ArchiveOutput.reader(),pdf=await reader.getDocument({data:await blob.arrayBuffer(),isEvalSupported:false}).promise;
-    try{
-      for(let i=1;i<=pdf.numPages;i++){
-        signal.throwIfAborted();const page=await pdf.getPage(i),size=page.getViewport({scale:1});
-        const viewport=page.getViewport({scale:Math.min(2,1700/size.width,2400/size.height)});
-        const paper=document.createElement("article"),canvas=document.createElement("canvas");paper.className="paper signed-sheet";
-        canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);canvas.style.cssText="width:100%;height:100%;object-fit:contain";
-        await page.render({canvasContext:canvas.getContext("2d"),viewport}).promise;signal.throwIfAborted();
-        paper.append(canvas);body.append(paper);page.cleanup();
-      }
-    }finally{await pdf.destroy();}
-  },
   async view(row){
     const dlg=$("archiveViewer"),body=$("archiveViewBody"),agent=Cloud.agent;
     ArchiveOutput.show(row.title||"نقل ملكية",null);
@@ -62,19 +49,19 @@ const OwnershipOutput={
     try{
       const packet=await Cloud.call("ownership_open",{company:row.company,id:row.unit_id||row.id},true,signal);signal.throwIfAborted();
       const entry={kind:"printed",transferPacket:packet,data:{companyId:packet.company,buyer:row.fields?.find(f=>f.key==="buyer")?.value||"",number:packet.number||"",standaloneBook:String(packet.pages[0].id)}};
-      $("viewTitle").textContent=[packet.title||"نقل ملكية",packet.number,packet.signed?"النسخة الموقعة":""].filter(Boolean).join(" · ");
+      $("viewTitle").textContent=[entry.data.buyer,packet.title||"نقل ملكية",packet.number,packet.signed?"النسخة الموقعة":""].filter(Boolean).join(" · ");
       if(packet.signed){
         const blob=await this.signed(packet,signal);signal.throwIfAborted();
-        if(agent)await this.agentPDF(blob,body,signal);else ArchiveOutput.displayPDF(blob);
+        await ArchiveOutput.displayPDF(blob,signal,agent);
       }else{
         if(!DocumentInk.k){
           this.ink??=Promise.all([WebResources.loadDocumentFont(),DocumentInk.init()]).catch(e=>{this.ink=null;throw e;});
           await this.ink;signal.throwIfAborted();
         }
         body.append(this.papers(packet));
+        new ArchiveViewport(body,signal);
       }
       signal.throwIfAborted();busy.remove();
-      for(const paper of body.querySelectorAll(":scope > .paper"))paper.style.zoom=Math.min(1,Math.max(120,body.clientWidth-32)/(210*MM));
       if(!agent){ArchiveOutput.rows=[entry];ArchiveOutput.viewerActions(true);}
     }catch(e){
       if(signal.aborted)return;busy.remove();const msg=document.createElement("p"),retry=document.createElement("button");
