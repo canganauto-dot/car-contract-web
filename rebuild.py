@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 SOURCE = Path(__file__).resolve().parent
-CLOUD_META = '<meta name="contract-cloud" content="https://udaylhvskqgsamgbtvbn.supabase.co/functions/v1/contract-access">'
+CLOUD_META = '<meta name="contract-cloud" content="https://qckqgpfwvnzfkkuwgnxh.supabase.co/functions/v1/contract-access">'
 SCRIPTS = [
     'offline-edition.js', 'pages-templates.js', 'shared-defaults.js', 'branch-numbers.js', 'contract-templates.js', 'sheet-library.js', 'document-qr.js', 'entry-dates.js', 'web-resources.js', 'smart-tables.js', 'workbench.js', 'excel-export.js',
     'letters.js', 'appearance-originals.js', 'box-appearance.js',
