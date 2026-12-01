@@ -200,6 +200,7 @@ def main():
                 db.execute((HERE/'hosted-roles.sql').read_text(encoding='utf-8-sig'))
                 db.execute((HERE/'sales-workflow.sql').read_text(encoding='utf-8-sig'))
                 db.execute((HERE/'document-qr.sql').read_text(encoding='utf-8-sig'))
+                db.execute((HERE/'dealer-verification.sql').read_text(encoding='utf-8-sig'))
                 db.execute((HERE/'ownership-workspace.sql').read_text(encoding='utf-8-sig'))
                 db.execute((HERE/'document-pages.sql').read_text(encoding='utf-8-sig'))
                 db.execute((HERE/'print-companies.sql').read_text(encoding='utf-8-sig'))

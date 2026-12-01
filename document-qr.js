@@ -65,7 +65,10 @@ const DocumentQR={
   settings(editor){
     editor.commitText();const p=editor.current();if(!p)return;
     const current=p.nodes.find(n=>n.binding==="documentQR"),dlg=this.dialog("الباركود · "+p.name);
-    const note=document.createElement("p");note.textContent="المعلومات التي تظهر للزائر عند مسح الرمز";dlg.append(note);
+    const dealerBook=this.parties(p)?.externalBuyer==="التاجر"&&String(d.standaloneBook)===String(p.id);
+    const note=document.createElement("p");note.textContent=dealerBook
+      ?"عند اعتماد التصميم تظهر الخانات المحددة عند مسح باركود هذا الكتاب، بما في ذلك نسخه المطبوعة سابقاً."
+      :"المعلومات التي تظهر للزائر عند مسح الرمز";dlg.append(note);
     const grid=document.createElement("div");grid.className="qr-choices";
     const parties=this.parties(p)||{},selected=this.selection(p,current);
     for(const [key,label] of Object.entries(this.options(p,selected))){const l=document.createElement("label"),i=document.createElement("input");i.type="checkbox";i.value=key;i.disabled=Object.hasOwn(parties,key);i.checked=i.disabled||selected.includes(key);l.append(i,document.createTextNode(label));grid.append(l);}
@@ -79,7 +82,7 @@ const DocumentQR={
       const n=page.nodes.find(node=>node.binding==="documentQR")||this.make(page);
       if(!page.nodes.includes(n))page.nodes.push(n);
       delete page.qrRemoved;n.qrFields=[...fields];editor.selection=new Set([n.id]);editor.render();editor.persist();dlg.close();
-      $("saveStatus").textContent="حُفظ اختيار الحقول في المسودة. اعتمد التصميم لتطبيقه على الإصدارات الجديدة."; }));
+      $("saveStatus").textContent=dealerBook?"حُفظ اختيار الخانات. اعتمد التصميم لتحديث نتيجة المسح.":"حُفظ اختيار الحقول في المسودة. اعتمد التصميم لتطبيقه على الإصدارات الجديدة."; }));
     if(current)foot.append(this.button("حذف الباركود",()=>{editor.checkpoint();this.remove(p);editor.selection.clear();editor.render();editor.persist();dlg.close();}));
     foot.append(this.button("إلغاء",()=>dlg.close()));dlg.append(grid,foot);dlg.showModal();
   },

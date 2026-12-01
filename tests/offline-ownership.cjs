@@ -25,10 +25,11 @@ async function main() {
       "hosted-roles",
       "sales-workflow",
       "document-qr",
+      "dealer-verification",
       "ownership-workspace",
     ])
       await db.exec(read("tests/" + f + ".sql"));
-    console.log("PASS migrations and four SQL authorization/behavior suites");
+    console.log("PASS migrations and QR authorization, dealer disclosure and archive suites");
     const user = async (name) =>
       (
         await db.query(
