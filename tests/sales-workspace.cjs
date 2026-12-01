@@ -53,7 +53,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
      if(!numbers.has(p.record))numbers.set(p.record,p.expected||"F-"+(numbers.size+2));
      data={number:numbers.get(p.record)};
    }
-   else if(p.action==="qr_verify")data={approved:ownership.approved,fields:ownership.approved?ownership.fields:[]};
+   else if(p.action==="qr_verify")data={approved:ownership.approved,brand:ownership.brand||{code:"bakheet",name:"لؤلؤة البخيت"},fields:ownership.approved?ownership.fields:[]};
    else if(p.action==="qr_issue"){qrRequests.push([p.record,p.company]);data={id:ownership.id,approved:true,revision:1};}
    else if(p.action==="ownership_list")data=[ownership];
    else if(p.action==="qr_change"){assert.equal(p.revision,ownership.revision);ownership.approved=p.approved;ownership.revision++;data=ownership;}
@@ -544,6 +544,14 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await publicPage.goto(url);const publicState=publicPage.locator("#verdict");
   assert.equal(await publicPage.getByRole("link").count(),0);
   await publicPage.getByRole("heading",{name:"مرفوض",exact:true}).waitFor();
+  const logoPath=async reader=>{
+    const logo=reader.locator("#issuer img");
+    return logo.evaluate(async img=>{await img.decode();return new URL(img.currentSrc).pathname;});
+  };
+  const brandAssets=await page.evaluate(()=>Object.fromEntries(seed.config.companies.map(c=>[c.id,c.imageValues.headerLogo])));
+  assert((await logoPath(reader)).endsWith("/"+brandAssets.bakheet));
+  assert.equal(await logoPath(reader),await logoPath(publicPage));
+  ownership.brand={code:"imad",name:"عماد الأرض"};
   const style=el=>[getComputedStyle(el).color,getComputedStyle(el).fontWeight,getComputedStyle(el).fontFamily];
   assert.deepEqual(await reader.locator("#verdict").evaluate(style),await publicState.evaluate(style));
   assert.equal(await publicPage.locator("#details dd").count(),0);
@@ -561,6 +569,12 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     const expected=[["الطرف السابق","فارغ","TESTVIN"],["الطرف السابق","زبون جديد","TESTVIN"],["مشتري عادي","TESTVIN"]][i];
     assert.deepEqual(await publicPage.locator("#details dd").allTextContents(),[...expected,"2026","أبيض"]);
   }
+  assert((await logoPath(publicPage)).endsWith("/"+brandAssets.imad));
+  ownership.brand={code:"added",name:"شركة اختبار",logo:brandAssets.bakheet};
+  await publicPage.reload();await publicPage.getByRole("heading",{name:"معتمد",exact:true}).waitFor();
+  assert((await logoPath(publicPage)).endsWith("/"+brandAssets.bakheet));
+  await publicPage.goto(server.url+"reader/index.html?id=invalid");assert(await publicPage.locator("#issuer").isHidden());
+  delete ownership.brand;
   ownership.approved=false;ownership.fields=originalFields;await publicPage.close();
   await reader.getByRole("button",{name:"العودة للعقود"}).click();await transferRow.waitFor();
   console.log("PASS verification from camera frames and return to the same archive");

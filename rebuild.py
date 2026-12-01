@@ -132,8 +132,11 @@ def build(output):
         files[assets['rejectStamp']] = stamp.read_bytes()
     if os.environ.get('CONTRACT_HOSTED') == '1':
         files['reader/decoder.js'] = b'/*' + (SOURCE/'vendor/jsQR-LICENSE').read_bytes() + b'*/\n' + (SOURCE/'vendor/jsQR.js').read_bytes()
-        for name in ('reader.css','reader.js','manifest.webmanifest'):
+        for name in ('reader.css','manifest.webmanifest'):
             files['reader/'+name] = (SOURCE/'reader'/name).read_bytes()
+        logos = {c['id']: c.get('imageValues', {}).get('headerLogo', assets['logos'].get(c['id'], ''))
+                 for c in seed['config']['companies']}
+        files['reader/reader.js'] = ('const defaultBrandLogos=' + json.dumps(logos) + ';\n' + read('reader/reader.js')).encode('utf-8')
         reader = read('reader/index.html').replace('<!--PUBLIC-API-->', CLOUD_META)
         for name in ('reader.js','reader.css'):
             version = hashlib.sha256(files['reader/'+name]).hexdigest()[:12]

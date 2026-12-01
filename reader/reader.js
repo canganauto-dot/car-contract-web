@@ -25,7 +25,22 @@ function loadDecoder(){
   });
   return decoder;
 }
+function showIssuer(brand){
+  const box=get("#issuer");box.replaceChildren();box.hidden=true;
+  if(!brand?.name)return;
+  box.hidden=false;
+  const logo=brand.logo??(Object.hasOwn(defaultBrandLogos,brand.code)?defaultBrandLogos[brand.code]:"");
+  const image=document.createElement("img");
+  if(/^assets\/media\/[a-f0-9]{64}\.(?:png|jpe?g|webp|gif)$/.test(logo))image.src="../"+logo;
+  else if(/^data:image\/(?:png|jpeg|webp|gif);base64,/.test(logo))image.src=logo;
+  else{box.textContent=brand.name;return;}
+  image.alt=brand.name;image.onerror=()=>{if(image.parentNode===box)box.textContent=brand.name;};
+  box.append(image);
+}
+let verification=0;
 async function showResult(id){
+  const request=++verification;
+  showIssuer(null);
   stop();
   const result=get("#result"),verdict=get("#verdict"),details=get("#details"),retry=get("#retry");
   get("#scan").hidden=true;result.hidden=false;result.dataset.state="loading";
@@ -34,9 +49,12 @@ async function showResult(id){
   try{
     const response=await fetch(get('meta[name="contract-cloud"]').content,{method:"POST",credentials:"omit",cache:"no-store",
       headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"qr_verify",id}),signal:AbortSignal.timeout(20000)});
+    if(request!==verification)return;
     if(response.status===404){verdict.textContent="الرمز غير موجود";retry.hidden=false;return;}
     if(!response.ok)throw Error();
     const info=await response.json();if(typeof info?.approved!=="boolean")throw Error();
+    if(request!==verification)return;
+    showIssuer(info.brand);
     result.dataset.state=info.approved?"approved":"rejected";verdict.textContent=info.approved?"معتمد":"مرفوض";
     if(!info.approved)return;
     for(const field of info.fields||[]){
@@ -45,7 +63,7 @@ async function showResult(id){
       row.append(label,value);details.append(row);
     }
     details.hidden=!details.childElementCount;
-  }catch{result.dataset.state="error";verdict.textContent="تعذّر الاتصال بخدمة التحقق";retry.hidden=false;}
+  }catch{if(request!==verification)return;showIssuer(null);result.dataset.state="error";verdict.textContent="تعذّر الاتصال بخدمة التحقق";retry.hidden=false;}
 }
 const scanId=()=>new URLSearchParams(location.search).get("id");
 get("#retry").onclick=()=>showResult(scanId());

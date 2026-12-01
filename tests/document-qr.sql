@@ -71,5 +71,18 @@ BEGIN
  ASSERT NOT EXISTS(SELECT FROM public.ownership_qr WHERE id=legacy_id);
  INSERT INTO public.ownership_qr(id,buyer,vin,company) VALUES(legacy_id,'مثال','LEGACY','bakheet');
  ASSERT public.document_qr(NULL,'verify',jsonb_build_object('id',legacy_id))#>>'{fields,1,value}'='LEGACY';
+ ASSERT public.document_qr(NULL,'verify',jsonb_build_object('id',legacy_id,'company','imad'))#>>'{brand,code}'='bakheet';
+ DECLARE ink text:='assets/media/'||repeat('a',64)||'.png'; profile jsonb; brand jsonb;
+ BEGIN
+  SELECT brand_profile INTO profile FROM app.companies WHERE code='imad';
+  UPDATE app.companies SET brand_profile=jsonb_build_object('private','hidden','imageValues',jsonb_build_object('headerLogo',ink,'signature','private')) WHERE code='imad';
+  INSERT INTO public.ownership_qr(id,buyer,vin,company,approved) VALUES(gen_random_uuid(),'','TEST','imad',false) RETURNING id INTO row_id;
+  v:=public.document_qr(NULL,'verify',jsonb_build_object('id',row_id,'company','bakheet'));
+  brand:=v->'brand';ASSERT brand->>'code'='imad' AND brand->>'logo'=ink AND brand->>'name' IS NOT NULL;
+  ASSERT brand-ARRAY['code','name','logo']='{}' AND v->'fields'='[]';
+  ASSERT public.document_qr(NULL,'verify',jsonb_build_object('id',gen_random_uuid())) IS NULL;
+  UPDATE app.companies SET brand_profile=profile WHERE code='imad';
+ END;
+ ASSERT NOT has_function_privilege('anon','contract_private.qr_verification_brand(text)','execute');
  ASSERT NOT has_function_privilege('authenticated','public.document_qr(uuid,text,jsonb)','execute');
 END $test$;

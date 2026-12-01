@@ -11,6 +11,8 @@ button:focus-visible,a:focus-visible{outline:3px solid #196c9b;outline-offset:2p
 svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8}
 video{width:100%;border-radius:10px;margin-top:14px}
 output{display:block;margin-top:12px}
+#issuer{display:grid;justify-items:center;margin:6px auto 0;text-align:center;font-weight:700}
+#issuer img{display:block;max-width:100%;width:clamp(120px,42vw,176px);height:76px;object-fit:contain}
 #verdict{font:700 23px/1.25 Alyamama,system-ui;margin:12px 0 20px;text-align:center}
 #result:is([data-state="approved"],[data-state="rejected"]) #verdict{font-size:clamp(52px,12vw,80px);font-weight:900}
 #result[data-state="approved"] #verdict{color:#087143}#result[data-state="rejected"] #verdict{color:#b32335}
