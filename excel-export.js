@@ -1,25 +1,25 @@
 const ExcelExport = {
-  zip(files) {
+  zip(files,type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") {
     const enc = new TextEncoder(),
       local = [],
       central = [];
     let offset = 0;
+    const crcTable=this.crcTable??=Uint32Array.from({length:256},(_,byte)=>{
+      let v=byte;for(let bit=0;bit<8;bit++)v=(v>>>1)^((v&1)?0xedb88320:0);return v>>>0;
+    });
     const u16 = (v, n, x) => v.setUint16(n, x, true),
       u32 = (v, n, x) => v.setUint32(n, x >>> 0, true);
     for (const [name, text] of Object.entries(files)) {
-      const bytes = enc.encode(text),
+      const bytes = text instanceof Uint8Array ? text : enc.encode(text),
         filename = enc.encode(name);
       let crc = 0xffffffff;
-      for (const byte of bytes) {
-        crc ^= byte;
-        for (let j = 0; j < 8; j++)
-          crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
-      }
+      for (const byte of bytes) crc=(crc>>>8)^crcTable[(crc^byte)&255];
       crc = (crc ^ 0xffffffff) >>> 0;
       const h = new Uint8Array(30 + filename.length),
         v = new DataView(h.buffer);
       u32(v, 0, 0x04034b50);
       u16(v, 4, 20);
+      u16(v, 6, 0x800);
       u32(v, 14, crc);
       u32(v, 18, bytes.length);
       u32(v, 22, bytes.length);
@@ -31,6 +31,7 @@ const ExcelExport = {
       u32(cv, 0, 0x02014b50);
       u16(cv, 4, 20);
       u16(cv, 6, 20);
+      u16(cv, 8, 0x800);
       u32(cv, 16, crc);
       u32(cv, 20, bytes.length);
       u32(cv, 24, bytes.length);
@@ -39,6 +40,7 @@ const ExcelExport = {
       c.set(filename, 46);
       central.push(c);
       offset += h.length + bytes.length;
+      if(offset>0xffffffff||central.length>65535)throw Error("حجم المجموعة كبير. نزّل المستندات على دفعتين.");
     }
     const end = new Uint8Array(22),
       e = new DataView(end.buffer);
@@ -52,7 +54,7 @@ const ExcelExport = {
     );
     u32(e, 16, offset);
     return new Blob([...local, ...central, end], {
-      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      type,
     });
   },
   save(entries) {

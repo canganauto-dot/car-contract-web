@@ -17,7 +17,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   };
   const issued=new Date().toISOString();
   const archived={record:"printed-demo",revision:"revision-demo",signed:true,changed:issued,issuedAt:issued,version:1,
-    printed:{companyId:"bakheet",recordId:"printed-demo",number:"T-100",buyer:"عقد تجريبي مطبوع",vin:"TESTCAR1XAB123456",contractType:"cash",numberBranch:"الدورة"}};
+    printed:{companyId:"bakheet",recordId:"printed-demo",number:"T-100",buyer:"عقد تجريبي مطبوع",vin:"TESTCAR1XAB123456",car:"شانجان",contractType:"cash",numberBranch:"الدورة"}};
   const ownership={id:"00000000-0000-4000-8000-000000000001",record:"printed-demo",company:"bakheet",branch:"الدورة",issued_at:issued,approved:true,can_change:true,editable:false,revision:1,fields:[{key:"buyer",label:"المشتري",value:"مشتري النقل"},{key:"vin",label:"الشاصي",value:"TEST-TRANSFER"}]};
   const sample=await PDFDocument.create();sample.addPage();const signedPdf=Buffer.from(await sample.save());
   let storedPdf=signedPdf,needsPassword=true,scheduled;
@@ -215,6 +215,11 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   for(const buyer of ["زبون أول","زبون ثان"]){
    await panel.getByRole("button",{name:"إضافة استمارة"}).click();
    if(buyer==="زبون أول"){
+     await panel.locator(".sales-paper .form-portrait").first().waitFor();
+     assert.equal(await page.evaluate(()=>SalesForms.active.data.depositDate),await page.evaluate(()=>today()));
+     const camera=panel.locator(".sales-paper .form-portrait").first();await camera.click();
+     await page.locator("#customerPhotoFile").setInputFiles({name:"sample.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j0KkAAAAASUVORK5CYII=","base64")});
+     await page.waitForFunction(()=>SalesForms.active.data.customerPhoto?.startsWith("data:image/jpeg;"));await page.locator("#closeCamera").click();
      const kind=panel.locator('[data-key="contractType"]'),initial=await kind.inputValue();
      await kind.selectOption("exchange");
      const oldCar=panel.locator('[data-key="oldCar"]'),car=panel.locator('[data-key="car"]');
@@ -393,10 +398,20 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   assert(await page.evaluate(()=>SalesForms.panel.hidden===false&&d.recordId!=="picker-demo"));
   console.log("PASS scoped draft cache, slow navigation, cancellation, denial, retry and explicit selection");
   }
+  await page.evaluate(()=>{
+    const fixture=Array.from({length:31},(_,i)=>SalesForms.contractRow({kind:"printed",id:"bulk-"+i,data:{...fresh(),buyer:"تحديد "+i,recordId:"bulk-"+i,number:String(i)},updatedAt:Date.now()}));
+    SalesForms.contractPage={tab:"archive",ticket:SalesForms.listTicket,next:{cursor:"next"},rows:fixture.slice(0,25),read:async()=>({rows:fixture.slice(25),next:null})};
+    SalesForms.register("archive",SalesForms.contractPage.rows);
+  });
+  await panel.getByLabel("تحديد جميع نتائج الأرشيف").check();await page.waitForFunction(()=>SalesForms.selected.size===31);
+  await panel.getByLabel("تحديد جميع نتائج الأرشيف").uncheck();assert.equal(await page.evaluate(()=>SalesForms.selected.size),0);
+  await page.evaluate(()=>{SalesForms.contractPage=null;return SalesForms.open("archive");});await archiveRow.waitFor();
   const releasePreview=hold("read");
   const previousSize=page.viewportSize();await page.setViewportSize({width:390,height:844});
   const signedRow=archiveRow.locator("xpath=ancestor::tr"),signedButton=signedRow.locator(".register-upload");
   await signedRow.getByRole("button",{name:/النسخة الموقّعة مرفوعة/}).waitFor();
+  assert.equal(await signedRow.locator("td").nth(1).locator(".register-detail").innerText(),"نقدي");
+  assert.equal(await signedRow.locator("td").nth(3).locator(".register-detail").innerText(),"شانجان");
   const vinCell=signedRow.locator("td").nth(2),search=panel.getByRole("searchbox",{name:"بحث"});
   for(const term of [archived.printed.vin,"TESTCAR1","XAB123456"]){
     await search.fill(term);assert.equal(await vinCell.innerText(),"XAB123456");
@@ -420,7 +435,8 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   const uploadBox=await signedButton.boundingBox(),printBox=await signedRow.locator(".form-print").first().boundingBox();
   assert(uploadBox.height>=24&&uploadBox.height<=30&&uploadBox.width>=44);
   assert.equal(uploadBox.height,printBox.height);
-  assert((await signedRow.boundingBox()).height<94,"a standard mobile record fits in three compact lines");
+  const mobileHeight=(await signedRow.boundingBox()).height;
+  assert(mobileHeight<94,"mobile archive row height "+mobileHeight+"; "+await signedRow.locator("td").evaluateAll(cells=>cells.map(c=>[c.innerText,c.offsetHeight,getComputedStyle(c).lineHeight]).join(" / ")));
   assert.equal(await signedRow.locator("td").nth(2).evaluate(el=>getComputedStyle(el,"::before").content),"none");
   for(const width of [900,1440]){
     await page.setViewportSize({width,height:900});

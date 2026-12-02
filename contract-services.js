@@ -338,12 +338,67 @@ class ContractServices {
   photoPreview() {
     if (!$("customerPhotoPreview")) return;
     const img = $("customerPhotoPreview");
-    $("customerPhotoRemove").disabled=!d.customerPhoto;
-    img.hidden = !d.customerPhoto;
-    if (d.customerPhoto) img.src = WebResources.image(safeImage(d.customerPhoto));
+    const photo=(this.portraitTarget||d)?.customerPhoto;
+    $("customerPhotoRemove").disabled=!photo;
+    img.hidden = !photo;
+    if (photo) img.src = WebResources.image(safeImage(photo));
     else img.removeAttribute("src");
   }
-  async openCamera() {
+  initPortrait(){
+    if(this.portraitCamera)return;
+    $("customerUpload").onclick = () => {this.portraitTarget=d;this.portraitChanged=null;$("customerPhotoFile").click();};
+    $("customerCapture").onclick = () => this.openCamera();
+    $("customerPhotoRemove").onclick = () => {
+      this.setPortrait("");
+    };
+    $("customerPhotoFile").onchange = async () => {
+      try {
+        const file = $("customerPhotoFile").files[0];
+        if (!file) return;
+        this.setPortrait(await this.portraitJPEG(await readImage(file)));
+      } catch (e) {
+        Feedback.error(e);
+      } finally {
+        $("customerPhotoFile").value = "";
+      }
+    };
+    this.portraitCamera=new CaptureView($("cameraDialog"),{facingMode:{ideal:"user"},width:{ideal:1280},height:{ideal:1280}});
+    const review=this.portraitReview=document.createElement("footer");
+    review.className="portrait-review-actions";review.hidden=true;
+    review.innerHTML='<button type="button" data-accept>'+Archive.icon("check")+'اعتماد الصورة</button><button type="button" data-retake>'+Archive.icon("camera")+'إعادة الالتقاط</button>';
+    $("cameraDialog").append(review);
+    review.querySelector("[data-accept]").onclick=async()=>{
+      const still=this.portraitCamera.frame.querySelector(".capture-still");
+      if(!still)return;
+      try{this.setPortrait(await this.portraitJPEG(still.toDataURL("image/jpeg",.9)));$("cameraDialog").close();}catch(error){await Feedback.error(error);}
+    };
+    review.querySelector("[data-retake]").onclick=()=>{
+      this.clearPortraitReview();this.portraitCamera.start();
+    };
+    $("cameraDialog").addEventListener("close",()=>{if(!$("cameraDialog").open)this.clearPortraitReview();});
+    $("closeCamera").onclick = () => $("cameraDialog").close();
+    $("takeCustomerPhoto").onclick = () => this.takePhoto();
+    $("cameraUploadFallback").onclick = () => {
+      $("cameraDialog").close();
+      $("customerPhotoFile").click();
+    };
+  }
+  async portraitJPEG(src){
+    const img=new Image();img.src=WebResources.image(safeImage(src));await img.decode();
+    const scale=Math.min(1,520/Math.max(img.naturalWidth,img.naturalHeight)),canvas=document.createElement("canvas");
+    canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+    const ctx=canvas.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
+    let jpeg=canvas.toDataURL("image/jpeg",.8);if(jpeg.length>200000)jpeg=canvas.toDataURL("image/jpeg",.55);
+    if(jpeg.length>200000)throw Error("تعذّر تصغير صورة الزبون.");return jpeg;
+  }
+  setPortrait(value){
+    const target=this.portraitTarget||d;
+    target.customerPhoto=value;
+    this.photoPreview();
+    if(this.portraitChanged)this.portraitChanged();else if(target===d){render();saveDraft();}
+  }
+  async openCamera(target=d,changed=null) {
+    this.initPortrait();this.portraitTarget=target;this.portraitChanged=changed;
     const zoom = (value) => {
       this.cameraZoom = Math.max(1, Math.min(3, Math.round(value*20)/20));
       $("cameraVideo").style.transform = "scale(" + this.cameraZoom + ")";
@@ -1050,49 +1105,7 @@ class ContractServices {
     $("homeButton").onclick = () => Activity.transition("home","جارٍ فتح الأرشيف",()=>this.showHome());
     $("homeCreate").onclick = () => this.startContract();
     Archive.init();
-    $("customerUpload").onclick = () => $("customerPhotoFile").click();
-    $("customerCapture").onclick = () => this.openCamera();
-    $("customerPhotoRemove").onclick = () => {
-      d.customerPhoto = "";
-      this.photoPreview();
-      render();
-      saveDraft();
-    };
-    $("customerPhotoFile").onchange = async () => {
-      try {
-        const file = $("customerPhotoFile").files[0];
-        if (!file) return;
-        d.customerPhoto = await readImage(file);
-        this.photoPreview();
-        render();
-        saveDraft();
-      } catch (e) {
-        Feedback.error(e);
-      } finally {
-        $("customerPhotoFile").value = "";
-      }
-    };
-    this.portraitCamera=new CaptureView($("cameraDialog"),{facingMode:{ideal:"user"},width:{ideal:1280},height:{ideal:1280}});
-    const review=this.portraitReview=document.createElement("footer");
-    review.className="portrait-review-actions";review.hidden=true;
-    review.innerHTML='<button type="button" data-accept>'+Archive.icon("check")+'اعتماد الصورة</button><button type="button" data-retake>'+Archive.icon("camera")+'إعادة الالتقاط</button>';
-    $("cameraDialog").append(review);
-    review.querySelector("[data-accept]").onclick=()=>{
-      const still=this.portraitCamera.frame.querySelector(".capture-still");
-      if(!still)return;
-      d.customerPhoto=still.toDataURL("image/jpeg",.9);
-      this.photoPreview();render();saveDraft();$("cameraDialog").close();
-    };
-    review.querySelector("[data-retake]").onclick=()=>{
-      this.clearPortraitReview();this.portraitCamera.start();
-    };
-    $("cameraDialog").addEventListener("close",()=>{if(!$("cameraDialog").open)this.clearPortraitReview();});
-    $("closeCamera").onclick = () => $("cameraDialog").close();
-    $("takeCustomerPhoto").onclick = () => this.takePhoto();
-    $("cameraUploadFallback").onclick = () => {
-      $("cameraDialog").close();
-      $("customerPhotoFile").click();
-    };
+    this.initPortrait();
     document
       .querySelectorAll("[data-close]")
       .forEach((b) => (b.onclick = () => $(b.dataset.close).close()));

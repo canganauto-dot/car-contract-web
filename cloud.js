@@ -429,7 +429,7 @@ const Cloud = {
     const record=data.recordId;
     return this.serialize(async()=>{
       const result=await this.call(action,{company:data.companyId,record,data,version:this.versions.get(record)||0,...extra});
-      this.versions.set(record,result.version);return result;
+      if(result.version!=null)this.versions.set(record,result.version);return result;
     });
   },
   async fileResponse(entry,purpose,blob,signal){
@@ -466,8 +466,17 @@ const Cloud = {
   fileDataURL(file){
     return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(file);});
   },
-  issue(data,ownershipPages,bookPages){
-    return this.write("issue",data,{config:{...cfg,issuedOwnershipPages:ownershipPages||[],...(bookPages?{issuedBookPages:bookPages}:{})}});
+  async issue(data,ownershipPages,bookPages){
+    const {fixed,...settings}=cfg,scope=JSON.stringify([this.account.userId,data.companyId,data.numberBranch]);
+    const signature=await PagesTemplates.hash(new TextEncoder().encode(JSON.stringify(settings)));
+    const config={fixed,issuedOwnershipPages:ownershipPages||[],...(bookPages?{issuedBookPages:bookPages}:{})};
+    const last=this.issuedLayout;
+    let receipt;
+    if(last?.scope===scope&&last.signature===signature)
+      receipt=await this.write("issue",data,{config,layoutFrom:last.revision});
+    if(!receipt||receipt.needsLayout)receipt=await this.write("issue",data,{config:{...settings,...config}});
+    if(receipt.revision&&receipt.layoutShared)this.issuedLayout={scope,signature,revision:receipt.revision};
+    return receipt;
   },
   staff(){
     return {session:async()=>Cloud.setAccount(await Cloud.call("session")),logout:()=>Cloud.logout(),

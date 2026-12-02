@@ -57,6 +57,10 @@ function formFields(source:Record<string,unknown>){
  "oldCar oldVin oldModel oldColor oldMileage oldPlate cashSplit car brand color model plate mileage vin total deposit depositDate firstDate payment count intervalMonths phaseEnabled phaseCount phasePayment phaseSecondCount "+
  "firstAuto depositAuto exchangeOldDebt formSellerId formFees formInstallmentNote cashReceived cashDueDate cashTransferNote exchangeManual exchangePayer exchangePaymentNote warrantyYears noWarranty notes").split(" ");
  const data:Record<string,unknown>={};
+ if(source.customerPhoto){
+  if(typeof source.customerPhoto!=="string" || source.customerPhoto.length>200000 || !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(source.customerPhoto))throw new Failure(400,"اختر صورة زبون صالحة وأعد المحاولة.");
+  data.customerPhoto=source.customerPhoto;
+ }
  for(const key of keys){const v=source[key];if(typeof v==="string"||typeof v==="boolean"||typeof v==="number")data[key]=v;}
  if(source.bookValues && typeof source.bookValues==="object" && !Array.isArray(source.bookValues)){
   data.bookValues=Object.fromEntries(Object.entries(source.bookValues).filter(([k,v])=>/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(k)&&!Object.hasOwn(Object.prototype,k)&&["string","number","boolean"].includes(typeof v)));

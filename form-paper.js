@@ -29,7 +29,8 @@ const FormPaper = {
     const newPage=()=>{
       sheet=[];sheets.push(sheet);y=98;
       const logo=company.imageValues?.headerLogo??ContractAssets.logos?.[selected];
-      const logoX=left+6,logoWidth=phone?66:115,titleX=logoX+logoWidth+14,titleWidth=left+wide-8-titleX;
+      const logoX=left+6,logoWidth=phone?66:115,mid=left+wide/2,titleX=mid+33,titleWidth=left+wide-8-titleX;
+      if(v.customerPhoto)sheet.push({kind:"logo",x:mid-23,y:23,w:46,h:52,src:v.customerPhoto});
       if(logo)sheet.push({kind:"logo",x:logoX,y:28,w:logoWidth,h:49,src:logo});
       text(titleX,26,titleWidth,35,company.name,phone?21:27,"right",true);
       text(titleX,60,titleWidth,24,"استمارة مبيعات  /  "+(types[v.contractType]||""),19,"right",false,this.muted);
@@ -291,12 +292,21 @@ const FormPaper = {
   },
   editor(f,readOnly,adapter=null){
     const phone=this.isPhone(),width=phone?this.phoneWidth:this.width;
-    const pages=this.layout(f,{contract:!!adapter,phone}).map(sheet=>{
+    const pages=this.layout(f,{contract:!!adapter,phone}).map((sheet,index)=>{
       const height=phone?Math.ceil(sheet.reduce((edge,s)=>Math.max(edge,s.y+s.h),0))+8:this.height;
       const page=document.createElement("article");page.className="sales-paper";page.ariaLabel="استمارة مبيعات";
       page.style.aspectRatio=width+" / "+height;
       page.append(this.screen(sheet,readOnly,width,height));
       page.classList.toggle("paper-editable",!readOnly);
+      if(!readOnly&&index===0){
+        const camera=document.createElement("button");camera.type="button";camera.className="form-portrait";
+        Archive.labelButton(camera,"camera","إضافة صورة الزبون");camera.dataset.hasPhoto=String(!!f.data.customerPhoto);
+        Object.assign(camera.style,{top:23/height*100+"%",width:46/width*100+"%",height:52/height*100+"%"});
+        camera.onclick=()=>Services.openCamera(f.data,()=>{
+          if(adapter){if(f.data===d){render();saveDraft();ContractPaper.refresh(true);}}
+          else if(SalesForms.active===f){SalesForms.dirty();SalesForms.edit();}
+        }).catch(error=>Feedback.error(error));page.append(camera);
+      }
       for(const s of sheet.filter(s=>s.kind==="field")){
         const input=s.options?SalesForms.select(s.label,s.options,s.value):document.createElement(s.type==="textarea"?"textarea":"input");
         input.setAttribute("aria-label",s.label);input.dataset.key=s.key;

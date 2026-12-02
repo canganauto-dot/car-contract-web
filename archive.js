@@ -92,13 +92,7 @@ const Archive = {
           "application/json",
         );
     };
-    $("viewSave").onclick = () =>
-      ArchiveOutput.file
-        ? ArchiveOutput.downloadFile()
-        : this.run(
-            ArchiveOutput.rows,
-            ArchiveOutput.face ? "downloadFace" : "download",
-          );
+    $("viewSave").onclick=()=>ArchiveDownloads.choose(ArchiveOutput.rows,entry=>ArchiveDownloads.source(entry,ArchiveOutput.file),ArchiveOutput.face?"first":"full");
   },
   rewrite(entry){
     if(!Cloud.canEditDocument(entry))return;

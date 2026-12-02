@@ -90,8 +90,9 @@ const OfflineTransfer={
       const bytes=new Uint8Array(digest).slice(0,16);bytes[6]=(bytes[6]&15)|80;bytes[8]=(bytes[8]&63)|128;
       const hex=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
       const id=hex.replace(/^(........)(....)(....)(....)(............)$/,"$1-$2-$3-$4-$5");
-      // Sales forms carry the paper fields. Attachments and verification belong to contracts and letters.
-      for(const key of ["customerPhoto","signedFile","pendingQr","verificationCodes","tableData"])delete data[key];
+      // Keep the customer portrait with the form. Signed scans and verification belong to issued documents.
+      for(const key of ["signedFile","pendingQr","verificationCodes","tableData"])delete data[key];
+      if(data.customerPhoto)data.customerPhoto=await Services.portraitJPEG(data.customerPhoto);
       const result=await Cloud.call("form_save",{id,company:raw.companyId,branch:raw.numberBranch,version:0,data});
       if(!Number.isSafeInteger(result?.version))throw Error("تعذّر تأكيد حفظ الاستمارة.");
       return "حُفظت الاستمارة في مسودات المبيعات.";

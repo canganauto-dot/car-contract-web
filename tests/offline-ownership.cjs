@@ -27,6 +27,8 @@ async function main() {
       "document-qr",
       "dealer-verification",
       "ownership-workspace",
+      "shared-print-layouts",
+      "transfer-register",
     ])
       await db.exec(read("tests/" + f + ".sql"));
     console.log("PASS migrations and QR authorization, dealer disclosure and archive suites");

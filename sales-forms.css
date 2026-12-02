@@ -238,3 +238,10 @@
   .province-create label{display:grid;gap:3px}
   .province-create{display:flex;gap:8px;align-items:end;margin-block:12px;flex-wrap:wrap}.province-create output{flex-basis:100%}
 }
+@container workspace-shell (max-width:760px){
+ #salesWorkspace .forms-lists tr:has(.register-detail){padding-block:2px;row-gap:0}
+ #salesWorkspace .forms-lists tr:has(.register-detail) td{line-height:1.05}
+ #salesWorkspace .forms-lists tr:has(.register-detail) .register-row-actions{gap:1px}
+ #salesWorkspace .forms-lists tr:has(.register-detail) .register-row-actions .form-print{min-height:24px;height:24px}
+ #salesWorkspace .forms-lists td small.register-detail{font-size:.73em;line-height:1.05;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}

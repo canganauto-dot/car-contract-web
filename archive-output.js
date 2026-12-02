@@ -78,7 +78,7 @@ const ArchiveOutput = {
     delete $("archiveViewer").dataset.readOnly;delete $("archiveViewer").dataset.ownershipId;
     this.previewRequest?.abort();this.previewRequest=null;
     this.viewerActions(true);
-    $("archiveVersion").hidden=true;
+    $("archiveVersion").hidden=true;$("viewContractPages").hidden=true;
     $("viewZoom").hidden=true;
     $("archiveViewBody").replaceChildren();
     if (this.url) URL.revokeObjectURL(this.url);
@@ -138,9 +138,16 @@ const ArchiveOutput = {
         if(signed)$("viewTitle").textContent=title+" · النسخة الموقّعة";
         await this.displayPDF(file,request.signal);
       }else{
-        const pages=this.papers(entry,false);
-        body.replaceChildren(pages);
-        new ArchiveViewport(body,request.signal);
+        const contract=entry.kind==="printed"&&!entry.data.standaloneBook&&entry.data.standaloneBook!==0;
+        const toggle=$("viewContractPages");let form=contract,view;
+        const paint=()=>{
+          view?.abort();view=new AbortController();
+          body.replaceChildren(form?this.formPages(entry):this.papers(entry,false));
+          new ArchiveViewport(body,view.signal);
+          toggle.querySelector("span").textContent=form?"عرض العقد":"عرض الفورمة";
+        };
+        request.signal.addEventListener("abort",()=>view?.abort(),{once:true});
+        toggle.hidden=!contract;toggle.onclick=()=>{form=!form;paint();};paint();
       }
       if(!current())return;
       this.rows=[entry];this.viewerActions(true);
@@ -173,6 +180,18 @@ const ArchiveOutput = {
       select.onchange=()=>this.view(versions[Number(select.value)],parent);
       if(entry!==parent){$("viewEdit").hidden=true;$("viewCopy").hidden=true;}
     }
+  },
+  formPages(entry){
+    const live=cfg,fragment=document.createDocumentFragment();
+    try{
+      cfg={...live,...Archive.config(entry)};
+      const sheet={data:normalizeData(entry.data),branch:entry.data.numberBranch,author_name:entry.seller||entry.data.organizer};
+      for(const items of FormPaper.layout(sheet)){
+        const paper=document.createElement("article");paper.className="paper archived-form";paper.ariaLabel="الفورمة المؤرشفة";
+        paper.append(FormPaper.screen(items,true));fragment.append(paper);
+      }
+      return fragment;
+    }finally{cfg=live;}
   },
   async raster(paper, images) {
     await WebResources.embedImages(paper, images);
@@ -280,14 +299,11 @@ const ArchiveOutput = {
     $("archiveStatus").textContent = "";
     return new Blob([await pdf.save()], { type: "application/pdf" });
   },
-  name(rows) {
-    return rows.length === 1
-      ? "عقد-" +
-          String(rows[0].data.number).replace(/[<>:"/\\|?*]/g, "-") +
-          ".pdf"
-      : "العقود-المحددة.pdf";
-  },
   fromArchive(rows,action){
+    if(action.startsWith("download"))return ArchiveDownloads.choose(rows,async entry=>{
+      if(Cloud.enabled&&!entry.transferPacket)await Cloud.materialize(entry);
+      return ArchiveDownloads.source(entry);
+    },action==="downloadFace"?"first":"full");
     const label=action.startsWith("download")?"جارٍ تجهيز ملف PDF":"جارٍ تجهيز المستندات للطباعة";
     return Activity.transition(Symbol(),label,async()=>{
       if(Cloud.enabled)for(const entry of rows)await Cloud.materialize(entry);
@@ -296,12 +312,7 @@ const ArchiveOutput = {
   },
   async output(rows, action) {
     const face = action === "face" || action === "downloadFace";
-    if (action.startsWith("download"))
-      return download(
-        this.name(rows),
-        await this.build(rows, face),
-        "application/pdf",
-      );
+    if(action.startsWith("download"))return ArchiveDownloads.choose(rows,entry=>ArchiveDownloads.source(entry),face?"first":"full");
     this.show(
       face ? "طباعة وجه العقود المحدّدة" : "طباعة العقود",
       rows.length === 1 ? rows[0] : null,
@@ -440,13 +451,5 @@ const ArchiveOutput = {
       entry.data.recordId ||= "contract-"+crypto.randomUUID();
       await BranchNumbers.verify(entry.data);
     }
-  },
-  downloadFile() {
-    if (this.file)
-      download(
-        this.entry ? this.name([this.entry]) : "العقود-المحددة.pdf",
-        this.file,
-        "application/pdf",
-      );
   },
 };
