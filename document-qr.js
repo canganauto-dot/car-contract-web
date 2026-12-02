@@ -144,7 +144,7 @@ const DocumentQR={
       a.fields.length===b.fields.length && a.fields.every((f,i)=>
         ["key","label","value"].every(k=>f[k]===b.fields[i][k]));
   },
-  async registerPending(data,config){
+  async registerPending(data,config,notice=message=>Feedback.notice(message)){
     const savedCodes=Object.values(data.verificationCodes||{});
     let warn=savedCodes.some(code=>code.privateUnverified);
     const local=Cloud.enabled && new URL(Cloud.endpoint).hostname==="127.0.0.1";
@@ -174,7 +174,7 @@ const DocumentQR={
       }
     }
     if(Cloud.enabled)data.pendingQr=[];
-    if(warn)await Feedback.notice("تنبيه: السجل التاريخي لهذا الرمز يتضمن الحقول العامة فقط. تعذّر التحقق تاريخياً من الحقول الخاصة الواردة في الملف. تبقى حالة الرمز كما هي.");
+    if(warn)await notice("تنبيه: السجل التاريخي لهذا الرمز يتضمن الحقول العامة فقط. تعذّر التحقق تاريخياً من الحقول الخاصة الواردة في الملف. تبقى حالة الرمز كما هي.");
   },
   async issueSelected(){
     document.activeElement?.blur();flushInputPreview();App.commitText();const data=d,identity=BranchNumbers.signature(data);

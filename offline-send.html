@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>رفع إلى موقع العقود</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px system-ui;color:#172e40}button{font:inherit;font-weight:600;color:inherit;background:#e2ebf3;border:0;border-radius:6px;min-height:34px;width:100%;cursor:pointer}button:focus-visible{outline:2px solid #1671b3;outline-offset:-2px}
+</style>
+<button type="button" disabled>رفع إلى الموقع</button>
+<script>
+const button=document.querySelector("button"),site=location.origin;
+let sourceOrigin,win,id,upload,error;
+const notify=(type,other={})=>parent.postMessage({type,...other},sourceOrigin===site?site:"*");
+function forward(){
+  if(win&&!win.closed&&(upload||error))win.postMessage({type:"offline-file",id,upload,error},site);
+}
+addEventListener("message",e=>{
+  const m=e.data;
+  if(parent!==self&&e.source===parent&&["null","file://",site].includes(e.origin)){
+    sourceOrigin=e.origin;
+    if(m?.type==="offline-label"){button.textContent=m.label;button.disabled=false;}
+    if(m?.type==="offline-snapshot"&&id&&m.id===id){upload=m.upload;error=m.error;forward();}
+  }else if(win&&e.source===win&&e.origin===site&&m?.id===id){
+    if(m.type==="offline-ready")forward();
+    if(m.type==="offline-done"){notify("offline-done",{id});button.textContent="تم الرفع إلى الموقع";upload=null;id=null;}
+  }
+});
+button.onclick=e=>{
+  if(!e.isTrusted||!sourceOrigin)return;
+  if(id&&win&&!win.closed){win.focus();return;}
+  id=crypto.randomUUID();upload=null;error=null;
+  const url=new URL("index.html",location.href);url.searchParams.set("offline-upload",id);
+  win=window.open(url,"_blank");
+  if(!win){notify("offline-popup-blocked");return;}
+  notify("offline-request",{id});
+};
+if(parent!==self)parent.postMessage({type:"offline-control-ready"},"*");
+</script></html>

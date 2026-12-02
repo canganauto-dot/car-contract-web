@@ -41,6 +41,16 @@ function render({persist = true} = {}) {
   if(Cloud.enabled && new URLSearchParams(location.search).has("verify"))return DocumentQR.verifyLocal();
   if(Cloud.enabled)UIPreferences.apply(UIPreferences.read());
   if(window.contractBootMissing)return;
+  let incoming;
+  const transferId=Cloud.enabled&&OfflineTransfer.id();
+  if(transferId){
+    try{
+      incoming=await OfflineTransfer.collect(transferId);
+      if(!sessionStorage.getItem("contract-auth")&&!localStorage.getItem("contract-auth")){
+        const receipt=await OfflineTransfer.peer(incoming);if(receipt){OfflineTransfer.done(transferId,receipt);return;}
+      }
+    }catch(error){OfflineTransfer.screen(error.message,true);return;}
+  }
   await Cloud.gate();
   try{const previous=sessionStorage.getItem("contract-startup-interrupted");if(previous){Diagnostics.record("startup",previous);sessionStorage.removeItem("contract-startup-interrupted");}}catch{}
   WorkspacePosition.init();
@@ -49,7 +59,9 @@ function render({persist = true} = {}) {
     UIPreferences.defaults=UIPreferences.validate(cfg.design?.uiDefaults);UIPreferences.value=UIPreferences.read();UIPreferences.apply();
     if(!Cloud.agent)Cloud.paperSettings(cfg).then(()=>{if(SalesForms.active&&!SalesForms.active.dirty)SalesForms.edit();}).catch(e=>console.warn(e.message));
     await SalesForms.init();document.documentElement.removeAttribute("data-starting");
-    document.body.inert=false;startReady=true;await WorkspacePosition.resume();return;
+    document.body.inert=false;startReady=true;
+    if(incoming){await OfflineTransfer.finish(incoming);return;}
+    OfflineTransfer.listen();await WorkspacePosition.resume();return;
   }
   try {
     try{db=await openDB();}
@@ -117,6 +129,8 @@ function render({persist = true} = {}) {
   document.documentElement.removeAttribute("data-starting");
   document.body.inert = false;
   startReady = true;
+  if(incoming){await OfflineTransfer.finish(incoming);return;}
+  if(Cloud.enabled)OfflineTransfer.listen();
   await WorkspacePosition.resume();
   saveDraft();
   if(sessionStore)$("saveStatus").textContent="التخزين المؤقت لهذا المتصفح غير متاح؛ تُحفظ مستنداتك على الخادم.";

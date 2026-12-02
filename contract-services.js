@@ -697,7 +697,7 @@ class ContractServices {
     }finally{this.switchingRecord=null;for(const el of selectors)el.disabled=false;}
   }
   startContract(){return Cloud.formsReady?SalesForms.chooseContract():this.createContract();}
-  async createContract(bookId, copyCurrent=false) {
+  async createContract(bookId, copyCurrent=false, salesForm=false) {
     commitDocumentInput();
     if(copyCurrent){
       if(this.home || App.mode!=="fill" || Cloud.restricted)throw Error("افتح المستند المطلوب نسخه أولاً.");
@@ -713,6 +713,7 @@ class ContractServices {
     this.saveCurrent(d);
     await this.flush();
     const defaults = fresh(), next = copyCurrent ? clone(d) : defaults;
+    if(seed.offline&&salesForm)next.offlineSalesForm=true;
     if(copyCurrent){
       delete next.rewriteRevision;
       for(const key of ["number","numberBranch","numberRequest","numberUnconfirmed","offlineNumber","verificationCodes","pendingQr","updatedAt"])

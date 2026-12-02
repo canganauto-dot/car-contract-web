@@ -55,6 +55,7 @@ form-paper-viewer>nav{display:flex;flex:none;gap:4px;align-items:center;justify-
 #contractPaper .paper-field .missing-value{box-shadow:inset 0 0 0 1px #b54048}
 
 /* Shared chrome stays outside the printed page. */
+.offline-send{min-width:9.5rem;max-width:100%}.offline-send iframe{display:block;border:0;width:100%;height:36px}.offline-send iframe[hidden]{display:none}
 .workspace-menu{position:relative;display:inline-block;color:var(--ui-ink);z-index:10}
 .workspace-menu summary{display:grid;place-items:center;list-style:none;cursor:pointer;min-width:36px;min-height:34px;border-radius:6px;background:var(--ui-surface,#e8eef1)}
 .workspace-menu summary::-webkit-details-marker{display:none}

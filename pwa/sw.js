@@ -1,6 +1,28 @@
 // No private pages, API responses, credentials or PDFs are cached.
 self.addEventListener("install",event=>event.waitUntil(self.skipWaiting()));
 self.addEventListener("activate",event=>event.waitUntil(self.clients.claim()));
+// Session-only logins stay in their original tab. Pass a private port to one matching workspace.
+self.addEventListener("message",event=>{
+  if(event.data?.type!=="offline-find-account"||!event.source?.url||!event.ports[0])return;
+  const source=new URL(event.source.url),scope=new URL(self.registration.scope),port=event.ports[0];
+  const isApp=url=>url.origin===scope.origin&&[scope.pathname,scope.pathname+"index.html"].includes(url.pathname);
+  if(!isApp(source)||!source.searchParams.has("offline-upload"))return;
+  event.waitUntil((async()=>{
+    const clients=await self.clients.matchAll({type:"window",includeUncontrolled:true});
+    const candidates=clients.filter(c=>{const url=new URL(c.url);return c.id!==event.source.id&&["top-level","auxiliary"].includes(c.frameType)&&isApp(url)&&!url.searchParams.has("offline-upload");});
+    const offers=await Promise.all(candidates.map(c=>new Promise(resolve=>{
+      const channel=new MessageChannel();
+      const done=user=>{clearTimeout(timer);channel.port1.close();resolve(user?{c,user}:null);};
+      const timer=setTimeout(()=>done(null),1200);
+      channel.port1.onmessage=e=>done(e.data?.user);c.postMessage({type:"offline-account"},[channel.port2]);
+    })));
+    const available=offers.filter(Boolean);
+    if(new Set(available.map(o=>o.user)).size===1){
+      const {c,user}=available.find(o=>o.c.focused)||available[0];
+      c.postMessage({type:"offline-connect",user},[port]);
+    }else{port.postMessage({login:true});port.close();}
+  })().catch(()=>{port.postMessage({login:true});port.close();}));
+});
 const displayedIds=new Set();
 async function displayAlert(info){
   const id=Number(info.id);

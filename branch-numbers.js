@@ -73,7 +73,7 @@ const BranchNumbers = {
     await this.send(data,"verify",String(data.number));
     if(d===data){render();saveDraft();}
   },
-  async imported(data,offline) {
+  async imported(data,offline,notice=message=>Feedback.notice(message)) {
     data.recordId ||= "contract-"+crypto.randomUUID();
     data.numberBranch ||= cfg.fixed.branch;
     if(offline || data.offlineNumber || /-F$/i.test(data.number)){
@@ -86,7 +86,7 @@ const BranchNumbers = {
       if(!data.offlineNumber || error.status!==409)throw error;
       if(error.current){data.number=error.current;return;}
       data.number=await this.send(data,"claim");
-      await Feedback.notice("حُجز لهذا المستند المستورد العدد "+data.number+" لأن عدده السابق مستخدم.");
+      await notice("حُجز لهذا المستند المستورد العدد "+data.number+" لأن عدده السابق مستخدم.");
     }
   },
   bind(input=$("contractNumber")) {

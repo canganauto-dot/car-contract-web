@@ -262,7 +262,7 @@ const Workbench = {
   },
   draftEntry(entry){
     const v=entry.data,book=v.standaloneBook;
-    const kind=book!=null && book!==false && book!==""?(cfg.letterTemplates?.find(t=>String(t.id)===String(book))?.name||({"0":"نقل ملكية","4":"تخويل قيادة"}[book])||"كتاب"):
+    const kind=v.offlineSalesForm?"استمارة مبيعات":book!=null && book!==false && book!==""?(cfg.letterTemplates?.find(t=>String(t.id)===String(book))?.name||({"0":"نقل ملكية","4":"تخويل قيادة"}[book])||"كتاب"):
       cfg.design.contractTemplates?.find(t=>t.id===v.templateId)?.name||Archive.types[v.contractType]||"عقد";
     return {entry,kind,number:v.number,buyer:ContractFiles.customer(v),company:this.draftCompany(v.companyId),branch:v.numberBranch,when:entry.updatedAt};
   },
@@ -350,7 +350,8 @@ const Workbench = {
           }
           finally{opening=false;if(active())paint();}
         };
-        tr.insertCell().append(button);
+        const actions=tr.insertCell();actions.append(button);
+        if(seed.offline&&row.entry){const upload=ui.button("رفع إلى الموقع",()=>OfflineTransfer.forEntry(row.entry));actions.append(upload);}
       }
       if(shown.length)list.append(table);
       if(paged&&!needsAll()&&(cursor||limit<shown.length)){

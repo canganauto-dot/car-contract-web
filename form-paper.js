@@ -125,7 +125,7 @@ const FormPaper = {
     const installment=!external&&!cash&&(!exchange||v.exchangeManual!=="1");
     if(installment){
       lane("الأقساط",left,y,wide);
-      const schedule=[["payment","القسط","money",1.45],["count","عددها","number",.85],contract?["firstDate","بداية الأقساط","date",3.4]:["formInstallmentNote","ملاحظة الأقساط","text",3.4]];
+      const schedule=[["payment","القسط","money",1.45],["count","عددها","number",.85],contract&&!v.offlineSalesForm?["firstDate","بداية الأقساط","date",3.4]:["formInstallmentNote","ملاحظة الأقساط","text",3.4]];
       if(phone){grid(schedule.slice(0,2),left,rowY(0),wide);grid(schedule.slice(2),left,rowY(1),wide);advance(2);}
       else{grid(schedule,left,rowY(0),wide);advance(1);}
     }

@@ -465,6 +465,8 @@ function normalizeData(raw) {
     } else if (typeof raw[k] === "string" || typeof raw[k] === "number")
       result[k] = raw[k];
   }
+  if(raw.offlineSalesForm===true)result.offlineSalesForm=true;
+  if(typeof raw.formInstallmentNote==="string")result.formInstallmentNote=raw.formInstallmentNote;
   if(typeof raw.rewriteRevision==="string")result.rewriteRevision=raw.rewriteRevision;
   if(raw.transferExcluded===true)result.transferExcluded=true;
   if(typeof raw.repeatFormId==="string" && raw.repeatFormId)result.repeatFormId=raw.repeatFormId;

@@ -42,7 +42,8 @@ const ContractFiles = {
         k !== "signedFile" &&
         k !== "updatedAt" &&
         (JSON.stringify(v) !== JSON.stringify(defaults[k]) ||
-          /Date$|Time$|^companyId$/.test(k))
+          /Date$|Time$|^companyId$/.test(k) ||
+          (seed.offline && (k === "extras" || k === "cashPayments")))
       )
         values[k] = v;
     return JSON.stringify({
@@ -76,6 +77,9 @@ const ContractFiles = {
         typeof value.data !== "object"
       )
         throw Error("اختر ملف بيانات عقد JSON");
+      if(Cloud.enabled&&value.origin==="offline"&&value.data.offlineSalesForm){
+        await Feedback.notice(await OfflineTransfer.store({kind:"form",json:text}));return;
+      }
       const data=normalizeData(value.data);
       if(!data.recordId)data.recordId="import-"+await PagesTemplates.hash(new TextEncoder().encode(text));
       const offline=value.origin==="offline" || (!value.origin && !data.offlineNumber && !seed.offline &&

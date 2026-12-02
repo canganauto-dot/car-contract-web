@@ -10,6 +10,9 @@ const OfflineEdition = {
       panel.className = "offline-home";
       panel.append(title,$("workNew").parentElement,$("homeDraft"));
       home.prepend(panel);
+      const form=document.createElement("button");form.id="offlineNewForm";form.textContent="إضافة استمارة";
+      form.onclick=()=>Services.createContract(undefined,false,true).catch(error=>Feedback.error(error));
+      $("workNew").after(form);OfflineTransfer.installSender();
       return;
     }
     const button = document.createElement("button");
@@ -57,7 +60,8 @@ const OfflineEdition = {
       if (!path.split("?")[0].endsWith("/seed.js")) return code;
       const at = code.indexOf("\nconst ContractAssets=");
       if (at < 0) throw Error("تعذرت قراءة موارد القوالب.");
-      return "const ContractSeed=" + JSON.stringify({offline:true,appearanceId,workspaceCollapsed,transferCompanies,localQr:Cloud.enabled&&new URL(Cloud.endpoint).hostname==="127.0.0.1",config}) + ";" + code.slice(at);
+      const uploadSite=Cloud.enabled?new URL("./",location.href).href:"https://canganauto-dot.github.io/car-contract-web/";
+      return "const ContractSeed=" + JSON.stringify({offline:true,appearanceId,workspaceCollapsed,transferCompanies,uploadSite,localQr:Cloud.enabled&&new URL(Cloud.endpoint).hostname==="127.0.0.1",config}) + ";" + code.slice(at);
     }));
     // Package the same resources used by the running site. Keep executable code
     // intact and resolve its media URLs against the exported asset directory.

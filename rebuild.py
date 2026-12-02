@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 SOURCE = Path(__file__).resolve().parent
 CLOUD_META = '<meta name="contract-cloud" content="https://qckqgpfwvnzfkkuwgnxh.supabase.co/functions/v1/contract-access">'
 SCRIPTS = [
-    'offline-edition.js', 'pages-templates.js', 'shared-defaults.js', 'branch-numbers.js', 'contract-templates.js', 'sheet-library.js', 'document-qr.js', 'entry-dates.js', 'web-resources.js', 'smart-tables.js', 'workbench.js', 'excel-export.js',
+    'offline-edition.js', 'offline-transfer.js', 'pages-templates.js', 'shared-defaults.js', 'branch-numbers.js', 'contract-templates.js', 'sheet-library.js', 'document-qr.js', 'entry-dates.js', 'web-resources.js', 'smart-tables.js', 'workbench.js', 'excel-export.js',
     'letters.js', 'appearance-originals.js', 'box-appearance.js',
     'editor-enhancements.js', 'directory-source.js', 'unified-directory.js',
     'company-sheet-data.js', 'camera-view.js', 'contract-files.js', 'print-plan.js', 'company-sheets.js',
@@ -131,6 +131,7 @@ def build(output):
     if 'rejectStamp' in assets:
         files[assets['rejectStamp']] = stamp.read_bytes()
     if os.environ.get('CONTRACT_HOSTED') == '1':
+        files['offline-send.html'] = (SOURCE/'offline-send.html').read_bytes()
         files['reader/decoder.js'] = b'/*' + (SOURCE/'vendor/jsQR-LICENSE').read_bytes() + b'*/\n' + (SOURCE/'vendor/jsQR.js').read_bytes()
         for name in ('reader.css','manifest.webmanifest'):
             files['reader/'+name] = (SOURCE/'reader'/name).read_bytes()

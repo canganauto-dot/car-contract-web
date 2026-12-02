@@ -40,6 +40,7 @@ jobs:
           node tests/print-feedback.cjs
           node tests/ownership-book.cjs
           TEST_BROWSER_CHANNEL=chromium node tests/device-delivery.cjs
+          TEST_BROWSER_CHANNEL=chromium node tests/offline-transfer.cjs
       - name: Verify single and bulk archive removal in Chromium
         timeout-minutes: 3
         run: node tests/archive-removal.cjs

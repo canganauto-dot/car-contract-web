@@ -197,7 +197,22 @@ async function main() {
     page.on("pageerror", (e) => pageErrors.push(e.message));
     await page.goto(app);
     await page.waitForFunction(() => startReady, null, { timeout: 60000 });
-    console.log("Hosted ready");
+    // Exercise the same authenticated save path used by the offline send control against real RPCs.
+    const receipts=await page.evaluate(async()=>{
+      const messages=[];
+      for(const kind of ["form","contract","book"]){
+        const data={...fresh(),recordId:"contract-"+crypto.randomUUID(),companyId:"bakheet",numberBranch:"الدورة",buyer:"اختبار الرفع "+kind,
+          number:"",offlineNumber:true,standaloneBook:kind==="book"?"4":""};
+        const upload={kind:kind==="form"?"form":"document",json:ContractFiles.pack(data)};
+        messages.push(await OfflineTransfer.store(upload),await OfflineTransfer.store(upload));
+      }
+      return messages;
+    });
+    assert.equal(receipts.length,6);
+    for(let i=0;i<receipts.length;i+=2)assert.equal(receipts[i+1],receipts[i]);
+    assert.equal((await db.query("select count(*)::integer as n from contract_private.sales_forms where data->>'buyer' like 'اختبار الرفع %'")).rows[0].n,1);
+    assert.equal((await db.query("select count(*)::integer as n from contract_private.workspace_records where draft->>'buyer' like 'اختبار الرفع %'")).rows[0].n,2);
+    console.log("PASS real form, contract and book uploads and idempotent retries against database permissions");
     const promise = page.waitForEvent("download");
     await page.evaluate(() => OfflineEdition.download());
     const exported = await promise;
@@ -361,9 +376,8 @@ async function main() {
     );
     assert.equal((await verify()).status, 404);
     await page.evaluate(() => {
-      Feedback.notice = async (msg) => {
-        window.importMessage = msg;
-      };
+      // Dismiss both ordinary notices and the error dialog during simulated network loss.
+      Feedback.open = async (msg) => { window.importMessage = msg; };
     });
     async function load(txt = read(file)) {
       await page.evaluate(async (txt) => {
