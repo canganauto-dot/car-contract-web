@@ -42,32 +42,51 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
  async function send(page){
    const menu=page.locator("#documentActions");
    if(!await menu.evaluate(el=>el.matches(":popover-open")))await page.locator("#documentActionsToggle").click();
-   const click=menu.frameLocator("iframe").getByRole("button",{name:/رفع .* إلى الموقع|تم الرفع إلى الموقع/});
-   const opened=page.context().waitForEvent("page");await click.click();return await opened;
+   const [opened]=await Promise.all([page.context().waitForEvent("page"),menu.getByRole("button",{name:"رفع إلى الموقع",exact:true}).click()]);
+   await opened.getByRole("heading",{name:"هل توافق على رفع الملف إلى الموقع؟"}).waitFor();
+   return opened;
  }
+ const approve=page=>page.getByRole("button",{name:"موافق، ارفع الملف",exact:true}).click();
  const success=p=>p.getByRole("heading",{name:"تم الرفع إلى الموقع",exact:true}).waitFor({timeout:45000});
  try{
    const ctx=await context(),site=await ctx.newPage();await site.goto(server.url);await login(site);
    await site.waitForFunction(()=>typeof startReady!=="undefined"&&startReady);await site.evaluate(()=>navigator.serviceWorker.ready);
    const next=site.waitForEvent("download");await site.evaluate(()=>OfflineEdition.download());const file=path.join(temp,"contracts.html");await (await next).saveAs(file);
    const off=await local(ctx,file);await edit(off,"book","كتاب تجريبي");
-   const letter=await send(off);await success(letter);await letter.close();assert.equal(logins,1);
+   const cancelled=await send(off);assert.equal(writes.size,0);assert.equal(numbers.size,0);
+   await cancelled.getByRole("button",{name:"إلغاء",exact:true}).click();await cancelled.waitForURL(server.url);await cancelled.close();
+   assert.equal(writes.size,0);assert.equal(numbers.size,0);
+   const letter=await send(off);await letter.getByText(/كتاب تجريبي/).waitFor();await approve(letter);await success(letter);await letter.close();assert.equal(logins,1);
    const book=[...writes.values()][0];assert.equal(book.data.standaloneBook,"4");assert.equal(book.data.buyer,"كتاب تجريبي");assert(book.data.number.endsWith("-F"));
-   const repeated=await send(off);await success(repeated);await repeated.close();assert.equal(writes.size,1);
-   console.log("PASS signed-in workspace receives a file-origin book and repeat without another login or duplicate");
+   const repeated=await send(off);await approve(repeated);await success(repeated);await repeated.close();assert.equal(writes.size,1);
+   console.log("PASS confirmation and cancellation before write; signed-in workspace receives a file-origin book and repeat without another login or duplicate");
    const guest=await context(),other=await local(guest,file);await edit(other,"form","استمارة تجريبية");
-   const form=await send(other);await form.getByLabel("اسم المستخدم",{exact:true}).waitFor();assert.equal(writes.size,1);
+   const form=await send(other);await approve(form);await form.getByLabel("اسم المستخدم",{exact:true}).waitFor();assert.equal(writes.size,1);
    await form.reload();await login(form,true);await success(form);await form.close();assert.equal(logins,2);
    const sale=[...writes.values()].find(x=>x.action==="form_save");assert.equal(sale.data.buyer,"استمارة تجريبية");assert.equal(sale.branch,"الدورة");
-   await edit(other,"contract","عقد تجريبي");const contract=await send(other);await success(contract);await contract.close();assert.equal(logins,2);
+   await edit(other,"contract","عقد تجريبي");const contract=await send(other);await approve(contract);await success(contract);await contract.close();assert.equal(logins,2);
    assert.equal(writes.size,3);assert([...writes.values()].some(p=>p.action==="draft"&&p.data.buyer==="عقد تجريبي"&&!p.data.standaloneBook));
    console.log("PASS login resumes the same form after reload; remembered session uploads a contract");
    await edit(other,"contract","مسودة لاختبار إعادة المحاولة");rejectDraft=true;
-   const denied=await send(other);await denied.getByRole("heading",{name:"تعذّر رفع المستند"}).waitFor();assert.equal(writes.size,3);
+   const denied=await send(other);await approve(denied);await denied.getByRole("heading",{name:"تعذّر رفع المستند"}).waitFor();assert.equal(writes.size,3);
    rejectDraft=false;await denied.getByRole("button",{name:"إعادة المحاولة",exact:true}).click();await success(denied);await denied.close();assert.equal(writes.size,4);
    console.log("PASS failed save reports no success and retries the original draft after recovery");
    const forged=await guest.newPage();await forged.goto(server.url+"index.html?offline-upload=00000000-0000-4000-8000-000000000001");
    await forged.getByRole("heading",{name:"تعذّر رفع المستند"}).waitFor();assert.equal(writes.size,4);
    console.log("PASS unsolicited upload link creates no record");
+   // Previously downloaded HTML opens the same site through its embedded upload control.
+   await off.evaluate(site=>{
+     const frame=document.createElement("iframe");frame.id="oldEdition";frame.src=site+"offline-send.html";
+     frame.style.cssText="position:fixed;inset:0;z-index:99999";document.body.append(frame);
+     addEventListener("message",event=>{
+       if(event.source!==frame.contentWindow||event.origin!==new URL(site).origin)return;
+       if(event.data.type==="offline-control-ready")frame.contentWindow.postMessage({type:"offline-label",label:"رفع الكتاب القديم"},event.origin);
+       if(event.data.type==="offline-request")frame.contentWindow.postMessage({type:"offline-snapshot",id:event.data.id,upload:{kind:"document",json:ContractFiles.pack(d)}},event.origin);
+     });
+   },server.url);
+   const [legacy]=await Promise.all([ctx.waitForEvent("page"),off.frameLocator("#oldEdition").getByRole("button",{name:"رفع الكتاب القديم"}).click()]);
+   await legacy.getByRole("heading",{name:"هل توافق على رفع الملف إلى الموقع؟"}).waitFor();
+   await approve(legacy);await success(legacy);assert.equal(writes.size,4);
+   console.log("PASS previously downloaded offline edition confirms the same JSON import");
  }finally{await browser.close();server.close();await fs.rm(temp,{recursive:true,force:true});}
 })().catch(error=>{console.error(error);process.exitCode=1;});

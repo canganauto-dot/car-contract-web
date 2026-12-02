@@ -46,6 +46,7 @@ function render({persist = true} = {}) {
   if(transferId){
     try{
       incoming=await OfflineTransfer.collect(transferId);
+      if(!await OfflineTransfer.confirm(transferId,incoming))return;
       if(!sessionStorage.getItem("contract-auth")&&!localStorage.getItem("contract-auth")){
         const receipt=await OfflineTransfer.peer(incoming);if(receipt){OfflineTransfer.done(transferId,receipt);return;}
       }

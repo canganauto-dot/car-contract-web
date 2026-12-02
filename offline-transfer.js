@@ -3,46 +3,32 @@ const OfflineTransfer={
   param:"offline-upload",
   id(){const id=new URLSearchParams(location.search).get(this.param);return /^[\da-f-]{36}$/i.test(id||"")?id:null;},
   site(){return new URL(seed.uploadSite||"https://canganauto-dot.github.io/car-contract-web/");},
-  control(getData,kind){
-    const wrap=document.createElement("div"),frame=document.createElement("iframe"),retry=document.createElement("button");
-    const label=()=>kind==="form"||getData()?.offlineSalesForm?"رفع الاستمارة إلى الموقع":getData()?.standaloneBook?"رفع الكتاب إلى الموقع":"رفع العقد إلى الموقع";
-    wrap.className="offline-send";frame.title="رفع إلى الموقع";frame.dataset.offlineUpload="";frame.referrerPolicy="no-referrer";
-    frame.snapshot=async()=>{
-      const data=getData();if(!data)throw Error("اختر مستنداً أولاً.");
-      if(data===d){commitDocumentInput();App.commitText();Services.saveCurrent(d);await Services.flush();}
-      if(!data.recordId)throw Error("احفظ بيانات المستند أولاً.");
-      return {kind:kind==="form"||data.offlineSalesForm?"form":"document",json:ContractFiles.pack(data)};
+  send(data){
+    if(!data)return;
+    const site=this.site(),id=crypto.randomUUID(),url=new URL("index.html",site);
+    url.searchParams.set(this.param,id);
+    const target=window.open(url.href,"_blank");
+    if(!target){Feedback.notice("اسمح بفتح نافذة الموقع، أو احفظ ملف JSON واستورده من الموقع.");return;}
+    const payload=(async()=>{
+      try{
+        if(data===d){commitDocumentInput();App.commitText();Services.saveCurrent(data);await Services.flush();}
+        if(!data.recordId)throw Error("احفظ بيانات المستند أولاً.");
+        return {upload:{kind:data.offlineSalesForm?"form":"document",json:ContractFiles.pack(data)}};
+      }catch(error){return {error:error.message};}
+    })();
+    const clear=()=>{clearInterval(watch);removeEventListener("message",receive);};
+    const receive=async event=>{
+      if(event.source!==target||event.origin!==site.origin||event.data?.id!==id)return;
+      if(event.data.type==="offline-received"){clear();return;}
+      if(event.data.type==="offline-ready")target.postMessage({type:"offline-file",id,...await payload},site.origin);
     };
-    frame.updateLabel=()=>frame.contentWindow?.postMessage({type:"offline-label",label:label()},this.site().origin);
-    retry.type="button";retry.textContent="إعادة الاتصال بالموقع";retry.hidden=true;
-    const connect=()=>{retry.hidden=true;frame.hidden=false;frame.paired=false;frame.src=new URL("offline-send.html",this.site()).href;
-      clearTimeout(frame.wait);frame.wait=setTimeout(()=>{if(!frame.paired){frame.hidden=true;retry.hidden=false;}},8000);};
-    retry.onclick=connect;wrap.append(frame,retry);connect();return wrap;
+    const watch=setInterval(()=>{if(target.closed)clear();},5000);
+    addEventListener("message",receive);
   },
   installSender(){
-    addEventListener("message",async e=>{
-      if(e.origin!==this.site().origin)return;
-      const frame=[...document.querySelectorAll("iframe[data-offline-upload]")].find(f=>f.contentWindow===e.source);
-      if(!frame)return;const msg=e.data;
-      if(msg?.type==="offline-control-ready"){clearTimeout(frame.wait);frame.paired=true;frame.hidden=false;frame.nextElementSibling.hidden=true;frame.updateLabel();}
-      if(msg?.type==="offline-popup-blocked")Feedback.notice("اسمح بفتح نافذة الموقع ثم أعد الضغط على زر الرفع.");
-      if(msg?.type==="offline-request"){
-        const reply={type:"offline-snapshot",id:msg.id};
-        try{reply.upload=await frame.snapshot();}catch(error){reply.error=error.message;}
-        frame.contentWindow?.postMessage(reply,e.origin);
-      }
-    });
-    const menu=$("documentActions");let control;
-    menu.addEventListener("toggle",()=>{
-      if(!menu.matches(":popover-open"))return;
-      if(!control){control=this.control(()=>d);menu.append(control);}
-      else control.querySelector("iframe").updateLabel();
-    });
-  },
-  forEntry(entry){
-    const dialog=document.createElement("dialog"),close=document.createElement("button");
-    dialog.dir="rtl";dialog.ariaLabel="رفع إلى الموقع";close.textContent="رجوع";close.onclick=()=>dialog.close();
-    dialog.append(this.control(()=>entry.data),close);dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();
+    const menu=$("documentActions"),button=document.createElement("button");
+    button.type="button";button.textContent="رفع إلى الموقع";button.onclick=()=>this.send(d);
+    menu.append(button);
   },
   validate(upload){
     if(!upload||!["document","form"].includes(upload.kind)||typeof upload.json!=="string"||new Blob([upload.json]).size>15000000)
@@ -58,24 +44,42 @@ const OfflineTransfer={
     const key="contract-transfer:"+id;
     const saved=sessionStorage.getItem(key);
     if(saved){const upload=JSON.parse(saved);this.validate(upload);return upload;}
-    // Accept only the website's own visible send control as the opener.
-    const opener=window.opener,control=new URL("offline-send.html",location.href);
-    let trusted=false;try{trusted=opener&&opener.location.origin===control.origin&&opener.location.pathname===control.pathname;}catch{}
-    if(!trusted)throw Error("افتح المستند من النسخة غير المتصلة واضغط «رفع إلى الموقع».");
+    const opener=window.opener;
+    if(!opener||window.top!==window)throw Error("افتح المستند من النسخة غير المتصلة واضغط «رفع إلى الموقع».");
+    // Older offline editions send from the site's own control. New ones open the site from a local HTML file.
+    let legacy=false;
+    try{legacy=opener.location.href===new URL("offline-send.html",location.href).href;}catch{}
     return new Promise((resolve,reject)=>{
       const done=()=>{clearTimeout(timer);removeEventListener("message",receive);};
       const timer=setTimeout(()=>{done();reject(Error("تعذّر استلام الملف. ارجع إلى النسخة غير المتصلة وأعد الرفع."));},25000);
       const receive=e=>{
-        if(e.origin!==location.origin||e.source!==opener||e.data?.type!=="offline-file"||e.data.id!==id)return;
+        if(e.source!==opener||e.data?.type!=="offline-file"||e.data.id!==id)return;
+        if(legacy?e.origin!==location.origin:!["null","file://",location.origin].includes(e.origin))return;
         done();
         try{if(e.data.error)throw Error(e.data.error);const upload=e.data.upload;this.validate(upload);
           // If this tab's storage quota is full, the local original can resend after a reload.
-          try{sessionStorage.setItem(key,JSON.stringify(upload));}catch{}
+          try{sessionStorage.setItem(key,JSON.stringify(upload));if(!legacy)opener.postMessage({type:"offline-received",id},e.origin===location.origin?location.origin:"*");}catch{}
           resolve(upload);
         }catch(error){reject(error);}
       };
-      addEventListener("message",receive);opener.postMessage({type:"offline-ready",id},location.origin);
+      addEventListener("message",receive);opener.postMessage({type:"offline-ready",id},legacy?location.origin:"*");
     });
+  },
+  async confirm(id,upload){
+    const key="contract-transfer:"+id,raw=this.validate(upload);
+    if(sessionStorage.getItem(key)&&sessionStorage.getItem(key+":approved")==="1")return true;
+    const host=$("startupThread"),old=[...host.childNodes],form=document.createElement("form");
+    const heading=document.createElement("h1"),info=document.createElement("p"),yes=document.createElement("button"),cancel=document.createElement("button");
+    heading.textContent="هل توافق على رفع الملف إلى الموقع؟";
+    const kind=upload.kind==="form"?"استمارة":raw.standaloneBook?"كتاب":"عقد";
+    info.textContent=[kind,ContractFiles.customer(raw),raw.numberBranch,raw.number].filter(Boolean).join(" · ");
+    yes.type="submit";yes.textContent="موافق، ارفع الملف";cancel.type="button";cancel.textContent="إلغاء";
+    form.append(heading,info,yes,cancel);host.replaceChildren(form);host.classList.add("cloud-signin");document.body.inert=false;
+    const accepted=await new Promise(resolve=>{form.onsubmit=e=>{e.preventDefault();resolve(true);};cancel.onclick=()=>resolve(false);});
+    host.replaceChildren(...old);host.classList.remove("cloud-signin");document.body.inert=true;
+    if(accepted){if(sessionStorage.getItem(key))sessionStorage.setItem(key+":approved","1");}
+    else{sessionStorage.removeItem(key);sessionStorage.removeItem(key+":approved");location.replace(new URL("./",location.href));}
+    return accepted;
   },
   async store(upload){
     const raw=this.validate(upload),company=Cloud.account.companies.find(c=>c.id===raw.companyId);
@@ -147,7 +151,8 @@ const OfflineTransfer={
     form.append(go);host.replaceChildren(form);
   },
   done(id,message){
-    sessionStorage.removeItem("contract-transfer:"+id);window.opener?.postMessage({type:"offline-done",id},location.origin);
+    sessionStorage.removeItem("contract-transfer:"+id);sessionStorage.removeItem("contract-transfer:"+id+":approved");
+    try{if(window.opener?.location.href===new URL("offline-send.html",location.href).href)window.opener.postMessage({type:"offline-done",id},location.origin);}catch{}
     history.replaceState(null,"",new URL("./",location.href));this.screen(message);
   },
   async finish(upload){

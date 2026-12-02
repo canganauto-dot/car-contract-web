@@ -14,7 +14,11 @@ const {chromium}=require("playwright"),{PDFDocument}=require("../vendor/pdf-lib-
   },Buffer.from(await signed.save()).toString("base64"));
   const choices=page.locator(".archive-download-options");
   const open=async n=>{await page.evaluate(n=>ArchiveOutput.fromArchive(window.docs.slice(0,n),"download"),n);await choices.waitFor();};
-  const receive=async()=>{const next=page.waitForEvent("download");await choices.getByRole("button",{name:"تنزيل",exact:true}).click();return await next;};
+  const receive=async()=>{
+    const [file]=await Promise.all([page.waitForEvent("download"),choices.getByRole("button",{name:"تنزيل",exact:true}).click()]);
+    await choices.waitFor({state:"detached"});
+    return file;
+  };
   await open(2);await choices.getByLabel("صفحات محددة",{exact:true}).check();
   await choices.getByLabel("صفحة 1",{exact:true}).uncheck();await choices.getByLabel("صفحة 2",{exact:true}).check();
   let file=await receive();assert.equal(file.suggestedFilename(),"كشف.pdf");

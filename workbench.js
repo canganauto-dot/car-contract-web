@@ -351,7 +351,7 @@ const Workbench = {
           finally{opening=false;if(active())paint();}
         };
         const actions=tr.insertCell();actions.append(button);
-        if(seed.offline&&row.entry){const upload=ui.button("رفع إلى الموقع",()=>OfflineTransfer.forEntry(row.entry));actions.append(upload);}
+        if(seed.offline&&row.entry){const upload=ui.button("رفع إلى الموقع",()=>OfflineTransfer.send(row.entry.data));actions.append(upload);}
       }
       if(shown.length)list.append(table);
       if(paged&&!needsAll()&&(cursor||limit<shown.length)){
