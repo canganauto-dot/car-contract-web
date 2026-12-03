@@ -50,7 +50,7 @@ async function confirmPassword(user:{id:string,email:string},current:unknown){
 }
 // Forms move into the contract editor as business inputs only. Identity, numbering,
 // print state, templates and attachment paths are assigned separately by the server.
-function formFields(source:Record<string,unknown>){
+function formFields(source:Record<string,unknown>,strictPhoto=true){
  const keys=("contractType contractDate buyer buyerPhone buyerId buyerIdDate buyerIdFrom buyerAddress district street house "+
  "guarantor guarantorId guarantorIdDate guarantorIdFrom guarantorAddress guarantorPhone guarantorDistrict guarantorStreet guarantorHouse "+
  "externalSeller externalSellerAddress externalSellerPhone externalSellerId externalBuyer externalBuyerAddress externalBuyerPhone externalBuyerId externalKeys externalPurchaseDate externalWaiverDate "+
@@ -58,8 +58,9 @@ function formFields(source:Record<string,unknown>){
  "firstAuto depositAuto exchangeOldDebt formSellerId formFees formInstallmentNote cashReceived cashDueDate cashTransferNote exchangeManual exchangePayer exchangePaymentNote warrantyYears noWarranty notes").split(" ");
  const data:Record<string,unknown>={};
  if(source.customerPhoto){
-  if(typeof source.customerPhoto!=="string" || source.customerPhoto.length>200000 || !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(source.customerPhoto))throw new Failure(400,"اختر صورة زبون صالحة وأعد المحاولة.");
-  data.customerPhoto=source.customerPhoto;
+  if(typeof source.customerPhoto==="string" && source.customerPhoto.length<=200000 && /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(source.customerPhoto)){
+   data.customerPhoto=source.customerPhoto;
+  }else if(strictPhoto){throw new Failure(400,"اختر صورة زبون صالحة وأعد المحاولة.");}
  }
  for(const key of keys){const v=source[key];if(typeof v==="string"||typeof v==="boolean"||typeof v==="number")data[key]=v;}
  if(source.bookValues && typeof source.bookValues==="object" && !Array.isArray(source.bookValues)){
@@ -299,9 +300,13 @@ Deno.serve(async(req)=>{
    let body=p;
    if(action==="issue"){
     if(!p.config || typeof p.config!=="object"||!p.data)throw new Failure(400,"بيانات الإصدار ناقصة.");
-    try{body={...p,finance:null,...projection(p.data)};}catch(e){throw new Failure(400,e instanceof Error?e.message:"راجع بيانات المستند.");}
+    try{
+     body={...p,finance:null,...projection(p.data),issuedFormData:p.data.standaloneBook?undefined:formFields(p.data,false)};
+    }catch(e){throw new Failure(400,e instanceof Error?e.message:"راجع بيانات المستند.");}
    }
-   return reply(200,await archive(user.id,action,body));
+   const result=await archive(user.id,action,body);
+   if(result?.formPublished)queuePush();
+   return reply(200,result);
   }
   if(action==="file"){
    if(!["generated_pdf","signed_pdf"].includes(p.purpose))throw new Failure(400,"نوع ملف غير صالح.");

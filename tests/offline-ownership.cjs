@@ -311,6 +311,26 @@ async function main() {
         },
         body: JSON.stringify({ action, ...p }),
       });
+    const record="edge-issue-form-fixture", company="bakheet", branch="الدورة";
+    const claim=await send("number",{record,company,branch,mode:"claim"},"admin");
+    assert.equal(claim.status,200);
+    const {number}=await claim.json();
+    const contract={recordId:record,companyId:company,numberBranch:branch,number,contractType:"cash",
+      contractDate:"2026-12-03",buyer:"Edge issuance form fixture",total:"500",cashReceived:"500",
+      customerPhoto:"data:image/png;base64,AA==",verificationCodes:{"6":{id:"private-print-metadata"}}};
+    const issued=await send("issue",{record,company,data:contract,version:0,config:{}},"admin");
+    const issue=await issued.json();
+    assert.equal(issued.status,200,JSON.stringify(issue));
+    assert.equal(issue.formPublished,true);
+    const form=(await db.query("select data,published is not null as published,approved from contract_private.sales_forms where contract_key=$1",[record])).rows[0];
+    assert.deepEqual([form.data.buyer,form.published,form.approved],[contract.buyer,true,null]);
+    assert(!("recordId" in form.data || "customerPhoto" in form.data || "verificationCodes" in form.data));
+    const retry=await send("issue",{record,company,data:contract,version:issue.version,config:{}},"admin");
+    const repeated=await retry.json();
+    assert.equal(retry.status,200,JSON.stringify(repeated));
+    assert.equal(repeated.revision,issue.revision);
+    assert.equal(repeated.formPublished,undefined);
+    console.log("PASS real Edge issuance publishes one scoped form with ordinary approval");
     const verify = () => send("verify", { id }, "", "ownership-qr");
     // The scanner is maintained in a separate project. When supplied, serve its
     // unmodified HTML at the decoded URL and intercept every request locally.

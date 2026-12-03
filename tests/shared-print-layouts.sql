@@ -28,3 +28,53 @@ BEGIN
  got:=public.sales_forms(clerk,'form_convert',jsonb_build_object('id',form,'company','bakheet','version',got->'version'));
  ASSERT (SELECT draft->>'customerPhoto' FROM contract_private.workspace_records WHERE client_key=got->>'record')=data->>'customerPhoto';
 END $test$;
+
+DO $test$
+DECLARE clerk uuid; rec text; num text; p jsonb; fields jsonb; issue jsonb; form contract_private.sales_forms; branch uuid;
+BEGIN
+ SELECT employee INTO STRICT clerk FROM contract_private.handles WHERE username='admin';
+ SELECT b.id INTO STRICT branch FROM app.branches b JOIN app.companies c ON c.id=b.company_id WHERE c.code='bakheet' AND b.name='الدورة';
+ fields:='{"contractType":"cash","buyer":"Form publication fixture","total":"500"}';
+ FOREACH rec IN ARRAY ARRAY['direct-auto-form','existing-draft-form','existing-published-form','failed-auto-form'] LOOP
+  num:=public.contract_number(clerk,jsonb_build_object('company','bakheet','record',rec,'branch','الدورة','mode','claim'))->>'number';
+  p:=jsonb_build_object('company','bakheet','record',rec,'version',0,'config','{}'::jsonb,'issuedFormData',fields,
+   'data',fields||jsonb_build_object('recordId',rec,'companyId','bakheet','numberBranch','الدورة','number',num,'contractDate','2026-12-02'),
+   'finance','{"mode":"cash","total":500,"deposit":0,"depositDate":"2026-12-02","count":0,"payment":0,"interval":1,"earlyCount":0,"earlyPayment":0,"split":false,"rows":[]}'::jsonb);
+  form:=NULL;
+  IF rec LIKE 'existing%' THEN
+   DECLARE form_id uuid:=gen_random_uuid(); args jsonb;
+   BEGIN
+    args:=jsonb_build_object('id',form_id,'company','bakheet','branch','الدورة','data',fields||'{"buyer":"Existing form"}','version',0);
+    issue:=public.sales_forms(clerk,'form_save',args);
+    IF rec='existing-published-form' THEN
+     issue:=public.sales_forms(clerk,'form_publish',args||jsonb_build_object('version',issue->'version'));
+     issue:=public.sales_forms(clerk,'form_approve',args||jsonb_build_object('version',issue->'version','approval_note','Reviewed'));
+    END IF;
+    UPDATE contract_private.sales_forms SET contract_key=rec WHERE id=form_id RETURNING * INTO form;
+   END;
+  END IF;
+  IF rec='failed-auto-form' THEN
+   BEGIN
+    PERFORM public.contract_archive(clerk,'issue',p||'{"issuedFormData":{"contractType":"cash"}}');
+    RAISE EXCEPTION 'issue accepted an unpublishable form';
+   EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+   ASSERT NOT EXISTS(SELECT FROM contract_private.sales_forms WHERE contract_key=rec);
+   ASSERT NOT EXISTS(SELECT FROM app.contracts WHERE client_key=rec);
+   CONTINUE;
+  END IF;
+  issue:=public.contract_archive(clerk,'issue',p);
+  IF rec='existing-published-form' THEN
+   ASSERT coalesce(issue->>'formPublished','false')='false';
+   ASSERT EXISTS(SELECT FROM contract_private.sales_forms s WHERE s.id=form.id AND s.version=form.version AND s.data=form.data AND s.published=form.published AND s.approved=form.approved AND s.approver=form.approver);
+  ELSE
+   ASSERT issue->>'formPublished'='true','Issue must publish the form';
+   ASSERT EXISTS(SELECT FROM contract_private.sales_forms s WHERE s.contract_key=rec AND (form.id IS NULL OR s.id=form.id)
+    AND s.published IS NOT NULL AND s.first_release=s.published AND s.approved IS NULL AND s.approver IS NULL
+    AND s.data->>'companyId'='bakheet' AND NOT(s.data?'recordId'));
+   ASSERT EXISTS(SELECT FROM contract_private.form_alerts n JOIN contract_private.sales_forms s ON s.id=n.form_id
+    WHERE s.contract_key=rec AND n.kind='published');
+   ASSERT coalesce(public.contract_archive(clerk,'issue',p||jsonb_build_object('version',issue->'version'))->>'formPublished','false')='false';
+   ASSERT (SELECT count(*) FROM contract_private.sales_forms s WHERE s.contract_key=rec)=1;
+  END IF;
+ END LOOP;
+END $test$;
