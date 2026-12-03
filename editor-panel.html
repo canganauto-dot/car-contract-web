@@ -10,10 +10,11 @@
     اختر عنصراً من الصفحة. Ctrl لتحديد عدة عناصر. انقر مرتين لتحرير النص.
   </p>
   <section id="geometryPanel" hidden>
+    <h3>الموضع والأبعاد</h3>
     <label>اسم العنصر<input id="nodeName" /></label>
     <div class="properties-grid">
-      <label>X / مم<input data-prop="x" type="number" step="0.1" /></label
-      ><label>Y / مم<input data-prop="y" type="number" step="0.1" /></label
+      <label>الموضع الأفقي (مم)<input data-prop="x" type="number" step="0.1" /></label
+      ><label>الموضع العمودي (مم)<input data-prop="y" type="number" step="0.1" /></label
       ><label
         >العرض / مم<input
           data-prop="w"
@@ -61,7 +62,7 @@
         ><input id="fontColor" type="color" aria-label="لون النص" />
       </div>
     </div>
-    <div class="properties-grid">
+    <div class="text-placement">
       <label hidden
         >المحاذاة<select id="textAlign">
           <option value="right">يمين</option>
@@ -78,63 +79,13 @@
           step="0.05"
           value="1.2"
       /></label>
-    </div>
-    <div class="alignment-buttons">
-      <button data-align="right" title="محاذاة يمين" aria-label="محاذاة يمين">
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
-        >
-          <path d="M2 4h20" />
-          <path d="M8 9h14" />
-          <path d="M2 14h20" />
-          <path d="M8 19h14" />
-        </svg></button
-      ><button data-align="center" title="محاذاة وسط" aria-label="محاذاة وسط">
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
-        >
-          <path d="M2.0 4h20" />
-          <path d="M4.0 9h16" />
-          <path d="M2.0 14h20" />
-          <path d="M4.0 19h16" />
-        </svg></button
-      ><button data-align="left" title="محاذاة يسار" aria-label="محاذاة يسار">
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
-        >
-          <path d="M2 4h20" />
-          <path d="M2 9h14" />
-          <path d="M2 14h20" />
-          <path d="M2 19h14" />
-        </svg></button
-      ><button data-align="justify" title="محاذاة ضبط" aria-label="محاذاة ضبط">
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
-        >
-          <path d="M2 4h20" />
-          <path d="M2 9h20" />
-          <path d="M2 14h20" />
-          <path d="M2 19h20" />
-        </svg>
-      </button>
+      <div class="alignment-settings"><span>موضع النص</span><div class="alignment-buttons" role="group" aria-label="موضع النص داخل الخانة"></div></div>
     </div>
     <label
       >إدراج كتابة متغيرة<select id="insertVariable">
         <option value="">اختر الخانة…</option>
       </select></label
-    ><button data-action="editText">تحرير النص داخل البوكس</button>
+    ><button data-action="editText">تحرير النص</button>
     <p class="hint">
       حدد الكلمات أثناء التحرير لتنسيق جزء من النص. الرموز {{…}} تبقى مرتبطة
       ببيانات العقد.

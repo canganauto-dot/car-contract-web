@@ -160,7 +160,6 @@ const FieldStudio = {
   },
   init(){
     if(seed.offline)return;
-    this.button($("templateActions"),"قالب كتاب جديد",()=>this.book());
     this.button($("fieldActions"),"خانات الملء والمتغيرات",()=>this.open());
     if(Cloud.formsReady)return;
     const b=this.button($("draftCount").parentElement,"",async()=>{

@@ -36,7 +36,7 @@ const WorkspacePosition={
     return ref;
   },
   capture(){
-    const ui=SalesForms,design=WorkspaceShell.previewContext,settings=!$("settingsDrawer").hidden;
+    const ui=SalesForms,design=WorkspaceShell.previewContext,settings=!$("settingsDrawer").hidden&&!WorkspaceShell.leavingSettings;
     const form=ui.panel&&!ui.panel.hidden&&ui.active;
     const editing=!Cloud.restricted&&(design?!design.tab&&!design.home:
       (!ui.panel||ui.panel.hidden)&&!ui.settingsReturn&&!Services.home);
@@ -146,7 +146,7 @@ const WorkspacePosition={
         if(p.doc)await this.openDocument(p.doc,library);
         if(p.settings!==undefined||p.design){
           if(hosted)await ui.settings(ui.panel.hidden?null:tab);else Workspace.open();
-          const option=WorkspaceShell.options?.get(p.settings);if(option)option.open=true;
+          const option=WorkspaceShell.options?.get(["new-contract","new-book"].includes(p.settings)?"design":p.settings);if(option)option.open=true;
           const scope=p.design?.scope,title=new Map(SheetLibrary.sources()).get(scope);
           if(!seed.offline&&title)await WorkspaceShell.startDesign(scope,title,p.page??null,!!p.design.fill);
         }

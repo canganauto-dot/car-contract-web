@@ -2,7 +2,7 @@
 const BoxAppearance = {
   labels: {
     color: "لون النص",
-    fill: "تعبئة البوكس",
+    fill: "التعبئة",
     stroke: "لون الإطار",
     decorationColor: "لون التسطير",
   },
@@ -162,7 +162,7 @@ const BoxAppearance = {
     $("appearancePanel").querySelector("h3").textContent = "الإطار والزوايا";
     const section = (this.section = document.createElement("section"));
     section.id = "boxColorsPanel";
-    section.innerHTML = "<h3>ألوان البوكس</h3>";
+    section.innerHTML = "<h3>الألوان والخطوط الخارجية</h3>";
     section.append(tools);
     $("textPanel").before(section);
     const popup = (this.popup = document.createElement("div"));
@@ -276,7 +276,7 @@ const BoxAppearance = {
     const width = document.querySelector(`[data-prop="${prop}"]`);
     const label = width.closest("label");
     width.setAttribute("aria-label", "سمك " + name + " بالبكسل");
-    label.replaceChildren("سمك", width);
+    label.replaceChildren("السُّمك", width);
     label.title = width.getAttribute("aria-label");
 
     const slider = document.createElement("input");
@@ -327,7 +327,9 @@ const BoxAppearance = {
     slider.onchange = () => update(true);
     slider.onpointercancel = () => App.render();
     row.classList.add("line-controls");
-    row.append(slider, output, label);
+    const opacity=document.createElement("label");opacity.className="line-opacity";
+    opacity.append("العتامة",slider,output);
+    row.append(opacity,label);
   },
   swatch(parent, hex) {
     const b = document.createElement("button");

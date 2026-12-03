@@ -422,10 +422,6 @@ class WorkspaceUI {
       .append($("customerPhotoTools"));
     $("companyInputs").parentElement.append($("companyDynamic"));
     $("templateActions").append($("openDesign"));
-    const newTemplate = document.createElement("button");
-    newTemplate.textContent = "إضافة قالب عقد من عقد موجود";
-    newTemplate.onclick = () => ContractTemplates.open();
-    $("templateActions").append(newTemplate);
     $("fillSettings").append($("formulaDetails"));
     $("vehicleSettings").append($("vehicleImageSettings"));
     for (const button of document.querySelectorAll("[data-settings-tab]"))
@@ -445,7 +441,7 @@ class WorkspaceUI {
       tabs[next].click();
       tabs[next].focus();
     };
-    $("settingsShortcut").onclick = () => this.open();
+    $("settingsShortcut").onclick = () => Activity.transition("settings","جارٍ فتح الإعدادات",()=>this.open());
     $("validation").tabIndex = 0;
     $("validation").title = "اضغط لعرض الملاحظات كاملة";
     $("validation").onclick = () => {

@@ -88,11 +88,22 @@ const serve = require("./server.cjs");
     assert(await dlg.getByRole("alert").innerText());
     await dlg.getByLabel("الجادرية", { exact: true }).check();
     await dlg.getByRole("button", { name: "حفظ" }).click();
-    const row = panel.locator("li").filter({ hasText: "qa@example.test" });
+    const row = panel.locator("tbody tr").filter({ hasText: "qa@example.test" });
     await row.getByRole("button").click();
     await dlg.getByLabel("حالة العضوية").selectOption("inactive");
     await dlg.getByRole("button", { name: "حفظ" }).click();
     await row.getByText("موقوف", { exact: true }).waitFor();
+    const directory=panel.locator(".staff-members"),search=directory.getByRole("searchbox");
+    await search.fill("QA@");assert.equal(await directory.locator("tbody tr").count(),1);assert(await row.isVisible());
+    await directory.getByLabel("حالة العضوية").selectOption("active");assert(await directory.getByText("لا توجد نتائج مطابقة.").isVisible());
+    await directory.getByRole("button",{name:"مسح التصفية"}).click();
+    await directory.getByRole("button",{name:"الموظف",exact:true}).click();
+    const desc=await directory.locator(".staff-identity strong").allTextContents();
+    await directory.getByRole("button",{name:"الموظف",exact:true}).click();
+    assert.deepEqual(await directory.locator(".staff-identity strong").allTextContents(),desc.reverse());
+    await directory.getByLabel("تصفية الدور").selectOption("employee");
+    await directory.getByLabel("تصفية الفرع").selectOption("الجادرية");
+    assert(await row.isVisible());
     await panel
       .getByLabel("الشركة", { exact: true })
       .selectOption({ index: 1 });

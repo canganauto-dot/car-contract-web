@@ -66,15 +66,27 @@ const WorkspaceShell={
     const variable=$("fieldActions")?.querySelector("button");
     add(templates,"fill","المتغيرات",[variable,$("formulaDetails"),$("requiredChoices")?.closest("details")],()=>Workspace.requiredSettings());
     const action=(title,fn)=>{const b=document.createElement("button");b.textContent=title;b.onclick=()=>Promise.resolve().then(fn).catch(e=>Feedback.error(e));return b;};
-    add(templates,"design","التصاميم والملء",[$("openDesign"),action("تعديل خانات الملء",()=>this.chooseDesign(true))]);
-    add(templates,"new-contract","إضافة قالب عقد",[action("إنشاء قالب من عقد موجود",()=>ContractTemplates.open())]);
-    add(templates,"new-book","إضافة قالب كتاب",[action("إنشاء قالب كتاب",()=>FieldStudio.book())]);
+    const designActions=document.createElement("div");designActions.className="design-settings-actions";
+    designActions.append($("openDesign"),action("تعديل خانات الملء",()=>this.chooseDesign(true)),
+      action("إضافة قالب عقد",()=>ContractTemplates.open()),action("إضافة قالب كتاب",()=>FieldStudio.book()));
+    add(templates,"design","التصاميم والملء",[designActions]);
     for(const id of ["deviceSettings","designSettings","fillSettings"])$(id).hidden=true;
     for(const panel of this.options.values())panel.name="workspace-settings-category";
     Workspace.tab=name=>{const panel=this.options.get(name)||this.options.get("vehicle");panel.open=true;panel.scrollIntoView({block:"nearest"});};
     const close=$("closeSettings").onclick,button=$("closeSettings"),slot=document.createComment("settings exit");
     button.before(slot);
-    button.onclick=$("shade").onclick=()=>{close();this.options.get("device")?.querySelectorAll("form").forEach(form=>form.remove());slot.after(button);if(Cloud.formsReady&&SalesForms.panel)SalesForms.settingsClosed();else if(!Services.home)$("settingsShortcut").focus();};
+    const exit=()=>{
+      close();this.options.get("device")?.querySelectorAll("form").forEach(form=>form.remove());
+      slot.after(button);
+      if(Cloud.formsReady&&SalesForms.panel)return SalesForms.settingsClosed();
+      if(!Services.home)$("settingsShortcut").focus();
+    };
+    button.onclick=$("shade").onclick=event=>{
+      if(!event?.isTrusted)return exit();
+      if(this.leavingSettings)return;
+      this.leavingSettings=true;
+      return Activity.transition("settings","جارٍ الرجوع",exit).finally(()=>{this.leavingSettings=false;});
+    };
   },
   chooseDesign(fill=false){
     if(seed.offline||Cloud.restricted||this.designPicker||this.launchingEditor)return;
@@ -102,7 +114,7 @@ const WorkspaceShell={
     };
     this.designPicker=dialog;const opener=document.activeElement;
     dialog.onclose=()=>{dialog.remove();this.designPicker=null;if(!dialog.returnValue&&opener?.isConnected)opener.focus();};
-    cancel.onclick=()=>dialog.close();
+    cancel.onclick=()=>Activity.dismiss(dialog);
     form.onsubmit=e=>{
       e.preventDefault();const target=scope.value;if(!sources.has(target)||this.launchingEditor)return;
       const selectedPage=page.value===""?null:Number(page.value);
@@ -143,11 +155,14 @@ const WorkspaceShell={
     }catch(err){if(this.previewContext)this.restorePreview();throw err;}
     finally{this.launchingEditor=false;}
   },
-  restorePreview(){
-    const prior=this.previewContext;if(!prior)return;
+  restorePreview(toSettings=false){
+    const prior=this.previewContext;if(!prior){if(toSettings)Workspace.open("design");return;}
     this.previewContext=null;d=prior.data;Services.home=prior.home;App.scene=null;App.page=prior.page;
     document.body.classList.toggle("home-mode",prior.home&&!Cloud.formsReady);$("homeScreen").hidden=Cloud.formsReady||!prior.home;buildInputs();render();
-    if(Cloud.formsReady){
+    if(toSettings){
+      if(Cloud.formsReady)SalesForms.settingsReturn=prior.tab||(prior.home?"archive":null);
+      Workspace.open("design");
+    }else if(Cloud.formsReady){
       if(prior.tab||prior.home){if(!this.launchingEditor&&!SalesForms.navigationFromDesign)SalesForms.open(prior.tab||"archive").catch(e=>Feedback.error(e));}
       else SalesForms.editorHeader();
     }
@@ -232,8 +247,10 @@ const WorkspaceShell={
       if(weight.value)spec.weight=Number(weight.value);else delete spec.weight;};
     const btn=document.createElement("button"),cancel=document.createElement("button"),out=document.createElement("output");btn.textContent="اعتماد";cancel.textContent="إلغاء";cancel.type="button";cancel.onclick=()=>dialog.close();form.append(btn,cancel,out);
     form.onsubmit=async e=>{e.preventDefault();btn.disabled=true;const before=cfg.design;
-      try{SharedDefaults.requirePublisher();const layout={...cfg.design.documentLayouts?.[scope],approvedLayout:true,pages:scene.pages,paperFields:opts};
-        cfg.design={...before,documentLayouts:{...before.documentLayouts,[scope]:layout}};await saveConfig(scope);ContractPaper.refresh(true);dialog.close();
+      try{await Activity.blocking("جارٍ اعتماد التصميم",async()=>{
+        SharedDefaults.requirePublisher();const layout={...before.documentLayouts?.[scope],approvedLayout:true,pages:scene.pages,paperFields:opts};
+        cfg.design={...before,documentLayouts:{...before.documentLayouts,[scope]:layout}};await saveConfig(scope);
+      });ContractPaper.refresh(true);dialog.close();Workspace.tab("design");
       }catch(err){cfg.design=before;out.textContent=err.message;}finally{btn.disabled=false;}};
     dialog.append(form);document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
   }

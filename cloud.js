@@ -2,13 +2,33 @@
 const Activity = {
   pending:0,
   foreground:new Map(),
+  screen(){
+    if(!$("settingsDrawer")?.hidden)return $("settingsContent");
+    if(document.body.classList.contains("forms-workspace"))return document.querySelector("#salesWorkspace .forms-register")?.parentElement||SalesForms.content;
+    if(document.body.classList.contains("home-mode"))return $("homeScreen");
+    return document.querySelector("main.workspace");
+  },
+  motion(panel){
+    return panel?.isConnected&&panel.animate&&document.visibilityState!=="hidden"&&matchMedia("screen and (prefers-reduced-motion: no-preference)").matches;
+  },
   reveal(panel){
-    this.entrance?.cancel();
-    if(!panel.animate||!matchMedia("screen and (prefers-reduced-motion: no-preference)").matches)return;
-    this.entrance=panel.animate([
-      {opacity:.65,transform:"translateY(4px)"},
-      {opacity:1,transform:"none"}
-    ],{duration:155,easing:"cubic-bezier(.2,.7,.2,1)"});
+    if(!this.motion(panel))return;
+    if(this.entrance?.effect?.target===panel&&this.entrance.playState==="running")return;
+    this.entrance=panel.animate([{opacity:0},{opacity:1}],{duration:165,easing:"ease-out"});
+  },
+  departures:new WeakMap(),
+  async fadeOut(panel){
+    if(!this.motion(panel))return;
+    if(this.departures.has(panel))return this.departures.get(panel);
+    const fade=panel.animate([{opacity:1},{opacity:0}],{duration:85,easing:"ease-in"});
+    const finish=()=>{if(document.hidden)fade.cancel();};
+    document.addEventListener("visibilitychange",finish);
+    const done=fade.finished.catch(()=>{});this.departures.set(panel,done);
+    try{await done;}finally{document.removeEventListener("visibilitychange",finish);this.departures.delete(panel);}
+  },
+  async dismiss(dialog){
+    await this.fadeOut(dialog);
+    if(dialog.open)dialog.close();
   },
   afterPaint(){
     // A timer also releases the task when a background tab stops receiving frames.
@@ -30,14 +50,18 @@ const Activity = {
     this.caption.textContent=label||"";
     host.toggleAttribute("data-transition",!!label);
     document.documentElement.toggleAttribute("data-opening-document",
-      ["workbench","open-document","design","contract-type","conversion"].some(key=>this.foreground.has(key)));
+      ["workbench","open-document","design","contract-type","conversion"].some(key=>this.foreground.has(key)&&!this.foreground.get(key).departing));
     host.setAttribute("aria-label",label||"جارٍ تنفيذ الطلب");
   },
   lock(label){
     const dialog=document.createElement("dialog");
     dialog.className="operation-wait";dialog.dir="rtl";dialog.ariaLabel=label;
     dialog.append(this.indicator(label));dialog.oncancel=event=>event.preventDefault();
-    const trap=event=>{event.stopImmediatePropagation();if(["Escape","Tab","Enter"," "].includes(event.key))event.preventDefault();};
+    const trap=event=>{
+      // Allow an authorization dialog opened above the wait screen to receive input.
+      if(!dialog.contains(event.target)&&event.target.closest?.("dialog[open]"))return;
+      event.stopImmediatePropagation();if(["Escape","Tab","Enter"," "].includes(event.key))event.preventDefault();
+    };
     window.addEventListener("keydown",trap,true);
     document.body.append(dialog);dialog.showModal();
     return ()=>{window.removeEventListener("keydown",trap,true);dialog.close();dialog.remove();};
@@ -47,12 +71,19 @@ const Activity = {
     try{await this.afterPaint();return await work();}finally{release();}
   },
   async transition(scope,label,work){
-    const task={label};this.foreground.delete(scope);this.foreground.set(scope,task);this.sync();
+    const navigates=["workspace","workbench","open-document","design","contract-type","conversion","home","settings"].includes(scope);
+    const from=navigates&&this.screen(),task={label,departing:!!from};
+    this.foreground.delete(scope);this.foreground.set(scope,task);this.sync();
     try{return await (task.done=this.run(async()=>{
-      await this.afterPaint();
-      if(this.foreground.get(scope)===task)return work();
+      await Promise.all([this.afterPaint(),this.fadeOut(from)]);
+      if(this.foreground.get(scope)!==task)return;
+      task.departing=false;this.sync();
+      return work();
     }));}finally{
-      if(this.foreground.get(scope)===task){this.foreground.delete(scope);this.sync();}
+      if(this.foreground.get(scope)===task){
+        this.foreground.delete(scope);this.sync();
+        if(navigates&&!this.foreground.size)this.reveal(this.screen());
+      }
     }
   },
   async documentReady(){

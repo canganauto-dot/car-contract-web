@@ -170,27 +170,26 @@ class ContractEditor extends DocumentSceneRenderer {
   async approve() {
     if(this.approving || this.mode!=="design")return;
     this.approving=true;
-    const controls=[...document.querySelectorAll("#toolbar,.workspace,#editorPanel")].filter(el=>!el.inert);
-    this.commitText();
-    for(const el of controls)el.inert=true;
-    try {await this.publishDesign();}
-    finally {for(const el of controls)el.inert=false;this.approving=false;}
+    try {
+      await Activity.blocking("جارٍ اعتماد التصميم",()=>this.publishDesign());
+      WorkspaceShell.options?.get("design")?.querySelector("summary")?.focus({preventScroll:true});
+    } catch(error) {
+      await Feedback.error(error);
+    } finally {this.approving=false;}
   }
   async publishDesign() {
     this.commitText();
     if (this.gesture) this.cancelGesture();
     this.persist();
     await this.draftQueue;
-    try {SharedDefaults.requirePublisher();}
-    catch(error){await Feedback.error(error);return;}
+    SharedDefaults.requirePublisher();
     await putDB("beforeApprovalBackup", {
       config: clone(cfg),
       time: Date.now(),
     });
     const scene = clone(this.scene);
     const originalDesign=cfg.design;
-    try{ContractTemplates.stamp(scene,this.sheetBaseline||this.approved,originalDesign,ContractTemplates.scopeKey());}
-    catch(error){await Feedback.error(error);return;}
+    ContractTemplates.stamp(scene,this.sheetBaseline||this.approved,originalDesign,ContractTemplates.scopeKey());
     const originalExtraPages = cfg.extraPages;
     const layout={approvedLayout:true};
     for(const key of ContractTemplates.layoutKeys)if(scene[key]!==undefined)layout[key]=clone(scene[key]);
@@ -203,8 +202,7 @@ class ContractEditor extends DocumentSceneRenderer {
     } catch (error) {
       cfg.design = originalDesign;
       cfg.extraPages = originalExtraPages;
-      await Feedback.error(error);
-      return;
+      throw error;
     }
     this.approved = scene;
     await this.draftQueue;
@@ -220,7 +218,7 @@ class ContractEditor extends DocumentSceneRenderer {
     $("editorPanel").hidden = true;
     this.render();
     $("saveStatus").textContent = "حُفظت مراجعة التصميم";
-    WorkspaceShell.restorePreview();
+    WorkspaceShell.restorePreview(true);
   }
 
   undo(redo = false) {

@@ -117,9 +117,11 @@ const SalesForms = {
   },
   async settings(tab){
     if(!$("settingsDrawer").hidden)return;
-    if(!this.panel.hidden)await this.leave(false);
-    this.settingsReturn=tab;
-    Workspace.open();
+    return Activity.transition("settings","جارٍ فتح الإعدادات",async()=>{
+      if(!this.panel.hidden)await this.leave(false);
+      this.settingsReturn=tab;
+      Workspace.open();
+    });
   },
   settingsOpened(){
     const drawer=$("settingsDrawer"),close=$("closeSettings");drawer.prepend(this.bar);this.shell("الإعدادات","");
@@ -129,7 +131,7 @@ const SalesForms = {
     const tab=this.settingsReturn;this.settingsReturn=null;
     if(!this.panel.hidden)return;
     this.editorHeader();
-    if(tab&&!WorkspaceShell.launchingEditor)this.open(tab).catch(e=>Feedback.error(e));
+    if(tab&&!WorkspaceShell.launchingEditor)return this.open(tab).catch(e=>Feedback.error(e));
   },
   beginNavigation(){
     Workbench.draftDialog?.close();
@@ -397,7 +399,7 @@ const SalesForms = {
         if(state.collection==="ownership"){state.collection=key;return this.open("archive");}
         state.collection=key;state.kind="";state.balance="";
         if(Cloud.documentPages)return this.open(tab);
-        this.register(tab,this.displayedRows);
+        return Activity.transition("workspace","جارٍ فتح الأرشيف",()=>this.register(tab,this.displayedRows));
       },"قسم الأرشيف");tools.append(group);
     }
     tools.append(period,pick);
@@ -580,7 +582,7 @@ const SalesForms = {
       if(this.managesBranches)tabs.push(["history","سجل التغييرات"]);
       register.append(this.tabs(tabs,this.formTab,key=>{
         const refetch=key==="history"||this.formTab==="history";this.formTab=key;
-        return refetch?this.list():this.register(tab,rows);
+        return refetch?this.list():Activity.transition("workspace","جارٍ فتح السجل",()=>this.register(tab,rows));
       },"حالة الاستمارة"));
     }
     const norm=x=>normalizeDigits(x??"").toLowerCase().replace(/[,٬]/g,"");

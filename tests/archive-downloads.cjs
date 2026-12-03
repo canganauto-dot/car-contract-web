@@ -19,7 +19,21 @@ const {chromium}=require("playwright"),{PDFDocument}=require("../vendor/pdf-lib-
     await choices.waitFor({state:"detached"});
     return file;
   };
-  await open(2);await choices.getByLabel("صفحات محددة",{exact:true}).check();
+  await open(2);
+  for(const width of [1280,360]){
+    await page.setViewportSize({width,height:800});
+    const fits=await choices.evaluate(dialog=>{
+      const bounds=dialog.getBoundingClientRect();
+      return bounds.left>=0&&bounds.right<=innerWidth&&bounds.width<=450&&
+        [...dialog.querySelectorAll('input[type=radio]')].every(input=>{
+          const mark=input.getBoundingClientRect(),caption=input.nextElementSibling.getBoundingClientRect();
+          return mark.width<=24&&mark.width>=12&&mark.left-caption.right<18&&mark.left>=caption.right-1;
+        });
+    });
+    assert(fits,"download options must keep captions beside the marks at "+width);
+  }
+  await page.setViewportSize({width:1280,height:840});
+  await choices.getByLabel("صفحات محددة",{exact:true}).check();
   await choices.getByLabel("صفحة 1",{exact:true}).uncheck();await choices.getByLabel("صفحة 2",{exact:true}).check();
   let file=await receive();assert.equal(file.suggestedFilename(),"كشف.pdf");
   let pdf=await PDFDocument.load(await fs.readFile(await file.path()));assert.deepEqual(pdf.getPages().map(p=>p.getWidth()),[202,202]);

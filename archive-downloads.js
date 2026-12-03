@@ -65,7 +65,7 @@ const ArchiveDownloads = {
     if(!rows.length||Cloud.agent)return;
     const el=(tag,text)=>{const node=document.createElement(tag);if(text)node.textContent=text;return node;};
     const dialog=el("dialog"),head=el("h3","تنزيل المستندات"),pages=el("fieldset"),packing=el("fieldset"),list=el("div"),footer=el("footer"),message=el("output");
-    dialog.className="template-dialog archive-download-options";dialog.dir="rtl";dialog.ariaLabel=head.textContent;
+    dialog.className="archive-download-options";dialog.dir="rtl";dialog.ariaLabel=head.textContent;
     pages.append(el("legend","الصفحات"));packing.append(el("legend","تنسيق التنزيل"));
     const options=(group,name,values,current)=>values.map(([value,caption])=>{
       const label=el("label"),input=el("input");input.type="radio";input.name=name;input.value=value;input.checked=value===current;
@@ -76,7 +76,7 @@ const ArchiveDownloads = {
     const picker=el("select"),checks=el("div"),chosen=new Set([1]);
     picker.ariaLabel="عرض أرقام صفحات المستند";checks.dataset.pages="";
     rows.forEach((r,i)=>picker.add(new Option(r.buyer||ContractFiles.customer(r.data||r.entry?.data||{})||("المستند "+(i+1)),String(i))));
-    picker.hidden=rows.length===1;list.append(picker,checks);list.hidden=true;
+    list.className="download-page-picker";picker.hidden=rows.length===1;list.append(picker,checks);list.hidden=true;
     if(rows.length>1)list.append(el("small","تُطبّق أرقام الصفحات المختارة على كل مستند."));
     let serial=0,preview=null;
     const load=async()=>{
@@ -94,7 +94,7 @@ const ArchiveDownloads = {
         go.disabled=!chosen.size;
       }catch(error){if(id===serial&&dialog.open)message.textContent=error.message;}
     };
-    const go=el("button","تنزيل"),cancel=el("button","رجوع");go.type=cancel.type="button";cancel.onclick=()=>dialog.close();
+    const go=el("button","تنزيل"),cancel=el("button","رجوع");go.type=cancel.type="button";cancel.onclick=()=>Activity.dismiss(dialog);
     modes.forEach(input=>input.onchange=load);picker.onchange=load;
     go.onclick=async()=>{
       go.disabled=true;message.textContent="";
@@ -104,7 +104,7 @@ const ArchiveDownloads = {
         dialog.close();
       }catch(error){message.textContent=error.message;}finally{go.disabled=false;}
     };
-    packing.hidden=rows.length<2;message.setAttribute("role","status");footer.append(cancel,go);
+    packing.hidden=rows.length<2;message.setAttribute("role","status");go.className="primary";footer.append(go,cancel);
     dialog.append(head,pages,list,packing,message,footer);dialog.onclose=()=>{++serial;preview=null;dialog.remove();};
     document.body.append(dialog);dialog.showModal();go.focus();
   }

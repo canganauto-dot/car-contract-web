@@ -19,10 +19,10 @@
   }
   .review-dialog output .loading-state,.form-alert-dialog output .loading-state {min-height:2rem}
   @media (prefers-reduced-motion:no-preference){
-    @keyframes workspace-arrival{from{opacity:.65}to{opacity:1}}
+    @keyframes workspace-arrival{from{opacity:0}to{opacity:1}}
     html:not([data-opening-document]):not([data-restoring-position]):not([data-starting]) body:not(.home-mode):not(.forms-workspace)>.workspace,
     #settingsDrawer.settings-screen:not([hidden])>#settingsContent,
-    dialog[open]:is(#archiveViewer,.letter-picker,.template-dialog,.review-dialog){
+    dialog[open]:not(.operation-wait){
       animation:workspace-arrival 155ms ease-out;
     }
   }

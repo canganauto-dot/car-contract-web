@@ -124,12 +124,14 @@ const BookEntry = {
     cancel.onclick=()=>dlg.close();
     save.onclick=async()=>{
       const before=cfg.design,current=before.documentLayouts?.[scope]||{};
-      try{SharedDefaults.requirePublisher();save.disabled=true;
+      try{save.disabled=true;await Activity.blocking("جارٍ اعتماد التصميم",async()=>{
+        SharedDefaults.requirePublisher();
         cfg.design={...before,documentLayouts:{...before.documentLayouts,[scope]:{...current,approvedLayout:true,pages:current.pages||before.pages,bookFieldsLayout:clone(this.draft)}}};
-        await saveConfig(scope);dlg.close();
+        await saveConfig(scope);
+      });dlg.close("approved");
       }catch(e){cfg.design=before;save.disabled=false;Feedback.error(e);}
     };
-    dlg.onclose=()=>{this.draft=null;anchor.replaceWith(host);dlg.remove();Workbench.bookSchema=null;Workbench.form();EntryDates.sync(host);WorkspaceShell.restorePreview();};
+    dlg.onclose=()=>{this.draft=null;anchor.replaceWith(host);dlg.remove();Workbench.bookSchema=null;Workbench.form();EntryDates.sync(host);WorkspaceShell.restorePreview(dlg.returnValue==="approved");};
     const add=document.createElement("button");add.textContent="إضافة خانة";
     add.onclick=()=>{const key="field_"+crypto.randomUUID().replaceAll("-","").slice(0,10);rows.push({key,label:"خانة جديدة",group:"content",extra:true});selected=key;draw();redraw();list.querySelector('[data-key="'+key+'"] input:not([type=checkbox])')?.focus();};
     footer.append(add,save,cancel);dlg.append(heading,surface,list,footer);document.body.append(dlg);draw();redraw();dlg.showModal();

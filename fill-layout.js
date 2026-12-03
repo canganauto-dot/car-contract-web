@@ -675,9 +675,9 @@ const FillLayout = {
       const scope=this.scope,before=cfg.design,fields=clone(this.draft);
       cfg.design={...before,fillAppearance:{...before.fillAppearance,[scope]:fields}};
       try {
-        await saveConfig();
+        await Activity.blocking("جارٍ اعتماد التصميم",()=>saveConfig());
       }catch(error){cfg.design=before;button.disabled=false;await Feedback.error(error);return;}
-      this.close();
+      this.close(true);
       if(!d.standaloneBook)buildInputs();
       render();
     });
@@ -864,10 +864,10 @@ const FillLayout = {
     this.refresh();
     this.select(from);
   },
-  close() {
+  close(toSettings=false) {
     this.grip?.remove();this.restorePositions();
     for(const node of FillDesigner.root()?.querySelectorAll("[data-fill-added]") || [])node.remove();
     this.events?.abort();this.panel?.remove();this.panel=null;this.lastApplied=null;
-    this.selection.clear();this.selected=null;this.reset();this.refresh();ContractPaper.refresh(true);WorkspaceShell.restorePreview();
+    this.selection.clear();this.selected=null;this.reset();this.refresh();ContractPaper.refresh(true);WorkspaceShell.restorePreview(toSettings);
   }
 };

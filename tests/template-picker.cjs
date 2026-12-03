@@ -9,9 +9,10 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     const page=await browser.newPage(),errors=[],actions=[],published=[];
     page.on("pageerror",err=>errors.push(err.message));
     const account={userId:"test-admin",name:"مدير الاختبار",formsWorkspace:true,companies:[{id:"bakheet",name:"لؤلؤة البخيت",role:"administrator",department:"contracts",sharedBrand:true,branches:[{id:"b",name:"الدورة"}],branchRoles:{}}]};
-    await page.route("**/functions/v1/contract-access",route=>{
+    let holdPublish,notifyPublish;
+    await page.route("**/functions/v1/contract-access",async route=>{
       const p=route.request().postDataJSON();actions.push(p.action);
-      if(p.action==="publish"){published.push(p.scope);return route.fulfill({json:{revision:"1"}});}
+      if(p.action==="publish"){published.push(p.scope);notifyPublish?.();if(holdPublish)await holdPublish;return route.fulfill({json:{revision:"1"}});}
       const fixtures={login:{access_token:"fixture",refresh_token:"fixture",expires_at:Date.now()/1000+3600,account},session:account,layout_revision:"0",layouts:{revision:"0",layouts:{}},diagnostic_report:true,diagnostic_list:[],paper_fields:{},list:[],agent_directory:[],alerts:[],form_sellers:[],forms_list:[]};
       if(!Object.hasOwn(fixtures,p.action))return route.fulfill({status:400,json:{error:"Unexpected operation "+p.action}});
       return route.fulfill({json:fixtures[p.action]});
@@ -57,6 +58,7 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     await arrival.dispose();
     async function choose(){
       await bar.getByRole("button",{name:"الأدوات والإعدادات"}).click();
+      await settings.waitFor({state:"visible"});
       const group=settings.locator(".settings-option").filter({has:page.getByText("التصاميم والملء",{exact:true})});
       if(!await group.evaluate(el=>el.open))await group.locator("summary").first().click();
       await settings.getByRole("button",{name:"تصميم المستند",exact:true}).click();
@@ -152,7 +154,21 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     await orderButton.click();await order.getByRole("button",{name:"الترتيب التلقائي"}).click();
     await order.getByRole("button",{name:"حفظ",exact:true}).click();
     assert.equal(await page.evaluate(()=>App.scene.printLayouts["book:0"]),undefined);
-    await page.getByRole("button",{name:"اعتماد التصميم",exact:true}).click();await page.locator("#salesWorkspace .forms-register").waitFor();
+    let release;
+    holdPublish=new Promise(resolve=>release=resolve);
+    const received=new Promise(resolve=>notifyPublish=resolve);
+    await page.getByRole("button",{name:"اعتماد التصميم",exact:true}).click();await received;
+    const wait=page.getByRole("dialog",{name:"جارٍ اعتماد التصميم"});assert(await wait.isVisible());
+    await page.keyboard.press("Escape");assert(await wait.isVisible());
+    release();await wait.waitFor({state:"detached"});
+    const designs=settings.locator("details[open]").filter({has:page.getByText("التصاميم والملء",{exact:true})});
+    await designs.getByRole("button",{name:"إضافة قالب عقد",exact:true}).click();
+    await page.locator("dialog.template-dialog").getByRole("button",{name:"إلغاء"}).click();
+    await designs.getByRole("button",{name:"إضافة قالب كتاب",exact:true}).click();
+    await page.locator("dialog[open]").getByRole("button",{name:"إغلاق"}).click();
+    assert.equal(await page.evaluate(()=>App.mode),"fill");
+    await settings.getByRole("button",{name:"رجوع",exact:true}).click();
+    await page.locator("#salesWorkspace .forms-register").waitFor();
     await page.evaluate(async()=>{await SalesForms.leave(false);Services.home=false;d.contractType="installment";d.buyer="اختبار احتفاظ";App.scene=null;render();});
     const cashScope=await choose();
     await page.evaluate(()=>{const flush=Services.flush.bind(Services);Services.flush=async()=>{Services.flush=flush;await new Promise(resolve=>window.finishTestFlush=resolve);return flush();};});
