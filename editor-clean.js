@@ -392,7 +392,7 @@ class ContractEditor extends DocumentSceneRenderer {
   select(id, toggle = false) {
     const p = this.pageOf(id);
     if (!p) return;
-    if (this.page !== p.id) {
+    if (this.current() !== p) {
       this.selection.clear();
       this.page = p.id;
     }
@@ -500,8 +500,9 @@ class ContractEditor extends DocumentSceneRenderer {
         n.name;
       button.onclick = (e) => {
         this.commitText();
-        if (!e.ctrlKey) this.selection.clear();
-        this.select(n.id, e.ctrlKey);
+        const toggle=e.ctrlKey||e.metaKey;
+        if (!toggle) this.selection.clear();
+        this.select(n.id, toggle);
       };
       $("layersList").append(button);
     }
@@ -510,6 +511,23 @@ class ContractEditor extends DocumentSceneRenderer {
     const nodes = this.selected(),
       n = nodes[0],
       single = nodes.length === 1;
+    const textNodes=nodes.filter(item=>item.type!=="image");
+    $("editorCopy").disabled=!nodes.length;
+    const editable=single && ["text","shape"].includes(n.type);
+    const tools=$("toolbar").querySelector(".design-tools");
+    for(const [action,enabled] of Object.entries({undo:this.history.length,redo:this.future.length,delete:nodes.length,duplicate:nodes.length&&!nodes.some(x=>x.binding==="documentQR")})){
+      tools.querySelector('[data-action="'+action+'"]').disabled=!enabled;
+    }
+    for(const button of $("geometryPanel").querySelectorAll('[data-action^="align"]'))button.disabled=nodes.length<2;
+    $("aspectLock").disabled=!single;
+    $("aspectLock").indeterminate=!single && nodes.some(x=>x.lockAspect);
+    $("textPanel").querySelector('[data-action="editText"]').disabled=!editable;
+    $("insertVariable").disabled=!editable;
+    for(const button of $("textPanel").querySelectorAll("[data-valign]")){
+      const active=textNodes.length>0 && textNodes.every(x=>button.dataset.align===(x.align||(x.type==="shape"?"center":"right")) &&
+        button.dataset.valign===(x.verticalAlign||(x.type==="shape"||x.vehicleCell?"middle":"top")));
+      button.classList.toggle("active",active);button.setAttribute("aria-pressed",String(active));
+    }
     $("selectionCount").textContent = nodes.length
       ? nodes.length + " محدد"
       : "";
@@ -523,8 +541,9 @@ class ContractEditor extends DocumentSceneRenderer {
       "aria-valuetext",
       Math.round((n?.opacity ?? 1) * 100) + "% عتامة",
     );
+    const mixedOpacity=nodes.some(item=>(item.opacity??1)!==(n?.opacity??1));
     opacity.closest("label").querySelector("output").textContent =
-      Math.round((n?.opacity ?? 1) * 100) + "%";
+      mixedOpacity?"—":Math.round((n?.opacity ?? 1) * 100) + "%";
     TableTools.refresh();
     $("emptySelection").hidden = !!n;
     $("geometryPanel").hidden = !n;
@@ -538,6 +557,9 @@ class ContractEditor extends DocumentSceneRenderer {
         (n.type !== type && !(type === "text" && n.type === "shape"));
     $("appearancePanel").hidden =
       !n || nodes.every((item) => item.type === "image");
+    const qr=single && n.binding==="documentQR";
+    if(qr)$("imagePanel").hidden=true;
+    const qrSettings=$("selectedQRSettings");if(qrSettings)qrSettings.hidden=!qr;
     const textNode = nodes.find((item) =>
       ["text", "shape", "table"].includes(item.type),
     );
@@ -553,7 +575,6 @@ class ContractEditor extends DocumentSceneRenderer {
       $("lineHeight").value = sameTextValue("lineHeight");
       $("variableLabel").disabled = true;
     }
-    $("insertVariable").disabled = !single;
     const overflowing = nodes.some(item => {
       if (!["text", "shape"].includes(item.type)) return false;
       const box = this.element(item.id), body = box?.querySelector(".node-content");
@@ -569,10 +590,9 @@ class ContractEditor extends DocumentSceneRenderer {
         underline: ["textDecoration", "underline"],
         strikeThrough: ["textDecoration", "line-through"],
       }[button.dataset.format];
-      button.classList.toggle(
-        "active",
-        !!pair && nodes.every((item) => item[pair[0]] === pair[1]),
-      );
+      const active=!!pair && textNodes.length>0 && textNodes.every(item=>String(item[pair[0]])===pair[1] &&
+        (button.dataset.format!=="underline"||item.underlineEnabled!==false));
+      button.classList.toggle("active",active);button.setAttribute("aria-pressed",String(active));
     }
     const bounds = this.bounds();
     const geometry = EditorSettings.geometry(bounds, nodes);
@@ -603,6 +623,7 @@ class ContractEditor extends DocumentSceneRenderer {
           "radius",
           "dash",
           "decorationColor",
+          "opacity",
         ].includes(key);
     }
     $("aspectLock").checked = single ? !!n.lockAspect : false;
@@ -613,16 +634,7 @@ class ContractEditor extends DocumentSceneRenderer {
       $("fontColor").value = this.hex(n.color || "#172c35");
       $("lineHeight").value = EditorSettings.display("lineHeight", n.lineHeight);
       $("textAlign").value = n.align || "right";
-      if (n.type === "image") Images.options();
-      document
-        .querySelectorAll("[data-align]")
-        .forEach((b) =>
-          b.classList.toggle(
-            "active",
-            b.dataset.align === (n.align || "right") &&
-              (b.dataset.valign || "top") === (n.verticalAlign || "top"),
-          ),
-        );
+      if (n.type === "image"&&!qr) Images.options();
       const vars = $("insertVariable");
       vars.replaceChildren(new Option("اختر الخانة…", ""));
       for (const key of Object.keys(ctx))
@@ -706,8 +718,9 @@ class ContractEditor extends DocumentSceneRenderer {
           continue;
         n[key] = value;
         if (related) Object.assign(n, typeof related === "function" ? related(n) : related);
-        if (Array.isArray(n.tokenRich?.runs) && ["fontSize", "fontFamily", "color"].includes(key))
-          for (const r of n.tokenRich.runs) if (r?.style) delete r.style[key];
+        const styleKey=key==="weight"?"fontWeight":key==="decorationColor"?"textDecorationColor":key;
+        if (Array.isArray(n.tokenRich?.runs) && ["fontSize","fontFamily","color","fontWeight","fontStyle","textDecorationColor","textDecoration"].includes(styleKey))
+          for (const r of n.tokenRich.runs) if (r?.style) delete r.style[styleKey];
         if (
           ["weight", "fontStyle", "textDecoration", "decorationColor"].includes(
             key,
@@ -756,7 +769,7 @@ class ContractEditor extends DocumentSceneRenderer {
     if (this.editing) {
       if (
         this.editing.element.contains(e.target) ||
-        e.target.closest("#textTools")
+        e.target.closest("#textTools,#insertVariable")
       )
         return;
       this.commitText();
@@ -980,13 +993,14 @@ class ContractEditor extends DocumentSceneRenderer {
       this.layers();
       return;
     }
-    const changed = this.gesture.started;
+    const changed = this.gesture.started,resized=changed && this.gesture.handle;
     this.gesture = null;
     if (changed) {
-      this.inspector();
+      if(resized)this.render({persist:false});
+      else this.inspector();
       this.persist();
     }
-    this.drawSelection();
+    if(!resized)this.drawSelection();
   }
   cancelGesture() {
     if (!this.gesture) return;
@@ -1010,6 +1024,7 @@ class ContractEditor extends DocumentSceneRenderer {
     if (!node) return;
     if (node.liveTable) return SmartTables.wizard(node);
     const wrapper = this.element(id);
+    if(!wrapper)return;
     let content;
     if (node.type === "table" && cellIndex != null) {
       const temp = document.createElement("div");
@@ -1227,7 +1242,7 @@ class ContractEditor extends DocumentSceneRenderer {
     if (name === "qr") return DocumentQR.settings(this);
     const nodes = this.selected();
     if (!nodes.length) return;
-    if (name === "editText") return this.editText(nodes[0].id);
+    if (name === "editText") return nodes.length===1 && this.editText(nodes[0].id);
     if (name === "tableMode") {
       this.tableId = this.tableId === nodes[0].id ? null : nodes[0].id;
       this.cells = [];
@@ -1237,6 +1252,7 @@ class ContractEditor extends DocumentSceneRenderer {
         : "تحريك الجدول";
       return;
     }
+    if(name==="duplicate")return this.copyIntoPage(this.current().nodes.filter(n=>this.selection.has(n.id)),true);
     this.checkpoint();
     const page = this.current();
     if (name === "delete") {
@@ -1244,28 +1260,12 @@ class ContractEditor extends DocumentSceneRenderer {
       page.nodes = page.nodes.filter(n=>!this.selection.has(n.id));
       this.selection.clear();
     }
-    if (name === "duplicate") {
-      if(nodes.some(n=>n.binding==="documentQR")){
-        $("saveStatus").textContent="تحتوي الصفحة على باركود واحد. اسحبه لتغيير مكانه أو انسخه إلى صفحة أخرى.";
-        return;
-      }
-      const copies = clone(nodes).map((n) => ({
-        ...n,
-        id: "node-" + crypto.randomUUID(),
-        x: Math.min(210 - n.w, n.x + 5),
-        y: Math.min(297 - n.h, n.y + 5),
-        name: n.name + " · نسخة",
-        z: Math.max(...page.nodes.map((n) => n.z || 0)) + 1,
-      }));
-      page.nodes.push(...copies);
-      this.selection = new Set(copies.map((n) => n.id));
-    }
     if (name === "front" || name === "back") {
       let z =
         name === "front"
           ? Math.max(...page.nodes.map((n) => n.z || 0)) + 1
           : Math.min(...page.nodes.map((n) => n.z || 0)) - nodes.length;
-      nodes.forEach((n) => (n.z = z++));
+      page.nodes.filter(n=>this.selection.has(n.id)).sort((a,b)=>(a.z||0)-(b.z||0)).forEach(n=>{n.z=z++;});
     }
     if (name === "alignRight") {
       const right = Math.max(...nodes.map((n) => n.x + n.w));
@@ -1277,6 +1277,25 @@ class ContractEditor extends DocumentSceneRenderer {
     }
     this.render();
     this.persist();
+  }
+  copyIntoPage(source,offset=false,rename=offset){
+    const page=this.current(),qr=source.find(n=>n.binding==="documentQR");
+    if(!source.length||!page)return;
+    if(qr && page.nodes.some(n=>n.binding==="documentQR")){
+      $("saveStatus").textContent="تحتوي الصفحة على باركود. احذفه أولاً أو الصق المجموعة في صفحة أخرى.";
+      return;
+    }
+    const box=this.bounds(source),dx=offset?Math.max(0,Math.min(5,210-box.x-box.w)):0,dy=offset?Math.max(0,Math.min(5,297-box.y-box.h)):0;
+    let z=Math.max(0,...page.nodes.map(n=>n.z||0));
+    this.checkpoint();
+    const copies=clone(source).sort((a,b)=>(a.z||0)-(b.z||0));
+    for(const n of copies){
+      n.id="node-"+crypto.randomUUID();n.x=roundMM(n.x+dx);n.y=roundMM(n.y+dy);n.z=++z;
+      if(rename)n.name+=" · نسخة";
+    }
+    if(qr){page.qrFields=[...DocumentQR.selection(null,qr)];delete page.qrRemoved;}
+    page.nodes.push(...copies);this.selection=new Set(copies.map(n=>n.id));this.tableId=null;this.cells=[];
+    this.render();this.persist();
   }
   tableGrid(table) {
     const grid = [],
@@ -1396,6 +1415,7 @@ class ContractEditor extends DocumentSceneRenderer {
   }
   keyDown(e) {
     if (this.mode !== "design" || this.approving) return;
+    if(e.defaultPrevented||document.querySelector("dialog[open]")||e.target.closest("#boxColorPalette,#tokenSuggestions,[popover]:popover-open"))return;
     if (e.key === "Escape") {
       if (this.gesture) this.cancelGesture();
       else if (this.editing) this.commitText(true);
@@ -1405,6 +1425,7 @@ class ContractEditor extends DocumentSceneRenderer {
         this.selection.clear();
         this.drawSelection();
         this.inspector();
+        this.layers();
         $("shapePicker").hidden = true;
       }
       return;
@@ -1412,27 +1433,6 @@ class ContractEditor extends DocumentSceneRenderer {
     if (e.target.closest("input,textarea,select,[contenteditable=true]"))
       return;
     const mod = e.ctrlKey || e.metaKey;
-    if (mod && ["c", "x", "v"].includes(e.key.toLowerCase())) {
-      e.preventDefault();
-      const key = e.key.toLowerCase();
-      if (key !== "v") {
-        this.nodeClipboard = clone(this.selected());
-        if (key === "x" && this.nodeClipboard.length) this.action("delete");
-      } else if (this.nodeClipboard?.length) {
-        this.checkpoint();
-        const page = this.current();
-        const copies = clone(this.nodeClipboard).map((n, i) => ({
-          ...n,
-          id: "node-" + crypto.randomUUID(),
-          z: Math.max(0, ...page.nodes.map((x) => x.z || 0)) + i + 1,
-        }));
-        page.nodes.push(...copies);
-        this.selection = new Set(copies.map((n) => n.id));
-        this.render();
-        this.persist();
-      }
-      return;
-    }
     if (mod && ["z", "y", "d"].includes(e.key.toLowerCase())) {
       e.preventDefault();
       if (e.key.toLowerCase() === "d") this.action("duplicate");
@@ -1443,8 +1443,9 @@ class ContractEditor extends DocumentSceneRenderer {
       e.preventDefault();
       this.action("delete");
     }
-    if (e.key === "Enter" && this.selected()[0]?.type === "text")
-      this.editText(this.selected()[0].id);
+    if(e.key==="Enter"&&!e.target.closest("button,a")&&this.selection.size===1&&["shape","text"].includes(this.selected()[0]?.type)){
+      e.preventDefault();this.editText(this.selected()[0].id);
+    }
     if (
       ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) &&
       this.selection.size
@@ -1487,8 +1488,16 @@ class ContractEditor extends DocumentSceneRenderer {
     $("settingsShortcut").onclick = () => $("openSettings").click();
     $("printShortcut").onclick = () => $("printAll").click();
 
+    $("editorCopy").onclick=()=>Services.copyNodes();
+    $("editorPaste").onclick=()=>Services.pasteNodes();
+    const qrSettings=document.createElement("button");
+    qrSettings.type="button";qrSettings.id="selectedQRSettings";qrSettings.hidden=true;
+    qrSettings.textContent="تعديل بيانات الباركود";qrSettings.onclick=()=>DocumentQR.settings(this);
+    $("imagePanel").before(qrSettings);
     $("zoom").onchange = () => this.zoom();
     const iconPaths = {
+      editorCopy: "M8 8h12v13H8zM16 8V3H3v13h5",
+      editorPaste: "M8 3h8v4H8zM8 5H5v16h14V5h-3M8 12h8m-8 4h6",
       homeButton: "M3 11l9-8 9 8M5 10v11h14V10M9 21v-8h6v8",
       themeToggle: "M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12",
       customerUpload: "M12 16V3m-5 5 5-5 5 5M3 15v6h18v-6",
@@ -1547,7 +1556,10 @@ class ContractEditor extends DocumentSceneRenderer {
       signal,
     });
     document.addEventListener("keydown", (e) => this.keyDown(e), { signal });
-    $("pages").addEventListener("input", () => this.applyTypingSize(), {signal});
+    $("pages").addEventListener("input", () => {
+      this.applyTypingSize();
+      if(this.editing)$("toolbar").querySelector('[data-action="undo"]').disabled=false;
+    }, {signal});
     $("pages").addEventListener(
       "dblclick",
       (e) => {
@@ -1579,15 +1591,23 @@ class ContractEditor extends DocumentSceneRenderer {
           $("fontSize").value = roundMM(parseFloat(cs.fontSize));
           $("fontColor").value = this.hex(cs.color);
           for (const b of document.querySelectorAll("[data-format]")) {
-            b.classList.toggle(
-              "active",
-              document.queryCommandState(b.dataset.format),
-            );
+            const active=document.queryCommandState(b.dataset.format);
+            b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active));
           }
         }
       },
       { signal },
     );
+    for(const event of ["copy","cut","paste"]){
+      document.addEventListener(event,e=>{
+        if(this.mode!=="design"||this.approving||!e.clipboardData||document.querySelector("dialog[open]")||
+          e.target.closest("input,textarea,select,[contenteditable=true],#boxColorPalette"))return;
+        if(event!=="paste"&&!this.selection.size)return;
+        e.preventDefault();
+        if(event==="paste")Services.pasteNodes(e.clipboardData.getData("text/plain"));
+        else Services.copyNodes(event==="cut",e.clipboardData);
+      });
+    }
     document.addEventListener(
       "paste",
       (e) => {
@@ -1688,7 +1708,11 @@ class ContractEditor extends DocumentSceneRenderer {
       if (!key) return;
       const n = this.selected()[0];
       if (!n) return;
-      if (!this.editing) this.editText(n.id);
+      if (!this.editing) {
+        this.editText(n.id);
+        if(!this.editing)return;
+        this.range.collapse(false);
+      }
       this.editing.element.focus();
       if (this.range) {
         const sel = getSelection();
@@ -1769,9 +1793,11 @@ class ContractEditor extends DocumentSceneRenderer {
         this.imageTarget = null;
       }
     };
-    $("canvas").addEventListener("scroll", () => this.drawSelection(), {
-      signal,
-    });
+    const canvas=$("canvas"),workspace=canvas.closest(".workspace");
+    window.addEventListener("scroll",e=>{
+      if(this.mode!=="design"||this.selectionFrame||![canvas,workspace,document].includes(e.target))return;
+      this.selectionFrame=requestAnimationFrame(()=>{this.selectionFrame=0;this.drawSelection();});
+    },{signal,capture:true});
     new ResizeObserver(() => {
       if (!this.gesture) this.zoom();
     }).observe($("canvas"));

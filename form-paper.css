@@ -9,7 +9,8 @@ form-paper-viewer>nav{display:flex;flex:none;gap:4px;align-items:center;justify-
  #salesWorkspace:has(>div>form-paper-viewer){display:flex;flex-direction:column;overflow:hidden;padding:0}
  #salesWorkspace>div:has(>form-paper-viewer){min-height:0;flex:1;overflow:hidden}
  #salesWorkspace .form-history form-paper-viewer{height:min(70dvh,740px)}
- #fillPanel.has-contract-paper{display:flex;flex-direction:column;min-height:0}
+ body:not(.design-mode) #fillPanel.has-contract-paper{display:flex;flex-direction:column;min-height:0}
+ body.design-mode .workspace>#fillPanel{display:none!important}
  #fillPanel.has-contract-paper>#contractPaper{display:flex;flex-direction:column;flex:1;min-height:0}
  #contractPaper>form-paper-viewer{height:auto;flex:1}
  @media (max-width:850px){
@@ -153,3 +154,19 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
 .archive-download-options footer{display:flex;justify-content:flex-end;gap:.55rem}
 .archive-download-options [data-pages]{max-height:10rem;overflow:auto;display:flex;flex-wrap:wrap;gap:.3rem}
 .archive-download-options [hidden]{display:none!important}
+@media screen and (max-width:800px){
+  body.design-mode #toolbar:not(:has(>#workspaceHeader)){flex-wrap:wrap!important;gap:3px 6px;padding:4px 8px}
+  body.design-mode #toolbar>.design-tools{order:2;flex:1 0 100%;width:100%;min-width:0;box-sizing:border-box;flex-wrap:wrap!important;align-items:center;justify-content:flex-start;gap:4px}
+  body.design-mode #toolbar>.design-tools button{height:32px;min-height:32px;margin:0}
+  body.design-mode #toolbar>.design-tools svg{display:block;margin:auto}
+  body.design-mode #toolbar>#saveStatus{max-width:40vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  body.design-mode .workspace{grid-template-rows:max-content clamp(235px,46dvh,520px) max-content}
+  body.design-mode .workspace>#pageRail{height:76px;min-height:76px;box-sizing:border-box}
+}
+
+@media screen{
+  #editorPanel .panel-title{align-items:center;gap:5px}
+  #editorPanel .editor-clipboard{margin-inline-start:auto;display:inline-flex;gap:3px}
+  #editorPanel .editor-clipboard button{display:grid;place-items:center;width:30px;height:30px;padding:0}
+  body.design-mode :is(.design-tools,#editorPanel) button:disabled{opacity:.48;cursor:default}
+}

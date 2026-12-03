@@ -932,34 +932,33 @@ class ContractServices {
     $("saveStatus").textContent = "حُفظ العقد ضمن العقود المطبوعة";
     this.archivePanel();
   }
-  copyNodes(cut = false) {
-    if (App.mode !== "design" || !App.selection.size) return;
-    this.clipboard = {
-      kind: "contract-nodes",
-      version: 6,
-      nodes: clone(App.selected()),
-    };
-    navigator.clipboard
-      ?.writeText(JSON.stringify(this.clipboard))
-      .catch(() => {});
-    if (cut) App.action("delete");
-    else $("saveStatus").textContent = "تم نسخ العناصر المحددة";
+  copyNodes(cut=false,clipboard=null){
+    if(App.mode!=="design"||!App.selection.size)return;
+    const page=App.current(),nodes=clone(page.nodes.filter(n=>App.selection.has(n.id)));
+    for(const n of nodes)if(n.binding==="documentQR")n.qrFields=[...DocumentQR.selection(page,n)];
+    this.copiedPage=page;
+    this.clipboard={kind:"contract-nodes",version:6,nodes};
+    const text=JSON.stringify(this.clipboard);
+    if(clipboard)clipboard.setData("text/plain",text);
+    else navigator.clipboard?.writeText(text).catch(()=>{});
+    if(cut)App.action("delete");
+    else $("saveStatus").textContent="تم نسخ العناصر المحددة";
   }
-  async pasteNodes() {
-    let payload = this.clipboard;
-    try {
-      const text = await navigator.clipboard.readText();
-      if (text.length < 20000000) {
-        const parsed = JSON.parse(text);
-        if (
-          parsed.kind === "contract-nodes" &&
-          parsed.version === 6 &&
-          Array.isArray(parsed.nodes)
-        )
-          payload = parsed;
-      }
-    } catch {}
-    if (!payload || App.mode !== "design") return;
+  async pasteNodes(text){
+    if(App.mode!=="design")return;
+    const page=App.current();
+    let payload=this.clipboard;
+    if(text===undefined && !payload){
+      try{text=await navigator.clipboard.readText();}catch{}
+    }
+    if(text){
+      if(text.length>20000000)return;
+      try{const value=JSON.parse(text);
+        if(value.kind!=="contract-nodes"||value.version!==6||!Array.isArray(value.nodes))return;
+        payload=value;
+      }catch{return;}
+    }
+    if(!payload||App.mode!=="design"||App.current()!==page)return;
     const source = payload.nodes
       .filter(
         (n) =>
@@ -983,29 +982,8 @@ class ContractServices {
       .slice(0, 150);
     if (!source.length) return;
     App.commitText();
-    App.checkpoint();
-    const page = App.current(),
-      z = Math.max(0, ...page.nodes.map((n) => n.z || 0));
-    const maxRight = Math.max(...source.map((n) => n.x + n.w)),
-      maxBottom = Math.max(...source.map((n) => n.y + n.h)),
-      dx = Math.min(5, 210 - maxRight),
-      dy = Math.min(5, 297 - maxBottom);
-    if(source.some(n=>n.binding==="documentQR")){
-      page.nodes=page.nodes.filter(n=>n.binding!=="documentQR");
-      delete page.qrRemoved;
-      delete page.qrFields;
-    }
-    const copies = clone(source).map((n, i) => ({
-      ...n,
-      id: "node-" + crypto.randomUUID(),
-      x: Math.max(0, n.x + dx),
-      y: Math.max(0, n.y + dy),
-      z: z + i + 1,
-    }));
-    page.nodes.push(...copies);
-    App.selection = new Set(copies.map((n) => n.id));
-    App.render();
-    App.persist();
+    const samePage=this.copiedPage===page&&this.clipboard&&(!text||JSON.stringify(this.clipboard)===text);
+    App.copyIntoPage(source,samePage,false);
   }
   zoomWheel(e) {
     if (!(e.ctrlKey || e.metaKey)) return;
@@ -1019,10 +997,12 @@ class ContractServices {
       return;
     }
     if (!e.target.closest("#canvas") || this.home) return;
-    const canvas = $("canvas"),
-      r = canvas.getBoundingClientRect(),
-      old = App.scale,
-      next = Math.max(0.25, Math.min(2, old * Math.exp(-e.deltaY * 0.002)));
+    this.zoomCanvas(App.scale*Math.exp(-e.deltaY*.002),e.clientX,e.clientY);
+  }
+  zoomCanvas(value,clientX,clientY){
+    const canvas=$("canvas"),r=canvas.getBoundingClientRect(),old=App.scale;
+    const next=Math.max(.25,Math.min(2,value)),x=(clientX??(r.left+r.width/2))-r.left,y=(clientY??(r.top+r.height/2))-r.top;
+    const startX=canvas.scrollLeft+x,startY=canvas.scrollTop+y;
     let opt = $("zoom").querySelector("[data-custom]");
     if (!opt) {
       opt = new Option();
@@ -1032,11 +1012,9 @@ class ContractServices {
     opt.value = String(next);
     opt.textContent = Math.round(next * 100) + "%";
     $("zoom").value = String(next);
-    const x = canvas.scrollLeft + e.clientX - r.left,
-      y = canvas.scrollTop + e.clientY - r.top;
     App.zoom();
-    canvas.scrollLeft = (x * next) / old - (e.clientX - r.left);
-    canvas.scrollTop = (y * next) / old - (e.clientY - r.top);
+    canvas.scrollLeft=startX*next/old-x;
+    canvas.scrollTop=startY*next/old-y;
   }
   async setup() {
     if(Cloud.enabled&&Cloud.account)return;
@@ -1176,10 +1154,7 @@ class ContractServices {
       (e) => {
         const mod = e.ctrlKey || e.metaKey;
         if (!mod) return;
-        const key = e.key.toLowerCase(),
-          typing = !!e.target.closest(
-            "input,textarea,select,[contenteditable=true]",
-          );
+        const key=e.key.toLowerCase();
         if (key === "p") {
           e.preventDefault();
           if (this.home && Archive.handlePrintShortcut()) return;
@@ -1191,12 +1166,11 @@ class ContractServices {
         }
         if (["+", "=", "-", "0"].includes(key)) {
           e.preventDefault();
+          if(App.mode==="design"&&!document.querySelector("dialog[open]")){
+            if(key==="0"){$("zoom").value="fit";App.zoom();}
+            else this.zoomCanvas(App.scale*(key==="-"?1/1.2:1.2));
+          }
           return;
-        }
-        if (App.mode === "design" && !typing && ["c", "x", "v"].includes(key)) {
-          e.preventDefault();
-          if (key === "v") this.pasteNodes();
-          else this.copyNodes(key === "x");
         }
       },
       true,

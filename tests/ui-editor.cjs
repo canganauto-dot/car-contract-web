@@ -249,7 +249,7 @@ fs.mkdirSync(output, { recursive: true });
           await Workbench.start(4);
           document.activeElement.blur();
           await document.fonts.ready;
-          return [...$("bookFields").querySelectorAll("label.entry-field")].map(label => {
+          return [...$("bookFields").querySelectorAll(".book-entry-grid label")].map(label => {
             const control = label.querySelector("input,select,textarea");
             const {width,height} = label.getBoundingClientRect();
             const {color,backgroundColor,fontSize} = getComputedStyle(control);

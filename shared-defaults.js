@@ -35,8 +35,8 @@ const SharedDefaults = {
     catch(error){this.unavailable=true;base=saved || bundled;console.warn(error.message);}
     const current=this.accept(base,saved);
     const check=()=>this.refresh().catch(error=>console.warn("Shared templates:",error.message));
-    if(Cloud.documentPages)Cloud.watchRefresh("templates",check);
-    else{
+    Cloud.watchRefresh("templates",check);
+    if(!Cloud.documentPages){
       window.addEventListener("focus",check);
       document.addEventListener("visibilitychange",()=>{if(!document.hidden)check();});
     }

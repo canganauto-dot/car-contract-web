@@ -84,26 +84,30 @@ const EditorEnhancements = {
         grid.append(b);
       }
     $("canvas").addEventListener("scroll", () => {
-      if (App.printing || App.editing) return;
+      if (App.printing || App.editing || App.gesture) return;
       cancelAnimationFrame(this.scrollFrame);
       this.scrollFrame = requestAnimationFrame(() => {
-        const top = $("canvas").getBoundingClientRect().top + 65;
-        const papers = [...$("pages").children];
-        const selected = papers.reduce(
-          (best, p) =>
-            Math.abs(p.getBoundingClientRect().top - top) <
-            Math.abs(best.getBoundingClientRect().top - top)
-              ? p
-              : best,
-          papers[0],
-        );
+        if(App.printing||App.editing||App.gesture)return;
+        const viewport=$("canvas").getBoundingClientRect(),top=viewport.top+65;
+        let selected=null,nearest=Infinity;
+        for(const paper of $("pages").children){
+          const r=paper.getBoundingClientRect();
+          if(!r.height||r.bottom<=viewport.top||r.top>=viewport.bottom)continue;
+          const distance=Math.max(0,r.top-top,top-r.bottom);
+          if(distance<nearest){selected=paper;nearest=distance;}
+        }
         if (selected && App.page !== Number(selected.dataset.page)) {
           App.selection.clear();
+          App.tableId=null;App.cells=[];
           App.page = Number(selected.dataset.page);
           $("pagePreview").value = selected.dataset.page;
-          [...$("pageRail").querySelectorAll(".page-item")].forEach((r, i) =>
-            r.classList.toggle("active", App.displayPages[i]?.id === App.page),
-          );
+          for(const row of $("pageRail").querySelectorAll(".page-item")){
+            const active=row.dataset.page===selected.dataset.page;
+            row.classList.toggle("active",active);
+            if(active)row.querySelector("button").setAttribute("aria-current","page");
+            else row.querySelector("button").removeAttribute("aria-current");
+          }
+          App.drawSelection();
           App.inspector();
           App.layers();
         }
@@ -142,7 +146,8 @@ const EditorEnhancements = {
           .includes(match[1].toLowerCase()),
       )
       .map((k) => ({ key: k, label: FieldStudio.label(k,labels[k]) }))
-      .sort((a, b) => (a.key === match[1] ? -1 : b.key === match[1] ? 1 : 0));
+      .sort((a, b) => (a.key === match[1] ? -1 : b.key === match[1] ? 1 : 0))
+      .slice(0,80);
     if (!this.matches.length) {
       this.menu.hidden = true;
       return;
@@ -157,7 +162,7 @@ const EditorEnhancements = {
   },
   paint() {
     this.menu.replaceChildren();
-    this.matches.slice(0, 80).forEach((item, i) => {
+    this.matches.forEach((item, i) => {
       const b = document.createElement("button");
       b.textContent = item.label + " · " + item.key;
       b.classList.toggle("active", i === this.index);

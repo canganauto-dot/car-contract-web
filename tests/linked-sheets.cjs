@@ -35,5 +35,10 @@ for(const page of [{id:12001},{id:12001,sheetCode:"sheet-12001"},{id:100000001,s
 }
 assert.equal(T.code({id:12001,sheetCode:"customer-private"},book),"customer-private");
 assert.equal(T.code({id:0},cash),"ownership");
+const bookWithOldFace={...base,documentLayouts:{
+  [inst]:{pages:[make(1,"current installment face")]},
+  [book]:{pages:[{...make(1,"old face copied into a book"),sheetCode:"face-installment",sheetVersion:4},make(4,"driving")]}
+}};
+assert.equal(T.scoped(bookWithOldFace,inst).pages[0].name,"current installment face");
 const ordinary={id:4,name:"تخويل قيادة"};T.applySheet(ordinary,{nodes:[],sheetTitle:"نسخة الفرع",name:"نسخة الفرع"});
 assert.equal(ordinary.name,"تخويل قيادة");

@@ -89,7 +89,16 @@ const ContractTemplates = {
     }
     for(const [scope,layout] of [["",scene],...Object.entries(scene.documentLayouts||{})]){
       for(const page of layout.detachedSheetHeads||[])if(page.sheetVersion>(heads.get(page.sheetCode)?.sheetVersion||0))heads.set(page.sheetCode,page);
-      for(const {page,code} of this.sheets(layout,scope))if(code&&page.sheetVersion>(heads.get(code)?.sheetVersion||0))heads.set(code,page);
+      for(const {page,code,slot} of this.sheets(layout,scope)){
+        if(!code||!(page.sheetVersion>(heads.get(code)?.sheetVersion||0)))continue;
+        // A complete saved design also carries unused first pages from other contract types.
+        if(scope && page.id===1 && !page.addedFor){
+          const owner={"pages/1":"installment","externalPages/1":"external",cashTemplate:"cash",exchangeTemplate:"exchange"}[slot] ||
+            (slot.startsWith("template/")?slot.split("/")[1]:null);
+          if(owner && scope!=="contract:"+owner)continue;
+        }
+        heads.set(code,page);
+      }
     }
     this.cachedDesign=scene;this.cachedLayouts=scene.documentLayouts;this.cachedHeads=heads;return heads;
   },
