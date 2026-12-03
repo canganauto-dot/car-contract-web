@@ -46,7 +46,8 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
    else if(p.action==="layout_revision")data="0";
    else if(p.action==="diagnostic_report")data=true;
    else if(p.action==="paper_fields")data={};
-   else if(["alerts","alerts_seen","form_sellers","agent_directory"].includes(p.action))data=[];
+   else if(p.action==="form_sellers")data=[{id:"seller-example",name:"بائع تجريبي"}];
+   else if(["alerts","alerts_seen","agent_directory"].includes(p.action))data=[];
    else if(p.action==="session")data=account();
    else if(p.action==="forms_list"){
      const available=[...forms.values()].filter(f=>dept!=="finance"||f.published);
@@ -54,7 +55,12 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
      data=available.slice(start,start+100).map(f=>({...f,buyer:f.data.buyer,author_name:f.author_name||"موظف"}));
    }
    else if(p.action==="form_save"||p.action==="form_publish"){const row=forms.get(p.id)||{id:p.id,branch:p.branch,version:0};assert.equal(row.version,p.version);Object.assign(row,{data:p.data,version:row.version+1,changed:new Date().toISOString()});if(p.action==="form_publish")row.published=row.changed;forms.set(p.id,row);version=row.version;data={version};}
-   else if(p.action==="form_read")data=forms.get(p.id);
+   else if(p.action==="form_read"){
+     const row=forms.get(p.id);data={...row,can_edit_own:dept==="sales"&&row?.published&&!row?.linked};
+   }else if(p.action==="form_correct"){
+     const row=forms.get(p.id);assert.equal(dept,"sales");assert.equal(p.version,row.version);
+     row.data=p.data;row.version++;row.approved=null;data={version:row.version};
+   }
    else if(p.action==="form_approve"){const f=forms.get(p.id);f.approved=f.changed;f.version++;data={version:f.version};}
    else if(p.action==="form_convert"){const f=forms.get(p.id);if(f.linked)data={state:"printed",record:archived.record};else{f.linked=true;contractDraft={record:"fixture-contract",draft:{...f.data,recordId:"fixture-contract",number:"F-1",numberBranch:f.branch,companyId:"bakheet"},version:1,changed:f.changed};data={record:contractDraft.record};}}
    else if(p.action==="number"){
@@ -267,6 +273,13 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
    await blocker.waitFor({state:"detached"});
   }
   await page.reload();await panel.getByRole("button",{name:"زبون أول",exact:true}).waitFor();
+  await panel.getByRole("button",{name:"زبون أول",exact:true}).click();
+  await panel.getByRole("button",{name:"تعديل استمارتي",exact:true}).click();
+  await panel.locator('[data-key="notes"]').fill("تعديل من موظف المبيعات");
+  await panel.getByRole("button",{name:"حفظ نسخة جديدة",exact:true}).click();
+  await panel.getByRole("button",{name:"تعديل استمارتي",exact:true}).waitFor();
+  assert([...forms.values()].some(f=>f.data.notes==="تعديل من موظف المبيعات"));
+  await page.evaluate(()=>SalesForms.list());
   await panel.getByLabel("تحديد كل الاستمارات المعروضة").check();
   const other=await ctx.newPage();await other.goto(server.url);await other.locator("#salesWorkspace").getByRole("button",{name:"إضافة استمارة"}).waitFor();await other.close();
   const ready=page.waitForEvent("download");await panel.getByRole("button",{name:"تنزيل PDF"}).click();const file=await ready;
@@ -723,7 +736,10 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
       return values.agent==="وكيل تجريبي"&&values.agencyNo==="POA-29"&&values.agencyDate===dateLabel("2026-01-23")&&values.agencyFrom==="كاتب العدل"&&!context().agent;
     }finally{cfg.provinceAgents=originalRows;d.numberBranch=branch;}
   }),"contract uses the assigned branch mandate in its printed fields");
-  const paper=page.locator("#contractPaper");await paper.locator('[data-key="buyer"]').fill("عقد مباشر");await paper.locator('[data-key="buyer"]').press("Tab");
+  const paper=page.locator("#contractPaper");
+  await paper.locator('select[data-key="formSellerId"]').selectOption("seller-example");
+  assert.deepEqual(await page.evaluate(()=>[d.formSellerId,d.formSellerName]),["seller-example","بائع تجريبي"]);
+  await paper.locator('[data-key="buyer"]').fill("عقد مباشر");await paper.locator('[data-key="buyer"]').press("Tab");
   assert.equal(await page.evaluate(()=>d.buyer),"عقد مباشر");
   await page.evaluate(()=>{
     const layout=FormPaper.layout;
@@ -818,7 +834,15 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   console.log("PASS device notification during provider failure, with no repeat after dismissal");
   await page.evaluate(()=>SalesForms.open("forms"));
   await panel.locator(".workspace-menu summary").click();await panel.getByRole("button",{name:"تسجيل الخروج",exact:true}).click();
-  clerk=true;await login(false);await panel.getByRole("button",{name:"الاستمارات",exact:true}).click();
+  clerk=true;await login(false);
+  await panel.getByRole("button",{name:"الاستمارات",exact:true}).click();
+  await panel.getByRole("button",{name:"إضافة استمارة",exact:true}).click();
+  const sellerInput=panel.locator('select[data-key="formSellerId"]');
+  await sellerInput.waitFor();
+  assert(await page.evaluate(()=>!!SalesForms.sellerMessage(SalesForms.active.data)));
+  await sellerInput.selectOption("seller-example");
+  assert(await page.evaluate(()=>!SalesForms.sellerMessage(SalesForms.active.data)&&SalesForms.active.data.formSellerId==="seller-example"));
+  await page.evaluate(()=>SalesForms.open("forms"));
   const linked=panel.getByRole("row").filter({has:page.getByRole("button",{name:"زبون أول",exact:true})});
   const unlinked=panel.getByRole("row").filter({has:page.getByRole("button",{name:"زبون ثان",exact:true})});
   const writeContract=unlinked.getByRole("button",{name:"كتابة عقد",exact:true});

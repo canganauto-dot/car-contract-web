@@ -1,5 +1,5 @@
 DO $$
-DECLARE admin uuid:=gen_random_uuid(); worker uuid:=gen_random_uuid(); branch uuid; x jsonb; n jsonb;
+DECLARE admin uuid:=gen_random_uuid(); worker uuid:=gen_random_uuid(); seller_id uuid:=gen_random_uuid(); branch uuid; x jsonb; n jsonb;
 BEGIN
  INSERT INTO auth.users(id,email) VALUES(admin,'admin@dummy.invalid'),(worker,'test@dummy.invalid');
  INSERT INTO contract_private.initial_access(singleton,digest,companies,expires_at)
@@ -37,6 +37,10 @@ BEGIN
  END;
  DECLARE p jsonb:='{"company":"bakheet","record":"fixture-1","version":0,"data":{"recordId":"fixture-1","number":"Q-1","companyId":"bakheet","numberBranch":"الدورة","buyer":"زبون تجربة","contractType":"cash","contractDate":"2026-11-22"},"config":{"test":true},"finance":{"mode":"cash","total":500,"deposit":100,"depositDate":"2026-11-22","count":0,"payment":0,"interval":1,"earlyCount":0,"earlyPayment":0,"split":false,"rows":[{"kind":"initial","label":"واصل","amount":100,"date":"2026-11-22"}]}}'; rev uuid;
  BEGIN
+ INSERT INTO auth.users(id,email) VALUES(seller_id,'seller-test@dummy.invalid');
+ PERFORM public.contract_staff_assignment(admin,'create',jsonb_build_object('company','bakheet','target',seller_id,'username','testdealer','name','بائع تجريبي','department','sales','role','employee','active',true,'branchRoles',jsonb_build_object(branch,'employee')));
+ BEGIN PERFORM public.contract_archive(worker,'issue',p); RAISE EXCEPTION 'issued without salesperson'; EXCEPTION WHEN SQLSTATE 'P3003' THEN NULL; END;
+ p:=jsonb_set(p,'{data,formSellerId}',to_jsonb(seller_id));
  x:=public.contract_archive(worker,'draft',p); ASSERT x->>'version'='1';
  ASSERT jsonb_array_length(public.contract_archive(worker,'list',p))=1;
  BEGIN PERFORM public.contract_archive(worker,'issue',p); RAISE EXCEPTION 'stale issue'; EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;

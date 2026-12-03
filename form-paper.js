@@ -48,7 +48,7 @@ const FormPaper = {
       if(key==="total")totalBand=band;
       if((key==="deposit"||key==="cashReceived")&&totalBand!=null&&!Number.isFinite(spec?.band))band=Math.min(w*.6,totalBand);
       const raw=key==="branch"?f.branch:key==="contractType"&&contract?(v.templateId||v.contractType):key==="companyId"?selected:SalesForms.value(v,key);
-      if(contract&&key==="formSellerId"){text(x,y,w,h,f.sellerDisplay||f.author_name||"",18,"center",true);return;}
+      if(contract&&key==="formSellerId"&&!Cloud.enabled){text(x,y,w,h,f.sellerDisplay||f.author_name||"",18,"center",true);return;}
       const size=Math.min(26,Math.max(12,Number(spec?.size)||18));
       const ink=/^#[a-f0-9]{6}$/i.test(spec?.ink)?spec.ink:this.ink;
       sheet.push({kind:"field",key,label,type,x,y,w:w-band,h,size,ink,value:raw??"",options:lists[key]});
@@ -162,7 +162,8 @@ const FormPaper = {
     lane("البائع والتوقيع",left,sellerY,half);rect(left,sellerY+headingHeight,half,88);
     const seller=v.formSellerId||"";
     lists.formSellerId=[["",(!seller&&f.author_name)||Cloud.account?.name||""]];
-    if(seller)lists.formSellerId.push([seller,f.sellerDisplay||f.author_name||""]);
+    if(!f.published&&SalesForms.needsSeller(v))lists.formSellerId[0][1]="اختر موظف المبيعات";
+    if(seller)lists.formSellerId.push([seller,v.formSellerName||f.sellerDisplay||f.author_name||""]);
     field("formSellerId","البائع",left+8,sellerY+30,half-16,28);
     text(left+12,sellerY+64,half-26,24,"التوقيع",16,"right",false,this.muted);
     rect(left+22,sellerY+88,half-87,1,this.line,null);
@@ -315,8 +316,10 @@ const FormPaper = {
         else{if(["date","tel"].includes(s.type))input.type=s.type;if(["money","number"].includes(s.type))input.inputMode="numeric";input.value=s.value;}
         if(s.type==="plate")Plate.bind(input);
         if(s.type==="tel"||s.type==="vin")input.dir="ltr";
-        if(s.key==="formSellerId"&&!adapter)SalesForms.sellerOptions(input,f);
-        if(adapter&&["formSellerId","branch"].includes(s.key))input.disabled=true;
+        if(s.key==="formSellerId"){
+          if(f.revising&&f.can_edit_own)input.disabled=true;
+          else if(Cloud.enabled)SalesForms.sellerOptions(input,f);
+        }
         if(s.key==="branch")input.disabled=!!adapter||!!f.version;
         if(s.key==="companyId"&&(f.revising||f.first_release))input.disabled=true;
         const wrap=document.createElement("label");
@@ -464,7 +467,7 @@ const ContractPaper={
       $("documentActions").append(this.options);panel.prepend(this.host);
     }
     this.host.hidden=false;this.options.hidden=false;
-    const key=[d.templateId,d.contractType,d.companyId,!!d.phaseEnabled,d.exchangeManual,d.noWarranty,TransferLetter.applies(d),TransferLetter.paidInFull(d),d.externalSellerCompany,d.externalBuyerCompany].join("/");
+    const key=[d.templateId,d.contractType,d.companyId,d.numberBranch||cfg.fixed.branch,!!d.phaseEnabled,d.exchangeManual,d.noWarranty,TransferLetter.applies(d),TransferLetter.paidInFull(d),d.externalSellerCompany,d.externalBuyerCompany].join("/");
     if(!force&&this.data===d&&this.config===cfg&&this.key===key)return;
     this.data=d;this.config=cfg;this.key=key;
     const data=d,form={data,branch:d.numberBranch||cfg.fixed.branch,author_name:d.organizer||cfg.fixed.organizer};
@@ -486,6 +489,7 @@ const ContractPaper={
       if(d===data)this.refresh(true);
       return;
     }
+    if(key==="formSellerId")d.formSellerName=value?input.selectedOptions[0]?.text||"":"";
     const parts=/^(extras|cashPayments)\.(\d)\.(amount|date)$/.exec(key);
     const native=key==="exchangeTransferLetter"?$("cashTransferLetter"):$(this.nativeId(key));
     if(parts){

@@ -485,6 +485,7 @@ const ArchiveOutput = {
   },
   async verifyDrafts(rows) {
     for(const entry of rows)if(entry.kind==="draft" && !Archive.signed(entry)){
+      const missing=SalesForms.sellerMessage(entry.data);if(missing)throw Error(missing);
       entry.data.recordId ||= "contract-"+crypto.randomUUID();
       await BranchNumbers.verify(entry.data);
     }

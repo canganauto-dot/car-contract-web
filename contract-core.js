@@ -1036,6 +1036,7 @@ async function prepareDocumentOutput(issueOnly){
     const blockers = [];
     if (!App.displayPages.some(p => Schedule.enabled(p.id))) blockers.push("اختر صفحة واحدة على الأقل");
     if (!d.standaloneBook) {
+      const sellerMessage=SalesForms.sellerMessage(d);if(sellerMessage)blockers.push(sellerMessage);
       if (Array.isArray(cfg.requiredFields)) {
         Workspace.markMissing(r);
         const root=$("fillPanel").classList.contains("has-contract-paper")&&!$("contractPaper")?.hidden?$("contractPaper"):$("cards");

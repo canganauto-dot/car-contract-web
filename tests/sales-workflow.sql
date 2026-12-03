@@ -36,14 +36,14 @@ BEGIN
  ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(boss,'forms_list',p||'{"scope":"history"}')) h WHERE (h->>'id')::uuid=id);
  ASSERT public.sales_forms(sales,'forms_list',p||'{"scope":"history"}')='[]';
  ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(boss,'form_history',p)) h WHERE h#>>'{snapshot,approval_note}'='تم تدقيق المبلغ');
- UPDATE contract_private.sales_forms SET first_release=now()-interval '31 minutes' WHERE sales_forms.id=(p->>'id')::uuid;
+ UPDATE contract_private.sales_forms SET first_release=now()-interval '121 minutes' WHERE sales_forms.id=(p->>'id')::uuid;
  BEGIN PERFORM public.sales_forms(sales,'form_publish',p||'{"version":5}');RAISE EXCEPTION 'expired republication';EXCEPTION WHEN SQLSTATE 'P3001' THEN NULL;END;
  UPDATE contract_private.sales_forms SET first_release=now() WHERE sales_forms.id=(p->>'id')::uuid;
  UPDATE contract_private.sales_forms SET data=data||'{"notes":"private unsent text"}' WHERE sales_forms.id=(p->>'id')::uuid;
  PERFORM public.sales_forms(sales,'form_publish',p||'{"version":5}');
  ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(boss,'form_history',p)) h WHERE h->>'action'='form_republish');
  ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(boss,'form_history',p)) h WHERE h#>>'{snapshot,data,notes}'='private unsent text');
- UPDATE contract_private.sales_forms SET first_release=now()-interval '31 minutes' WHERE sales_forms.id=(p->>'id')::uuid;
+ UPDATE contract_private.sales_forms SET first_release=now()-interval '121 minutes' WHERE sales_forms.id=(p->>'id')::uuid;
  BEGIN PERFORM public.sales_forms(sales,'form_withdraw',p||'{"version":6}');RAISE EXCEPTION 'withdrawal after deadline';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  PERFORM public.sales_forms(boss,'form_reject',p||'{"version":6,"note":"مطلوب تصحيح"}');
  BEGIN PERFORM public.sales_forms(clerk,'form_convert',p||'{"version":7}');RAISE EXCEPTION 'converted rejected form';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
@@ -94,6 +94,10 @@ BEGIN
  BEGIN PERFORM public.form_sellers(money,p);RAISE EXCEPTION 'finance seller directory';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  BEGIN PERFORM public.sales_forms(clerk,'form_save',jsonb_set(p,'{data,formSellerId}',to_jsonb(money)));
  RAISE EXCEPTION 'accepted an ineligible seller';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
+ DECLARE missing jsonb:=p||jsonb_build_object('id',gen_random_uuid(),'data',(p->'data')-'formSellerId'); BEGIN
+  PERFORM public.sales_forms(clerk,'form_save',missing);
+  BEGIN PERFORM public.sales_forms(clerk,'form_publish',missing||'{"version":1}');RAISE EXCEPTION 'published without salesperson';EXCEPTION WHEN SQLSTATE 'P3003' THEN NULL;END;
+ END;
  PERFORM public.sales_forms(clerk,'form_save',p);
  ASSERT (public.sales_forms(clerk,'form_read',p)->>'author_name')='موظف المبيعات';
  BEGIN PERFORM public.sales_forms(sales,'form_read',p);RAISE EXCEPTION 'delegation granted private draft access';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
@@ -101,8 +105,24 @@ BEGIN
  key:=public.sales_forms(clerk,'form_convert',p||'{"version":2}')->>'record';
  ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.contract_archive(clerk,'list',p)) e WHERE e->>'record'=key
    AND e->>'seller'='موظف المبيعات' AND e#>>'{draft,notes}'='ملاحظة'||chr(10)||'ذمة المركبة القديمة: ١٠٠ دينار'
-   AND NOT ((e->'draft') ?| ARRAY['formSellerId','exchangeOldDebt']));
+   AND e#>>'{draft,formSellerId}'=sales::text AND NOT ((e->'draft') ? 'exchangeOldDebt'));
  ASSERT public.sales_forms(sales,'form_read',p)->>'author_name'='موظف المبيعات';
+ DECLARE sample jsonb:=p||jsonb_build_object('id',gen_random_uuid()); row_id uuid:=(sample->>'id')::uuid; edited jsonb; BEGIN
+  PERFORM public.sales_forms(clerk,'form_save',sample);
+  PERFORM public.sales_forms(clerk,'form_publish',sample||'{"version":1}');
+  PERFORM public.sales_forms(boss,'form_approve',sample||'{"version":2,"approval_note":"تدقيق"}');
+  UPDATE contract_private.sales_forms SET first_release=now()-interval '119 minutes' WHERE sales_forms.id=row_id;
+  ASSERT (public.sales_forms(sales,'form_read',sample)->>'can_edit_own')::boolean;
+  BEGIN PERFORM public.sales_forms(money,'form_correct',sample||'{"version":3}');RAISE EXCEPTION 'unrelated staff edited';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+  PERFORM public.sales_forms(sales,'form_correct',jsonb_set(sample,'{data,buyer}','"الاسم المصحح"')||'{"version":3}');
+  edited:=public.sales_forms(sales,'form_read',sample);
+  ASSERT edited->>'version'='4' AND edited->>'approved' IS NULL AND edited#>>'{data,buyer}'='الاسم المصحح';
+  ASSERT EXISTS (SELECT FROM jsonb_array_elements(public.sales_forms(boss,'form_history',sample)) h WHERE h->>'version'='3' AND h#>>'{snapshot,data,buyer}'=sample#>>'{data,buyer}');
+  BEGIN PERFORM public.sales_forms(sales,'form_correct',sample||'{"version":3}');RAISE EXCEPTION 'stale correction';EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL;END;
+  UPDATE contract_private.sales_forms SET first_release=now()-interval '2 hours' WHERE sales_forms.id=row_id;
+  ASSERT NOT (public.sales_forms(sales,'form_read',sample)->>'can_edit_own')::boolean;
+  BEGIN PERFORM public.sales_forms(sales,'form_correct',sample||'{"version":4}');RAISE EXCEPTION 'late edit';EXCEPTION WHEN SQLSTATE 'P3002' THEN NULL;END;
+ END;
  BEGIN PERFORM public.sales_forms(sales,'form_remove_published',p||'{"version":3}');RAISE EXCEPTION 'sales deleted publication';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  PERFORM public.sales_forms(boss,'form_remove_published',p||'{"version":3}');
  ASSERT jsonb_array_length(public.sales_forms(boss,'forms_list',p||'{"scope":"removed"}'))=1;

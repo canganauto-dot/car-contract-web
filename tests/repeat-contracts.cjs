@@ -5,12 +5,12 @@ const {PGlite}=require("@electric-sql/pglite"),{chromium}=require("playwright");
 const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js"),serve=require("./server.cjs");
 
 (async()=>{
- const db=new PGlite(),company="bakheet",branch="الدورة",admin=randomUUID(),staff=randomUUID(),other=randomUUID(),manager=randomUUID();
+ const db=new PGlite(),company="bakheet",branch="الدورة",admin=randomUUID(),staff=randomUUID(),other=randomUUID(),manager=randomUUID(),seller=randomUUID();
  let browser,server;
  try{
   await db.exec(fs.readFileSync("tests/hosted-bootstrap.sql","utf8"));
   for(const name of fs.readdirSync("supabase/migrations").sort())await db.exec(fs.readFileSync(path.join("supabase/migrations",name),"utf8"));
-  for(const actor of [admin,staff,other,manager])await db.query("insert into auth.users(id,email) values($1,$2)",[actor,actor+"@dummy.invalid"]);
+  for(const actor of [admin,staff,other,manager,seller])await db.query("insert into auth.users(id,email) values($1,$2)",[actor,actor+"@dummy.invalid"]);
   await db.exec("insert into contract_private.initial_access(singleton,digest,companies,expires_at) values(true,encode(sha256(convert_to('fixture','UTF8')),'hex'),ARRAY['bakheet'],now()+interval '1 minute')");
   const rpc=(name,actor,action,p)=>db.transaction(async tx=>{
     await tx.exec("set local role service_role");
@@ -18,12 +18,12 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js"),serve=require("./
   });
   await rpc("contract_portal",null,"bootstrap",{target:admin,secret:"fixture"});
   const branches=(await db.query("select b.id,b.name from app.branches b join app.companies c on c.id=b.company_id where c.code=$1",[company])).rows;
-  for(const [actor,name] of [[staff,"clerk"],[other,"outside"],[manager,"manager"]]){
+  for(const [actor,name] of [[staff,"clerk"],[other,"outside"],[manager,"manager"],[seller,"seller"]]){
     const b=branches.find(b=>actor===other?b.name!==branch:b.name===branch);
     const role=actor===manager?"branch_manager":"employee";
-    await rpc("contract_staff_assignment",admin,"create",{company,target:actor,username:name,name:"موظف تجريبي",department:"contracts",role,active:true,branchRoles:{[b.id]:role}});
+    await rpc("contract_staff_assignment",admin,"create",{company,target:actor,username:name,name:"موظف تجريبي",department:actor===seller?"sales":"contracts",role,active:true,branchRoles:{[b.id]:role}});
   }
-  const id=randomUUID(),date=new Date().toISOString().slice(0,10),data={contractType:"cash",buyer:"مشتري تجريبي",buyerId:"111",vin:"DEMO123",car:"مركبة تجريبية",total:"500",cashReceived:"500",contractDate:date,notes:"ملاحظات الاستمارة"};
+  const id=randomUUID(),date=new Date().toISOString().slice(0,10),data={contractType:"cash",formSellerId:seller,buyer:"مشتري تجريبي",buyerId:"111",vin:"DEMO123",car:"مركبة تجريبية",total:"500",cashReceived:"500",contractDate:date,notes:"ملاحظات الاستمارة"};
   const form={company,branch,id,data},sale=(a,p)=>rpc("sales_forms",admin,a,{...form,...p});
   const saved=await sale("form_save",{version:0}),published=await sale("form_publish",saved);
   const approved=await sale("form_approve",{version:published.version,approval_note:"تم التدقيق"});
@@ -88,6 +88,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js"),serve=require("./
       let result;
       if(Object.hasOwn(fixtures,p.action))result=fixtures[p.action];
       else if(p.action==="document_page")result=(await db.query("select public.workspace_documents($1,$2) as v",[admin,p])).rows[0].v;
+      else if(p.action==="diagnostic_report")result=await rpc("workspace_diagnostics",admin,p.action,p);
       else if(p.action==="number"){
         result=(await db.query("select public.contract_number($1,$2) as v",[admin,p])).rows[0].v;
         if(result.code==="repeat_pending")return route.fulfill({status:409,json:{error:"أُرسلت بيانات الصفقة الجديدة للاعتماد."}});
