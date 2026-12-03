@@ -387,8 +387,12 @@ const SalesForms = {
     add("company","الشركة",Cloud.brands.map(c=>[c.id,c.name]));
     if(tab!=="archive"||!["letters","ownership"].includes(state.collection))add("kind","نوع المستند",[...Object.entries(this.types),...(tab==="drafts"?[["letter","كتاب"]]:[])]);
     if(ownership)add("transferApproval","الاعتماد",[["yes","معتمد"],["no","غير معتمد"]]);
-    if(tab==="forms"&&this.formTab!=="history")add("approval","الاعتماد",[["yes","معتمدة"],["no","بانتظار الاعتماد"],["rejected","مرفوضة"]]);
-    else if(tab!=="forms"){if(tab!=="archive"||!["letters","ownership"].includes(state.collection))add("balance","الرصيد",[["paid","واصل كامل"],["due","متبقي"]]);if(tab==="archive")add("signed","النسخة الموقعة",[["yes","مرفوعة"],["no","بانتظار الرفع"]]);}
+    if(state.approval==="attention"&&!this.managesBranches)state.approval="";
+    if(published)add("approval","الاعتماد",[
+      ["yes","معتمدة"],["no","بانتظار الاعتماد"],["rejected","مرفوضة"],
+      ...(this.managesBranches?[["attention","تحتاج متابعتي"]]:[]),
+    ]);
+    else if(tab!=="forms"){if(tab!=="archive"||!["letters","ownership"].includes(state.collection))add("balance","الرصيد",[["paid","واصل كامل"],["due","متبقي"]]);if(tab==="archive")add("signed","النسخة الموقعة",[["yes","مرفوعة"],["no","تحتاج رفع نسخة موقّعة"]]);}
     const box=this.el("label");box.className="register-search";box.innerHTML=Archive.icon("search");box.append(search);
     tools.append(box);
     if(published){seller.className="published-seller";tools.append(seller);}
@@ -616,7 +620,12 @@ const SalesForms = {
         if(tab==="archive"&&!ownership&&((r.kind==="letter")!==(state.collection==="letters")||DocumentQR.transferBook(r.entry.data)))return false;
         if(state.seller&&r.seller!==state.seller)return false;
         if((state.company&&r.company!==state.company)||(state.kind&&r.kind!==state.kind))return false;
-        if(forms&&this.formTab!=="history"&&state.approval&&((r.rejected_at?"rejected":r.approved?"yes":"no")!==state.approval||!r.published))return false;
+        if(forms&&this.formTab==="published"&&state.approval){
+          if(!r.published)return false;
+          if(state.approval==="attention"){
+            if(r.removed_at||r.history_only||!this.canApprove(r)||(!r.rejected_at&&r.approved))return false;
+          }else if((r.rejected_at?"rejected":r.approved?"yes":"no")!==state.approval)return false;
+        }
         if(ownership&&state.transferApproval&&(r.approved?"yes":"no")!==state.transferApproval)return false;
         if(!forms&&state.signed){const e=r.source||r.entry;if(!!(r.ownership?.signed||e&&(e.cloudSigned||Archive.signed(e)))!==(state.signed==="yes"))return false;}
         if(!forms&&state.balance){if(r.kind==="letter")return false;const n=calculate(r.entry.data).remaining;if((n>0)!==(state.balance==="due"))return false;}

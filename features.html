@@ -50,6 +50,7 @@
     <label class="view-choice" title="تكبير المعاينة"><i data-archive-icon="search" aria-hidden="true"></i><select id="viewZoom" aria-label="تكبير المعاينة" hidden><option value="1">ملاءمة</option><option value="1.5">150٪</option><option value="2">200٪</option><option value="3">300٪</option><option value="4">400٪</option></select></label>
     <label class="view-choice" title="طريقة الطباعة"><i data-archive-icon="sheets" aria-hidden="true"></i><select id="archivePrintSides" aria-label="طريقة الطباعة" title="اختر نفس وضع الوجهين من إعدادات الطابعة"><option value="simplex">وجه واحد</option><option value="duplex">وجهان</option></select></label>
     <label class="view-choice" title="نسخة المستند"><i data-archive-icon="history" aria-hidden="true"></i><select id="archiveVersion" aria-label="نسخة المستند" hidden></select></label>
+    <button id="viewHistory" type="button" aria-label="سجل المستند" title="سجل المستند" aria-controls="archiveHistory" aria-expanded="false" hidden><i data-archive-icon="history" aria-hidden="true"></i><span>السجل</span></button>
     <button id="viewContractPages" hidden><i data-archive-icon="sheets"></i><span>عرض العقد</span></button>
     <button id="viewEdit"><i data-archive-icon="edit"></i><span>متابعة التعديل</span></button>
     <button id="viewRepeat" title="إنشاء عقد جديد من الاستمارة" aria-label="إنشاء عقد جديد من الاستمارة" hidden><i data-archive-icon="add"></i><span>إنشاء عقد جديد من الاستمارة</span></button>
@@ -59,6 +60,10 @@
     <button id="viewPrint" title="طباعة" aria-label="طباعة"><i data-archive-icon="print"></i></button>
   </div><button id="viewClose" title="إغلاق" aria-label="إغلاق"><i data-archive-icon="close"></i></button>
   </header>
+  <section id="archiveHistory" tabindex="0" aria-labelledby="archiveHistoryTitle" dir="rtl" hidden>
+    <h2 id="archiveHistoryTitle">سجل المستند</h2>
+    <ol id="archiveHistoryEntries"></ol>
+  </section>
   <div id="archiveViewBody" data-build></div>
 </dialog>
 <div id="customerPhotoTools">

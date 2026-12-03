@@ -68,7 +68,11 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
    else if(p.action==="list")data=contractDraft?[archived,{...contractDraft,company:contractDraft.draft.companyId}]:[archived];
    else if(p.action==="read"){
      if(rejectRead)return route.fulfill({status:503,json:{error:"تعذّر الاتصال بالخادم"}});
-     data={config:archived.signed?{}:await page.evaluate(()=>cfg),signed:archived.signed,history:[]};
+     data={config:archived.signed?{}:await page.evaluate(()=>cfg),signed:archived.signed,history:[],issuedAt:issued};
+     if(p.includeTimeline)data.timeline=[
+       ...(archived.signed?[{kind:"signed",at:issued,actor:"موظف الأرشيف",version:1}]:[]),
+       {kind:"issued",at:issued,actor:"موظف العقود",version:1},
+     ];
    }
    else if(p.action==="file"){assert.equal(p.purpose,"signed_pdf");return route.fulfill({contentType:"application/pdf",body:storedPdf});}
    else if(p.action==="move_contract"){
@@ -360,6 +364,31 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   console.log("PASS administrator selects and confirms a midnight change for two employees");
   assert.equal(await panel.locator(".shell-identity small").textContent(),"موظف");
   assert.equal(await panel.getByLabel("سجل الفرع").inputValue(),"");
+  const attentionForms=[
+    ["attention-pending","بانتظار مراجعة الاختبار",{}],
+    ["attention-returned","استمارة معادة للاختبار",{rejected_at:issued}],
+    ["attention-approved","استمارة معتمدة للاختبار",{approved:issued}],
+    ["attention-draft","مسودة فلترة الاختبار",{published:null}],
+  ];
+  for(const [id,buyer,extra] of attentionForms) forms.set(id,{id,kind:"cash",company:"bakheet",
+    branch:"الدورة",changed:issued,published:issued,version:1,data:{buyer},...extra});
+  await panel.getByRole("button",{name:"الاستمارات",exact:true}).click();
+  await panel.getByRole("button",{name:attentionForms[0][1],exact:true}).waitFor();
+  const approvalFilter=panel.getByLabel("الاعتماد",{exact:true});
+  const filterToggle=panel.getByRole("button",{name:"فلترة",exact:true});
+  if(await filterToggle.getAttribute("aria-expanded")==="false")await filterToggle.click();
+  await approvalFilter.selectOption("attention");
+  for(const [,buyer] of attentionForms.slice(0,2))await panel.getByRole("button",{name:buyer,exact:true}).waitFor();
+  for(const [,buyer] of attentionForms.slice(2))assert.equal(await panel.getByRole("button",{name:buyer,exact:true}).count(),0);
+  await approvalFilter.selectOption("");
+  if(await filterToggle.getAttribute("aria-expanded")==="true")await filterToggle.click();
+  for(const [id] of attentionForms)forms.delete(id);
+  await panel.getByRole("button",{name:"الأرشيف",exact:true}).click();await archiveRow.waitFor();
+  if(await filterToggle.getAttribute("aria-expanded")==="false")await filterToggle.click();
+  const signedFilter=panel.getByLabel("النسخة الموقعة",{exact:true});
+  await signedFilter.selectOption("no");await archiveRow.waitFor({state:"hidden"});
+  await signedFilter.selectOption("");await archiveRow.waitFor();
+  await filterToggle.click();
   const externalNames=await page.evaluate(()=>{
     const base={contractType:"external",externalBuyer:"زبون مشتري",externalSeller:"زبون بائع",buyer:"حقل سابق"};
     const row=values=>SalesForms.contractRow({data:{...base,...values}}).buyer;
@@ -455,6 +484,15 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   failRead=true;await archiveRow.click();await viewer.getByRole("button",{name:"إعادة المحاولة"}).click();
   await viewer.locator("iframe").waitFor();assert(await page.locator("#viewPrint").isEnabled());
   assert(await page.locator("#viewEdit").isVisible());assert.equal(await page.evaluate(()=>ArchiveOutput.file.size),signedPdf.length);
+  const historyButton=viewer.getByRole("button",{name:"سجل المستند"});
+  await historyButton.click();
+  assert.equal(await historyButton.getAttribute("aria-expanded"),"true");
+  const historyItems=viewer.locator("#archiveHistoryEntries li");
+  assert.equal(await historyItems.count(),2);
+  assert.match(await historyItems.first().innerText(),/رفع نسخة موقّعة.*موظف الأرشيف/s);
+  await historyButton.click();
+  assert.equal(await viewer.locator("#archiveHistory").isVisible(),false);
+  console.log("PASS attention filters and authorized document history in the archive preview");
   await page.reload();await viewer.locator("iframe").waitFor();assert.equal(await page.evaluate(()=>ArchiveOutput.entry.data.recordId),archived.record);
   await page.locator("#viewClose").click();
   // An unsigned revision renders its filled sheets. Completing it uploads exactly

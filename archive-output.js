@@ -79,6 +79,12 @@ const ArchiveOutput = {
     this.previewRequest?.abort();this.previewRequest=null;
     this.viewerActions(true);
     $("archiveVersion").hidden=true;$("viewContractPages").hidden=true;
+    const history=$("viewHistory");
+    history.hidden=true;
+    history.onclick=null;
+    history.setAttribute("aria-expanded","false");
+    $("archiveHistory").hidden=true;
+    $("archiveHistoryEntries").replaceChildren();
     $("viewZoom").hidden=true;
     $("archiveViewBody").replaceChildren();
     if (this.url) URL.revokeObjectURL(this.url);
@@ -162,6 +168,7 @@ const ArchiveOutput = {
       if(entry.history?.length)$("viewTitle").textContent+=" · معاد نشره";
       $("viewSigned").hidden=entry.kind!=="printed"||entry!==parent||Cloud.restricted;
       Archive.signedButton($("viewSigned"),signed,"",true);
+      if(entry.kind==="printed"&&remote)this.showHistory(remote,entry);
     }catch(error){
       if(current()){
         request.abort();
@@ -192,6 +199,36 @@ const ArchiveOutput = {
       }
       return fragment;
     }finally{cfg=live;}
+  },
+  showHistory(remote,entry){
+    const labels={
+      issued:"إصدار المستند",revised:"إصدار نسخة معدّلة",signed:"رفع نسخة موقّعة",
+      qr_issued:"إصدار رمز التحقق",qr_approved:"اعتماد رمز التحقق",
+      qr_revoked:"إلغاء اعتماد رمز التحقق",qr_removed:"إزالة سجل التحقق",
+    };
+    const available=Array.isArray(remote.timeline);
+    const revisions=[...(entry.history||[])].reverse().map(row=>row.updatedAt);
+    if(remote.issuedAt)revisions.push(remote.issuedAt);
+    const events=available?remote.timeline:revisions.map((at,i)=>({kind:i?"revised":"issued",at})).reverse();
+    const list=$("archiveHistoryEntries"),panel=$("archiveHistory"),button=$("viewHistory");
+    for(const event of events){
+      if(!Object.hasOwn(labels,event.kind))continue;
+      const item=document.createElement("li"),details=document.createElement("small");
+      item.textContent=labels[event.kind];
+      const when=SalesForms.time(event.at);
+      details.textContent=[event.version!=null?"النسخة "+event.version:"",when!=="—"?when:"",event.actor].filter(Boolean).join(" · ");
+      item.append(details);list.append(item);
+    }
+    if(!list.childElementCount){
+      const item=document.createElement("li");
+      item.textContent="لا توجد أحداث محفوظة لهذا المستند.";
+      list.append(item);
+    }
+    button.hidden=false;
+    button.onclick=()=>{
+      panel.hidden=!panel.hidden;
+      button.setAttribute("aria-expanded",String(!panel.hidden));
+    };
   },
   async raster(paper, images) {
     await WebResources.embedImages(paper, images);

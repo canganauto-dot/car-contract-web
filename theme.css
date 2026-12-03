@@ -498,6 +498,18 @@
   background: #dce3e2;
   padding: 12px;
 }
+#archiveHistory {
+  flex: none;
+  max-block-size: 35%;
+  overflow: auto;
+  padding: 8px 16px;
+  border-block-end: 1px solid currentColor;
+}
+#archiveHistory h2 {font-size: 1rem;margin-block: 0 6px}
+#archiveHistory ol {margin-block: 0;padding-inline-start: 1.4rem}
+#archiveHistory li {padding-block: 3px}
+#archiveHistory small {display: block;unicode-bidi: plaintext}
+@media print {#archiveHistory {display: none !important}}
 #archiveViewBody[data-sheets] {touch-action:pan-x pan-y;overflow-anchor:none}
 #archiveViewBody > .paper {
   display: block;

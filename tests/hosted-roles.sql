@@ -44,12 +44,30 @@ BEGIN
  ASSERT public.contract_archive(worker,'issue',p)->>'revision'=rev::text;
  ASSERT public.contract_archive(worker,'read',p||jsonb_build_object('revision',rev))->'config'=p->'config';
  PERFORM public.contract_number(admin,'{"company":"bakheet","branch":"النجف","record":"fixture-2","mode":"claim"}');
- BEGIN PERFORM public.contract_archive(worker,'read',p||'{"record":"fixture-2"}'); RAISE EXCEPTION 'cross branch archive'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.contract_archive(worker,'read',p||jsonb_build_object('record','fixture-2','revision',rev,'includeTimeline',true)); RAISE EXCEPTION 'cross branch archive'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  p:=p||jsonb_build_object('request',gen_random_uuid(),'revision',rev,'hash',repeat('a',64),'size',100,'purpose','signed_pdf');
  ASSERT public.contract_archive(worker,'read',p)->'signed'='false';
  x:=public.contract_archive(worker,'reserve_file',p); ASSERT x->>'path' IS NOT NULL;
  PERFORM public.contract_archive(worker,'publish_file',p); ASSERT public.contract_archive(worker,'download',p)#>>'{}'=x->>'path';
  ASSERT public.contract_archive(worker,'read',p)->'signed'='true';
+ ASSERT public.contract_archive(worker,'read',p)->'timeline' IS NULL;
+ x:=public.contract_archive(worker,'read',p||'{"includeTimeline":true}');
+ ASSERT jsonb_array_length(x->'timeline')=2;
+ ASSERT (SELECT count(*) FROM jsonb_array_elements(x->'timeline') e WHERE e->>'kind' IN ('issued','signed') AND e->>'at' IS NOT NULL AND nullif(e->>'actor','') IS NOT NULL)=2;
+ BEGIN
+  PERFORM public.contract_archive(worker,'read',p||'{"includeTimeline":true,"company":"imad"}');
+  RAISE EXCEPTION 'cross company timeline';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ DECLARE qr jsonb; kinds text[];
+ BEGIN
+  qr:=public.document_qr(admin,'issue','{"company":"bakheet","branch":"الدورة","record":"fixture-1","sheet":"book:0/0",
+   "fields":[{"key":"buyer","label":"المشتري","value":"مثال"},{"key":"vin","label":"الشاصي","value":"DEMO1234"}]}');
+  PERFORM public.document_qr(admin,'change',qr||'{"company":"bakheet","approved":false}');
+  SELECT array_agg(e->>'kind') INTO kinds FROM jsonb_array_elements(
+   public.contract_archive(admin,'read',p||'{"includeTimeline":true}')->'timeline') e;
+  ASSERT kinds @> ARRAY['qr_issued','qr_revoked'];
+  RAISE SQLSTATE 'P0004';
+ EXCEPTION WHEN SQLSTATE 'P0004' THEN NULL; END;
  n:=public.contract_number(worker,'{"company":"bakheet","branch":"الدورة","record":"letter-zero","mode":"claim","prefix":"Q"}');
  p:=jsonb_build_object('company','bakheet','record','letter-zero','version',0,'config','{}'::jsonb,'data',jsonb_build_object('recordId','letter-zero','number',n->>'number','numberBranch','الدورة','companyId','bakheet','standaloneBook','0','contractDate','2026-11-22'));
  x:=public.contract_archive(worker,'issue',p);
@@ -95,6 +113,9 @@ BEGIN
    amended:=public.contract_archive(worker,'issue',source);
    ASSERT amended->>'revision'<>issue->>'revision';
    ASSERT public.contract_archive(worker,'read',source||jsonb_build_object('revision',amended->'revision'))#>>'{history,0,data,buyer}'='أ';
+   ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.contract_archive(worker,'read',
+    source||jsonb_build_object('revision',amended->'revision','includeTimeline',true))->'timeline') e
+    WHERE e->>'kind'='revised');
    diag:=jsonb_build_object('company','bakheet','branch',branch,'events',jsonb_build_array(jsonb_build_object('minute',floor(extract(epoch from now())/60),'stage','startup','category','network')));
    PERFORM public.workspace_diagnostics(worker,'diagnostic_report',diag);
    PERFORM public.workspace_diagnostics(worker,'diagnostic_report',diag);

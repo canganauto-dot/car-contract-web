@@ -480,7 +480,8 @@ const Cloud = {
   },
   async materialize(entry,previewSignal){
     if(!entry.cloudRevision)return;
-    const meta={company:entry.data.companyId,record:entry.data.recordId,revision:entry.cloudRevision};
+    const meta={company:entry.data.companyId,record:entry.data.recordId,revision:entry.cloudRevision,
+      ...(previewSignal&&entry.kind==="printed"?{includeTimeline:true}:{})};
     const read=await this.call("read",meta,true,previewSignal);
     entry.repeatFormId=read.repeatFormId;
     entry.config=read.config;
@@ -489,7 +490,7 @@ const Cloud = {
     const file=(read.signed??entry.cloudSigned??true)?await this.file(entry,"signed_pdf",undefined,previewSignal):null;
     entry.cloudSigned=!!file;
     delete entry.signedFile;
-    if(previewSignal)return {file,signed:!!file};
+    if(previewSignal)return {file,signed:!!file,timeline:read.timeline,issuedAt:read.issuedAt};
     if(file){
       entry.signedFile=await this.fileDataURL(file);
     }
