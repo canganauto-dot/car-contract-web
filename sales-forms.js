@@ -395,10 +395,9 @@ const SalesForms = {
     tools.append(toggle);
     if(tab==="archive"){
       const group=this.tabs([["contracts","العقود"],["letters","الكتب"],["ownership","نقل الملكية"]],state.collection||"contracts",key=>{
-        if(key==="ownership"){state.collection=key;state.kind="";state.balance="";return this.open("archive");}
-        if(state.collection==="ownership"){state.collection=key;return this.open("archive");}
+        const reload=!this.listing||Cloud.documentPages||key==="ownership"||state.collection==="ownership";
         state.collection=key;state.kind="";state.balance="";
-        if(Cloud.documentPages)return this.open(tab);
+        if(reload)return this.open(tab);
         return Activity.transition("workspace","جارٍ فتح الأرشيف",()=>this.register(tab,this.displayedRows));
       },"قسم الأرشيف");tools.append(group);
     }
@@ -581,7 +580,7 @@ const SalesForms = {
       const tabs=[["published","الاستمارات المنشورة"],["drafts","مسوداتي"]];
       if(this.managesBranches)tabs.push(["history","سجل التغييرات"]);
       register.append(this.tabs(tabs,this.formTab,key=>{
-        const refetch=key==="history"||this.formTab==="history";this.formTab=key;
+        const refetch=!this.listing||key==="history"||this.formTab==="history";this.formTab=key;
         return refetch?this.list():Activity.transition("workspace","جارٍ فتح السجل",()=>this.register(tab,rows));
       },"حالة الاستمارة"));
     }
