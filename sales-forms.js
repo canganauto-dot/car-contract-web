@@ -1067,11 +1067,16 @@ const SalesForms = {
     const f=this.active;if(!f.version)f.dirty=true;await this.flush();
     return this.output(mode,[{...f,company:f.data.companyId,author_name:f.author_name||Cloud.account.name}]);
   },
-  async output(mode,rows=this.rows.filter(r=>this.selected.has(r.id))){
+  printEditorForm(){
+    commitDocumentInput();
+    const form={data:clone(d),branch:d.numberBranch||cfg.fixed.branch,author_name:d.organizer||Cloud.account?.name||cfg.fixed.organizer};
+    return this.output(0,[form],row=>row);
+  },
+  async output(mode,rows=this.rows.filter(r=>this.selected.has(r.id)),readForm=row=>Cloud.call("form_read",{id:row.id,company:row.company})){
     if(!rows.length)return;
     const dialog=this.el("dialog");dialog.className="forms-output";const caption=this.el("p","جارٍ تجهيز "+rows.length+" استمارة…");
     const urls=[],close=this.tool("إغلاق","close",()=>dialog.close());
-    dialog.append(caption,close);this.panel.append(dialog);
+    dialog.append(caption,close);(this.panel?.hidden===false?this.panel:document.body).append(dialog);
     dialog.onclose=()=>{urls.forEach(url=>URL.revokeObjectURL(url));dialog.remove();};dialog.showModal();
     try {
       await WebResources.loadDocumentFont();
@@ -1084,7 +1089,7 @@ const SalesForms = {
       }else{await WebResources.pdf();pdf=await PDFLib.PDFDocument.create();}
       for(const row of rows){
         if(!dialog.open)return;
-        const f=await Cloud.call("form_read",{id:row.id,company:row.company});
+        const f=await readForm(row);
         const snapshot={...row,...f,company:f.company||row.company,author_name:f.author_name||row.author_name,approved_by:f.approved_by||row.approved_by};
         for(const sheet of FormPaper.layout(snapshot)){
           if(!dialog.open)return;

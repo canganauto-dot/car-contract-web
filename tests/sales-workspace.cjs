@@ -725,6 +725,25 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   }),"contract uses the assigned branch mandate in its printed fields");
   const paper=page.locator("#contractPaper");await paper.locator('[data-key="buyer"]').fill("عقد مباشر");await paper.locator('[data-key="buyer"]').press("Tab");
   assert.equal(await page.evaluate(()=>d.buyer),"عقد مباشر");
+  await page.evaluate(()=>{
+    const layout=FormPaper.layout;
+    FormPaper.layout=function(form,options){
+      if(!options?.contract)window.lastPrintedFormBuyer=form.data.buyer;
+      return layout.call(this,form,options);
+    };
+  });
+  const formsBeforePrint=forms.size,issuesBeforePrint=issuedLetters.size;
+  await page.getByRole("button",{name:"طباعة الاستمارة",exact:true}).click();
+  const formPrint=page.locator("dialog.forms-output");
+  await formPrint.getByText("جاهز للطباعة").waitFor();
+  assert.equal(await page.evaluate(()=>window.lastPrintedFormBuyer),"عقد مباشر");
+  assert(await formPrint.frameLocator("iframe").locator("img").first().isVisible());
+  assert.equal(forms.size,formsBeforePrint);
+  assert.equal(issuedLetters.size,issuesBeforePrint);
+  assert.equal(await page.locator("#printResultDialog").isVisible(),false);
+  await formPrint.getByRole("button",{name:"إغلاق",exact:true}).click();
+  console.log("PASS editor prints the current form without issuing a contract or publishing a form");
+
   await paper.locator('[data-key="car"]').click();
   await paper.getByRole("option",{name:/CS15/}).click();
   assert((await page.evaluate(()=>d.car)).includes("CS15"));

@@ -83,7 +83,7 @@
 #salesWorkspace .form-approval form,#salesWorkspace .form-approval label{display:grid;gap:8px}
 #salesWorkspace .form-approval textarea{width:100%;font:inherit;min-height:5em}
 #salesWorkspace .form-approval form>div{display:flex;gap:8px}
-#salesWorkspace .forms-output iframe{width:min(75vw,760px);height:55vh;display:block}
+.forms-output iframe{width:min(75vw,760px);height:55vh;display:block}
 @media(max-width:760px){#salesWorkspace{padding:10px;font-size:17px}}
 @container workspace-shell (max-width:760px){
 #salesWorkspace .forms-actions{padding:10px;gap:6px}

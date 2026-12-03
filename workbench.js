@@ -145,6 +145,10 @@ const Workbench = {
     rail.className="document-create";
     rail.innerHTML='<button id="workNew">إضافة عقد</button><button id="workLetter">إضافة كتاب</button>';
     this.documentMenu(rail);
+    $("printForm").onclick=()=>{
+      if(this.switching||Services.home||d.standaloneBook)return;
+      return Activity.run(()=>SalesForms.printEditorForm(),$("printForm")).catch(error=>Feedback.error(error));
+    };
     $("workNew").onclick = () => Services.startContract();
     $("workLetter").onclick = () => this.choose();
     rail.setAttribute("aria-label", "مساحة العمل");
@@ -475,6 +479,7 @@ const Workbench = {
       if(target.matches(".offline-home"))$("homeDraft").before(buttons);else target.prepend(buttons);
     }
     const isBook = !!d.standaloneBook;
+    $("printForm").hidden=isBook||Services.home||App.mode==="design"||!!WorkspaceShell.previewContext;
     $("archiveContractType").closest("label").hidden = isBook;
     let bookType = $("bookType");
     if (!bookType) {
