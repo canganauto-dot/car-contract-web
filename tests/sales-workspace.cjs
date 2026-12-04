@@ -23,7 +23,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   const sample=await PDFDocument.create();sample.addPage();const signedPdf=Buffer.from(await sample.save());
   let storedPdf=signedPdf,needsPassword=true,scheduled;
   let failRead=false,denyDrafts=false,clerk=false;
-  const account=()=>({formsWorkspace:true,passwordRotation:true,name:"موظف",userId:dept,companies:[{id:"bakheet",sharedBrand:true,name:"لؤلؤة البخيت",role:dept==="contracts"&&!clerk?"administrator":"employee",department:dept,canTransfer:false,branches:[{name:"الدورة",id:"b"}],branchRoles:{b:"employee"}},...(["contracts","sales"].includes(dept)?[{id:"imad",sharedBrand:true,name:"عماد الأرض",role:clerk?"employee":"administrator",department:"contracts",branches:[{name:"الدورة",id:"i"}],branchRoles:{}}]:[])]});
+  const account=()=>({formsWorkspace:true,passwordRotation:true,formBrandPriority:brandPriority,name:"موظف",userId:dept,companies:[{id:"bakheet",sharedBrand:true,name:"لؤلؤة البخيت",role:dept==="contracts"&&!clerk?"administrator":"employee",department:dept,canTransfer:false,branches:dept==="contracts"&&!clerk?[{name:"البياع",id:"by"},{name:"الدورة",id:"b"}]:[{name:"الدورة",id:"b"}],branchRoles:{b:"employee"}},...(["contracts","sales"].includes(dept)?[{id:"imad",sharedBrand:true,name:"عماد الأرض",role:clerk?"employee":"administrator",department:"contracts",branches:[{name:"الدورة",id:"i"}],branchRoles:{}}]:[])]});
   const contractAccess=async route=>{
    const p=route.request().postDataJSON();let data;
    const rejectRead=p.action==="read"&&failRead;
@@ -60,7 +60,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
      const row=forms.get(p.id)||[...forms.values()].find(f=>f.linked&&f.data.formPhotos?.length);
      data=p.photo?photos.get(row.id)?.[p.photo]:row.data.formPhotos||[];assert(data);
    }
-   else if(p.action==="form_save"||p.action==="form_publish"){photos.set(p.id,{...photos.get(p.id),...p.photoData});const row=forms.get(p.id)||{id:p.id,branch:p.branch,version:0};assert.equal(row.version,p.version);Object.assign(row,{data:p.data,version:row.version+1,changed:new Date().toISOString()});if(p.action==="form_publish")row.published=row.changed;forms.set(p.id,row);version=row.version;data={version};}
+   else if(p.action==="form_save"||p.action==="form_publish"){photos.set(p.id,{...photos.get(p.id),...p.photoData});const row=forms.get(p.id)||{id:p.id,branch:p.branch,version:0};assert.equal(row.version,p.version);Object.assign(row,{branch:p.branch||row.branch,data:p.data,version:row.version+1,changed:new Date().toISOString()});if(p.action==="form_publish")row.published=row.changed;forms.set(p.id,row);version=row.version;data={version};}
    else if(p.action==="form_read"){
      const row=forms.get(p.id);data={...row,can_edit_own:dept==="sales"&&row?.published&&!row?.linked};
    }else if(p.action==="form_correct"){
@@ -503,6 +503,44 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   console.log("PASS administrator selects and confirms a midnight change for two employees");
   assert.equal(await panel.locator(".shell-identity small").textContent(),"موظف");
   assert.equal(await panel.getByLabel("سجل الفرع").inputValue(),"");
+  {
+    const branchField=panel.locator('select[data-key="branch"]');
+    const permissions=await page.evaluate(()=>{
+      const branches=[{id:"1",name:"البياع"},{id:"2",name:"الدورة"},{id:"3",name:"الموصل"}];
+      const manager={role:"employee",branches,branchRoles:{"2":"branch_manager","3":"branch_manager"},defaultFormBranch:"3"};
+      const checks=[SalesForms.defaultFormBranch(manager).name,SalesForms.defaultFormBranch({...manager,defaultFormBranch:"stale"}).name];
+      const member=Cloud.brands.find(c=>c.id==="bakheet"),previous={...member};
+      try{
+        Object.assign(member,manager);
+        const select=document.createElement("select"),form={company:"bakheet",data:{companyId:"bakheet"},branch:"الدورة",version:2};
+        SalesForms.configureBranch(select,form);checks.push([...select.options].map(o=>o.value));
+        SalesForms.configureBranch(select,{...form,first_release:"yesterday"});checks.push(select.disabled);
+        member.branchRoles={};SalesForms.configureBranch(select,form);checks.push(select.disabled);
+        return checks;
+      }finally{Object.assign(member,previous);}
+    });
+    assert.deepEqual(permissions,["الموصل","الدورة",["الدورة","الموصل"],true,true]);
+    const oldBranch=await page.evaluate(()=>{const previous=cfg.fixed.branch;cfg.fixed.branch="البياع";return previous;});
+    await panel.getByRole("button",{name:"الاستمارات",exact:true}).click();
+    await panel.getByRole("button",{name:"إضافة استمارة",exact:true}).click();
+    await branchField.waitFor();assert.equal(await branchField.inputValue(),"الدورة");
+    await panel.locator('[data-key="buyer"]').fill("تجربة تغيير الفرع");
+    await page.waitForFunction(()=>SalesForms.active?.version===1);
+    assert(await branchField.isEnabled());
+    const id=await page.evaluate(()=>SalesForms.active.id);
+    await branchField.selectOption("البياع");
+    await page.waitForFunction(()=>SalesForms.active?.version===2);
+    assert.equal(forms.get(id).branch,"البياع");
+    await page.evaluate(()=>SalesForms.open("forms"));
+    await page.evaluate(row=>SalesForms.view(row),{...forms.get(id),company:'bakheet'});
+    await branchField.waitFor();assert.equal(await branchField.inputValue(),"البياع");
+    await branchField.selectOption("الدورة");
+    await page.waitForFunction(()=>SalesForms.active?.version===3);
+    assert.equal(forms.get(id).branch,"الدورة");
+    await page.evaluate(()=>SalesForms.open("archive"));
+    forms.delete(id);await page.evaluate(previous=>{cfg.fixed.branch=previous;},oldBranch);
+    console.log("PASS administrator starts in Dora and can move a saved form both ways; manager defaults and branch scopes");
+  }
   const attentionForms=[
     ["attention-pending","بانتظار مراجعة الاختبار",{}],
     ["attention-returned","استمارة معادة للاختبار",{rejected_at:issued}],

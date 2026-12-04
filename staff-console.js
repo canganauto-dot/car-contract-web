@@ -99,6 +99,7 @@ class StaffPreview {
                 role: member.role,
                 branchIds: member.branchIds,
                 branchRoles: member.branchRoles,
+                defaultFormBranch: member.defaultFormBranch || null,
                 memberId: member.id,
                 branches:
                   member.role === "administrator"
@@ -584,6 +585,9 @@ const StaffConsole = {
     );
     const branches = staffElement("fieldset");
     branches.append(staffElement("legend", "الفروع المسندة"));
+    const defaultBranchTitle = "الفرع الافتراضي للاستمارات";
+    const defaultBranch = staffSelect(defaultBranchTitle, []);
+    const defaultBranchField = staffField(defaultBranchTitle, defaultBranch);
     const assignments = c.branches.map((b) => {
       const input = staffElement("input");
       input.type = "checkbox";
@@ -606,13 +610,24 @@ const StaffConsole = {
         branchRole.hidden = !input.checked || role.value !== "branch_manager";
       };
       input.onchange = update;
-      return { input, branchRole, update };
+      return { input, branchRole, update, branch: b };
     });
+    function refreshDefaultBranch(preferredId) {
+      const assigned = assignments.filter(({input}) => input.checked);
+      defaultBranchField.hidden = role.value !== "branch_manager";
+      defaultBranch.disabled = defaultBranchField.hidden || !assigned.length;
+      defaultBranch.replaceChildren(new Option("تلقائي", ""));
+      for (const {branch} of assigned) defaultBranch.add(new Option(branch.name, branch.id));
+      if (assigned.some(({branch}) => branch.id === preferredId)) defaultBranch.value = preferredId;
+    }
+    branches.addEventListener("change", () => refreshDefaultBranch(defaultBranch.value));
     role.onchange = () => {
       branches.hidden = role.value === "administrator";
       assignments.forEach((a) => a.update());
+      refreshDefaultBranch(defaultBranch.value);
     };
     role.onchange();
+    if (member?.defaultFormBranch) refreshDefaultBranch(member.defaultFormBranch);
     const msg = staffElement("p");
     msg.setAttribute("role", "alert");
     const save = staffElement("button", "حفظ"),
@@ -632,6 +647,7 @@ const StaffConsole = {
       ...(Cloud.formsReady ? [staffField("القسم",department),...(c.sharedBrand?[]:[scopes])] : []),
       staffField("حالة العضوية", status),
       branches,
+      defaultBranchField,
       msg,
       actions,
     );
@@ -678,6 +694,7 @@ const StaffConsole = {
           role: role.value,
           branchIds,
           branchRoles,
+          defaultFormBranch: role.value === "branch_manager" ? defaultBranch.value || null : null,
           active: status.value === "active",
         });
         dialog.close();

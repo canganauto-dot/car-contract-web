@@ -26,6 +26,7 @@ async function main() {
       "sales-workflow",
       "form-photos",
       "form-seller-brand",
+      "form-branches",
       "document-qr",
       "dealer-verification",
       "ownership-workspace",

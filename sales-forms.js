@@ -905,23 +905,41 @@ const SalesForms = {
   create(){
     const signal=this.beginNavigation();
     return Activity.transition("workspace","جارٍ إعداد الاستمارة",async()=>{
-      const account=Cloud.account;
+      const userId=Cloud.account.userId;
       try{
-        const [priority]=await Promise.all([Cloud.request("form_brand_preference",{},true,signal),
-          Plate.refreshPreference(signal),this.finishDraft()]);
-        if(signal.aborted||account!==Cloud.account)return;
-        account.formBrandPriority=priority;
+        const [session]=await Promise.all([Cloud.request("session",{},true,signal),this.finishDraft()]);
+        if(signal.aborted||userId!==Cloud.account?.userId||session.userId!==userId)return;
+        Cloud.setAccount(session);
         this.newForm();
       }catch(error){if(!signal.aborted)throw error;}
     });
   },
+  defaultFormBranch(member){
+    const branches=member?.branches||[];
+    if(member?.role==="administrator")return branches.find(b=>b.name==="الدورة")||branches[0];
+    const managed=branches.filter(b=>member.branchRoles?.[b.id]==="branch_manager");
+    if(managed.length)return branches.find(b=>b.id===member.defaultFormBranch)||managed[0];
+    return branches.find(b=>b.name===cfg.fixed.branch)||branches[0];
+  },
+  configureBranch(select,f){
+    const destination=Cloud.brands.find(c=>c.id===f.data.companyId);
+    const saved=f.savedBranch||f.branch;
+    const source=Cloud.brands.find(c=>c.id===(f.company||f.data.companyId));
+    const manages=(member,b)=>!!b&&(member?.role==="administrator"||member?.branchRoles?.[b.id]==="branch_manager");
+    const privateDraft=!f.published&&!f.first_release&&!f.revising&&!f.linked&&f.mine!==false;
+    const canMove=privateDraft&&manages(source,source?.branches.find(b=>b.name===saved));
+    const available=(destination?.branches||[]).filter(b=>b.name===saved||
+      (privateDraft&&(!f.version||canMove&&manages(destination,b))));
+    select.replaceChildren(...available.map(b=>new Option(b.name,b.name)));
+    select.value=f.branch;
+    select.disabled=available.length<2;
+  },
   newForm(id=crypto.randomUUID(),company=this.preferredBrand()){
     if(this.recovered())throw Error("استعد الكتابة غير المحفوظة أولاً.");
-    const branches=Cloud.brands.find(b=>b.id===company)?.branches||[];
-    const branch=branches.find(b=>b.name===cfg.fixed.branch)||branches[0];
+    const member=Cloud.brands.find(b=>b.id===company);
+    const branch=this.defaultFormBranch(member);
     if(!branch)throw Error("يحتاج حسابك إلى فرع مسند.");
     this.active={id,branch:branch.name,version:0,data:fresh(),dirty:false};
-    const member=Cloud.brands.find(b=>b.id===company);
     this.active.data.companyId=company;
     if(member.department==="sales"){this.active.data.formSellerId=Cloud.account.userId;this.active.data.formSellerName=Cloud.account.name;}
     this.edit();
@@ -936,7 +954,7 @@ const SalesForms = {
         if(this.listTicket!==ticket||this.panel.hidden)return;
         await this.finishDraft();
         if(this.listTicket!==ticket||this.panel.hidden)return;
-        this.active={...row,...f,sellerDisplay:f.seller_name||"",revising:false,data:{...f.data,companyId:f.company||row.company},dirty:false};
+        this.active={...row,...f,savedBranch:f.branch||row.branch,sellerDisplay:f.seller_name||"",revising:false,data:{...f.data,companyId:f.company||row.company},dirty:false};
         this.edit();
       }catch(error){
         if(this.listTicket===ticket)this.status.replaceChildren(document.createTextNode(error.message),
@@ -945,16 +963,17 @@ const SalesForms = {
     });
   },
   get recoveryKey(){return "unsaved-sales-form:"+Cloud.storageKey();},
-  keep(f){try{sessionStorage.setItem(this.recoveryKey,JSON.stringify({id:f.id,branch:f.branch,version:f.version,data:f.data,photoData:f.photoData}));}catch{}},
+  keep(f){try{sessionStorage.setItem(this.recoveryKey,JSON.stringify({id:f.id,branch:f.branch,savedBranch:f.savedBranch,company:f.company,first_release:f.first_release,linked:f.linked,version:f.version,data:f.data,photoData:f.photoData}));}catch{}},
   recovered(){try{return JSON.parse(sessionStorage.getItem(this.recoveryKey));}catch{return null;}},
   async restore(saved){
     const row=this.rows.find(r=>r.id===saved.id);
-    if(!Cloud.company.branches.some(b=>b.name===saved.branch))throw Error("لا يمكنك حفظ هذه المسودة في فرعها السابق.");
+    if(!Cloud.brands.find(c=>c.id===(saved.data.companyId||saved.company||Cloud.company.id))?.branches.some(b=>b.name===saved.branch))throw Error("لا يمكنك حفظ هذه المسودة في فرعها السابق.");
     if(row && (row.published || row.version!==saved.version)){
       // Keep the user's text as a separate draft when another tab saved a newer version.
       saved=await FormPhotos.copyDraft(saved);
     }
-    this.active={...saved,dirty:true};this.keep(this.active);this.edit();await this.flush();
+    const sameRow=row?.id===saved.id?row:null;
+    this.active={...sameRow,...saved,savedBranch:saved.savedBranch||sameRow?.branch,dirty:true};this.keep(this.active);this.edit();await this.flush();
   },
   dirty(){
     const form=this.active;
@@ -979,11 +998,14 @@ const SalesForms = {
     const write=async()=>{
       if(!f?.dirty||f.published)return;
       if(f.saveConflict)throw f.saveConflict;
-      const data=clone(f.data);f.dirty=false;
+      const data=clone(f.data),savedBranch=f.branch;f.dirty=false;
       const photoData={...f.photoData};
-      try{const res=await Cloud.call("form_save",{id:f.id,branch:f.branch,company:data.companyId,version:f.version,data,photoData});
+      try{const res=await Cloud.call("form_save",{id:f.id,branch:savedBranch,company:data.companyId,version:f.version,data,photoData});
         for(const id of Object.keys(photoData))if(f.photoData)delete f.photoData[id];
-        f.version=res.version;f.company=data.companyId;const branch=this.content.querySelector('[data-key="branch"]');if(this.active===f&&branch)branch.disabled=true;if(!f.dirty){sessionStorage.removeItem(this.recoveryKey);this.status.textContent="حُفظت المسودة";}else this.keep(f);}
+        f.version=res.version;f.company=data.companyId;f.savedBranch=savedBranch;
+        const branch=this.content.querySelector('select[data-key="branch"]');
+        if(this.active===f&&branch)this.configureBranch(branch,f);
+        if(!f.dirty){sessionStorage.removeItem(this.recoveryKey);this.status.textContent="حُفظت المسودة";}else this.keep(f);}
       catch(e){
         f.dirty=true;
         if(e.status===409){

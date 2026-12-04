@@ -399,7 +399,7 @@
   .staff-form fieldset { margin: 0; padding: .4rem; }
   .staff-form fieldset label { display: inline-flex; align-items: center; gap: .25rem; }
   .staff-form fieldset input { margin: 0; }
-  .staff-status:empty, .staff-form [role="alert"]:empty, .staff-form fieldset[hidden], #staffSettings[hidden] { display: none; }
+  .staff-status:empty, .staff-form [role="alert"]:empty, .staff-form > [hidden], #staffSettings[hidden] { display: none; }
 }
 @media screen {
   .workspace-navigation{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:9px;background:color-mix(in srgb,currentColor 7%,transparent)}

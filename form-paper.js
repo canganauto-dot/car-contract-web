@@ -328,8 +328,7 @@ const FormPaper = {
     });
     viewer.querySelector('[data-key="companyId"]').value=next;
     const branch=viewer.querySelector('[data-key="branch"]');
-    branch.replaceChildren(...brand.branches.map(b=>new Option(b.name,b.name)));
-    branch.value=form.branch;
+    SalesForms.configureBranch(branch,form);
     const seller=viewer.querySelector('[data-key="formSellerId"]');
     if(seller)SalesForms.sellerOptions(seller,form);
   },
@@ -376,7 +375,10 @@ const FormPaper = {
         if(s.type==="plate")Plate.bind(input);
         if(s.type==="tel"||s.type==="vin")input.dir="ltr";
         if(s.key==="formSellerId"&&Cloud.enabled)SalesForms.sellerOptions(input,f);
-        if(s.key==="branch")input.disabled=!!adapter||!!f.version;
+        if(s.key==="branch"){
+          if(adapter)input.disabled=true;
+          else SalesForms.configureBranch(input,f);
+        }
         if(s.key==="companyId"&&(f.revising||f.first_release||f.data.repeatFormId))input.disabled=true;
         const wrap=document.createElement("label");
         wrap.className="paper-field";wrap.style.setProperty("--paper-ink",s.ink);wrap.style.setProperty("--paper-size",s.size/width*100+"cqw");wrap.append(input);page.append(wrap);
