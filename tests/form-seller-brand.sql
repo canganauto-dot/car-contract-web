@@ -31,4 +31,35 @@ BEGIN
  PERFORM public.sales_forms(boss,'form_save',args);
  ASSERT public.sales_forms(boss,'form_read',args)->>'seller_name' IS NULL;
 END $test$;
+DO $reassign$
+DECLARE author_id uuid; peer uuid; boss uuid; finance uuid; clerk uuid; form_id uuid:=gen_random_uuid(); args jsonb; result jsonb;
+BEGIN
+ SELECT employee INTO STRICT author_id FROM contract_private.handles WHERE username='sales';
+ SELECT employee INTO STRICT peer FROM contract_private.handles WHERE username='testdealer';
+ SELECT employee INTO STRICT boss FROM contract_private.handles WHERE username='admin';
+ SELECT employee INTO STRICT finance FROM contract_private.handles WHERE username='finance';
+ SELECT employee INTO STRICT clerk FROM contract_private.handles WHERE username='newuser';
+ args:=jsonb_build_object('company','bakheet','branch','الدورة','version',0,'id',form_id,
+   'data',jsonb_build_object('contractType','cash','buyer','اختبار تغيير البائع','formSellerId',author_id));
+ PERFORM public.sales_forms(author_id,'form_save',jsonb_set(args,'{data,formSellerId}',to_jsonb(peer)));
+ PERFORM public.sales_forms(author_id,'form_save',args||'{"version":1}');
+ PERFORM public.sales_forms(author_id,'form_publish',args||'{"version":2}');
+ PERFORM public.sales_forms(boss,'form_approve',args||'{"version":3,"approval_note":"تمت المراجعة"}');
+ args:=args||'{"version":4}';
+ BEGIN PERFORM public.sales_forms(peer,'form_correct',jsonb_set(args,'{data,formSellerId}',to_jsonb(peer)));RAISE EXCEPTION 'unrelated seller reassigned a form';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ BEGIN PERFORM public.sales_forms(author_id,'form_correct',jsonb_set(args,'{data,formSellerId}',to_jsonb(finance)));RAISE EXCEPTION 'non-sales assignee accepted';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
+ BEGIN PERFORM public.sales_forms(author_id,'form_correct',args#-'{data,formSellerId}');RAISE EXCEPTION 'lost the published seller';EXCEPTION WHEN SQLSTATE 'P3003' THEN NULL;END;
+ args:=jsonb_set(args,'{data,formSellerId}',to_jsonb(peer));
+ PERFORM public.sales_forms(author_id,'form_correct',args);
+ result:=public.sales_forms(author_id,'form_read',args);
+ ASSERT result->>'seller_name'='بائع تجريبي' AND result->>'approved' IS NULL AND result->>'version'='5';
+ ASSERT (SELECT author=author_id FROM contract_private.sales_forms WHERE id=form_id);
+ ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(boss,'form_history',args)) h
+   WHERE h->>'action'='form_correct' AND h#>>'{snapshot,seller_name}'='موظف المبيعات');
+ UPDATE contract_private.sales_forms SET first_release=now()-interval '121 minutes' WHERE id=form_id;
+ BEGIN PERFORM public.sales_forms(author_id,'form_correct',jsonb_set(args,'{data,formSellerId}',to_jsonb(author_id))||'{"version":5}');
+   RAISE EXCEPTION 'changed seller after the deadline';EXCEPTION WHEN SQLSTATE 'P3002' THEN NULL;END;
+ result:=public.sales_forms(clerk,'form_convert',args||'{"version":5}');
+ ASSERT public.workspace_documents(clerk,jsonb_build_object('company','bakheet','mode','entry','record',result->>'record'))#>>'{rows,0,data,formSellerId}'=peer::text;
+END $reassign$;
 ROLLBACK;

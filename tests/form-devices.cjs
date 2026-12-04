@@ -29,9 +29,10 @@ const serve=require("./server.cjs");
         const structure=await viewer.evaluate(v=>{
           const at=k=>v.querySelector('[data-key="'+k+'"]').getBoundingClientRect();
           const b=at("buyer"),g=at("guarantor"),first=at("extras.0.amount"),note=at("notes"),p=v.querySelector(".sales-paper"),svg=p.querySelector(".form-art");
-          return {phone:v.phone,stack:g.top>b.bottom&&note.top>first.bottom,side:b.top===g.top&&first.top===note.top,
+          return {sellerAtTop:at("formSellerName").top<b.top,phone:v.phone,stack:g.top>b.bottom&&note.top>first.bottom,side:b.top===g.top&&first.top===note.top,
             fits:p.offsetWidth<=v.area.clientWidth+1,art:getComputedStyle(svg).display!=="none",zoom:v.scale};
         });
+        assert(structure.sellerAtTop,"seller is among the top editing controls");
         assert.equal(structure.phone,phone,name+" device detection");
         assert(structure.art&&structure.fits&&structure.zoom>0,JSON.stringify(structure));
         assert(phone?structure.stack:structure.side,name+" section order");

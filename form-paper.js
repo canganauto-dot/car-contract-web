@@ -13,7 +13,7 @@ const FormPaper = {
     if(/iPad|Tablet|PlayBook|Silk\//i.test(ua)||(/Macintosh/i.test(ua)&&device.maxTouchPoints>1))return false;
     return device.userAgentData?.mobile===true||/iPhone|iPod|Windows Phone|Android.*\bMobile\b|\bMobi\//i.test(ua);
   },
-  layout(f,{contract=false,phone=false,capture=false}={}){
+  layout(f,{contract=false,phone=false,capture=false,editing=false}={}){
     const v=f.data,brands=Cloud.formsReady?Cloud.brands:cfg.companies,selected=v.companyId||f.company||brands[0]?.id;
     const company=cfg.companies.find(c=>c.id===selected)||{id:selected,name:brands.find(c=>c.id===selected)?.name||""};
     const types=SalesForms.types,external=v.contractType==="external",exchange=v.contractType==="exchange",cash=v.contractType==="cash";
@@ -66,9 +66,17 @@ const FormPaper = {
       }
     };
     newPage();
+    const seller=v.formSellerId||"";
+    const sellerName=v.formSellerName||f.sellerDisplay||f.seller_name||(seller&&f.author_name)||"";
+    lists.formSellerId=[["",seller?"":sellerName]];
+    if(editing&&!sellerName&&SalesForms.needsSeller(v))lists.formSellerId[0][1]="اختر موظف المبيعات";
+    if(seller)lists.formSellerId.push([seller,sellerName]);
+    const sellerKey=contract&&!Cloud.enabled?"formSellerName":"formSellerId";
     const meta=[["companyId","الشركة",null,4],["contractType","نوع العقد",null,3],["branch","الفرع",null,3]];
-    if(phone){grid(meta.slice(0,1),left,y,wide);y+=rowHeight;}
-    grid(phone?meta.slice(1):meta,left,y,wide,phone?rowHeight:30);y+=(phone?rowHeight:30)+sectionGap;
+    if(editing)meta.push([sellerKey,"البائع",null,5]);
+    const split=editing?2:1;
+    if(phone){grid(meta.slice(0,split),left,y,wide);y+=rowHeight;}
+    grid(phone?meta.slice(split):meta,left,y,wide,phone?rowHeight:30);y+=(phone?rowHeight:30)+sectionGap;
     const party=(role,title,x,externalParty=false)=>{
       lane(title,x,y,half);
       const k=externalParty?"external"+role:role.toLowerCase();
@@ -163,12 +171,7 @@ const FormPaper = {
     if(!f.approved||f.rejected_at){lane("الاعتماد",right,y,half);rect(right,rowY(0),half,88);}
     const sellerY=phone?rowY(0)+88+sectionGap:y;
     lane("البائع والتوقيع",left,sellerY,half);rect(left,sellerY+headingHeight,half,88);
-    const seller=v.formSellerId||"";
-    const sellerName=v.formSellerName||f.sellerDisplay||f.seller_name||(seller&&f.author_name)||"";
-    lists.formSellerId=[["",seller?"":sellerName]];
-    if(!f.published&&!sellerName&&SalesForms.needsSeller(v))lists.formSellerId[0][1]="اختر موظف المبيعات";
-    if(seller)lists.formSellerId.push([seller,sellerName]);
-    field(contract&&!Cloud.enabled?"formSellerName":"formSellerId","البائع",left+8,sellerY+30,half-16,28);
+    if(!editing)field(sellerKey,"البائع",left+8,sellerY+30,half-16,28);
     text(left+12,sellerY+64,half-26,24,"التوقيع",16,"right",false,this.muted);
     rect(left+22,sellerY+88,half-87,1,this.line,null);
     if(f.rejected_at){
@@ -300,7 +303,7 @@ const FormPaper = {
     const sales=!adapter&&Cloud.formsReady&&SalesForms.active===f;
     const captured=sales&&!readOnly;
     const gallery=sales?FormPhotos.gallery(f,captured,{id:f.id,company:f.data.companyId},{phone}):null;
-    const pages=this.layout(f,{contract:!!adapter,phone,capture:captured}).map((sheet,index)=>{
+    const pages=this.layout(f,{contract:!!adapter,phone,capture:captured,editing:!readOnly}).map((sheet,index)=>{
       const height=phone?Math.ceil(sheet.reduce((edge,s)=>Math.max(edge,s.y+s.h),0))+8:this.height;
       const page=document.createElement("article");page.className="sales-paper";page.ariaLabel="استمارة مبيعات";
       page.style.aspectRatio=width+" / "+height;
@@ -332,10 +335,7 @@ const FormPaper = {
         else{if(["date","tel"].includes(s.type))input.type=s.type;if(["money","number"].includes(s.type))input.inputMode="numeric";input.value=s.value;}
         if(s.type==="plate")Plate.bind(input);
         if(s.type==="tel"||s.type==="vin")input.dir="ltr";
-        if(s.key==="formSellerId"){
-          if(f.revising&&f.can_edit_own)input.disabled=true;
-          else if(Cloud.enabled)SalesForms.sellerOptions(input,f);
-        }
+        if(s.key==="formSellerId"&&Cloud.enabled)SalesForms.sellerOptions(input,f);
         if(s.key==="branch")input.disabled=!!adapter||!!f.version;
         if(s.key==="companyId"&&(f.revising||f.first_release))input.disabled=true;
         const wrap=document.createElement("label");

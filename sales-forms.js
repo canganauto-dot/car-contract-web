@@ -870,6 +870,7 @@ const SalesForms = {
       if(!select.isConnected||company!==(f.data.companyId||Cloud.company.id)||branch!==f.branch)return;
       const current=f.data.formSellerId||"";
       const options=[new Option(current?"اختر موظف المبيعات":f.sellerDisplay||"اختر موظف المبيعات","")];
+      if(f.revising&&f.can_edit_own&&current)options[0].disabled=true;
       for(const row of rows)options.push(new Option(row.name,row.id));
       if(current&&!rows.some(row=>row.id===current)){
         const previous=new Option(f.data.formSellerName||f.sellerDisplay||"البائع السابق",current);

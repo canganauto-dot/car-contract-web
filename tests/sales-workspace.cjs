@@ -48,7 +48,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
    else if(p.action==="diagnostic_report")data=true;
    else if(p.action==="paper_fields")data={};
    else if(p.action==="form_brand_preference"){if(p.preferred)brandPriority=p.preferred;data=brandPriority;}
-   else if(p.action==="form_sellers")data=[{id:"seller-example",name:"بائع تجريبي"}];
+   else if(p.action==="form_sellers")data=[{id:"seller-example",name:"بائع تجريبي"},{id:"seller-original",name:"البائع الأول"}];
    else if(["alerts","alerts_seen","agent_directory"].includes(p.action))data=[];
    else if(p.action==="session")data=account();
    else if(p.action==="forms_list"){
@@ -283,7 +283,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
        await page.locator("#formPhotoCamera .capture-shutter:enabled").click();
        await page.locator("#formPhotoCamera [data-accept]").click();
      }
-     await panel.locator('[data-key="formSellerId"]').selectOption("seller-example");
+     await panel.locator('[data-key="formSellerId"]').selectOption("seller-original");
      const kind=panel.locator('[data-key="contractType"]'),initial=await kind.inputValue();
      await kind.selectOption("exchange");
      const oldCar=panel.locator('[data-key="oldCar"]'),car=panel.locator('[data-key="car"]');
@@ -329,10 +329,19 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await page.reload();await panel.getByRole("button",{name:"زبون أول",exact:true}).waitFor();
   await panel.getByRole("button",{name:"زبون أول",exact:true}).click();
   await panel.getByRole("button",{name:"تعديل استمارتي",exact:true}).click();
+  const sellerEdit=panel.locator('select[data-key="formSellerId"]');
+  assert(await sellerEdit.isEnabled());await sellerEdit.selectOption("seller-example");
+  assert(await sellerEdit.evaluate(el=>el.getBoundingClientRect().top<el.closest(".sales-paper").querySelector('[data-key="buyer"]').getBoundingClientRect().top));
   await panel.locator('[data-key="notes"]').fill("تعديل من موظف المبيعات");
   await panel.getByRole("button",{name:"حفظ نسخة جديدة",exact:true}).click();
   await panel.getByRole("button",{name:"تعديل استمارتي",exact:true}).waitFor();
-  assert([...forms.values()].some(f=>f.data.notes==="تعديل من موظف المبيعات"));
+  assert([...forms.values()].some(f=>f.data.notes==="تعديل من موظف المبيعات"&&f.data.formSellerId==="seller-example"));
+  assert(await page.evaluate(()=>{
+    const fields=FormPaper.layout(SalesForms.active).flat(),seller=fields.filter(f=>f.key==="formSellerId");
+    const total=fields.find(f=>f.key==="total"),signature=fields.find(f=>f.value==="التوقيع");
+    return seller.length===1&&seller[0].y>total.y&&seller[0].y<signature.y&&FormPaper.displayValue(seller[0])==="بائع تجريبي";
+  }));
+  console.log("PASS sales corrects their published seller at the top and prints the selected name once beside the signature");
   await page.evaluate(()=>SalesForms.list());
   await panel.getByLabel("تحديد كل الاستمارات المعروضة").check();
   const other=await ctx.newPage();await other.goto(server.url);await other.locator("#salesWorkspace").getByRole("button",{name:"إضافة استمارة"}).waitFor();await other.close();
