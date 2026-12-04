@@ -330,7 +330,7 @@ const SalesForms = {
         vin:values.vin||data.vin||"",car:values.car||data.car||""};
       const title=ownership.title||linked?.data.bookTitle||cfg.letterTemplates?.find(t=>t.id===pageId)?.name||"نقل ملكية";
       return {id:ownership.id,ownership,source:linked,entry:linked||OwnershipOutput.uploadEntry(ownership,summary),title,kind:"letter",company:ownership.company,branch:ownership.branch,when:ownership.issued_at,
-        buyer:summary.buyer,number:summary.number,car:summary.car,vin:summary.vin,seller:source?.seller||values.organizer,total:data.total,approved:ownership.approved};
+        buyer:summary.buyer,number:summary.number,car:summary.car,vin:summary.vin,seller:source?.seller||values.formSellerName,total:data.total,approved:ownership.approved};
   },
   async changeOwnership(row){
     if(!await Feedback.ask((row.approved?"إلغاء اعتماد":"اعتماد")+" كتاب نقل الملكية"+(row.buyer?" باسم "+row.buyer:"")+"؟"))return;
@@ -456,18 +456,18 @@ const SalesForms = {
           const library=online?await Cloud.archive(signal,false):Services.library,transfers=[];
           for(const entry of library.entries){if(entry.kind!=="printed")continue;const v=entry.data,letter=v.standaloneBook!=null&&v.standaloneBook!==""&&v.standaloneBook!==false,transfer=DocumentQR.transferBook(v);
             const row={scope:transfer?"ownership":letter?"letters":"contracts",kind:letter?"":v.contractType,title:letter?v.bookTitle||"كتاب":this.types[v.contractType],buyer:ContractFiles.customer(v),number:v.number,
-              vin:v.vin,car:v.car,branch:v.numberBranch,company:v.companyId,when:entry.updatedAt,seller:entry.seller||v.organizer,
+              vin:v.vin,car:v.car,branch:v.numberBranch,company:v.companyId,when:entry.updatedAt,seller:v.formSellerName||entry.seller,
               total:letter?null:amount(v.total),remaining:letter?null:Archive.balances(v).remaining,signed:!!(entry.cloudSigned||Archive.signed(entry))};
             if(transfer){transfers.push([v.recordId,row]);if(row.signed)signedTransfers.add(v.recordId);}else add(row);}
           if(!f.scope||f.scope==="ownership"){let cursor={};while(online){
             const batch=await Cloud.request("ownership_list",{...cursor,includePrinted:true,branch:f.branch},true,signal);
             for(const q of batch){const v=Object.fromEntries((q.fields||[]).map(x=>[x.key,x.value]));loggedTransfers.add(q.record);
-              add({scope:"ownership",title:"نقل ملكية",number:v.number,car:v.car,buyer:v.buyer,vin:v.vin,company:q.company,branch:q.branch,seller:v.organizer,when:q.issued_at,approved:q.approved,signed:q.signed??signedTransfers.has(q.record)});}
+              add({scope:"ownership",title:"نقل ملكية",number:v.number,car:v.car,buyer:v.buyer,vin:v.vin,company:q.company,branch:q.branch,seller:v.formSellerName,when:q.issued_at,approved:q.approved,signed:q.signed??signedTransfers.has(q.record)});}
             if(batch.length<25)break;const last=batch.at(-1);cursor={before:last.issued_at,cursor:last.id};}
             for(const [id,row] of transfers)if(!loggedTransfers.has(id))add(row);}
         }
         if(online&&(!f.scope||f.scope==="forms")){let cursor={};for(;;){const batch=await Cloud.request("forms_list",{scope:"active",...cursor},true,signal);
-          for(const r of batch)if(r.published&&!r.removed_at&&!r.history_only)add({scope:"forms",kind:r.kind,title:"استمارة · "+(this.types[r.kind]||""),buyer:r.buyer,vin:r.vin,car:r.car,company:r.company,branch:r.branch,seller:r.author_name,when:r.published,total:amount(r.total),approved:!!r.approved});
+          for(const r of batch)if(r.published&&!r.removed_at&&!r.history_only)add({scope:"forms",kind:r.kind,title:"استمارة · "+(this.types[r.kind]||""),buyer:r.buyer,vin:r.vin,car:r.car,company:r.company,branch:r.branch,seller:r.seller_name??r.author_name,when:r.published,total:amount(r.total),approved:!!r.approved});
           if(batch.length<100)break;const last=batch.at(-1);cursor={before:last.changed,cursor:last.id};}}
         if(signal.aborted)return;if(!rows.length){status.textContent="لا توجد سجلات مطابقة لهذه الفلاتر.";return;}
         rows.sort((a,b)=>new Date(b.when)-new Date(a.when));
@@ -479,7 +479,7 @@ const SalesForms = {
   },
   contractRow(entry){
     const d=entry.data;
-    return {id:entry.id,entry,kind:d.standaloneBook!=null&&d.standaloneBook!==""&&d.standaloneBook!==false?"letter":d.contractType,buyer:ContractFiles.customer(d)||d.bookTitle||"مستند",vin:d.vin,car:d.car,total:d.total,branch:d.numberBranch,number:d.number,seller:entry.seller||d.organizer,when:entry.updatedAt,company:d.companyId};
+    return {id:entry.id,entry,kind:d.standaloneBook!=null&&d.standaloneBook!==""&&d.standaloneBook!==false?"letter":d.contractType,buyer:ContractFiles.customer(d)||d.bookTitle||"مستند",vin:d.vin,car:d.car,total:d.total,branch:d.numberBranch,number:d.number,seller:d.formSellerName||entry.seller,when:entry.updatedAt,company:d.companyId};
   },
   async loadContracts(tab,useLoaded,ticket){
     const drafts=tab==="drafts";
@@ -559,7 +559,7 @@ const SalesForms = {
     // A republication can cross midnight on the first of the month.
     if(lower!==null&&state.to&&state.from.slice(0,7)===state.to.slice(0,7)&&!state.from.endsWith("-01"))month=state.from.slice(0,7);
     for(;;){const batch=await Cloud.call("forms_list",{...cursor,month,scope:this.formTab==="history"?"history":"active"},true,ticket);if(this.listTicket!==ticket)return;
-      rows.push(...batch.map(r=>({...r,company:r.company||Cloud.company.id,seller:r.author_name,when:r.listed_on||r.published||r.changed})));if(batch.length<100)break;
+      rows.push(...batch.map(r=>({...r,company:r.company||Cloud.company.id,seller:r.seller_name??r.author_name,when:r.listed_on||r.published||r.changed})));if(batch.length<100)break;
       const last=batch.at(-1);if(lower!==null&&Date.parse(last.changed)<lower)break;
       cursor={before:last.changed,cursor:last.id};
     }
@@ -864,14 +864,15 @@ const SalesForms = {
     return this.needsSeller(data)&&!data.formSellerId?"اختر موظف المبيعات المسؤول عن هذه الصفقة.":"";
   },
   async sellerOptions(select,f){
-    const company=f.data.companyId||Cloud.company.id,branch=f.branch,current=f.data.formSellerId||"";
+    const company=f.data.companyId||Cloud.company.id,branch=f.branch;
     try{
       const rows=await Cloud.call("form_sellers",{company,branch});
       if(!select.isConnected||company!==(f.data.companyId||Cloud.company.id)||branch!==f.branch)return;
-      const options=[new Option(this.needsSeller(f.data)?"اختر موظف المبيعات":Cloud.account.name,"")];
+      const current=f.data.formSellerId||"";
+      const options=[new Option(current?"اختر موظف المبيعات":f.sellerDisplay||"اختر موظف المبيعات","")];
       for(const row of rows)options.push(new Option(row.name,row.id));
       if(current&&!rows.some(row=>row.id===current)){
-        const previous=new Option(f.data.formSellerName||f.sellerDisplay||f.author_name||"البائع السابق",current);
+        const previous=new Option(f.data.formSellerName||f.sellerDisplay||"البائع السابق",current);
         previous.disabled=true;options.push(previous);
       }
       select.replaceChildren(...options);select.value=current;
@@ -879,16 +880,55 @@ const SalesForms = {
       if(select.isConnected){select.title="تعذّر تحميل أسماء البائعين. "+e.message;Feedback.error(e);}
     }
   },
-  create(){
-    this.beginNavigation();
-    return Activity.transition("workspace","جارٍ إعداد الاستمارة",()=>this.newForm());
+  get formBrands(){return Cloud.formsReady?Cloud.brands:cfg.companies;},
+  preferredBrand(brands=this.formBrands){
+    const wanted=Cloud.formsReady?Cloud.account.formBrandPriority:cfg.formBrandPriority;
+    return (brands.find(b=>b.id===wanted)||brands.find(b=>b.id==="imad")||brands[0])?.id;
   },
-  newForm(id=crypto.randomUUID()){
+  brandSettings(){
+    const row=$("formBrandPriorityRow"),select=$("formBrandPriority");
+    if(!row||!select)return;
+    row.hidden=Cloud.enabled&&!Cloud.brands.some(b=>b?.id==="bakheet"&&b.role==="administrator");
+    if(row.hidden||!this.formBrands?.length||select.disabled)return;
+    select.replaceChildren(...this.formBrands.map(b=>new Option(b.name,b.id)));
+    select.value=this.preferredBrand();
+    select.onchange=async()=>{
+      const id=select.value;select.disabled=true;
+      try{
+        if(Cloud.formsReady)Cloud.account.formBrandPriority=await Cloud.call("form_brand_preference",{preferred:id});
+        else{cfg.formBrandPriority=id;await saveConfig();}
+      }catch(error){select.value=this.preferredBrand();await Feedback.error(error);}
+      finally{select.disabled=false;}
+    };
+  },
+  async chooseBrand(open,signal){
+    const brands=this.formBrands;
+    if(!brands.length)throw Error("لا توجد شركة متاحة لإنشاء الاستمارة.");
+    if(Cloud.formsReady){
+      try{Cloud.account.formBrandPriority=await Cloud.request("form_brand_preference",{},true,signal);}
+      catch(error){if(signal?.aborted)return;throw error;}
+      if(signal?.aborted)return;
+    }
+    const preferred=this.preferredBrand(brands);
+    const ordered=[...brands].sort((a,b)=>Number(b.id===preferred)-Number(a.id===preferred));
+    Workbench.picker("اختر شركة المركبة",ordered.map(b=>[b.name,()=>open(b.id),b.id===preferred]));
+  },
+  create(){
+    const signal=this.beginNavigation();
+    return this.chooseBrand(company=>Activity.transition("workspace","جارٍ إعداد الاستمارة",async()=>{
+      await this.finishDraft();if(!signal.aborted)this.newForm(undefined,company);
+    }),signal);
+  },
+  newForm(id=crypto.randomUUID(),company=this.preferredBrand()){
     if(this.recovered())throw Error("استعد الكتابة غير المحفوظة أولاً.");
-    const branch=Cloud.company.branches.find(b=>b.name===cfg.fixed.branch)||Cloud.company.branches[0];
+    const branches=Cloud.brands.find(b=>b.id===company)?.branches||[];
+    const branch=branches.find(b=>b.name===cfg.fixed.branch)||branches[0];
     if(!branch)throw Error("يحتاج حسابك إلى فرع مسند.");
     this.active={id,branch:branch.name,version:0,data:fresh(),dirty:false};
-    this.active.data.companyId=Cloud.company.id;this.edit();
+    const member=Cloud.brands.find(b=>b.id===company);
+    this.active.data.companyId=company;
+    if(member.department==="sales"){this.active.data.formSellerId=Cloud.account.userId;this.active.data.formSellerName=Cloud.account.name;}
+    this.edit();
   },
   async view(row){
     const ticket=this.beginNavigation();
@@ -900,7 +940,7 @@ const SalesForms = {
         if(this.listTicket!==ticket||this.panel.hidden)return;
         await this.finishDraft();
         if(this.listTicket!==ticket||this.panel.hidden)return;
-        this.active={...row,...f,revising:false,data:{...f.data,companyId:f.company||row.company},dirty:false};
+        this.active={...row,...f,sellerDisplay:f.seller_name||"",revising:false,data:{...f.data,companyId:f.company||row.company},dirty:false};
         this.edit();
       }catch(error){
         if(this.listTicket===ticket)this.status.replaceChildren(document.createTextNode(error.message),
@@ -1083,11 +1123,11 @@ const SalesForms = {
   },
   async singleOutput(mode){
     const f=this.active;if(!f.version)f.dirty=true;await this.flush();
-    return this.output(mode,[{...f,company:f.data.companyId,author_name:f.author_name||Cloud.account.name}]);
+    return this.output(mode,[{...f,company:f.data.companyId,sellerDisplay:f.sellerDisplay||f.seller_name||""}]);
   },
   printEditorForm(){
     commitDocumentInput();
-    const form={data:clone(d),branch:d.numberBranch||cfg.fixed.branch,author_name:d.organizer||Cloud.account?.name||cfg.fixed.organizer};
+    const form={data:clone(d),branch:d.numberBranch||cfg.fixed.branch,sellerDisplay:d.formSellerName};
     return this.output(0,[form],row=>row);
   },
   async output(mode,rows=this.rows.filter(r=>this.selected.has(r.id)),readForm=row=>Cloud.call("form_read",{id:row.id,company:row.company})){
@@ -1109,7 +1149,7 @@ const SalesForms = {
         if(!dialog.open)return;
         const f=await readForm(row);
         const missing=!f.published&&this.sellerMessage(f.data);if(missing)throw Error(missing);
-        const snapshot={...row,...f,company:f.company||row.company,author_name:f.author_name||row.author_name,approved_by:f.approved_by||row.approved_by};
+        const snapshot={...row,...f,company:f.company||row.company,sellerDisplay:f.seller_name||f.sellerDisplay||row.sellerDisplay||"",approved_by:f.approved_by||row.approved_by};
         for(const sheet of FormPaper.layout(snapshot)){
           if(!dialog.open)return;
           const canvas=await FormPaper.draw(sheet,true,2);

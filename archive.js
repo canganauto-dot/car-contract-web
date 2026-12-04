@@ -350,7 +350,7 @@ const Archive = {
     row.querySelector("bdi").textContent = data.number;
     row.querySelector("time").textContent = entry.updatedAt ? SalesForms.time(entry.updatedAt) :
       [dateLabel(data.contractDate),data.contractTime].filter(Boolean).join(" ");
-    row.insertCell().textContent = entry.seller || data.organizer || entry.config?.fixed?.organizer || "—";
+    row.insertCell().textContent = data.formSellerName || entry.seller || (data.standaloneBook && (data.organizer || entry.config?.fixed?.organizer)) || "—";
     if (printed) {
       const status = row.cells[5];
       const upload = document.createElement("button");

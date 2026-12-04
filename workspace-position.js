@@ -86,7 +86,7 @@ const WorkspacePosition={
     const row=ui.rows.find(r=>r.id===ref.id&&r.company===ref.company),saved=ui.recovered();
     if(!row&&ref.new&&Cloud.company.department!=="finance"){
       if(saved?.id===ref.id&&saved.version===0&&saved.data.companyId===ref.company)await ui.restore(saved);
-      else if(!saved)ui.newForm(ref.id);
+      else if(!saved)ui.newForm(ref.id,ref.company);
       return;
     }
     await ui.view(row||{id:ref.id,company:ref.company});

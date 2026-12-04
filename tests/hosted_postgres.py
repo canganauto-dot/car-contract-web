@@ -199,6 +199,7 @@ def main():
                     print('PASS migration', path.name,flush=True)
                 db.execute((HERE/'hosted-roles.sql').read_text(encoding='utf-8-sig'))
                 db.execute((HERE/'sales-workflow.sql').read_text(encoding='utf-8-sig'))
+                db.execute((HERE/'form-seller-brand.sql').read_text(encoding='utf-8-sig'))
                 db.execute((HERE/'form-photos.sql').read_text(encoding='utf-8-sig'))
                 db.execute((HERE/'document-qr.sql').read_text(encoding='utf-8-sig'))
                 db.execute((HERE/'dealer-verification.sql').read_text(encoding='utf-8-sig'))

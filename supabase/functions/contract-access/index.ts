@@ -348,6 +348,7 @@ Deno.serve(async(req)=>{
    if(!response.ok)throw new Failure(503,"لم تقبل خدمة الإشعارات رسالة الاختبار. أعد تفعيل الجهاز وحاول مجدداً.");
    return reply(200,true);
   }
+  if(action==="form_brand_preference")return reply(200,await rpc("form_brand_preference",{actor:user.id,p}));
   if(action==="form_photo")return reply(200,await rpc("form_photo",{actor:user.id,p}));
   if(action==="form_sellers")return reply(200,await rpc("form_sellers",{actor:user.id,p}));
   if(["repeat_list","repeat_create","repeat_approve"].includes(action))

@@ -198,7 +198,7 @@ const ArchiveOutput = {
     const live=cfg,fragment=document.createDocumentFragment();
     try{
       cfg={...live,...Archive.config(entry)};
-      const sheet={data:normalizeData(entry.data),published:true,branch:entry.data.numberBranch,author_name:entry.seller||entry.data.organizer};
+      const sheet={data:normalizeData(entry.data),published:true,branch:entry.data.numberBranch,sellerDisplay:entry.data.formSellerName||entry.seller};
       for(const items of FormPaper.layout(sheet)){
         const paper=document.createElement("article");paper.className="paper archived-form";paper.ariaLabel="الفورمة المؤرشفة";
         const art=FormPaper.screen(items,true);art.setAttribute("width","100%");art.setAttribute("height","100%");

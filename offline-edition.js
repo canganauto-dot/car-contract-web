@@ -11,7 +11,7 @@ const OfflineEdition = {
       panel.append(title,$("workNew").parentElement,$("homeDraft"));
       home.prepend(panel);
       const form=document.createElement("button");form.id="offlineNewForm";form.textContent="إضافة استمارة";
-      form.onclick=()=>Services.createContract(undefined,false,true).catch(error=>Feedback.error(error));
+      form.onclick=()=>SalesForms.chooseBrand(company=>Services.createContract(undefined,false,true,company)).catch(error=>Feedback.error(error));
       $("workNew").after(form);OfflineTransfer.installSender();
       return;
     }
@@ -38,6 +38,7 @@ const OfflineEdition = {
     // Export the settings that actually produced the open form, including its fill layout.
     if(Cloud.formsReady)await Cloud.loadDirectory();
     const config = clone(cfg);
+    config.formBrandPriority=Cloud.formsReady?await Cloud.request("form_brand_preference"):SalesForms.preferredBrand();
     const workspaceCollapsed = false;
     const appearanceId = crypto.randomUUID();
     const transferCompanies=Cloud.formsReady?Cloud.brands.filter(c=>Cloud.canTransfer(c.id)).map(c=>c.id):undefined;

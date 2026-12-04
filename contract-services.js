@@ -436,6 +436,7 @@ class ContractServices {
     this.portraitReview.hidden=true;
   }
   companyPanel() {
+    SalesForms.brandSettings();
     if (!$("companyFieldValues")) return;
     this.ensureSchemas();
     const c =
@@ -752,7 +753,7 @@ class ContractServices {
     }finally{this.switchingRecord=null;for(const el of selectors)el.disabled=false;}
   }
   startContract(){return Cloud.formsReady?SalesForms.chooseContract():this.createContract();}
-  async createContract(bookId, copyCurrent=false, salesForm=false) {
+  async createContract(bookId, copyCurrent=false, salesForm=false, formBrand) {
     commitDocumentInput();
     if(copyCurrent){
       if(this.home || App.mode!=="fill" || Cloud.restricted)throw Error("افتح المستند المطلوب نسخه أولاً.");
@@ -776,7 +777,7 @@ class ContractServices {
         next[key]=defaults[key];
     }
     next.recordId = "contract-" + crypto.randomUUID();
-    next.companyId = d?.companyId || cfg.companies[0].id;
+    next.companyId = formBrand || d?.companyId || cfg.companies[0].id;
     next.initialCompanyId = next.companyId;
     if(!copyCurrent && Number.isInteger(bookId)){
       const template=cfg.letterTemplates?.find(t=>t.id===bookId);
@@ -896,7 +897,7 @@ class ContractServices {
       const same=!!previous&&previous.cloudRevision===result.revision;
       const entry={kind:"printed",id:"printed:"+data.recordId,data:result.transferExcluded?{...data,transferExcluded:true}:data,
         cloudRevision:result.revision,cloudVersion:result.version,cloudSigned:result.signed??(same&&!!previous.cloudSigned),
-        seller:previous?.seller||data.organizer,updatedAt:Date.parse(result.issuedAt)||(same?previous.updatedAt:Date.now())};
+        seller:data.formSellerName||previous?.seller,updatedAt:Date.parse(result.issuedAt)||(same?previous.updatedAt:Date.now())};
       this.library.entries=[entry,...this.library.entries.filter(e=>e.data.recordId!==data.recordId)];
       if($("printResultDialog").open)$("printResultDialog").close();
       if(result.formSaved)SalesForms.registerCache?.clear();

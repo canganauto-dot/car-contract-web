@@ -39,6 +39,8 @@ function fresh() {
   return {
     recordId: "",
     formFees: "",
+    formSellerId: "",
+    formSellerName: "",
     customerPhoto: "",
     contractType: "installment",
     templateId: "",

@@ -25,6 +25,7 @@ async function main() {
       "hosted-roles",
       "sales-workflow",
       "form-photos",
+      "form-seller-brand",
       "document-qr",
       "dealer-verification",
       "ownership-workspace",

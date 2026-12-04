@@ -255,8 +255,9 @@ const Workbench = {
     dialog.className="letter-picker";dialog.dir="rtl";dialog.ariaLabel=title;
     const heading=document.createElement("h3"),options=document.createElement("div"),close=document.createElement("button");
     heading.textContent=title;options.className="letter-options";close.className="close";close.textContent="رجوع";
-    for(const [label,action] of choices){
+    for(const [label,action,preferred] of choices){
       const button=document.createElement("button");button.type="button";button.textContent=label;
+      if(preferred){button.classList.add("primary");button.autofocus=true;}
       button.onclick=()=>{dialog.close();Activity.run(action).catch(error=>Feedback.error(error));};
       options.append(button);
     }

@@ -19,6 +19,7 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
        const key=p.record||p.id;if(writes.has(key))assert.deepEqual({...p.data,updatedAt:0},{...writes.get(key).data,updatedAt:0});
        writes.set(key,p);result={version:1};
      }else if(["forms_list","list","alerts","agent_directory","form_sellers"].includes(p.action))result=[];
+     else if(p.action==="form_brand_preference")result="imad";
      else if(p.action==="layouts")result={revision:"0",layouts:{}};
      else if(p.action==="layout_revision")result="0";
      else result={};

@@ -17,7 +17,7 @@ const FormPaper = {
     const v=f.data,brands=Cloud.formsReady?Cloud.brands:cfg.companies,selected=v.companyId||f.company||brands[0]?.id;
     const company=cfg.companies.find(c=>c.id===selected)||{id:selected,name:brands.find(c=>c.id===selected)?.name||""};
     const types=SalesForms.types,external=v.contractType==="external",exchange=v.contractType==="exchange",cash=v.contractType==="cash";
-    const lists={companyId:brands.map(c=>[c.id,c.name]),contractType:Object.entries(types),branch:(Cloud.company?.branches||[{name:cfg.fixed.branch}]).map(b=>[b.name,b.name]),
+    const lists={companyId:brands.map(c=>[c.id,c.name]),contractType:Object.entries(types),branch:(brands.find(b=>b.id===selected)?.branches||[{name:cfg.fixed.branch}]).map(b=>[b.name,b.name]),
       brand:[["auto","تلقائي"],["changan","شانجان"],["deepal","ديبال"]],exchangePayer:[["0","الطرف الأول"],["1","الطرف الثاني"]]};
     if(contract)lists.companyId=Array.from($("companySelect").options,o=>[o.value,o.text]);
     if(contract)lists.contractType=Array.from($("archiveContractType").options,o=>[o.value,o.text]);
@@ -48,7 +48,6 @@ const FormPaper = {
       if(key==="total")totalBand=band;
       if((key==="deposit"||key==="cashReceived")&&totalBand!=null&&!Number.isFinite(spec?.band))band=Math.min(w*.6,totalBand);
       const raw=key==="branch"?f.branch:key==="contractType"&&contract?(v.templateId||v.contractType):key==="companyId"?selected:SalesForms.value(v,key);
-      if(contract&&key==="formSellerId"&&!Cloud.enabled){text(x,y,w,h,f.sellerDisplay||f.author_name||"",18,"center",true);return;}
       const size=Math.min(26,Math.max(12,Number(spec?.size)||18));
       const ink=/^#[a-f0-9]{6}$/i.test(spec?.ink)?spec.ink:this.ink;
       sheet.push({kind:"field",key,label,type,x,y,w:w-band,h,size,ink,value:raw??"",options:lists[key]});
@@ -165,10 +164,11 @@ const FormPaper = {
     const sellerY=phone?rowY(0)+88+sectionGap:y;
     lane("البائع والتوقيع",left,sellerY,half);rect(left,sellerY+headingHeight,half,88);
     const seller=v.formSellerId||"";
-    lists.formSellerId=[["",(!seller&&f.author_name)||Cloud.account?.name||""]];
-    if(!f.published&&SalesForms.needsSeller(v))lists.formSellerId[0][1]="اختر موظف المبيعات";
-    if(seller)lists.formSellerId.push([seller,v.formSellerName||f.sellerDisplay||f.author_name||""]);
-    field("formSellerId","البائع",left+8,sellerY+30,half-16,28);
+    const sellerName=v.formSellerName||f.sellerDisplay||f.seller_name||(seller&&f.author_name)||"";
+    lists.formSellerId=[["",seller?"":sellerName]];
+    if(!f.published&&!sellerName&&SalesForms.needsSeller(v))lists.formSellerId[0][1]="اختر موظف المبيعات";
+    if(seller)lists.formSellerId.push([seller,sellerName]);
+    field(contract&&!Cloud.enabled?"formSellerName":"formSellerId","البائع",left+8,sellerY+30,half-16,28);
     text(left+12,sellerY+64,half-26,24,"التوقيع",16,"right",false,this.muted);
     rect(left+22,sellerY+88,half-87,1,this.line,null);
     if(f.rejected_at){
@@ -343,8 +343,8 @@ const FormPaper = {
         Object.assign(wrap.style,{left:s.x/width*100+"%",top:s.y/height*100+"%",width:s.w/width*100+"%",height:s.h/height*100+"%"});
         if(adapter)input.onchange=()=>adapter.commit(s,input);
         else input.oninput=()=>{
-          if(s.key==="formSellerId")f.sellerDisplay=input.selectedOptions[0]?.text;
-          if(s.key==="branch"||s.key==="companyId"){delete f.data.formSellerId;delete f.sellerDisplay;}
+          if(s.key==="formSellerId")f.data.formSellerName=f.sellerDisplay=input.value?input.selectedOptions[0].text:"";
+          if(s.key==="branch"||s.key==="companyId"){delete f.data.formSellerId;delete f.data.formSellerName;delete f.sellerDisplay;}
           if(s.key==="branch")f.branch=input.value;
           else SalesForms.set(f.data,s.key,s.type==="manual"?(input.checked?"1":"0"):s.type==="checkbox"?input.checked:input.value);
           if(s.key==="firstDate")f.data.firstAuto=false;
@@ -494,7 +494,7 @@ const ContractPaper={
     const key=[d.templateId,d.contractType,d.companyId,d.numberBranch||cfg.fixed.branch,!!d.phaseEnabled,d.exchangeManual,d.noWarranty,TransferLetter.applies(d),TransferLetter.paidInFull(d),d.externalSellerCompany,d.externalBuyerCompany].join("/");
     if(!force&&this.data===d&&this.config===cfg&&this.key===key)return;
     this.data=d;this.config=cfg;this.key=key;
-    const data=d,form={data,branch:d.numberBranch||cfg.fixed.branch,author_name:d.organizer||cfg.fixed.organizer};
+    const data=d,form={data,branch:d.numberBranch||cfg.fixed.branch,sellerDisplay:d.formSellerName};
     this.host.replaceChildren(...FormPaper.editor(form,false,{
       commit:(field,input)=>this.commit(data,field,input).catch(e=>Feedback.error(e))
     }));
