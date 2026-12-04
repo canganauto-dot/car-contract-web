@@ -24,6 +24,7 @@ async function main() {
     for (const f of [
       "hosted-roles",
       "sales-workflow",
+      "form-photos",
       "document-qr",
       "dealer-verification",
       "ownership-workspace",

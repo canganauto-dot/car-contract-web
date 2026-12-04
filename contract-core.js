@@ -465,6 +465,10 @@ function normalizeData(raw) {
     } else if (typeof raw[k] === "string" || typeof raw[k] === "number")
       result[k] = raw[k];
   }
+  if(Array.isArray(raw.formPhotos)){
+    result.formPhotos=raw.formPhotos.filter(ref=>DocumentQR.uuid.test(ref?.id)&&["identity","vin"].includes(ref.kind))
+      .slice(0,24).map(({id,kind})=>({id,kind}));
+  }
   if(raw.offlineSalesForm===true)result.offlineSalesForm=true;
   if(typeof raw.formInstallmentNote==="string")result.formInstallmentNote=raw.formInstallmentNote;
   if(typeof raw.rewriteRevision==="string")result.rewriteRevision=raw.rewriteRevision;

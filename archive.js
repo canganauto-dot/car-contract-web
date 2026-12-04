@@ -17,6 +17,7 @@ const Archive = {
     refresh:"M20 10a8 8 0 1 0-1 7M20 4v6h-6",
     logout:"M10 4H4v16h6M9 12h12m-5-5 5 5-5 5",
     staff: "M15.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M4 21v-2a8 7 0 0 1 16 0v2",
+    attachment:"M8 14l7-7a2 2 0 0 1 3 3l-9 9a4 4 0 0 1-6-6L14 2 M6 15l9-9",
     camera:"M3 7h4l2-3h6l2 3h4v13H3z M16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0",
     shutter:"M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M18 12a6 6 0 1 1-12 0 6 6 0 0 1 12 0",
     upload:"M12 16V3m-5 5 5-5 5 5M4 16v5h16v-5",
@@ -109,7 +110,7 @@ const Archive = {
         const data=normalizeData(clone(entry.data));
         if(copy){
           for(const key of ["number","numberBranch","numberRequest","numberUnconfirmed","offlineNumber","verificationCodes","pendingQr"])data[key]=fresh()[key];
-          delete data.rewriteRevision;delete data.signedFile;data.recordId=copyId;
+          delete data.rewriteRevision;delete data.signedFile;delete data.formPhotos;data.recordId=copyId;
           await BranchNumbers.begin(data);
           if(!data.number)throw Error("تعذّر حجز عدد جديد. تحقق من الاتصال وأعد المحاولة.");
         }else{

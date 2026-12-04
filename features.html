@@ -212,6 +212,12 @@
     <button id="customerPhotoRemove" class="capture-side" aria-label="حذف الصورة الحالية"><span class="capture-thumb"><img id="customerPhotoPreview" alt="" hidden><span data-archive-icon="trash"></span></span>حذف الصورة</button>
   </footer>
 </dialog>
+<dialog id="formPhotoCamera" class="capture-studio" dir="rtl" aria-labelledby="formPhotoTitle">
+  <header class="capture-head"><h2 id="formPhotoTitle">التقاط صورة</h2><button type="button" data-close class="capture-tool" aria-label="إغلاق" data-archive-icon="close"></button></header>
+  <div class="capture-stage"><div class="capture-frame"><video autoplay playsinline muted></video></div></div>
+  <footer class="capture-dock"><button type="button" class="capture-shutter" aria-label="التقاط صورة" disabled></button></footer>
+  <footer class="photo-review" hidden><button type="button" data-accept>اعتماد الصورة</button><button type="button" data-retake>إعادة الالتقاط</button></footer>
+</dialog>
 <dialog id="printResultDialog">
   <h2>هل اكتملت الطباعة؟</h2>
   <p>

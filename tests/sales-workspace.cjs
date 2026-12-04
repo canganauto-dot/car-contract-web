@@ -7,6 +7,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
  try{
   const ctx=await browser.newContext({acceptDownloads:true}),forms=new Map(),errors=[];
   let dept="sales",version=0,contractDraft;
+  const photos=new Map();
   const held=new Map(), numbers=new Map(), issuedLetters=new Map(), qrRequests=[];
   const removalAttempts=[], conflictAttempts=[];
   let staleForm, staleContract;
@@ -54,7 +55,11 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
      const start=p.cursor?available.findIndex(f=>f.id===p.cursor)+1:0;
      data=available.slice(start,start+100).map(f=>({...f,buyer:f.data.buyer,author_name:f.author_name||"موظف"}));
    }
-   else if(p.action==="form_save"||p.action==="form_publish"){const row=forms.get(p.id)||{id:p.id,branch:p.branch,version:0};assert.equal(row.version,p.version);Object.assign(row,{data:p.data,version:row.version+1,changed:new Date().toISOString()});if(p.action==="form_publish")row.published=row.changed;forms.set(p.id,row);version=row.version;data={version};}
+   else if(p.action==="form_photo"){
+     const row=forms.get(p.id)||[...forms.values()].find(f=>f.linked&&f.data.formPhotos?.length);
+     data=p.photo?photos.get(row.id)?.[p.photo]:row.data.formPhotos||[];assert(data);
+   }
+   else if(p.action==="form_save"||p.action==="form_publish"){photos.set(p.id,{...photos.get(p.id),...p.photoData});const row=forms.get(p.id)||{id:p.id,branch:p.branch,version:0};assert.equal(row.version,p.version);Object.assign(row,{data:p.data,version:row.version+1,changed:new Date().toISOString()});if(p.action==="form_publish")row.published=row.changed;forms.set(p.id,row);version=row.version;data={version};}
    else if(p.action==="form_read"){
      const row=forms.get(p.id);data={...row,can_edit_own:dept==="sales"&&row?.published&&!row?.linked};
    }else if(p.action==="form_correct"){
@@ -170,8 +175,16 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   }
   await checkNarrowEntry(panel.locator("form-paper-viewer"));
   console.log("PASS authenticated shell is navigable during startup and sales opens its own form draft");
+  const fakePhotoCamera=()=>{
+    navigator.mediaDevices.getUserMedia=async()=>{
+      const canvas=document.createElement("canvas");canvas.width=960;canvas.height=720;
+      const paint=()=>{const ctx=canvas.getContext("2d");ctx.fillStyle="#ddd";ctx.fillRect(0,0,960,720);ctx.fillStyle="#123";ctx.fillText("Camera fixture",40,40);};
+      paint();const stream=canvas.captureStream(10);setTimeout(paint,90);return stream;
+    };
+  };
   const phoneContext=await browser.newContext(devices["Pixel 7"]);
   try{
+    await phoneContext.addInitScript(fakePhotoCamera);
     await phoneContext.route("**/functions/v1/contract-access",contractAccess);
     const mobile=await phoneContext.newPage();await mobile.goto(server.url);
     const auth=mobile.locator("#startupThread form");
@@ -197,6 +210,33 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     assert(await buyer.evaluate(el=>el===document.activeElement));
     await view.locator('[data-key="formSellerId"]').focus();
     await mobile.waitForFunction(el=>{const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1;},await view.locator('[data-key="formSellerId"]').elementHandle());
+    const pinned=view.getByRole("button",{name:"نشر الاستمارة"});
+    const buttonRect=await pinned.boundingBox();assert(buttonRect&&buttonRect.y>=0&&buttonRect.y+buttonRect.height<=435);
+    const take=async(kind,initial=true)=>{
+      if(initial)await view.locator(".phone-photo-slot").getByRole("button",{name:kind==="identity"?"صورة الهوية الموحدة":"صورة الشاصي"}).click();
+      const studio=mobile.locator("#formPhotoCamera[open]");
+      assert.equal(await studio.locator('input[type="file"]').count(),0);
+      await studio.locator(".capture-shutter:enabled").click();
+      const [w,h]=await studio.locator("canvas.capture-still").evaluate(c=>[c.width,c.height]);
+      assert(Math.abs(w/h-(kind==="identity"?85.6/53.98:1))<.01,kind+" preview "+w+"x"+h);
+      await studio.getByText("اعتماد الصورة",{exact:true}).click();
+    };
+    await take("identity");await take("vin");await take("identity");
+    await mobile.evaluate(()=>SalesForms.flush());
+    const album=view.locator(".form-photo-gallery");
+    await album.scrollIntoViewIfNeeded();
+    assert(await album.evaluate(el=>el.previousElementSibling?.classList.contains("sales-paper")||el.getBoundingClientRect().top>=el.parentElement.querySelector(".sales-paper").getBoundingClientRect().bottom-2));
+    assert.equal(await album.locator(".form-photo-tile").count(),3);
+    let before=await mobile.evaluate(()=>SalesForms.active.data.formPhotos.map(ref=>ref.id));
+    await album.locator('[data-kind="identity"]').first().click();await mobile.getByRole("button",{name:"تبديل الصورة",exact:true}).click();
+    await take("identity",false);
+    const after=await mobile.evaluate(()=>SalesForms.active.data.formPhotos.map(ref=>ref.id));
+    assert.notEqual(before[0],after[0]);assert.deepEqual(before.slice(1),after.slice(1));
+    await album.locator('[data-kind="identity"]').last().click();await mobile.evaluate(()=>{Feedback.ask=async()=>true;});
+    await mobile.getByRole("button",{name:"حذف الصورة",exact:true}).click();
+    await mobile.evaluate(()=>SalesForms.flush());assert.equal(forms.get(ownDraft.id).data.formPhotos.length,2);
+    assert.equal(Object.keys(photos.get(ownDraft.id)).length>=2,true);
+    console.log("PASS mobile pinned publish, two camera shapes, multiple photo acceptance, replacement and removal");
     console.log("PASS phone sales form scrolls by touch while editing and the last section is reachable");
   }finally{await phoneContext.close();}
 
@@ -230,6 +270,14 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
      const camera=panel.locator(".sales-paper .form-portrait").first();await camera.click();
      await page.locator("#customerPhotoFile").setInputFiles({name:"sample.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j0KkAAAAASUVORK5CYII=","base64")});
      await page.waitForFunction(()=>SalesForms.active.data.customerPhoto?.startsWith("data:image/jpeg;"));await page.locator("#closeCamera").click();
+     await page.evaluate(fakePhotoCamera);
+     const deskGallery=panel.locator("form-photo-gallery");
+     assert(await deskGallery.evaluate(el=>el.getBoundingClientRect().left>=el.parentElement.querySelector(".form-paper-area").getBoundingClientRect().right-1));
+     for(const label of ["صورة الهوية الموحدة","صورة الشاصي"]){
+       await deskGallery.getByRole("button",{name:label,exact:true}).click();
+       await page.locator("#formPhotoCamera .capture-shutter:enabled").click();
+       await page.locator("#formPhotoCamera [data-accept]").click();
+     }
      const kind=panel.locator('[data-key="contractType"]'),initial=await kind.inputValue();
      await kind.selectOption("exchange");
      const oldCar=panel.locator('[data-key="oldCar"]'),car=panel.locator('[data-key="car"]');
@@ -560,6 +608,14 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await panel.getByRole("button",{name:"زبون أول",exact:true}).click();
   await panel.getByRole("button",{name:"مراجعة الاستمارة"}).click();await panel.getByLabel("ملاحظة الاعتماد").fill("تم تدقيق الاستمارة");await panel.getByRole("button",{name:"تأكيد الاعتماد"}).click();await panel.getByRole("button",{name:"زبون أول",exact:true}).click();
   await panel.locator("#workspaceHeader").getByRole("button",{name:"كتابة عقد",exact:true}).click();await page.waitForFunction(()=>!Services.home && d.recordId==="fixture-contract");
+  const attachments=page.locator("#contractPaper").getByRole("button",{name:"عرض المرفقات"});
+  await attachments.click();
+  const galleryDialog=page.getByRole("dialog",{name:"مرفقات الاستمارة",exact:true});
+  await galleryDialog.locator("img").first().waitFor();assert.equal(await galleryDialog.getByRole("img").count(),2);
+  await galleryDialog.getByRole("button",{name:"صورة الشاصي",exact:true}).click();await page.locator(".form-photo-inspect img").waitFor();
+  assert.equal(await page.locator(".form-photo-inspect").getByRole("button",{name:"تبديل الصورة"}).count(),0);
+  await page.locator(".form-photo-inspect").getByRole("button",{name:"رجوع"}).click();await galleryDialog.getByRole("button",{name:"إغلاق"}).click();
+  console.log("PASS converted contract opens read-only form photos beside the portrait");
   assert.equal(await page.locator("#buyer").inputValue(),"زبون أول");console.log("PASS supervisor approval and populated, editable contract");
   await page.locator('#contractPaper [data-key="companyId"]').selectOption("imad");
   await page.waitForFunction(()=>typeof startReady!=="undefined" && startReady && d?.companyId==="imad" && d?.recordId==="fixture-contract");

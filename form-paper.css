@@ -277,3 +277,36 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
   #editorPanel .line-controls label:last-child{grid-row:1;grid-column:3;display:flex;align-items:center;gap:.3rem;margin:0}
   #editorPanel .line-controls input[type=number]{width:3.6em;min-width:0;text-align:center}
 }
+
+@media screen{
+  #salesWorkspace form-paper-viewer.has-photo-gallery:has(>.form-photo-gallery:not([hidden])){
+    display:grid;direction:rtl;grid-template-columns:clamp(145px,19%,250px) minmax(0,1fr);
+    grid-template-rows:auto minmax(0,1fr);grid-template-areas:"attachments tools" "attachments form";gap:0 8px;
+  }
+  .has-photo-gallery>nav{grid-area:tools}
+  .has-photo-gallery>.form-paper-area{grid-area:form}
+  .has-photo-gallery>.form-photo-gallery{grid-area:attachments;overflow:auto}
+  .form-photo-gallery{display:block;box-sizing:border-box;min-width:0;direction:rtl;padding:6px;align-content:start}
+  .form-photo-gallery[hidden]{display:none!important}
+  .form-photo-gallery section{display:grid;gap:6px;margin:0 0 10px;padding:7px;background:var(--ui-surface);border-radius:7px}
+  .form-photo-gallery h3{margin:0;font:700 16px/1.3 Alyamama,sans-serif}
+  .phone-paper .form-photo-gallery{width:min(100%,var(--sheet-width,100%));margin:auto}
+  .phone-photo-slot{position:absolute;display:flex;align-items:center;justify-content:flex-start;direction:rtl}
+  #salesWorkspace button.form-photo-add,.form-photo-gallery button.form-photo-add{display:inline-flex;align-items:center;justify-content:center;gap:5px;width:fit-content;min-height:26px;padding:1px 6px;font:600 15px/1.2 Alyamama,sans-serif;color:#19465a;background:#e4f0f4;border-radius:20px}
+  .form-photo-add svg{box-sizing:border-box;flex:none;width:23px;height:23px;padding:4px;background:#244f64;color:white;border-radius:50%}
+  .form-photo-gallery .form-photo-tile{display:block;width:100%;min-height:32px;height:auto;padding:0;overflow:hidden;border-radius:5px;background:var(--ui-surface)}
+  .form-photo-tile img{display:block;width:100%;height:auto;aspect-ratio:85.6/53.98;object-fit:contain}
+  .form-photo-tile[data-kind="vin"] img{aspect-ratio:1}
+  #contractPaper .form-photo-open{position:absolute;right:54%;display:flex;align-items:center;gap:3px;color:#173748;background:#e1ebef;border-radius:5px;font:600 clamp(10px,1.8cqw,16px)/1.2 Alyamama,sans-serif;padding:3px 4px;min-height:24px}
+  .form-photo-open svg{width:1em;height:1em}
+  #salesWorkspace .phone-paper>nav:has(.form-publish-pinned){position:relative;z-index:2;background:var(--ui-surface)}
+  #salesWorkspace .phone-paper>nav .form-publish-pinned{margin-inline-end:auto;font-weight:bold;background:var(--ui-accent,#1a615d);color:var(--ui-accent-ink,#fff);padding:0 14px;min-height:36px}
+  .form-attachments-dialog{box-sizing:border-box;width:min(460px,94vw);max-height:90dvh;overflow:auto;background:var(--ui-surface);color:var(--ui-ink);padding:12px;border-radius:12px}
+  .form-attachments-dialog header,.form-attachments-dialog footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .form-attachments-dialog h2{font-size:20px;margin:0}
+  .form-attachments-dialog button{display:inline-flex;align-items:center;gap:4px}
+  .form-attachments-dialog button svg{width:16px;height:16px}
+  .form-photo-inspect{width:min(850px,96vw)}
+  .form-photo-inspect>img{display:block;width:100%;height:auto;max-height:72dvh;object-fit:contain;margin-bottom:8px}
+}
+@media print{.form-photo-gallery,.form-photo-open,.phone-photo-slot,.form-publish-pinned,.form-attachments-dialog,#formPhotoCamera{display:none!important}}

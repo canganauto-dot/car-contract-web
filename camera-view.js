@@ -61,6 +61,14 @@ class CaptureView {
       if(!current()){stream.getTracks().forEach(track => track.stop());return;}
       this.stream = this.video.srcObject = stream;
       await this.video.play();
+      if(this.dialog.id==="formPhotoCamera"){
+        // Some mobile cameras report a 2×2 placeholder before their first usable frame.
+        const deadline=performance.now()+6000;
+        while(current()&&(this.video.videoWidth<160||this.video.videoHeight<120||this.video.readyState<2)){
+          if(performance.now()>=deadline){this.fail("تعذّر الحصول على صورة واضحة. أعد تشغيل الكاميرا.");return;}
+          await new Promise(resolve=>setTimeout(resolve,80));
+        }
+      }
       if(!current())return;
       const track=stream.getVideoTracks()[0];
       track?.addEventListener("ended",()=>{if(current())this.fail("انقطع اتصال الكاميرا.");},{once:true});
@@ -73,7 +81,8 @@ class CaptureView {
       this.devices = devices.filter(item => item.kind==="videoinput" && item.deviceId);
       this.lens.hidden = this.devices.length < 2;
     } catch(error) {
-      if(current())this.fail(error.name==="NotAllowedError" ? "اسمح باستخدام الكاميرا أو حمّل الملف من جهازك." : "تعذّر تشغيل الكاميرا. يمكنك التحميل من جهازك.");
+      if(current()&&this.dialog.id==="formPhotoCamera")this.fail(error.name==="NotAllowedError"?"اسمح باستخدام الكاميرا ثم أعد المحاولة.":"تعذّر فتح الكاميرا. تحقّق من اتصالها وأعد المحاولة.");
+      else if(current())this.fail(error.name==="NotAllowedError" ? "اسمح باستخدام الكاميرا أو حمّل الملف من جهازك." : "تعذّر تشغيل الكاميرا. يمكنك التحميل من جهازك.");
     }
   }
   fail(message) {

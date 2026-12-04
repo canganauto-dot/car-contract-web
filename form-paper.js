@@ -13,7 +13,7 @@ const FormPaper = {
     if(/iPad|Tablet|PlayBook|Silk\//i.test(ua)||(/Macintosh/i.test(ua)&&device.maxTouchPoints>1))return false;
     return device.userAgentData?.mobile===true||/iPhone|iPod|Windows Phone|Android.*\bMobile\b|\bMobi\//i.test(ua);
   },
-  layout(f,{contract=false,phone=false}={}){
+  layout(f,{contract=false,phone=false,capture=false}={}){
     const v=f.data,brands=Cloud.formsReady?Cloud.brands:cfg.companies,selected=v.companyId||f.company||brands[0]?.id;
     const company=cfg.companies.find(c=>c.id===selected)||{id:selected,name:brands.find(c=>c.id===selected)?.name||""};
     const types=SalesForms.types,external=v.contractType==="external",exchange=v.contractType==="exchange",cash=v.contractType==="cash";
@@ -90,6 +90,9 @@ const FormPaper = {
     };
     party("Buyer","المشتري",right,external);
     const partyRows=external?(contract?5:4):6;
+    if(phone&&capture){
+      sheet.push({kind:"capture",photo:"identity",x:left,y:rowY(partyRows),w:wide,h:32});y+=32;
+    }
     if(phone&&!cash)advance(partyRows);
     if(!external&&!cash)party("Guarantor","الكفيل",left);
     if(external)party("Seller","البائع",left,true);
@@ -109,6 +112,7 @@ const FormPaper = {
     };
     if(exchange){vehicle(true,right,half);if(phone)advance(4);vehicle(false,left,half);}else vehicle(false,left,wide);
     advance(exchange?4:3);
+    if(phone&&capture){sheet.push({kind:"capture",photo:"vin",x:left,y,w:wide,h:32});y+=36;}
     lane("الدفع",left,y,wide);
     const amountWeight=phone?1.35:2;
     grid([["total","المبلغ الكلي","money",amountWeight],["formFees","الرسوم","money",1]],left,rowY(0),wide);
@@ -293,7 +297,10 @@ const FormPaper = {
   },
   editor(f,readOnly,adapter=null){
     const phone=this.isPhone(),width=phone?this.phoneWidth:this.width;
-    const pages=this.layout(f,{contract:!!adapter,phone}).map((sheet,index)=>{
+    const sales=!adapter&&Cloud.formsReady&&SalesForms.active===f;
+    const captured=sales&&!readOnly;
+    const gallery=sales?FormPhotos.gallery(f,captured,{id:f.id,company:f.data.companyId},{phone}):null;
+    const pages=this.layout(f,{contract:!!adapter,phone,capture:captured}).map((sheet,index)=>{
       const height=phone?Math.ceil(sheet.reduce((edge,s)=>Math.max(edge,s.y+s.h),0))+8:this.height;
       const page=document.createElement("article");page.className="sales-paper";page.ariaLabel="استمارة مبيعات";
       page.style.aspectRatio=width+" / "+height;
@@ -307,6 +314,15 @@ const FormPaper = {
           if(adapter){if(f.data===d){render();saveDraft();ContractPaper.refresh(true);}}
           else if(SalesForms.active===f){SalesForms.dirty();SalesForms.edit();}
         }).catch(error=>Feedback.error(error));page.append(camera);
+      }
+      for(const slot of sheet.filter(s=>s.kind==="capture")){
+        const row=document.createElement("div");row.className="phone-photo-slot";
+        Object.assign(row.style,{left:slot.x/width*100+"%",top:slot.y/height*100+"%",width:slot.w/width*100+"%",height:slot.h/height*100+"%"});
+        row.append(FormPhotos.captureButton(f,slot.photo,()=>gallery.refresh()));page.append(row);
+      }
+      if(adapter&&index===0&&Cloud.formsReady&&f.data.formPhotos?.length){
+        const button=FormPhotos.button("عرض المرفقات","attachment",()=>FormPhotos.contract(f.data));
+        button.className="form-photo-open";button.style.top=25/height*100+"%";page.append(button);
       }
       for(const s of sheet.filter(s=>s.kind==="field")){
         const input=s.options?SalesForms.select(s.label,s.options,s.value):document.createElement(s.type==="textarea"?"textarea":"input");
@@ -349,6 +365,9 @@ const FormPaper = {
       }return page;
     });
     const viewer=document.createElement("form-paper-viewer");viewer.setup(pages,f.data,phone);
+    if(gallery){
+      if(phone)viewer.area.append(gallery);else{viewer.classList.add("has-photo-gallery");viewer.append(gallery);}
+    }
     return [viewer];
   }
 };
@@ -380,16 +399,21 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
           const editing=field?.matches("input,textarea,select")&&this.contains(field);
           const covered=editing&&viewport&&viewport.scale===1?Math.max(0,document.documentElement.clientHeight-viewport.height):0;
           this.style.setProperty("--keyboard-cover",covered+"px");
+          const toolbar=this.querySelector(":scope>nav:has(.form-publish-pinned)");
+          if(toolbar){
+            const offset=editing&&viewport?.scale===1?Math.max(0,viewport.offsetTop-this.getBoundingClientRect().top):0;
+            toolbar.style.translate="0 "+offset+"px";
+          }
           if(!editing||!viewport||viewport.scale!==1)return;
           const scroller=this.scrollHost,box=field.getBoundingClientRect(),bounds=scroller.getBoundingClientRect();
-          const top=Math.max(bounds.top,viewport.offsetTop)+6;
+          const top=Math.max(bounds.top,viewport.offsetTop,toolbar?.getBoundingClientRect().bottom||0)+6;
           const bottom=Math.min(bounds.bottom,viewport.offsetTop+viewport.height)-8;
           if(bottom>top&&box.bottom>bottom)scroller.scrollBy(0,box.bottom-bottom);
           else if(bottom>top&&box.top<top)scroller.scrollBy(0,box.top-top);
         });
       };
       for(const event of ["focusin","focusout"])this.addEventListener(event,this.updateKeyboard);
-      window.visualViewport?.addEventListener("resize",this.updateKeyboard);
+      for(const event of ["resize","scroll"])window.visualViewport?.addEventListener(event,this.updateKeyboard);
     }
     this.resize();
   }
@@ -398,7 +422,7 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
     if(!this.updateKeyboard)return;
     cancelAnimationFrame(this.keyboardFrame);
     for(const event of ["focusin","focusout"])this.removeEventListener(event,this.updateKeyboard);
-    window.visualViewport?.removeEventListener("resize",this.updateKeyboard);
+    for(const event of ["resize","scroll"])window.visualViewport?.removeEventListener(event,this.updateKeyboard);
   }
   get scrollHost(){return (this.phone&&getComputedStyle(this.area).overflowY==="visible"&&this.closest(".workspace"))||this.area;}
   step(direction){

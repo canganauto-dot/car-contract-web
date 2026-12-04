@@ -65,6 +65,10 @@ function formFields(source:Record<string,unknown>,strictPhoto=true){
   }else if(strictPhoto){throw new Failure(400,"اختر صورة زبون صالحة وأعد المحاولة.");}
  }
  for(const key of keys){const v=source[key];if(typeof v==="string"||typeof v==="boolean"||typeof v==="number")data[key]=v;}
+ if(strictPhoto&&source.formPhotos!==undefined){
+  if(!Array.isArray(source.formPhotos)||source.formPhotos.length>24)throw new Failure(400,"تسمح الاستمارة بأربع وعشرين صورة مرفقة.");
+  data.formPhotos=source.formPhotos.map(item=>({id:item?.id,kind:item?.kind}));
+ }
  if(source.bookValues && typeof source.bookValues==="object" && !Array.isArray(source.bookValues)){
   data.bookValues=Object.fromEntries(Object.entries(source.bookValues).filter(([k,v])=>/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(k)&&!Object.hasOwn(Object.prototype,k)&&["string","number","boolean"].includes(typeof v)));
  }
@@ -344,6 +348,7 @@ Deno.serve(async(req)=>{
    if(!response.ok)throw new Failure(503,"لم تقبل خدمة الإشعارات رسالة الاختبار. أعد تفعيل الجهاز وحاول مجدداً.");
    return reply(200,true);
   }
+  if(action==="form_photo")return reply(200,await rpc("form_photo",{actor:user.id,p}));
   if(action==="form_sellers")return reply(200,await rpc("form_sellers",{actor:user.id,p}));
   if(["repeat_list","repeat_create","repeat_approve"].includes(action))
    return reply(200,await rpc("repeat_contract",{actor:user.id,action,p}));

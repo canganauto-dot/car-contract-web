@@ -771,6 +771,7 @@ class ContractServices {
     if(seed.offline&&salesForm)next.offlineSalesForm=true;
     if(copyCurrent){
       delete next.rewriteRevision;
+      delete next.formPhotos;
       for(const key of ["number","numberBranch","numberRequest","numberUnconfirmed","offlineNumber","verificationCodes","pendingQr","updatedAt"])
         next[key]=defaults[key];
     }

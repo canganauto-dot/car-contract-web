@@ -909,14 +909,14 @@ const SalesForms = {
     });
   },
   get recoveryKey(){return "unsaved-sales-form:"+Cloud.storageKey();},
-  keep(f){try{sessionStorage.setItem(this.recoveryKey,JSON.stringify({id:f.id,branch:f.branch,version:f.version,data:f.data}));}catch{}},
+  keep(f){try{sessionStorage.setItem(this.recoveryKey,JSON.stringify({id:f.id,branch:f.branch,version:f.version,data:f.data,photoData:f.photoData}));}catch{}},
   recovered(){try{return JSON.parse(sessionStorage.getItem(this.recoveryKey));}catch{return null;}},
   async restore(saved){
     const row=this.rows.find(r=>r.id===saved.id);
     if(!Cloud.company.branches.some(b=>b.name===saved.branch))throw Error("لا يمكنك حفظ هذه المسودة في فرعها السابق.");
     if(row && (row.published || row.version!==saved.version)){
       // Keep the user's text as a separate draft when another tab saved a newer version.
-      saved={...saved,id:crypto.randomUUID(),version:0};
+      saved=await FormPhotos.copyDraft(saved);
     }
     this.active={...saved,dirty:true};this.keep(this.active);this.edit();await this.flush();
   },
@@ -931,7 +931,7 @@ const SalesForms = {
   showSaveConflict(form){
     this.status.textContent=form.saveConflict.message;
     this.commands.append(this.button("حفظ التعديلات كمسودة جديدة",()=>{
-      if(this.active===form)return this.restore({id:crypto.randomUUID(),branch:form.branch,version:0,data:form.data});
+      if(this.active===form)return FormPhotos.copyDraft(form).then(copy=>this.restore(copy));
     }));
   },
   async finishDraft(){
@@ -944,7 +944,10 @@ const SalesForms = {
       if(!f?.dirty||f.published)return;
       if(f.saveConflict)throw f.saveConflict;
       const data=clone(f.data);f.dirty=false;
-      try{const res=await Cloud.call("form_save",{id:f.id,branch:f.branch,company:data.companyId,version:f.version,data});f.version=res.version;const branch=this.content.querySelector('[data-key="branch"]');if(this.active===f&&branch)branch.disabled=true;if(!f.dirty){sessionStorage.removeItem(this.recoveryKey);this.status.textContent="حُفظت المسودة";}else this.keep(f);}
+      const photoData={...f.photoData};
+      try{const res=await Cloud.call("form_save",{id:f.id,branch:f.branch,company:data.companyId,version:f.version,data,photoData});
+        for(const id of Object.keys(photoData))if(f.photoData)delete f.photoData[id];
+        f.version=res.version;const branch=this.content.querySelector('[data-key="branch"]');if(this.active===f&&branch)branch.disabled=true;if(!f.dirty){sessionStorage.removeItem(this.recoveryKey);this.status.textContent="حُفظت المسودة";}else this.keep(f);}
       catch(e){
         f.dirty=true;
         if(e.status===409){
@@ -965,9 +968,10 @@ const SalesForms = {
     if(f.rejected_at)this.status.textContent="مرفوضة · "+f.rejection_note;
     if(f.saveConflict)this.showSaveConflict(f);
     const admin=Cloud.brands.find(c=>c.id===f.company)?.role==="administrator",manager=this.canApprove(f);
+    let submit;
     if(f.revising){
       this.status.textContent="تصحيح النسخة المنشورة. تحتاج النسخة الجديدة إلى اعتماد.";
-      this.commands.append(this.button("حفظ نسخة جديدة",()=>Activity.blocking("جارٍ نشر النسخة المعدّلة",async()=>{await Cloud.call("form_correct",{company:f.company,id:f.id,version:f.version,data:v});await this.view(f);})),this.button("إلغاء التعديل",()=>this.view(f)));
+      this.commands.append(submit=this.button("حفظ نسخة جديدة",()=>Activity.blocking("جارٍ نشر النسخة المعدّلة",async()=>{await Cloud.call("form_correct",{company:f.company,id:f.id,version:f.version,data:v,photoData:f.photoData});await this.view(f);})),this.button("إلغاء التعديل",()=>this.view(f)));
     }else if(readOnly){
       if(f.can_withdraw)this.commands.append(this.button("سحب إلى مسوداتي",()=>this.reviewAction(f,"form_withdraw","ستعود الاستمارة إلى مسوداتك ويُلغى اعتمادها. تنتهي مهلة إعادة النشر في "+this.time(new Date(f.edit_until||Date.parse(f.first_release)+2*60*60000))+". هل تريد سحبها؟")));
       if(f.can_edit_own||admin||manager&&f.rejected_at)this.commands.append(this.button(f.can_edit_own?"تعديل استمارتي":"تصحيح الاستمارة",()=>{f.revising=true;this.edit();}));
@@ -977,7 +981,7 @@ const SalesForms = {
       }
       if(admin)this.commands.append(this.tool("حذف المنشورة","trash",()=>this.reviewAction(f,"form_remove_published","حذف الاستمارة من المنشورات وحفظها في سجل المحذوفات؟")));
     }
-    if(!readOnly&&!f.revising)this.commands.append(this.button("نشر الاستمارة",()=>Activity.blocking("جارٍ نشر الاستمارة",async()=>{const missing=this.sellerMessage(v);if(missing)throw Error(missing);if(![v.buyer,v.externalBuyer,v.externalSeller].some(s=>s?.trim()))throw Error("أدخل اسم الزبون قبل النشر.");await this.flush();if(!f.version){f.dirty=true;await this.flush();}await Cloud.call("form_publish",{id:f.id,company:v.companyId,version:f.version,data:v});this.active=null;this.formTab="published";await this.list();})));
+    if(!readOnly&&!f.revising)this.commands.append(submit=this.button("نشر الاستمارة",()=>Activity.blocking("جارٍ نشر الاستمارة",async()=>{const missing=this.sellerMessage(v);if(missing)throw Error(missing);if(![v.buyer,v.externalBuyer,v.externalSeller].some(s=>s?.trim()))throw Error("أدخل اسم الزبون قبل النشر.");await this.flush();if(!f.version){f.dirty=true;await this.flush();}await Cloud.call("form_publish",{id:f.id,company:v.companyId,version:f.version,data:v});this.active=null;this.formTab="published";await this.list();})));
     if(!f.revising)this.commands.append(this.tool("طباعة","print",()=>this.singleOutput(0)),this.tool("تنزيل PDF","download",()=>this.singleOutput(1)));
     if(readOnly&&!f.rejected_at&&this.canApprove(f))this.commands.append(this.tool("مراجعة الاستمارة","check",()=>this.approval(f)));
     if(readOnly&&this.canOpenContract(f))this.commands.append(this.contractAction(f));
@@ -985,7 +989,9 @@ const SalesForms = {
       const repeat=this.button(this.canOpenContract(f)?"إعادة كتابة عقد":"مراجعة العقود المرتبطة",()=>this.linkedContracts(f));
       repeat.className="form-contract-action";this.commands.append(repeat);
     }
-    this.showContent("form:"+f.id+":"+readOnly,...FormPaper.editor(f,readOnly));
+    const [viewer]=FormPaper.editor(f,readOnly);
+    if(submit&&viewer.phone){submit.classList.add("form-publish-pinned");viewer.firstElementChild.prepend(submit);}
+    this.showContent("form:"+f.id+":"+readOnly,viewer);
   },
 
   canOpenContract(f){
