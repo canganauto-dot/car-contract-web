@@ -456,19 +456,21 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
       this.updateKeyboard=()=>{
         cancelAnimationFrame(this.keyboardFrame);
         this.keyboardFrame=requestAnimationFrame(()=>{
-          if(tablet)return this.focusTabletField();
           const viewport=window.visualViewport,field=document.activeElement;
           const editing=field?.matches("input,textarea,select")&&this.contains(field);
-          const covered=editing&&viewport&&viewport.scale===1?Math.max(0,document.documentElement.clientHeight-viewport.height):0;
-          this.style.setProperty("--keyboard-cover",covered+"px");
           const toolbar=this.querySelector(":scope>nav:has(.form-publish-pinned)");
           if(toolbar){
-            const offset=editing&&viewport?.scale===1?Math.max(0,viewport.offsetTop-this.getBoundingClientRect().top):0;
-            toolbar.style.translate="0 "+offset+"px";
+            const factor=toolbar.offsetWidth?toolbar.getBoundingClientRect().width/toolbar.offsetWidth:1;
+            const offset=viewport?Math.max(0,viewport.offsetTop-this.getBoundingClientRect().top):0;
+            toolbar.style.translate="0 "+offset/(factor||1)+"px";
           }
+          const toolbarBottom=toolbar?.getBoundingClientRect().bottom??0;
+          if(tablet)return this.focusTabletField(toolbarBottom);
+          const covered=editing&&viewport&&viewport.scale===1?Math.max(0,document.documentElement.clientHeight-viewport.height):0;
+          this.style.setProperty("--keyboard-cover",covered+"px");
           if(!editing||!viewport||viewport.scale!==1)return;
           const scroller=this.scrollHost,box=field.getBoundingClientRect(),bounds=scroller.getBoundingClientRect();
-          const top=Math.max(bounds.top,viewport.offsetTop,toolbar?.getBoundingClientRect().bottom||0)+6;
+          const top=Math.max(bounds.top,viewport.offsetTop,toolbarBottom)+6;
           const bottom=Math.min(bounds.bottom,viewport.offsetTop+viewport.height)-8;
           if(bottom>top&&box.bottom>bottom)scroller.scrollBy(0,box.bottom-bottom);
           else if(bottom>top&&box.top<top)scroller.scrollBy(0,box.top-top);
@@ -486,7 +488,7 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
     for(const event of ["focusin","focusout"])this.removeEventListener(event,this.updateKeyboard);
     for(const event of ["resize","scroll"])window.visualViewport?.removeEventListener(event,this.updateKeyboard);
   }
-  focusTabletField(){
+  focusTabletField(toolbarBottom){
     const area=this.area,viewport=window.visualViewport;
     const field=document.activeElement;
     const typing=field?.matches("textarea:not([readonly]),input:not([type=checkbox]):not([readonly])")&&
@@ -525,7 +527,7 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
     const bounds=area.getBoundingClientRect(),factor=bounds.width/area.offsetWidth||1;
     const designFont=parseFloat(field.closest(".paper-field").style.getPropertyValue("--paper-size"))*FormPaper.width/100;
     session.scale=Math.min(3,Math.max(session.baseScale,1.2,20/((designFont||18)*factor)));
-    const top=Math.max(bounds.top,viewport?.offsetTop??0);
+    const top=Math.max(bounds.top,viewport?.offsetTop??0,toolbarBottom);
     const bottom=Math.min(bounds.bottom,(viewport?.offsetTop??0)+height);
     this.style.setProperty("--keyboard-cover",Math.max(0,(bounds.bottom-bottom)/factor)+"px");
     this.resize();

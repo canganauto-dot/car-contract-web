@@ -303,8 +303,17 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
   .form-photo-tile[data-kind="vin"] img{aspect-ratio:1}
   #contractPaper .form-photo-open{position:absolute;right:54%;display:flex;align-items:center;gap:3px;color:#173748;background:#e1ebef;border-radius:5px;font:600 clamp(10px,1.8cqw,16px)/1.2 Alyamama,sans-serif;padding:3px 4px;min-height:24px}
   .form-photo-open svg{width:1em;height:1em}
-  #salesWorkspace .phone-paper>nav:has(.form-publish-pinned){position:relative;z-index:2;background:var(--ui-surface)}
-  #salesWorkspace .phone-paper>nav .form-publish-pinned{margin-inline-end:auto;font-weight:bold;background:var(--ui-accent,#1a615d);color:var(--ui-accent-ink,#fff);padding:0 14px;min-height:36px}
+  #salesWorkspace form-paper-viewer>nav:has(.form-publish-pinned){
+    position:relative;z-index:2;background:var(--ui-surface);padding:4px 8px;
+  }
+  #salesWorkspace form-paper-viewer>nav button.form-publish-pinned{
+    flex:none;box-sizing:border-box;min-width:5rem;min-height:40px;height:auto;margin-inline-end:auto;
+    padding:2px 16px;white-space:nowrap;font:700 18px/1.2 Alyamama,sans-serif;
+    border:2px solid var(--ui-ink,#203541);border-radius:8px;
+    background:var(--ui-accent,#1a615d);color:var(--ui-accent-ink,#fff);
+  }
+  #salesWorkspace form-paper-viewer>nav .form-publish-pinned:focus-visible{outline:2px solid currentColor;outline-offset:-5px}
+  @media (pointer:coarse){#salesWorkspace form-paper-viewer>nav button.form-publish-pinned{min-height:44px}}
   .form-attachments-dialog{box-sizing:border-box;width:min(460px,94vw);max-height:90dvh;overflow:auto;background:var(--ui-surface);color:var(--ui-ink);padding:12px;border-radius:12px}
   .form-attachments-dialog header,.form-attachments-dialog footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
   .form-attachments-dialog h2{font-size:20px;margin:0}

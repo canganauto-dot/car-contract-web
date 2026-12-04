@@ -1007,7 +1007,8 @@ const SalesForms = {
     let submit;
     if(f.revising){
       this.status.textContent="تصحيح النسخة المنشورة. تحتاج النسخة الجديدة إلى اعتماد.";
-      this.commands.append(submit=this.button("حفظ نسخة جديدة",()=>Activity.blocking("جارٍ نشر النسخة المعدّلة",async()=>{await Cloud.call("form_correct",{company:f.company,id:f.id,version:f.version,data:v,photoData:f.photoData});await this.view(f);})),this.button("إلغاء التعديل",()=>this.view(f)));
+      submit=this.button("حفظ نسخة جديدة",()=>Activity.blocking("جارٍ نشر النسخة المعدّلة",async()=>{await Cloud.call("form_correct",{company:f.company,id:f.id,version:f.version,data:v,photoData:f.photoData});await this.view(f);}));
+      this.commands.append(this.button("إلغاء التعديل",()=>this.view(f)));
     }else if(readOnly){
       if(f.can_withdraw)this.commands.append(this.button("سحب إلى مسوداتي",()=>this.reviewAction(f,"form_withdraw","ستعود الاستمارة إلى مسوداتك ويُلغى اعتمادها. تنتهي مهلة إعادة النشر في "+this.time(new Date(f.edit_until||Date.parse(f.first_release)+2*60*60000))+". هل تريد سحبها؟")));
       if(f.can_edit_own||admin||manager&&f.rejected_at)this.commands.append(this.button(f.can_edit_own?"تعديل استمارتي":"تصحيح الاستمارة",()=>{f.revising=true;this.edit();}));
@@ -1017,7 +1018,15 @@ const SalesForms = {
       }
       if(admin)this.commands.append(this.tool("حذف المنشورة","trash",()=>this.reviewAction(f,"form_remove_published","حذف الاستمارة من المنشورات وحفظها في سجل المحذوفات؟")));
     }
-    if(!readOnly&&!f.revising)this.commands.append(submit=this.button("نشر الاستمارة",()=>Activity.blocking("جارٍ نشر الاستمارة",async()=>{const missing=this.sellerMessage(v);if(missing)throw Error(missing);if(![v.buyer,v.externalBuyer,v.externalSeller].some(s=>s?.trim()))throw Error("أدخل اسم الزبون قبل النشر.");await this.flush();if(!f.version){f.dirty=true;await this.flush();}await Cloud.call("form_publish",{id:f.id,company:v.companyId,version:f.version,data:v});this.active=null;this.formTab="published";await this.list();})));
+    if(!readOnly&&!f.revising)submit=this.button("نشر",()=>Activity.blocking("جارٍ نشر الاستمارة",async()=>{
+      const missing=this.sellerMessage(v);
+      if(missing)throw Error(missing);
+      if(![v.buyer,v.externalBuyer,v.externalSeller].some(s=>s?.trim()))throw Error("أدخل اسم الزبون قبل النشر.");
+      await this.flush();
+      if(!f.version){f.dirty=true;await this.flush();}
+      await Cloud.call("form_publish",{id:f.id,company:v.companyId,version:f.version,data:v});
+      this.active=null;this.formTab="published";await this.list();
+    }));
     if(!f.revising)this.commands.append(this.tool("طباعة","print",()=>this.singleOutput(0)),this.tool("تنزيل PDF","download",()=>this.singleOutput(1)));
     if(readOnly&&!f.rejected_at&&this.canApprove(f))this.commands.append(this.tool("مراجعة الاستمارة","check",()=>this.approval(f)));
     if(readOnly&&this.canOpenContract(f))this.commands.append(this.contractAction(f));
@@ -1026,7 +1035,10 @@ const SalesForms = {
       repeat.className="form-contract-action";this.commands.append(repeat);
     }
     const [viewer]=FormPaper.editor(f,readOnly);
-    if(submit&&viewer.phone){submit.classList.add("form-publish-pinned");viewer.firstElementChild.prepend(submit);}
+    if(submit){
+      submit.className="form-publish-pinned";
+      viewer.querySelector(":scope > nav").prepend(submit);
+    }
     this.showContent("form:"+f.id+":"+readOnly,viewer);
   },
 

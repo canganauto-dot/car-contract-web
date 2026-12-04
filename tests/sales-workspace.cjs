@@ -162,6 +162,19 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await panel.getByRole("button",{name:ownDraft.data.buyer,exact:true}).click();
   await page.waitForFunction(()=>SalesForms.active?.id==="sales-private");
   assert.equal(await panel.getByLabel("المشتري",{exact:true}).inputValue(),ownDraft.data.buyer);
+  async function checkPublishControl(workspace){
+    const control=workspace.getByRole("button",{name:"نشر",exact:true});
+    assert.equal(await control.count(),1,"each editable draft has one publish action");
+    await workspace.page().waitForFunction(button=>{
+      const rect=button.getBoundingClientRect(),style=getComputedStyle(button),vp=window.visualViewport;
+      const top=vp?.offsetTop||0,left=vp?.offsetLeft||0;
+      const hit=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
+      return button.contains(hit)&&!button.disabled&&rect.top>=top-1&&rect.left>=left-1&&
+        rect.bottom<=top+(vp?.height||innerHeight)+1&&rect.right<=left+(vp?.width||innerWidth)+1&&
+        rect.height>=32&&parseFloat(style.borderTopWidth)>=1&&style.borderTopStyle!=="none"&&
+        style.borderTopColor!=="transparent"&&style.borderTopColor!=="rgba(0, 0, 0, 0)";
+    },await control.elementHandle(),{timeout:5000});
+  }
   async function checkNarrowEntry(viewer){
     const old=page.viewportSize(),buyer=viewer.locator('[data-key="buyer"]');
     const original=await buyer.elementHandle();await buyer.focus();
@@ -211,8 +224,8 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     assert(await buyer.evaluate(el=>el===document.activeElement));
     await view.locator('[data-key="formSellerId"]').focus();
     await mobile.waitForFunction(el=>{const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1;},await view.locator('[data-key="formSellerId"]').elementHandle());
-    const pinned=view.getByRole("button",{name:"نشر الاستمارة"});
-    const buttonRect=await pinned.boundingBox();assert(buttonRect&&buttonRect.y>=0&&buttonRect.y+buttonRect.height<=435);
+    await view.locator('[data-key="notes"]').focus();
+    await checkPublishControl(sales);
     const take=async(kind,initial=true)=>{
       if(initial)await view.locator(".phone-photo-slot").getByRole("button",{name:kind==="identity"?"صورة الهوية الموحدة":"صورة الشاصي"}).click();
       const studio=mobile.locator("#formPhotoCamera[open]");
@@ -240,6 +253,24 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     console.log("PASS mobile pinned publish, two camera shapes, multiple photo acceptance, replacement and removal");
     console.log("PASS phone sales form scrolls by touch while editing and the last section is reachable");
   }finally{await phoneContext.close();}
+  const ipadContext=await browser.newContext({...devices["iPad (gen 7)"],viewport:{width:1080,height:810}});
+  try{
+    await ipadContext.route("**/functions/v1/contract-access",contractAccess);
+    const ipad=await ipadContext.newPage();await ipad.goto(server.url);
+    const auth=ipad.locator("#startupThread form");
+    await auth.locator("[name=username]").fill(dept);await auth.locator("[name=password]").fill("fixture");
+    await auth.getByRole("button",{name:"تسجيل الدخول"}).click();
+    const sales=ipad.locator("#salesWorkspace");
+    await sales.getByRole("button",{name:"إضافة استمارة",exact:true}).click();
+    await sales.locator('[data-key="notes"]').focus();
+    await ipad.evaluate(()=>{
+      Object.defineProperty(visualViewport,"height",{value:420,configurable:true});
+      Object.defineProperty(visualViewport,"offsetTop",{value:96,configurable:true});
+      visualViewport.dispatchEvent(new Event("resize"));
+    });
+    await checkPublishControl(sales);
+    console.log("PASS single outlined publish action remains visible while editing on a landscape tablet");
+  }finally{await ipadContext.close();}
 
   {
     staleForm=ownDraft.id;
@@ -343,8 +374,10 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
    assert(Math.abs((await notePosition())-before)<1);
    await panel.getByLabel("المشتري",{exact:true}).fill(buyer);
    await page.waitForFunction(()=>SalesForms.active?.version>0);
+   await note.focus();
+   await checkPublishControl(panel);
    const finishPublish=hold("form_publish");
-   await panel.getByRole("button",{name:"نشر الاستمارة"}).click();
+   await panel.getByRole("button",{name:"نشر",exact:true}).click();
    const blocker=page.locator("dialog.operation-wait:modal");
    await blocker.waitFor();
    assert(await blocker.evaluate(el=>el.contains(document.elementFromPoint(5,5))));
@@ -444,7 +477,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   assert.equal(await panel.getByLabel("المشتري",{exact:true}).inputValue(),"زبون ثان");
   console.log("PASS slow form shows progress and a late response cannot replace the newer form");
   assert.equal(await panel.getByLabel("المشتري",{exact:true}).isDisabled(),true);
-  assert.equal(await panel.getByRole("button",{name:/نشر الاستمارة|إنشاء عقد|إضافة استمارة/}).count(),0);
+  assert.equal(await panel.getByRole("button",{name:/^(?:نشر|إنشاء عقد|إضافة استمارة)$/}).count(),0);
   assert.equal(await page.evaluate(()=>localStorage.getItem("contract-auth")),null);
   await panel.getByRole("button",{name:"الاستمارات",exact:true}).click();
   await panel.locator(".workspace-menu summary").click();await panel.getByRole("button",{name:"تسجيل الخروج",exact:true}).click();await page.locator("#startupThread form").waitFor();
