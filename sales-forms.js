@@ -902,28 +902,20 @@ const SalesForms = {
       finally{select.disabled=false;}
     };
   },
-  async chooseBrand(open,signal){
-    const brands=this.formBrands;
-    if(!brands.length)throw Error("لا توجد شركة متاحة لإنشاء الاستمارة.");
-    if(Cloud.formsReady){
-      try{
-        const [priority]=await Promise.all([Cloud.request("form_brand_preference",{},true,signal),Plate.refreshPreference(signal)]);
-        Cloud.account.formBrandPriority=priority;
-      }
-      catch(error){if(signal?.aborted)return;throw error;}
-      if(signal?.aborted)return;
-    }
-    const preferred=this.preferredBrand(brands);
-    const ordered=[...brands].sort((a,b)=>Number(b.id===preferred)-Number(a.id===preferred));
-    Workbench.picker("اختر شركة المركبة",ordered.map(b=>[b.name,()=>open(b.id,b.id!==preferred),b.id===preferred]));
-  },
   create(){
     const signal=this.beginNavigation();
-    return this.chooseBrand((company,manual)=>Activity.transition("workspace","جارٍ إعداد الاستمارة",async()=>{
-      await this.finishDraft();if(!signal.aborted)this.newForm(undefined,company,manual);
-    }),signal);
+    return Activity.transition("workspace","جارٍ إعداد الاستمارة",async()=>{
+      const account=Cloud.account;
+      try{
+        const [priority]=await Promise.all([Cloud.request("form_brand_preference",{},true,signal),
+          Plate.refreshPreference(signal),this.finishDraft()]);
+        if(signal.aborted||account!==Cloud.account)return;
+        account.formBrandPriority=priority;
+        this.newForm();
+      }catch(error){if(!signal.aborted)throw error;}
+    });
   },
-  newForm(id=crypto.randomUUID(),company=this.preferredBrand(),manual=false){
+  newForm(id=crypto.randomUUID(),company=this.preferredBrand()){
     if(this.recovered())throw Error("استعد الكتابة غير المحفوظة أولاً.");
     const branches=Cloud.brands.find(b=>b.id===company)?.branches||[];
     const branch=branches.find(b=>b.name===cfg.fixed.branch)||branches[0];
@@ -931,7 +923,6 @@ const SalesForms = {
     this.active={id,branch:branch.name,version:0,data:fresh(),dirty:false};
     const member=Cloud.brands.find(b=>b.id===company);
     this.active.data.companyId=company;
-    this.active.data.plateCompanyMode=manual?"manual":"auto";
     if(member.department==="sales"){this.active.data.formSellerId=Cloud.account.userId;this.active.data.formSellerName=Cloud.account.name;}
     this.edit();
   },

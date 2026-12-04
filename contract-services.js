@@ -755,7 +755,7 @@ class ContractServices {
     }finally{this.switchingRecord=null;for(const el of selectors)el.disabled=false;}
   }
   startContract(){return Cloud.formsReady?SalesForms.chooseContract():this.createContract();}
-  async createContract(bookId, copyCurrent=false, salesForm=false, formBrand, manualBrand=false) {
+  async createContract(bookId, copyCurrent=false, salesForm=false, formBrand) {
     commitDocumentInput();
     if(copyCurrent){
       if(this.home || App.mode!=="fill" || Cloud.restricted)throw Error("افتح المستند المطلوب نسخه أولاً.");
@@ -781,7 +781,6 @@ class ContractServices {
     next.recordId = "contract-" + crypto.randomUUID();
     next.companyId = formBrand || d?.companyId || cfg.companies[0].id;
     next.initialCompanyId = next.companyId;
-    if(manualBrand)next.plateCompanyMode="manual";
     if(!copyCurrent && Number.isInteger(bookId)){
       const template=cfg.letterTemplates?.find(t=>t.id===bookId);
       Object.assign(next,{templateId:"",standaloneBook:String(bookId),pages:[bookId],

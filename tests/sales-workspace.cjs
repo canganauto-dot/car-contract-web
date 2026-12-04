@@ -265,10 +265,15 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   }
   for(const buyer of ["زبون أول","زبون ثان"]){
    await panel.getByRole("button",{name:"إضافة استمارة"}).click();
-   const brandPicker=page.getByRole("dialog",{name:"اختر شركة المركبة"});
-   assert.equal(await brandPicker.locator("button:focus").textContent(),"عماد الأرض");
-   await brandPicker.getByRole("button",{name:buyer==="زبون أول"?"لؤلؤة البخيت":"عماد الأرض",exact:true}).click();
-   assert.equal(await panel.locator('[data-key="companyId"]').inputValue(),buyer==="زبون أول"?"bakheet":"imad");
+   const company=panel.locator('[data-key="companyId"]');
+   await company.waitFor();
+   assert.equal(await page.getByRole("dialog",{name:"اختر شركة المركبة"}).count(),0);
+   assert.equal(await company.inputValue(),"imad");
+   assert.equal(await page.evaluate(()=>SalesForms.active.data.plateCompanyMode),"auto");
+   if(buyer==="زبون أول"){
+     await company.selectOption("bakheet");
+     await page.waitForFunction(()=>SalesForms.active.data.plateCompanyMode==="manual");
+   }
    {
      const box=k=>panel.locator('[data-key="'+k+'"]');
      await box("model").fill("٢٠٢٤");
@@ -945,11 +950,10 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   clerk=true;await login(false);
   await panel.getByRole("button",{name:"الاستمارات",exact:true}).click();
   await panel.getByRole("button",{name:"إضافة استمارة",exact:true}).click();
-  const clerkPicker=page.getByRole("dialog",{name:"اختر شركة المركبة"});
-  assert.equal(await clerkPicker.locator("button:focus").textContent(),"لؤلؤة البخيت");
-  await clerkPicker.getByRole("button",{name:"رجوع"}).click();assert.equal(await panel.locator("form-paper-viewer").count(),0);
-  await panel.getByRole("button",{name:"إضافة استمارة",exact:true}).click();
-  await clerkPicker.getByRole("button",{name:"لؤلؤة البخيت",exact:true}).click();
+  const clerkCompany=panel.locator('[data-key="companyId"]');
+  await clerkCompany.waitFor();
+  assert.equal(await clerkCompany.inputValue(),"bakheet");
+  assert.equal(await page.getByRole("dialog",{name:"اختر شركة المركبة"}).count(),0);
   const sellerInput=panel.locator('select[data-key="formSellerId"]');
   await sellerInput.waitFor();
   assert(await page.evaluate(()=>!!SalesForms.sellerMessage(SalesForms.active.data)));

@@ -8,9 +8,12 @@ const FormPaper = {
     "تفاصيل إضافية":"#e5e9ed","الاعتماد":"#deede5","البائع والتوقيع":"#e9e5ed"
   },
   phoneWidth:378,
+  isIPad(device=navigator){
+    return /iPad/i.test(device.userAgent)||(/Macintosh/i.test(device.userAgent)&&device.maxTouchPoints>1);
+  },
   isPhone(device=navigator){
     const ua=device.userAgent||"";
-    if(/iPad|Tablet|PlayBook|Silk\//i.test(ua)||(/Macintosh/i.test(ua)&&device.maxTouchPoints>1))return false;
+    if(this.isIPad(device)||/Tablet|PlayBook|Silk\//i.test(ua))return false;
     return device.userAgentData?.mobile===true||/iPhone|iPod|Windows Phone|Android.*\bMobile\b|\bMobi\//i.test(ua);
   },
   layout(f,{contract=false,phone=false,capture=false,editing=false}={}){
@@ -435,11 +438,25 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
     this.area.append(...pages);this.append(toolbar,this.area);
   }
   connectedCallback(){
-    this.observer=new ResizeObserver(()=>this.resize());this.observer.observe(this.area);
-    if(this.phone&&this.area.querySelector(".paper-editable")){
+    const editable=this.area.querySelector(".paper-editable");
+    const tablet=editable&&FormPaper.isIPad();
+    this.classList.toggle("ipad-paper",!!tablet);
+    this.observer=new ResizeObserver(()=>{
+      this.resize();
+      if(tablet){
+        if(!this.tabletFocus&&!this.contains(document.activeElement)){
+          this.restHeight=window.visualViewport?.height??innerHeight;
+          this.restAreaHeight=this.area.clientHeight;
+        }
+        this.updateKeyboard();
+      }
+    });
+    this.observer.observe(this.area);
+    if((tablet||this.phone)&&editable){
       this.updateKeyboard=()=>{
         cancelAnimationFrame(this.keyboardFrame);
         this.keyboardFrame=requestAnimationFrame(()=>{
+          if(tablet)return this.focusTabletField();
           const viewport=window.visualViewport,field=document.activeElement;
           const editing=field?.matches("input,textarea,select")&&this.contains(field);
           const covered=editing&&viewport&&viewport.scale===1?Math.max(0,document.documentElement.clientHeight-viewport.height):0;
@@ -469,6 +486,57 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
     for(const event of ["focusin","focusout"])this.removeEventListener(event,this.updateKeyboard);
     for(const event of ["resize","scroll"])window.visualViewport?.removeEventListener(event,this.updateKeyboard);
   }
+  focusTabletField(){
+    const area=this.area,viewport=window.visualViewport;
+    const field=document.activeElement;
+    const typing=field?.matches("textarea:not([readonly]),input:not([type=checkbox]):not([readonly])")&&
+      field.closest(".paper-editable")&&this.contains(field);
+    const landscape=window.matchMedia("(orientation: landscape)").matches;
+    const height=viewport?.height??window.innerHeight;
+    const state=this.tabletFocus;
+    if(!typing||!landscape){
+      if(state){
+        this.tabletFocus=null;
+        this.style.removeProperty("--keyboard-cover");
+        this.resize();
+        area.scrollTo(state.left,state.top);
+      }
+      return;
+    }
+    const session=this.tabletFocus??={
+      height:this.restHeight||height,areaHeight:this.restAreaHeight||area.clientHeight,
+      left:area.scrollLeft,top:area.scrollTop,
+      baseScale:this.scale||1,keyboardOpen:false,dismissed:false
+    };
+    if(field!==session.field)session.dismissed=false;
+    const lost=Math.max(session.height-height,session.areaHeight-area.clientHeight);
+    if(lost>100){session.keyboardOpen=true;session.dismissed=false;}
+    else if(lost<50&&session.keyboardOpen){
+      session.keyboardOpen=false;session.dismissed=true;
+    }
+    session.field=field;
+    if(session.dismissed){
+      session.scale=undefined;
+      this.style.removeProperty("--keyboard-cover");
+      this.resize();area.scrollTo(session.left,session.top);
+      return;
+    }
+
+    const bounds=area.getBoundingClientRect(),factor=bounds.width/area.offsetWidth||1;
+    const designFont=parseFloat(field.closest(".paper-field").style.getPropertyValue("--paper-size"))*FormPaper.width/100;
+    session.scale=Math.min(3,Math.max(session.baseScale,1.2,20/((designFont||18)*factor)));
+    const top=Math.max(bounds.top,viewport?.offsetTop??0);
+    const bottom=Math.min(bounds.bottom,(viewport?.offsetTop??0)+height);
+    this.style.setProperty("--keyboard-cover",Math.max(0,(bounds.bottom-bottom)/factor)+"px");
+    this.resize();
+    if(bottom<=top)return;
+    const rect=field.getBoundingClientRect(),left=Math.max(bounds.left,viewport?.offsetLeft??0);
+    const right=Math.min(bounds.right,(viewport?.offsetLeft??0)+(viewport?.width??innerWidth));
+    let dx=0,dy=0;
+    if(rect.left<left+8||rect.right>right-8)dx=(rect.left+rect.right-left-right)/2;
+    if(rect.top<top+12||rect.bottom>bottom-12)dy=(rect.top+rect.bottom-top-bottom)/2;
+    if(dx||dy)area.scrollBy(dx/factor,dy/factor);
+  }
   get scrollHost(){return (this.phone&&getComputedStyle(this.area).overflowY==="visible"&&this.closest(".workspace"))||this.area;}
   step(direction){
     this.setZoom(this.scale+direction*.2);
@@ -491,7 +559,7 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
     const width=this.phone?FormPaper.phoneWidth:FormPaper.width;
     const auto=this.phone?Math.min(1.25,(w-8)/width):Math.min((w-8)/width,(h-8)/FormPaper.height);
     if(auto<=0)return;
-    const scale=FormPaper.scales.get(this.data)??auto;
+    const scale=this.tabletFocus?.scale??FormPaper.scales.get(this.data)??auto;
     if(scale===this.scale&&auto===this.fitScale)return;
     this.scale=scale;this.fitScale=auto;
     if(this.phone)this.style.setProperty("--paper-input-min",16*scale/auto+"px");

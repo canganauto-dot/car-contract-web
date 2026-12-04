@@ -41,6 +41,10 @@ form-paper-viewer>nav{display:flex;flex:none;gap:4px;align-items:center;justify-
 #contractPaper .sales-paper{width:100%;height:auto}
 
 @media screen{
+  .ipad-paper .form-paper-area{box-sizing:border-box;padding-bottom:var(--keyboard-cover,0px)}
+  @media (orientation:landscape){
+    :is(#salesWorkspace,#contractPaper) .ipad-paper .paper-field :is(input,textarea):focus{font-size:max(16px,var(--paper-size))}
+  }
   .phone-paper .form-paper-area{box-sizing:border-box;padding-bottom:calc(10px + var(--keyboard-cover,0px) + env(safe-area-inset-bottom,0px));scroll-padding-block:8px}
   :is(#salesWorkspace,#contractPaper) .phone-paper .paper-field :is(input,select,textarea){font-size:max(var(--paper-input-min,16px),var(--paper-size))}
   @media (max-width:850px){

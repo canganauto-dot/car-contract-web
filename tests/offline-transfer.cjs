@@ -38,7 +38,12 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
    await page.locator("#setupForm button").click();return page;
  }
  async function edit(page,type,name){
-   await page.evaluate(async({type,name})=>{await Services.createContract(type==="book"?4:undefined,false,type==="form");d.buyer=name;d.vin="DUMMY123456789";buildInputs();render();},{type,name});
+   if(type==="form"){
+     await page.locator("#offlineNewForm").click();
+     await page.locator('#contractPaper [data-key="buyer"]').waitFor();
+     assert(await page.evaluate(()=>d.offlineSalesForm&&d.plateCompanyMode==="auto"&&d.companyId===SalesForms.preferredBrand()));
+   }else await page.evaluate(type=>Services.createContract(type==="book"?4:undefined),type);
+   await page.evaluate(name=>{d.buyer=name;d.vin="DUMMY123456789";buildInputs();render();},name);
  }
  async function send(page){
    const menu=page.locator("#documentActions");

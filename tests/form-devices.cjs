@@ -3,6 +3,52 @@ const path=require("node:path");
 const {chromium,devices}=require("playwright");
 const serve=require("./server.cjs");
 
+async function checkLandscapeKeyboard(page,viewer,field){
+  const landscape={width:1080,height:810},keyboardHeight=430;
+  await page.setViewportSize(landscape);
+  const view=await viewer.elementHandle();
+  const settled=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  const settledZoom=async()=>{await settled();return viewer.evaluate(v=>v.scale);};
+  const expectFieldVisible=async key=>{
+    const input=await field(key).elementHandle();
+    await page.waitForFunction(el=>{
+      const viewport=visualViewport,area=el.closest(".form-paper-area").getBoundingClientRect(),box=el.getBoundingClientRect();
+      const x=box.left+box.width/2,top=Math.max(area.top,viewport.offsetTop),bottom=Math.min(area.bottom,viewport.offsetTop+viewport.height);
+      return document.activeElement===el&&box.top>=top-2&&box.bottom<=bottom+2&&x>=Math.max(area.left,viewport.offsetLeft)-2&&x<=Math.min(area.right,viewport.offsetLeft+viewport.width)+2;
+    },input,{timeout:5000});
+  };
+  for(const mode of ["overlay","resize"]){
+    // Safari can reduce only the visual viewport. Embedded browsers may resize the layout too.
+    if(mode==="resize"){
+      await page.locator("#documentActionsToggle").click();
+      await page.getByRole("button",{name:"تكبير الاستمارة",exact:true}).click();
+      await page.keyboard.press("Escape");
+    }
+    const before=await settledZoom();
+    await field("buyer").focus();
+    await settled();
+    if(mode==="overlay"){
+      await page.evaluate(height=>{
+        Object.defineProperty(visualViewport,"height",{value:height,configurable:true});
+        visualViewport.dispatchEvent(new Event("resize"));
+      },keyboardHeight);
+    }else await page.setViewportSize({...landscape,height:keyboardHeight});
+    await page.waitForFunction(([v,base])=>v.scale>base+.01,[view,before],{timeout:5000});
+    await expectFieldVisible("buyer");
+    await field("payment").focus();
+    await expectFieldVisible("payment");
+    await field("payment").fill("50000");
+    assert.equal(await field("payment").inputValue(),"50000");
+    if(mode==="resize")await field("payment").blur();
+    if(mode==="overlay"){
+      await page.evaluate(()=>{delete visualViewport.height;visualViewport.dispatchEvent(new Event("resize"));});
+    }else await page.setViewportSize(landscape);
+    await page.waitForFunction(([v,base])=>Math.abs(v.scale-base)<.01,[view,before],{timeout:5000});
+    await field("payment").blur();
+  }
+  console.log("PASS landscape iPad keyboard zoom, field tracking and restoration of fit and manual zoom");
+}
+
 // Run against a local build so the normal contract editor can open without a cloud account.
 (async()=>{
   const server=await serve(process.env.CONTRACT_TEST_BUILD||path.resolve(__dirname,"../dist"));
@@ -36,6 +82,7 @@ const serve=require("./server.cjs");
         assert.equal(structure.phone,phone,name+" device detection");
         assert(structure.art&&structure.fits&&structure.zoom>0,JSON.stringify(structure));
         assert(phone?structure.stack:structure.side,name+" section order");
+        if(name==="iPad")await checkLandscapeKeyboard(page,viewer,field);
         if(name==="desktop"){
           const commit=async(k,v)=>{await field(k).fill(v);await field(k).press("Tab");};
           await commit("model","2024");await commit("plate","٢٤ A١٢٣٤");

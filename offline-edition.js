@@ -11,7 +11,7 @@ const OfflineEdition = {
       panel.append(title,$("workNew").parentElement,$("homeDraft"));
       home.prepend(panel);
       const form=document.createElement("button");form.id="offlineNewForm";form.textContent="إضافة استمارة";
-      form.onclick=()=>SalesForms.chooseBrand((company,manual)=>Services.createContract(undefined,false,true,company,manual)).catch(error=>Feedback.error(error));
+      form.onclick=()=>Services.createContract(undefined,false,true,SalesForms.preferredBrand()).catch(error=>Feedback.error(error));
       $("workNew").after(form);OfflineTransfer.installSender();
       return;
     }
