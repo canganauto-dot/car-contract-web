@@ -47,6 +47,46 @@ const {chromium}=require("playwright"),{PDFDocument}=require("../vendor/pdf-lib-
    assert.deepEqual(pdf.getPages().map(p=>p.getWidth()),[201]);offset=start+size;
   }
   assert.equal(new Set(names).size,2);assert(names.every(n=>n.includes("زبون تجربة - TESTVIN123456789 - 2026-12-02")));
+  // A scan and the form captured at issue share the record, including on narrow screens.
+  for(const width of [1280,390]){
+    await page.setViewportSize({width,height:800});
+    await page.evaluate(()=>ArchiveOutput.view(docs[0]));
+    const scan=page.locator(width===390?"#archiveViewBody .archive-scan canvas":"#archiveViewBody iframe").first();
+    await scan.waitFor();
+    await page.getByRole("button",{name:"عرض الفورمة",exact:true}).click();
+    const original=page.locator("#archiveViewBody .archived-form").first();
+    assert((await original.textContent()).includes("TESTVIN123456789"));
+    await page.getByRole("button",{name:"عرض النسخة الموقّعة",exact:true}).click();
+    await scan.waitFor();await page.locator("#viewClose").click();
+    await page.locator("#archiveViewer").waitFor({state:"hidden"});
+  }
+  await page.setViewportSize({width:1280,height:800});
+  const order=await page.evaluate(async()=>{
+    const result={},oldPrint=ArchiveOutput.printFile;
+    const kinds=root=>[...root.children].map(el=>el.classList.contains("archived-form")?"form":el.classList.contains("print-blank")?"blank":el.classList.contains("signed-sheet")?"scan":el.dataset.page);
+    ArchiveOutput.printFile=()=>{};
+    try{
+      for(const mode of ["simplex","duplex"]){
+        $("printSides").value=mode;
+        await ArchiveOutput.printSheets([docs[1]],false,new AbortController().signal);
+        result[mode]=kinds(ArchiveOutput.printFrame.contentDocument.body);
+      }
+      await ArchiveOutput.printSheets([docs[1]],true,new AbortController().signal);
+      result.face=kinds(ArchiveOutput.printFrame.contentDocument.body);
+      result.letter=PrintPlan.formCover({data:{...docs[1].data,standaloneBook:0}},"duplex").childElementCount;
+      const live=d,home=Services.home,originalPages=[...$("pages").children];
+      try{
+        Services.home=false;d=normalizeData({...docs[1].data,contractType:"cash",pages:[1]});
+        const page=document.createElement("article");page.className="paper";page.dataset.page="1";
+        $("pages").replaceChildren(page);PrintPlan.prepare();result.live=kinds($("pages"));
+      }finally{Services.home=home;d=live;$("pages").replaceChildren(...originalPages);}
+      return result;
+    }finally{ArchiveOutput.printFile=oldPrint;ArchiveOutput.printFrame=null;}
+  });
+  assert.deepEqual(order.simplex,["form","scan","scan","scan"]);
+  assert.deepEqual(order.duplex,["form","blank","scan","scan","scan"]);
+  assert.deepEqual(order.face,["scan"]);assert.equal(order.letter,0);
+  assert.deepEqual(order.live.slice(0,3),["form","blank","1"]);
   await page.evaluate(()=>{delete docs[0].signedFile;return ArchiveOutput.view(docs[0]);});
   await page.locator("#archiveViewBody .archived-form").first().waitFor();
   await page.locator("#viewContractPages").click();await page.locator("#archiveViewBody .scene-page").first().waitFor();

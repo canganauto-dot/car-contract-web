@@ -1,7 +1,6 @@
 const ArchiveOutput = {
   entry: null,
   file: null,
-  url: "",
   // Document rendering uses the archived company and template for this entry.
   // Restore the live form before yielding to any input, storage or image event.
   papers(entry, face, printing = false, mode = PrintPlan.mode()) {
@@ -78,7 +77,8 @@ const ArchiveOutput = {
     delete $("archiveViewer").dataset.readOnly;delete $("archiveViewer").dataset.ownershipId;
     this.previewRequest?.abort();this.previewRequest=null;
     this.viewerActions(true);
-    $("archiveVersion").hidden=true;$("viewContractPages").hidden=true;
+    $("archiveVersion").hidden=true;
+    const toggle=$("viewContractPages");toggle.hidden=true;toggle.disabled=false;toggle.onclick=null;
     const history=$("viewHistory");
     history.hidden=true;
     history.onclick=null;
@@ -87,8 +87,6 @@ const ArchiveOutput = {
     $("archiveHistoryEntries").replaceChildren();
     $("viewZoom").hidden=true;
     $("archiveViewBody").replaceChildren();
-    if (this.url) URL.revokeObjectURL(this.url);
-    this.url = "";
     this.transferUpload=null;this.transferRow=null;
     this.entry = null;
     this.file = null;
@@ -140,22 +138,31 @@ const ArchiveOutput = {
       const signed=remote?remote.signed:Archive.signed(entry);
       const file=remote?remote.file:signed?await this.build([entry],false):null;
       if(!current())return;
-      if(file){
-        if(signed)$("viewTitle").textContent=title+" · النسخة الموقّعة";
-        await this.displayPDF(file,request.signal);
-      }else{
-        const contract=entry.kind==="printed"&&!entry.data.standaloneBook&&entry.data.standaloneBook!==0;
-        const toggle=$("viewContractPages");let form=contract,view;
-        const paint=()=>{
-          view?.abort();view=new AbortController();
+      const contract=entry.kind==="printed"&&!entry.data.standaloneBook&&entry.data.standaloneBook!==0;
+      const toggle=$("viewContractPages");
+      let form=contract&&!file,view;
+      const paint=async()=>{
+        view?.abort();view=new AbortController();
+        const suffix=form&&file?" · الفورمة المؤرشفة":!form&&signed?" · النسخة الموقّعة":"";
+        $("viewTitle").textContent=title+suffix+(entry.history?.length?" · معاد نشره":"");
+        toggle.ariaLabel=toggle.title=toggle.querySelector("span").textContent=form?(signed?"عرض النسخة الموقّعة":"عرض العقد"):"عرض الفورمة";
+        if(file&&!form)await this.displayPDF(file,view.signal);
+        else{
           body.replaceChildren(form?this.formPages(entry):this.papers(entry,false));
           new ArchiveViewport(body,view.signal);
-          toggle.querySelector("span").textContent=form?"عرض العقد":"عرض الفورمة";
-        };
-        request.signal.addEventListener("abort",()=>view?.abort(),{once:true});
-        toggle.hidden=!contract;toggle.onclick=()=>{form=!form;paint();};paint();
-      }
+        }
+      };
+      request.signal.addEventListener("abort",()=>view?.abort(),{once:true});
+      await paint();
       if(!current())return;
+      toggle.hidden=!contract;
+      if(contract)toggle.onclick=async()=>{
+        if(!current()||toggle.disabled)return;
+        toggle.disabled=true;
+        try{form=!form;await paint();}
+        catch(error){if(current())Feedback.error(error);}
+        finally{if(current())toggle.disabled=false;}
+      };
       this.rows=[entry];this.viewerActions(true);
       if(entry===parent && entry.repeatFormId){
         const btn=$("viewRepeat"),source={record:entry.data.recordId,revision:entry.cloudRevision};
@@ -165,7 +172,6 @@ const ArchiveOutput = {
       }
       $("viewCopy").hidden=!!signed||entry!==parent;
       $("viewEdit").hidden=entry!==parent || !Cloud.canEditDocument(entry);
-      if(entry.history?.length)$("viewTitle").textContent+=" · معاد نشره";
       $("viewSigned").hidden=entry.kind!=="printed"||entry!==parent||Cloud.restricted;
       Archive.signedButton($("viewSigned"),signed,"",true);
       if(entry.kind==="printed"&&remote)this.showHistory(remote,entry);
@@ -192,10 +198,11 @@ const ArchiveOutput = {
     const live=cfg,fragment=document.createDocumentFragment();
     try{
       cfg={...live,...Archive.config(entry)};
-      const sheet={data:normalizeData(entry.data),branch:entry.data.numberBranch,author_name:entry.seller||entry.data.organizer};
+      const sheet={data:normalizeData(entry.data),published:true,branch:entry.data.numberBranch,author_name:entry.seller||entry.data.organizer};
       for(const items of FormPaper.layout(sheet)){
         const paper=document.createElement("article");paper.className="paper archived-form";paper.ariaLabel="الفورمة المؤرشفة";
-        paper.append(FormPaper.screen(items,true));fragment.append(paper);
+        const art=FormPaper.screen(items,true);art.setAttribute("width","100%");art.setAttribute("height","100%");
+        paper.append(art);fragment.append(paper);
       }
       return fragment;
     }finally{cfg=live;}
@@ -376,12 +383,13 @@ const ArchiveOutput = {
       notice.remove();
       return;
     }
-    this.url = URL.createObjectURL(blob);
+    const url=URL.createObjectURL(blob);
+    signal.addEventListener("abort",()=>URL.revokeObjectURL(url),{once:true});
     const frame = document.createElement("iframe");
     frame.title = $("viewTitle").textContent;
     const notice=Activity.indicator("جارٍ عرض ملف PDF");
     frame.addEventListener("load",()=>notice.remove(),{once:true});
-    frame.src = this.url;
+    frame.src = url;
     $("archiveViewBody").replaceChildren(notice,frame);
   },
   async reader() {
@@ -464,6 +472,7 @@ const ArchiveOutput = {
         blank.className = "paper print-blank";
         doc.body.append(blank);
       }
+      if(!face)doc.body.append(PrintPlan.formCover(entry,mode));
       const signed = Archive.signed(entry);
       if (signed) await this.signedSheets(doc, signed, face);
       else if (entry.snapshot?.pdf) await this.signedSheets(doc, entry.snapshot.pdf, face, entry.snapshot.facePages);

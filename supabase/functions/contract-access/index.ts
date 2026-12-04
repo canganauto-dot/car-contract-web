@@ -306,9 +306,7 @@ Deno.serve(async(req)=>{
      body={...p,finance:null,...projection(p.data),issuedFormData:p.data.standaloneBook?undefined:formFields(p.data,false)};
     }catch(e){throw new Failure(400,e instanceof Error?e.message:"راجع بيانات المستند.");}
    }
-   const result=await archive(user.id,action,body);
-   if(result?.formPublished)queuePush();
-   return reply(200,result);
+   return reply(200,await archive(user.id,action,body));
   }
   if(action==="file"){
    if(!["generated_pdf","signed_pdf"].includes(p.purpose))throw new Failure(400,"نوع ملف غير صالح.");

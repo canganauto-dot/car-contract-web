@@ -108,11 +108,23 @@ const PrintPlan = {
         result.at(-1)?.dataset.printKey?.startsWith("blank:auto-")) result.pop();
     return result;
   },
+  formCover(entry,mode){
+    const {data}=entry;
+    if(entry.transferPacket||data.standaloneBook||data.standaloneBook===0)return document.createDocumentFragment();
+    const cover=ArchiveOutput.formPages(entry);
+    if((mode==="duplex"||data.contractType==="external")&&cover.childElementCount%2){
+      const back=document.createElement("article");
+      back.className="paper print-blank";back.dataset.blank="true";cover.append(back);
+    }
+    return cover;
+  },
   prepare() {
     if (Services.home) return;
     const originals = [...$("pages").querySelectorAll(":scope > .paper[data-page]")].filter((p) =>
       Schedule.enabled(Number(p.dataset.page)),
     );
-    $("pages").replaceChildren(...this.arrange(originals, d));
+    const sheets=this.arrange(originals,d);
+    const cover=sheets.some(p=>p.dataset.page==="1")?this.formCover({data:d},this.mode()):document.createDocumentFragment();
+    $("pages").replaceChildren(cover,...sheets);
   },
 };

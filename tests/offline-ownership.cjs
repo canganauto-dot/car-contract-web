@@ -321,16 +321,16 @@ async function main() {
     const issued=await send("issue",{record,company,data:contract,version:0,config:{}},"admin");
     const issue=await issued.json();
     assert.equal(issued.status,200,JSON.stringify(issue));
-    assert.equal(issue.formPublished,true);
+    assert.equal(issue.formSaved,true);assert.equal(issue.formPublished,undefined);
     const form=(await db.query("select data,published is not null as published,approved from contract_private.sales_forms where contract_key=$1",[record])).rows[0];
-    assert.deepEqual([form.data.buyer,form.published,form.approved],[contract.buyer,true,null]);
+    assert.deepEqual([form.data.buyer,form.published,form.approved],[contract.buyer,false,null]);
     assert(!("recordId" in form.data || "customerPhoto" in form.data || "verificationCodes" in form.data));
     const retry=await send("issue",{record,company,data:contract,version:issue.version,config:{}},"admin");
     const repeated=await retry.json();
     assert.equal(retry.status,200,JSON.stringify(repeated));
     assert.equal(repeated.revision,issue.revision);
-    assert.equal(repeated.formPublished,undefined);
-    console.log("PASS real Edge issuance publishes one scoped form with ordinary approval");
+    assert.equal(repeated.formSaved,undefined);
+    console.log("PASS real Edge issuance saves one private form pending explicit publication");
     const verify = () => send("verify", { id }, "", "ownership-qr");
     // The scanner is maintained in a separate project. When supplied, serve its
     // unmodified HTML at the decoded URL and intercept every request locally.

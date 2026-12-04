@@ -55,8 +55,8 @@ BEGIN
   END IF;
   IF rec='failed-auto-form' THEN
    BEGIN
-    PERFORM public.contract_archive(clerk,'issue',p||'{"issuedFormData":{"contractType":"cash"}}');
-    RAISE EXCEPTION 'issue accepted an unpublishable form';
+    PERFORM public.contract_archive(clerk,'issue',p||'{"issuedFormData":{"contractType":"exchange"}}');
+    RAISE EXCEPTION 'issue accepted mismatched form type';
    EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
    ASSERT NOT EXISTS(SELECT FROM contract_private.sales_forms WHERE contract_key=rec);
    ASSERT NOT EXISTS(SELECT FROM app.contracts WHERE client_key=rec);
@@ -67,14 +67,18 @@ BEGIN
    ASSERT coalesce(issue->>'formPublished','false')='false';
    ASSERT EXISTS(SELECT FROM contract_private.sales_forms s WHERE s.id=form.id AND s.version=form.version AND s.data=form.data AND s.published=form.published AND s.approved=form.approved AND s.approver=form.approver);
   ELSE
-   ASSERT issue->>'formPublished'='true','Issue must publish the form';
-   ASSERT EXISTS(SELECT FROM contract_private.sales_forms s WHERE s.contract_key=rec AND (form.id IS NULL OR s.id=form.id)
-    AND s.published IS NOT NULL AND s.first_release=s.published AND s.approved IS NULL AND s.approver IS NULL
+   ASSERT NOT (issue?'formPublished');
+   ASSERT (issue?'formSaved')=(form.id IS NULL);
+   ASSERT EXISTS(SELECT FROM contract_private.sales_forms s WHERE s.contract_key=rec AND (form.id IS NULL OR (s.id=form.id AND s.data=form.data AND s.version=form.version))
+    AND s.published IS NULL AND s.first_release IS NULL AND s.approved IS NULL
     AND s.data->>'companyId'='bakheet' AND NOT(s.data?'recordId'));
-   ASSERT EXISTS(SELECT FROM contract_private.form_alerts n JOIN contract_private.sales_forms s ON s.id=n.form_id
+   ASSERT NOT EXISTS(SELECT FROM contract_private.form_alerts n JOIN contract_private.sales_forms s ON s.id=n.form_id
     WHERE s.contract_key=rec AND n.kind='published');
-   ASSERT coalesce(public.contract_archive(clerk,'issue',p||jsonb_build_object('version',issue->'version'))->>'formPublished','false')='false';
+   ASSERT NOT (public.contract_archive(clerk,'issue',p||jsonb_build_object('version',issue->'version'))?'formSaved');
    ASSERT (SELECT count(*) FROM contract_private.sales_forms s WHERE s.contract_key=rec)=1;
+   SELECT * INTO STRICT form FROM contract_private.sales_forms WHERE contract_key=rec;
+   PERFORM public.sales_forms(clerk,'form_publish',jsonb_build_object('company','bakheet','id',form.id,'version',form.version,'data',form.data));
+   ASSERT EXISTS(SELECT FROM contract_private.sales_forms WHERE id=form.id AND published IS NOT NULL);
   END IF;
  END LOOP;
 END $test$;

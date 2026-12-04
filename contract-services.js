@@ -898,9 +898,9 @@ class ContractServices {
         seller:previous?.seller||data.organizer,updatedAt:Date.parse(result.issuedAt)||(same?previous.updatedAt:Date.now())};
       this.library.entries=[entry,...this.library.entries.filter(e=>e.data.recordId!==data.recordId)];
       if($("printResultDialog").open)$("printResultDialog").close();
-      if(result.formPublished)SalesForms.registerCache?.clear();
-      $("saveStatus").textContent=result.formPublished
-        ?"حُفظ العقد في الأرشيف ونُشرت الاستمارة بانتظار الاعتماد."
+      if(result.formSaved)SalesForms.registerCache?.clear();
+      $("saveStatus").textContent=result.formSaved
+        ?"حُفظ العقد في الأرشيف. يمكنك نشر الفورمة من مسودات الاستمارات."
         :"حُفظت بيانات المستند في أرشيف الفرع.";
       this.archivePanel();
       return;

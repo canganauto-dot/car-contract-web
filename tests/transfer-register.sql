@@ -11,6 +11,9 @@ BEGIN
   number:=public.contract_number(clerk,jsonb_build_object('record',key,'mode','claim','company','bakheet','branch','الدورة'))->>'number';
   data:=jsonb_build_object('number',number,'numberBranch','الدورة','recordId',key,'companyId','bakheet','contractType','cash','buyer','عميل تجريبي','contractDate','2026-11-29',
     'standaloneBook',CASE WHEN page>=0 THEN page::text ELSE '' END,'bookTitle',title);
+  IF page=-1 THEN
+   data:=data||jsonb_build_object('formSellerId',(SELECT employee FROM contract_private.handles WHERE username='testdealer'));
+  END IF;
   request:=jsonb_build_object('record',key,'company','bakheet','version',0,'data',data,'config',CASE WHEN page=-1 THEN '{"issuedOwnershipPages":[{"id":0,"name":"نقل ملكية"}]}' ELSE '{}' END::jsonb,
     'finance','{"mode":"cash","total":100,"deposit":100,"depositDate":"2026-11-29","count":0,"payment":0,"interval":1,"earlyCount":0,"earlyPayment":0,"split":false,"rows":[{"kind":"initial","label":"واصل","amount":100,"date":"2026-11-29"}]}'::jsonb);
   rev:=(public.contract_archive(clerk,'issue',request)->>'revision')::uuid;
