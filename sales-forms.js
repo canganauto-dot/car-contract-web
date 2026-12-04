@@ -906,21 +906,24 @@ const SalesForms = {
     const brands=this.formBrands;
     if(!brands.length)throw Error("لا توجد شركة متاحة لإنشاء الاستمارة.");
     if(Cloud.formsReady){
-      try{Cloud.account.formBrandPriority=await Cloud.request("form_brand_preference",{},true,signal);}
+      try{
+        const [priority]=await Promise.all([Cloud.request("form_brand_preference",{},true,signal),Plate.refreshPreference(signal)]);
+        Cloud.account.formBrandPriority=priority;
+      }
       catch(error){if(signal?.aborted)return;throw error;}
       if(signal?.aborted)return;
     }
     const preferred=this.preferredBrand(brands);
     const ordered=[...brands].sort((a,b)=>Number(b.id===preferred)-Number(a.id===preferred));
-    Workbench.picker("اختر شركة المركبة",ordered.map(b=>[b.name,()=>open(b.id),b.id===preferred]));
+    Workbench.picker("اختر شركة المركبة",ordered.map(b=>[b.name,()=>open(b.id,b.id!==preferred),b.id===preferred]));
   },
   create(){
     const signal=this.beginNavigation();
-    return this.chooseBrand(company=>Activity.transition("workspace","جارٍ إعداد الاستمارة",async()=>{
-      await this.finishDraft();if(!signal.aborted)this.newForm(undefined,company);
+    return this.chooseBrand((company,manual)=>Activity.transition("workspace","جارٍ إعداد الاستمارة",async()=>{
+      await this.finishDraft();if(!signal.aborted)this.newForm(undefined,company,manual);
     }),signal);
   },
-  newForm(id=crypto.randomUUID(),company=this.preferredBrand()){
+  newForm(id=crypto.randomUUID(),company=this.preferredBrand(),manual=false){
     if(this.recovered())throw Error("استعد الكتابة غير المحفوظة أولاً.");
     const branches=Cloud.brands.find(b=>b.id===company)?.branches||[];
     const branch=branches.find(b=>b.name===cfg.fixed.branch)||branches[0];
@@ -928,6 +931,7 @@ const SalesForms = {
     this.active={id,branch:branch.name,version:0,data:fresh(),dirty:false};
     const member=Cloud.brands.find(b=>b.id===company);
     this.active.data.companyId=company;
+    this.active.data.plateCompanyMode=manual?"manual":"auto";
     if(member.department==="sales"){this.active.data.formSellerId=Cloud.account.userId;this.active.data.formSellerName=Cloud.account.name;}
     this.edit();
   },
@@ -988,7 +992,7 @@ const SalesForms = {
       const photoData={...f.photoData};
       try{const res=await Cloud.call("form_save",{id:f.id,branch:f.branch,company:data.companyId,version:f.version,data,photoData});
         for(const id of Object.keys(photoData))if(f.photoData)delete f.photoData[id];
-        f.version=res.version;const branch=this.content.querySelector('[data-key="branch"]');if(this.active===f&&branch)branch.disabled=true;if(!f.dirty){sessionStorage.removeItem(this.recoveryKey);this.status.textContent="حُفظت المسودة";}else this.keep(f);}
+        f.version=res.version;f.company=data.companyId;const branch=this.content.querySelector('[data-key="branch"]');if(this.active===f&&branch)branch.disabled=true;if(!f.dirty){sessionStorage.removeItem(this.recoveryKey);this.status.textContent="حُفظت المسودة";}else this.keep(f);}
       catch(e){
         f.dirty=true;
         if(e.status===409){

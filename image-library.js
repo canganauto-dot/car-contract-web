@@ -287,6 +287,7 @@ class ImageLibrary {
     }
   }
   vehiclePanel() {
+    Plate.settings();
     if (!$("vehicleImageValues")) return;
     this.ensure();
     const selector = $("vehicleImageTarget"),

@@ -687,13 +687,13 @@ class ContractServices {
     this.archivePanel();
     if(Workbench.ready)Workbench.form();
   }
-  selectCompany(next,withoutBrand=false){
+  selectCompany(next,withoutBrand=false,automatic=false){
     const record=d;
-    if(this.changingCompany)return this.changingCompany.then(ok=>ok&&d===record&&this.selectCompany(next,withoutBrand));
-    this.changingCompany=this.applyCompanyChange(record,next,withoutBrand).finally(()=>{this.changingCompany=null;});
+    if(this.changingCompany)return this.changingCompany.then(ok=>ok&&d===record&&this.selectCompany(next,withoutBrand,automatic));
+    this.changingCompany=this.applyCompanyChange(record,next,withoutBrand,automatic).finally(()=>{this.changingCompany=null;});
     return this.changingCompany;
   }
-  async applyCompanyChange(record,next,withoutBrand){
+  async applyCompanyChange(record,next,withoutBrand,automatic){
     const previous=record.companyId;
     const selectors=[$("companySelect"),$("bookCompany"),$("externalBuyerCompany"),$("externalSellerCompany")].filter(el=>el&&!el.disabled);
     for(const el of selectors)el.disabled=true;
@@ -713,6 +713,7 @@ class ContractServices {
           const snapshot=clone(record);
           snapshot.numberBranch ||= cfg.fixed.branch;
           snapshot.bookNoCompany=withoutBrand;
+          if(!automatic)snapshot.plateCompanyMode="manual";
           this.companyRequest={source,next,withoutBrand,id:crypto.randomUUID(),snapshot};
         }
         const request=this.companyRequest, snapshot=clone(request.snapshot);
@@ -742,6 +743,7 @@ class ContractServices {
         this.companyRequest=null;
         if(moved.copied)$("saveStatus").textContent="فُتحت مسودة للشركة المختارة بالعدد "+moved.number+"، وحُفظ الأصل في الأرشيف.";
       }
+      if(!automatic)record.plateCompanyMode="manual";
       record.companyId=next;record.bookNoCompany=withoutBrand;
       this.switchingRecord=null;
       if(d===record){$("companySelect").value=next;$("settingsCompany").value=next;fillCompany();render();}
@@ -753,7 +755,7 @@ class ContractServices {
     }finally{this.switchingRecord=null;for(const el of selectors)el.disabled=false;}
   }
   startContract(){return Cloud.formsReady?SalesForms.chooseContract():this.createContract();}
-  async createContract(bookId, copyCurrent=false, salesForm=false, formBrand) {
+  async createContract(bookId, copyCurrent=false, salesForm=false, formBrand, manualBrand=false) {
     commitDocumentInput();
     if(copyCurrent){
       if(this.home || App.mode!=="fill" || Cloud.restricted)throw Error("افتح المستند المطلوب نسخه أولاً.");
@@ -764,7 +766,7 @@ class ContractServices {
       bookId=d.standaloneBook!=="" && d.standaloneBook!=null ? Number(d.standaloneBook) : undefined;
     }
     if(bookId===0&&!Cloud.canTransfer(d.companyId))throw Error("لا تملك صلاحية إصدار كتاب نقل الملكية.");
-    await BranchNumbers.migration;
+    await Promise.all([BranchNumbers.migration,Number.isInteger(bookId)?undefined:Plate.refreshPreference()]);
     if (App.mode === "design") App.leave();
     this.saveCurrent(d);
     await this.flush();
@@ -779,6 +781,7 @@ class ContractServices {
     next.recordId = "contract-" + crypto.randomUUID();
     next.companyId = formBrand || d?.companyId || cfg.companies[0].id;
     next.initialCompanyId = next.companyId;
+    if(manualBrand)next.plateCompanyMode="manual";
     if(!copyCurrent && Number.isInteger(bookId)){
       const template=cfg.letterTemplates?.find(t=>t.id===bookId);
       Object.assign(next,{templateId:"",standaloneBook:String(bookId),pages:[bookId],

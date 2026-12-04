@@ -8,7 +8,58 @@ function contractAgent(data=d,config=cfg){
 }
 const Plate={
   clean(value){return normalizeDigits(value).replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,"");},
-  direction(value){return /\p{Script=Arabic}/u.test(this.clean(value))?"rtl":"ltr";},
+  direction(value){
+    const raw=this.clean(value).trim();
+    return /^\d{2}/.test(raw)||!/\p{Script=Arabic}/u.test(raw)?"ltr":"rtl";
+  },
+  region(value){
+    const prefix=this.clean(value).trim().match(/^(\d{2})(?!\d)/)?.[1];
+    if(["21","22","23","24"].includes(prefix))return "north";
+    if(prefix==="11")return "baghdad";
+    return /^(?:1[2-9]|20|2[5-9])$/.test(prefix||"")?"other":"";
+  },
+  labels:{north:"شمالي",baghdad:"بغداد",other:"محافظة أخرى"},
+  effective(data,key="plate"){
+    const override=data[key+"RegionOverride"];
+    return Object.hasOwn(this.labels,override)?override:this.region(data[key]);
+  },
+  documentValue(data,key){
+    const number=this.printed(data[key]),region=this.effective(data,key);
+    return number&&region?number+" · "+this.labels[region]:number;
+  },
+  async refreshPreference(signal){
+    if(!Cloud.formsReady||typeof Cloud.account.plateCompanyRouting!=="boolean")return;
+    const account=Cloud.account;
+    const enabled=await Cloud.request("form_brand_preference",{plateRouting:null},true,signal);
+    if(Cloud.account===account&&typeof enabled==="boolean")account.plateCompanyRouting=enabled;
+  },
+  settings(){
+    const row=$("plateRoutingRow"),toggle=$("plateRouting");
+    if(!row||!toggle)return;
+    row.hidden=Cloud.enabled&&!Cloud.brands.some(c=>c?.id==="bakheet"&&c.role==="administrator");
+    if(row.hidden||toggle.disabled)return;
+    toggle.checked=this.routingEnabled;
+    toggle.onchange=async()=>{
+      const enabled=toggle.checked;toggle.disabled=true;
+      try{
+        if(Cloud.formsReady)Cloud.account.plateCompanyRouting=await Cloud.call("form_brand_preference",{plateRouting:enabled});
+        else{cfg.plateCompanyRouting=enabled;await saveConfig();}
+      }catch(error){toggle.checked=this.routingEnabled;await Feedback.error(error);}
+      finally{toggle.disabled=false;}
+    };
+  },
+  get routingEnabled(){
+    return (Cloud.formsReady?Cloud.account.plateCompanyRouting:cfg.plateCompanyRouting)!==false;
+  },
+  suggestedCompany(data){
+    if(!this.routingEnabled||data.plateCompanyMode!=="auto"||data.standaloneBook||data.repeatFormId)return "";
+    const region=this.effective(data);
+    if(region==="north")return "bakheet";
+    if(region==="other")return "imad";
+    const model=normalizeDigits(data.model).trim();
+    if(region==="baghdad"&&/^(?:19|20)\d{2}$/.test(model))return Number(model)<=2023?"bakheet":"imad";
+    return "";
+  },
   printed(value){const raw=this.clean(value);return raw?(this.direction(raw)==="rtl"?"\u2067":"\u2066")+raw+"\u2069":"";},
   bind(input){
     const apply=()=>{
@@ -73,7 +124,7 @@ function context(r = calculate(d)) {
   };
   const values=FieldStudio.values(Services.enrichContext(result,r));
   values.number=d.number;
-  values.plate=Plate.printed(d.plate);values.oldPlate=Plate.printed(d.oldPlate);
+  values.plate=Plate.documentValue(d,"plate");values.oldPlate=Plate.documentValue(d,"oldPlate");
   return values;
 }
 let ctx = {};
@@ -465,6 +516,8 @@ function normalizeData(raw) {
     } else if (typeof raw[k] === "string" || typeof raw[k] === "number")
       result[k] = raw[k];
   }
+  // Earlier documents only recorded the selected company.
+  result.plateCompanyMode=raw.plateCompanyMode==="auto"?"auto":"manual";
   if(Array.isArray(raw.formPhotos)){
     result.formPhotos=raw.formPhotos.filter(ref=>DocumentQR.uuid.test(ref?.id)&&["identity","vin"].includes(ref.kind))
       .slice(0,24).map(({id,kind})=>({id,kind}));

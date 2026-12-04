@@ -36,6 +36,22 @@ const serve=require("./server.cjs");
         assert.equal(structure.phone,phone,name+" device detection");
         assert(structure.art&&structure.fits&&structure.zoom>0,JSON.stringify(structure));
         assert(phone?structure.stack:structure.side,name+" section order");
+        if(name==="desktop"){
+          const commit=async(k,v)=>{await field(k).fill(v);await field(k).press("Tab");};
+          await commit("model","2024");await commit("plate","٢٤ A١٢٣٤");
+          await page.waitForFunction(()=>d.companyId==="bakheet");
+          await field("plateRegionOverride").selectOption("baghdad");
+          await page.waitForFunction(()=>d.companyId==="imad"&&context().plate.includes("بغداد"));
+          await field("companyId").selectOption("bakheet");
+          await commit("model","2025");
+          assert.deepEqual(await page.evaluate(()=>[normalizeData(clone(d)).plateCompanyMode,d.companyId,d.plateRegionOverride]),["manual","bakheet","baghdad"]);
+          await field("companyId").selectOption("auto");
+          await page.waitForFunction(()=>d.companyId==="imad");
+          assert.deepEqual(await page.evaluate(()=>["٢١","22","۲۳","24"].map(n=>Plate.region(n+" س 123"))),Array(4).fill("north"));
+          assert.equal(await page.evaluate(()=>Plate.region("123456")),"");
+          assert.equal(await page.evaluate(()=>Plate.suggestedCompany({...fresh(),plate:"14 A1234",model:"2020"})),"imad");
+          assert(await page.evaluate(()=>{cfg.plateCompanyRouting=false;const off=!Plate.suggestedCompany({...fresh(),plate:"22 A1234"});delete cfg.plateCompanyRouting;return off;}));
+        }
         const buyer=field("buyer"),node=await buyer.elementHandle();await buyer.fill("بيانات تجربة");
         for(const size of [{width:375,height:430},{width:950,height:500}]){
           await page.setViewportSize(size);

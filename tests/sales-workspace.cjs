@@ -269,6 +269,27 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
    assert.equal(await brandPicker.locator("button:focus").textContent(),"عماد الأرض");
    await brandPicker.getByRole("button",{name:buyer==="زبون أول"?"لؤلؤة البخيت":"عماد الأرض",exact:true}).click();
    assert.equal(await panel.locator('[data-key="companyId"]').inputValue(),buyer==="زبون أول"?"bakheet":"imad");
+   {
+     const box=k=>panel.locator('[data-key="'+k+'"]');
+     await box("model").fill("٢٠٢٤");
+     await box("plate").fill("١١ ب ١٢٣٤");
+     assert.equal(await box("plate").inputValue(),"11 ب 1234");
+     assert.equal(await box("plate").getAttribute("dir"),"ltr");
+     assert.equal(await box("companyId").inputValue(),buyer==="زبون أول"?"bakheet":"imad");
+     if(buyer==="زبون ثان"){
+       await box("model").fill("۲۰۲۳");assert.equal(await box("companyId").inputValue(),"bakheet");
+       await box("model").fill("2024");assert.equal(await box("companyId").inputValue(),"imad");
+       await box("plate").fill("۲۲ A1234");assert.equal(await box("companyId").inputValue(),"bakheet");
+       await box("plateRegionOverride").selectOption("baghdad");assert.equal(await box("companyId").inputValue(),"imad");
+       await box("companyId").selectOption("bakheet");
+       await page.waitForFunction(()=>SalesForms.active.data.plateCompanyMode==="manual");
+       await box("plate").fill("١١ B1234");assert.equal(await box("companyId").inputValue(),"bakheet");
+       assert.equal(await box("plateRegionOverride").inputValue(),"baghdad");
+       await box("companyId").selectOption("auto");
+       await page.waitForFunction(()=>SalesForms.active.data.companyId==="imad");
+       await box("plateRegionOverride").selectOption("");
+     }
+   }
    if(buyer==="زبون أول"){
      await panel.locator(".sales-paper .form-portrait").first().waitFor();
      assert.equal(await page.evaluate(()=>SalesForms.active.data.depositDate),await page.evaluate(()=>today()));

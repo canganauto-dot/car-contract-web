@@ -21,6 +21,10 @@ const FormPaper = {
       brand:[["auto","تلقائي"],["changan","شانجان"],["deepal","ديبال"]],exchangePayer:[["0","الطرف الأول"],["1","الطرف الثاني"]]};
     if(contract)lists.companyId=Array.from($("companySelect").options,o=>[o.value,o.text]);
     if(contract)lists.contractType=Array.from($("archiveContractType").options,o=>[o.value,o.text]);
+    if(editing&&!f.first_release&&!f.revising&&!v.repeatFormId){
+      const automatic=v.plateCompanyMode==="auto";
+      lists.companyId.push(automatic?["pin","تثبيت الشركة الحالية"]:["auto","العودة للاختيار التلقائي"]);
+    }
     const style=cfg.design?.documentLayouts?.["contract:"+(v.templateId||v.contractType)]?.paperFields||{};
     const sheets=[];let sheet,y;
     const text=(x,y,w,h,value,size=18,align="right",bold=false,color=this.ink)=>sheet.push({kind:"text",x,y,w,h,value,size,align,bold,color});
@@ -43,6 +47,7 @@ const FormPaper = {
     const defaultBand=(label,width)=>Math.min(width*.44,Math.max(48,Math.ceil((label.length*6+6)/24)*24));
     let totalBand;
     const field=(key,label,x,y,w,h=rowHeight,type="text",band=defaultBand(label,w))=>{
+      if(type==="region")band=0;
       const spec=style[key];if(spec?.label&&spec.label!==key)label=String(spec.label).slice(0,60);else if(label===key)label=FieldStudio.label(key);
       if(spec&&Number.isFinite(spec.band))band=w*Math.max(0,Math.min(60,spec.band))/100;
       if(key==="total")totalBand=band;
@@ -112,7 +117,11 @@ const FormPaper = {
       const long=phone?3.8:compact?5:5+short;
       const plate=[key("plate"),"اللوحة","plate",long],mileage=[key("mileage"),"العداد","number",short],vin=[key("vin"),"الشاصي","vin",long];
       const guarantee=external?["externalKeys","بصمة / مفتاح","text",2]:["warrantyYears","الضمان","number",short];
-      const lines=compact?[[car,model],[plate,mileage],[color],[vin]]:[[car,color,model],[plate,mileage],[vin,guarantee]];
+      const regionKey=key("plate")+"RegionOverride",detected=Plate.labels[Plate.region(v[key("plate")])];
+      lists[regionKey]=[["",editing?(detected?detected+" · تلقائي":"تلقائي"):(detected||"")],...Object.entries(Plate.labels)];
+      const region=[regionKey,old?"منطقة اللوحة القديمة":"منطقة اللوحة","region",phone?1.65:1.5];
+      const plateRow=[plate,region,mileage];
+      const lines=compact?[[car,model],plateRow,[color],[vin]]:[[car,color,model],plateRow,[vin,guarantee]];
       if(compact&&!old)lines[2].push(guarantee);
       if(contract&&v.noWarranty&&!external)for(const line of lines){const i=line.indexOf(guarantee);if(i>=0)line.splice(i,1);}
       lines.forEach((defs,i)=>grid(defs,x,rowY(i),w));
@@ -294,6 +303,33 @@ const FormPaper = {
     if(s.type==="date")return String(v).replace(/^(\d{4})-(\d{2})-(\d{2})$/,"$3/$2/$1");
     return v;
   },
+  updateRegion(page,data,key){
+    const select=page.querySelector('[data-key="'+key+'RegionOverride"]');
+    if(!select)return;
+    const name=Plate.labels[Plate.region(data[key])];
+    select.options[0].text=name?name+" · تلقائي":"تلقائي";
+  },
+  routeSalesCompany(form,viewer,capture){
+    if(form.revising||form.first_release)return;
+    const next=Plate.suggestedCompany(form.data);
+    if(!next||next===form.data.companyId)return;
+    const brand=SalesForms.formBrands.find(b=>b.id===next);
+    if(!brand?.branches?.some(b=>b.name===form.branch))return;
+    form.data.companyId=next;
+    // Refresh the printed header under the controls while preserving the focused input.
+    const phone=viewer.phone,width=phone?this.phoneWidth:this.width;
+    const sheets=this.layout(form,{phone,capture,editing:true});
+    viewer.querySelectorAll(".sales-paper").forEach((page,i)=>{
+      const art=page.querySelector(".form-art");
+      art.replaceWith(this.screen(sheets[i],false,width,art.viewBox.baseVal.height));
+    });
+    viewer.querySelector('[data-key="companyId"]').value=next;
+    const branch=viewer.querySelector('[data-key="branch"]');
+    branch.replaceChildren(...brand.branches.map(b=>new Option(b.name,b.name)));
+    branch.value=form.branch;
+    const seller=viewer.querySelector('[data-key="formSellerId"]');
+    if(seller)SalesForms.sellerOptions(seller,form);
+  },
   wheelFactor(event,height){
     const unit=event.deltaMode===1?16:event.deltaMode===2?height:1;
     return Math.exp(-Math.max(-240,Math.min(240,event.deltaY*unit))*.002);
@@ -302,7 +338,8 @@ const FormPaper = {
     const phone=this.isPhone(),width=phone?this.phoneWidth:this.width;
     const sales=!adapter&&Cloud.formsReady&&SalesForms.active===f;
     const captured=sales&&!readOnly;
-    const gallery=sales?FormPhotos.gallery(f,captured,{id:f.id,company:f.data.companyId},{phone}):null;
+    const photoScope={id:f.id,get company(){return f.data.companyId;}};
+    const gallery=sales?FormPhotos.gallery(f,captured,photoScope,{phone}):null;
     const pages=this.layout(f,{contract:!!adapter,phone,capture:captured,editing:!readOnly}).map((sheet,index)=>{
       const height=phone?Math.ceil(sheet.reduce((edge,s)=>Math.max(edge,s.y+s.h),0))+8:this.height;
       const page=document.createElement("article");page.className="sales-paper";page.ariaLabel="استمارة مبيعات";
@@ -337,20 +374,28 @@ const FormPaper = {
         if(s.type==="tel"||s.type==="vin")input.dir="ltr";
         if(s.key==="formSellerId"&&Cloud.enabled)SalesForms.sellerOptions(input,f);
         if(s.key==="branch")input.disabled=!!adapter||!!f.version;
-        if(s.key==="companyId"&&(f.revising||f.first_release))input.disabled=true;
+        if(s.key==="companyId"&&(f.revising||f.first_release||f.data.repeatFormId))input.disabled=true;
         const wrap=document.createElement("label");
         wrap.className="paper-field";wrap.style.setProperty("--paper-ink",s.ink);wrap.style.setProperty("--paper-size",s.size/width*100+"cqw");wrap.append(input);page.append(wrap);
         Object.assign(wrap.style,{left:s.x/width*100+"%",top:s.y/height*100+"%",width:s.w/width*100+"%",height:s.h/height*100+"%"});
         if(adapter)input.onchange=()=>adapter.commit(s,input);
         else input.oninput=()=>{
           if(s.key==="formSellerId")f.data.formSellerName=f.sellerDisplay=input.value?input.selectedOptions[0].text:"";
-          if(s.key==="branch"||s.key==="companyId"){delete f.data.formSellerId;delete f.data.formSellerName;delete f.sellerDisplay;}
+          if(s.key==="companyId"){
+            const choice=input.value;
+            f.data.plateCompanyMode=choice==="auto"?"auto":"manual";
+            if(choice==="auto"||choice==="pin")input.value=f.data.companyId;
+          }
+          if(s.key==="branch"){delete f.data.formSellerId;delete f.data.formSellerName;delete f.sellerDisplay;}
           if(s.key==="branch")f.branch=input.value;
           else SalesForms.set(f.data,s.key,s.type==="manual"?(input.checked?"1":"0"):s.type==="checkbox"?input.checked:input.value);
           if(s.key==="firstDate")f.data.firstAuto=false;
           if(s.key==="depositDate")f.data.depositAuto=false;
           if(s.key.startsWith("cashPayments."))f.data.cashSplit=f.data.cashPayments.some(r=>amount(r?.amount)>0);
           if(s.key.startsWith("extras.")){const row=f.data.extras[s.key.split(".")[1]];row.enabled=amount(row.amount)>0;}
+          if(s.type==="plate")FormPaper.updateRegion(page,f.data,s.key);
+          if(["plate","model","plateRegionOverride","companyId"].includes(s.key))
+            FormPaper.routeSalesCompany(f,viewer,captured);
           SalesForms.dirty();
           if(["companyId","contractType","phaseEnabled","exchangeManual","branch"].includes(s.key))
             Activity.transition("form-fields","جارٍ تحديث خانات الاستمارة",()=>{
@@ -504,9 +549,23 @@ const ContractPaper={
     $("documentActions").append(this.zoomActions);
     this.markRequired();
   },
+  async routeCompany(data){
+    while(Services.changingCompany)await Services.changingCompany;
+    if(d!==data)return;
+    const next=Plate.suggestedCompany(data);
+    if(!next||next===data.companyId||!Array.from($("companySelect").options).some(o=>o.value===next))return;
+    if(Cloud.formsReady&&!Cloud.brands.some(c=>c.id===next&&c.branches.some(b=>b.name===(data.numberBranch||cfg.fixed.branch))))return;
+    await Services.selectCompany(next,false,true);
+  },
   async commit(data,field,input){
     if(d!==data)return;
     const key=field.key,value=field.type==="manual"?(input.checked?"1":"0"):input.type==="checkbox"?input.checked:input.value;
+    if(key==="companyId"&&(value==="auto"||value==="pin")){
+      d.plateCompanyMode=value==="auto"?"auto":"manual";
+      await this.routeCompany(data);
+      if(d===data){saveDraft();this.refresh(true);}
+      return;
+    }
     if(key==="contractType"||key==="companyId"){
       const native=$(key==="companyId"?"companySelect":"archiveContractType");native.value=value;
       await native.onchange({target:native});
@@ -529,6 +588,11 @@ const ContractPaper={
       if(key==="car")resolveCar();
       else native.dispatchEvent(new Event("change",{bubbles:true}));
     }else{SalesForms.set(d,key,value);updateInputPreview();}
+    if(field.type==="plate")FormPaper.updateRegion(this.host,d,key);
+    if(["model","plate","plateRegionOverride"].includes(key)){
+      await this.routeCompany(data);
+      if(d!==data)return;
+    }
     for(const el of this.host.querySelectorAll("[data-key]")){
       const k=el.dataset.key;
       if((el!==input && el===document.activeElement)||el.type==="checkbox"||el.classList.contains("date-text")||["contractType","companyId","branch","formSellerId"].includes(k))continue;

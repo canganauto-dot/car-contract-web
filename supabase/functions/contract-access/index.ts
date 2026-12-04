@@ -65,6 +65,10 @@ function formFields(source:Record<string,unknown>,strictPhoto=true){
   }else if(strictPhoto){throw new Failure(400,"اختر صورة زبون صالحة وأعد المحاولة.");}
  }
  for(const key of keys){const v=source[key];if(typeof v==="string"||typeof v==="boolean"||typeof v==="number")data[key]=v;}
+ if(source.plateCompanyMode==="manual"||source.plateCompanyMode==="auto")data.plateCompanyMode=source.plateCompanyMode;
+ for(const key of ["plateRegionOverride","oldPlateRegionOverride"]){
+  if(typeof source[key]==="string"&&["","north","baghdad","other"].includes(source[key] as string))data[key]=source[key];
+ }
  if(strictPhoto&&source.formPhotos!==undefined){
   if(!Array.isArray(source.formPhotos)||source.formPhotos.length>24)throw new Failure(400,"تسمح الاستمارة بأربع وعشرين صورة مرفقة.");
   data.formPhotos=source.formPhotos.map(item=>({id:item?.id,kind:item?.kind}));
