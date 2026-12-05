@@ -1090,6 +1090,8 @@ async function prepareDocumentOutput(issueOnly){
     const unchanged = unchangedPrintFields();
     const reminder = unchanged.length ? "الحقول التي لم تتغيّر:\n• " + unchanged.join("\n• ") : "";
     const r = calculate(d);
+    const installmentError = "الأقساط تتجاوز المتبقي؛ يجب أن يكون القسط الأخير موجباً.";
+    const draftPrint = !issueOnly && !d.standaloneBook && r.errors.includes(installmentError);
     const blockers = [];
     if (!App.displayPages.some(p => Schedule.enabled(p.id))) blockers.push("اختر صفحة واحدة على الأقل");
     if (!d.standaloneBook) {
@@ -1105,7 +1107,7 @@ async function prepareDocumentOutput(issueOnly){
           blockers.push("أكمل الخانات الأساسية: " + [...labels].join("، "));
         }
       }
-      blockers.push(...r.errors, ...Services.formulaErrors);
+      blockers.push(...r.errors.filter(error=>!draftPrint||error!==installmentError), ...Services.formulaErrors);
       if (d.car && d.brand === "auto" && !detectBrand(d.car)) blockers.push("حدد تصنيف السيارة قبل الطباعة");
     }
     if (blockers.length) return Feedback.notice([reminder, blockers.join("\n")].filter(Boolean).join("\n\n"));
@@ -1119,6 +1121,7 @@ async function prepareDocumentOutput(issueOnly){
       return Feedback.notice([reminder, overflow.join("\n")].filter(Boolean).join("\n\n"));
     }
     const missing = reminder ? [reminder] : [];
+    if(draftPrint)missing.push(installmentError+"\nالطباعة دون إصدار أو باركود تحقق.");
     if (!d.standaloneBook && Schedule.enabled(2) && !Images.source({ binding: "receipt" }))
       missing.push("صورة الصفحة الثانية لم تضف");
     if (!d.standaloneBook && Schedule.enabled(5) && !Images.source({ binding: "maintenance" }))
@@ -1138,14 +1141,16 @@ async function prepareDocumentOutput(issueOnly){
       const deal=BranchNumbers.repeatSignature(d);
       await BranchNumbers.verify(d);
       if(!current()||deal!==BranchNumbers.repeatSignature(d))throw Error("تغيّرت بيانات المستند. راجعها وأعد المحاولة.");
-      await DocumentQR.issueSelected();
+      if(!draftPrint)await DocumentQR.issueSelected();
       if(!current()||deal!==BranchNumbers.repeatSignature(d))throw Error("تغيّرت بيانات المستند. راجعها وأعد المحاولة.");
       if(issueOnly){
         Services.printCandidate=Services.issueSnapshot();
         await Services.confirmPrint();
       }else{
         BranchNumbers.printing=BranchNumbers.signature(d);
-        window.print();
+        if(draftPrint)document.body.classList.add("installment-draft-print");
+        try{window.print();}
+        finally{if(!App.printing)document.body.classList.remove("installment-draft-print");}
       }
     }catch(error){await Feedback.error(error);}
     finally{if(!App.printing)BranchNumbers.printing=null;}

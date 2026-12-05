@@ -585,3 +585,7 @@
   dialog.operation-wait .loading-state {color:inherit}
 }
 @media print {dialog.operation-wait {display:none!important}}
+
+@media print {
+  .installment-draft-print #pages [data-qr-payload] {visibility:hidden!important}
+}
