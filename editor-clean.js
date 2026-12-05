@@ -1803,15 +1803,14 @@ class ContractEditor extends DocumentSceneRenderer {
       "beforeprint",
       () => {
         commitDocumentInput();
-        const draftPrint=document.body.classList.contains("installment-draft-print");
-        if(!BranchNumbers.readyToPrint(d) || (!draftPrint&&DocumentQR.needsIssue())){
+        if(!BranchNumbers.readyToPrint(d) || DocumentQR.needsIssue()){
           document.body.classList.add("number-print-blocked");return;
         }
         this.commitText();
-        if(draftPrint)Services.printCandidate=null;else Services.beforePrint();
+        Services.beforePrint();
         this.printing = true;
         this.render();
-        if(!draftPrint&&DocumentQR.needsIssue()){this.printing=false;Services.printCandidate=null;document.body.classList.add("number-print-blocked");return;}
+        if(DocumentQR.needsIssue()){this.printing=false;Services.printCandidate=null;document.body.classList.add("number-print-blocked");return;}
         PrintPlan.prepare();
         document.querySelectorAll(".paper").forEach((p) => {
           p.style.display = "block";
@@ -1824,7 +1823,6 @@ class ContractEditor extends DocumentSceneRenderer {
       "afterprint",
       () => {
         BranchNumbers.printing=null;
-        document.body.classList.remove("installment-draft-print");
         if(document.body.classList.contains("number-print-blocked")){
           document.body.classList.remove("number-print-blocked");
           $("saveStatus").textContent="استخدم زر الطباعة لتأكيد العدد وإصدار رموز التحقق المطلوبة.";return;

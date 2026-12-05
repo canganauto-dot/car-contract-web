@@ -82,3 +82,17 @@ BEGIN
   END IF;
  END LOOP;
 END $test$;
+DO $test$
+DECLARE actor uuid; record_key text:='full-installment-fixture'; number text; result jsonb;
+BEGIN
+ SELECT employee INTO STRICT actor FROM contract_private.handles WHERE username='admin';
+ number:=public.contract_number(actor,jsonb_build_object('company','bakheet','branch','الدورة','record',record_key,'mode','claim'))->>'number';
+ result:=public.contract_archive(actor,'issue',jsonb_build_object('company','bakheet','record',record_key,'version',0,'config','{}'::jsonb,
+  'data',jsonb_build_object('recordId',record_key,'companyId','bakheet','numberBranch','الدورة','number',number,
+    'contractType','installment','buyer','Installment fixture','contractDate','2026-12-05','firstDate','2027-01-05'),
+  'finance','{"mode":"installment","total":1000,"deposit":0,"count":3,"payment":600,"interval":1,"earlyCount":0,"earlyPayment":0,"split":false,
+   "rows":[{"kind":"installment","label":"1","amount":600,"date":"2027-01-05"},{"kind":"installment","label":"2","amount":600,"date":"2027-02-05"},
+   {"kind":"final","label":"3","amount":600,"date":"2027-03-05"}]}'::jsonb));
+ ASSERT result->>'revision' IS NOT NULL;
+ ASSERT (SELECT array_agg(amount::numeric ORDER BY ordinal) FROM app.payment_schedule WHERE revision_id=(result->>'revision')::uuid)=ARRAY[600,600,600]::numeric[];
+END $test$;

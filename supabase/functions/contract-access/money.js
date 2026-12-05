@@ -258,18 +258,18 @@ function calculate(d) {
     errors.push("أدخل قيمة وعدد أقساط المرحلة الأولى.");
   const extras = extraAmounts.reduce((a, b) => a + b, 0),
     remaining = total - deposit - extras,
-    last =
+    balancingLast =
       count >= 1
         ? remaining - earlyCount * earlyPayment - secondCount * payment
-        : 0;
+        : 0,
+    installmentsExceedBalance = remaining > 0 && count > 0 && balancingLast <= 0,
+    last = installmentsExceedBalance ? (payment > 0 ? payment : earlyPayment) : balancingLast;
   if (remaining < 0)
     errors.push("المقدمة والدفعات الإضافية تتجاوز المبلغ الكلي.");
   if (remaining > 0 && count < 1)
     errors.push("أدخل عدد الأقساط شاملاً الأخير.");
   if (remaining > 0 && secondCount > 0 && payment <= 0)
     errors.push("أدخل قيمة الأقساط الاعتيادية.");
-  if (remaining > 0 && count > 0 && last <= 0)
-    errors.push("الأقساط تتجاوز المتبقي؛ يجب أن يكون القسط الأخير موجباً.");
   if (total > 0 && remaining === 0 && count > 0)
     errors.push("المبلغ مسدد بالكامل؛ لا حاجة لأقساط.");
   const validFirstDate = calendarDateParts(d.firstDate);
@@ -305,6 +305,7 @@ function calculate(d) {
     extras,
     remaining,
     last,
+    installmentsExceedBalance,
     errors,
     lastDate,
     secondDate,
