@@ -75,7 +75,7 @@ const { chromium } = require("playwright"),
     );
     await p.locator("#signedCapture").click();
     await p.locator("#signedCapture").click();
-    assert.equal(await p.locator("#signedShots button").count(), 2);
+    assert.equal(await p.locator("#signedShots .capture-thumbnail").count(), 2);
     await p.evaluate(() => {
       window.testSaved = [];
       ContractFiles.folder = {

@@ -15,6 +15,7 @@ fs.mkdirSync("work", { recursive: true });
 const out = fs.mkdtempSync(path.resolve("work", "ownership-roundtrip-"));
 async function main() {
   const db = new PGlite();
+  const lockedPrint=process.env.QR_LOCKED==="1";
   let edge, upstream, server, browser;
   const read = (p) => fs.readFileSync(p, "utf8");
   try {
@@ -219,13 +220,12 @@ async function main() {
     assert.equal((await db.query("select count(*)::integer as n from contract_private.workspace_records where draft->>'buyer' like 'اختبار الرفع %'")).rows[0].n,2);
     console.log("PASS real form, contract and book uploads and idempotent retries against database permissions");
     const promise = page.waitForEvent("download");
-    await page.evaluate(() => {
-      // This edition deliberately publishes a link; raw UUIDs are tested separately.
-      for(const [scope,design] of [["",cfg.design],...Object.entries(cfg.design.documentLayouts||{})]){
+    await page.evaluate(locked=>{
+      if(!locked)for(const [scope,design] of [["",cfg.design],...Object.entries(cfg.design.documentLayouts||{})]){
         for(const {page} of ContractTemplates.sheets(design,scope))if(DocumentQR.mandatory(page))page.qrAppOnly=false;
       }
       return OfflineEdition.download();
-    });
+    },lockedPrint);
     const exported = await promise;
     const html = path.join(out, "offline.html");
     if (process.env.QR_OFFLINE_HTML)
@@ -307,12 +307,9 @@ async function main() {
       },
       fs.readFileSync(path.join(out, "printed.png"), "base64"),
     );
-    const locked=await off.evaluate(async()=>{const id=crypto.randomUUID(),img=new Image();img.src=DocumentQR.picture({id,appOnly:true});await img.decode();
-      const canvas=document.createElement("canvas");canvas.width=img.width;canvas.height=img.height;const ctx=canvas.getContext("2d");ctx.drawImage(img,0,0);
-      return jsQR(ctx.getImageData(0,0,img.width,img.height).data,img.width,img.height)?.data===id;});
-    assert(locked,"a locked printed code contains the identifier only");
-    assert.match(url, /^https:\/\/canganauto-dot.github.io\/QR\/\?id=/);
-    const id = new URL(url).searchParams.get("id"),
+    if(lockedPrint)assert.match(url,/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/);
+    else assert.match(url, /^https:\/\/canganauto-dot.github.io\/QR\/\?id=/);
+    const id = lockedPrint?url:new URL(url).searchParams.get("id"),
       exportedData = JSON.parse(read(file)).data;
     assert.equal(exportedData.pendingQr[0].id, id);
     const send = async (action, p, token = "", func = "contract-access") =>
@@ -348,7 +345,7 @@ async function main() {
     // The scanner is maintained in a separate project. When supplied, serve its
     // unmodified HTML at the decoded URL and intercept every request locally.
     let scanner, publicResult;
-    if (process.env.QR_VERIFIER_HTML) {
+    if (!lockedPrint && process.env.QR_VERIFIER_HTML) {
       const scanContext = await browser.newContext({ serviceWorkers: "block" });
       const html = read(process.env.QR_VERIFIER_HTML);
       await scanContext.route("**/*", async (route) => {
@@ -430,6 +427,16 @@ async function main() {
     await load();
     assert(!drop);
     assert(await page.evaluate(() => !!window.importMessage));
+    if(lockedPrint){
+      const publicScan=await verify();assert.equal(publicScan.status,403);assert.equal((await publicScan.json()).locked,true);
+      assert.deepEqual(await (await send("qr_verify",{id})).json(),{locked:true});
+      assert.equal((await send("qr_read",{id})).status,401);
+      assert.equal((await send("qr_read",{id},"outside")).status,404);
+      const staff=await send("qr_read",{id},"admin");assert.equal(staff.status,200);
+      const scanned=await staff.json();assert.equal(scanned.approved,true);assert.deepEqual(scanned.fields,payload.fields);
+      console.log("PASS locked QR decoded from printed PDF, imported with its original ID, verified inside its branch and withheld from other readers");
+      return;
+    }
     const review = await (await verify()).json();
     assert.equal(review.id, id);
     assert.equal(review.approved, true);

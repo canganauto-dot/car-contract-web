@@ -347,6 +347,7 @@ const assert = require("node:assert/strict");
       App.selection = new Set(["cash-title"]);
       App.property("fontSize", 26);
       await App.approve();
+      if(!$("settingsDrawer").hidden)$("closeSettings").click();
       Services.beforePrint();
       await Services.confirmPrint();
       await Services.showHome();
@@ -354,6 +355,7 @@ const assert = require("node:assert/strict");
     await p.reload();
     await p.waitForFunction(() => startReady);
     await p.locator("#printedArchive .archive-open").first().click();
+    await p.getByRole("button",{name:"عرض العقد",exact:true}).click();
     assert.match(
       await p
         .locator('#archiveViewBody [data-node="transfer-note"]')

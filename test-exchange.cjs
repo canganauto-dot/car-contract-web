@@ -110,6 +110,7 @@ const { pathToFileURL } = require("node:url");
     await p.reload();
     await p.waitForFunction(() => startReady);
     await p.locator("#printedArchive .archive-open").click();
+    await p.getByRole("button",{name:"عرض العقد",exact:true}).click();
     assert.match(
       await p
         .locator('#archiveViewBody [data-node="exchange-old-3"]')

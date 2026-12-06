@@ -117,10 +117,12 @@ BEGIN
  ASSERT public.document_qr(NULL,'verify',readq)='{"locked":true}';
  ASSERT public.document_qr(outsider,'verify_staff',readq) IS NULL;
  ASSERT public.document_qr(clerk,'verify_staff',readq)#>>'{fields,0,value}'='الأول';
+ PERFORM public.workspace_tools(clerk,'ownership_scan_publish',readq||jsonb_build_object('company',company,'request',gen_random_uuid(),'hash',repeat('f',64),'size',120));
  data:=jsonb_build_object('recordId',key,'number',label,'numberBranch',branch,'companyId',company,'contractType','cash','buyer','الأول',
   'vin','VIN12345','standaloneBook','0','bookTitle','نقل ملكية','contractDate','2026-12-06','verificationCodes',jsonb_build_object('0',stamp));
  issuance:=jsonb_build_object('company',company,'record',key,'version',0,'data',data,'config','{}'::jsonb);
  issued:=public.contract_archive(clerk,'issue',issuance);
+ ASSERT EXISTS(SELECT FROM contract_private.transfer_register t CROSS JOIN LATERAL contract_private.latest_transfer_scan(t) s WHERE t.record=key);
  req:=jsonb_set(req,'{fields,0,value}','"الثاني"')||'{"sheet":"book:12001/12001","transferBook":"12001"}';
  newstamp:=public.document_qr(clerk,'issue',req);
  ASSERT newstamp->>'id'=code::text AND newstamp?'change','replacement allocated a second UUID';
@@ -129,6 +131,7 @@ BEGIN
  data:=data||jsonb_build_object('buyer','الثاني','standaloneBook','12001','bookTitle','نقل ملكية من زبون لآخر',
    'verificationCodes',jsonb_build_object('0',stamp,'12001',newstamp));
  fixed:=public.contract_archive(clerk,'issue',issuance||jsonb_build_object('version',issued->'version','data',data));
+ ASSERT NOT EXISTS(SELECT FROM contract_private.transfer_register t CROSS JOIN LATERAL contract_private.latest_transfer_scan(t) s WHERE t.record=key),'previous customer signature reused';
  ASSERT fixed->>'revision' IS DISTINCT FROM issued->>'revision' AND fixed?'revision';
  ASSERT public.document_qr(clerk,'verify_staff',readq)#>>'{fields,0,value}'='الثاني','scan did not switch to the issued customer';
  ASSERT public.document_qr(NULL,'verify',readq)='{"locked":true}';

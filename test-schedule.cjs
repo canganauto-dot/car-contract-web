@@ -20,7 +20,7 @@ const { chromium } = require("playwright"),
     }
     await page.locator("#workNew").click();
     await page.waitForFunction(() => !Services.home);
-    assert(await page.locator('#contractPaper [data-key="companyId"]').isVisible());
+    await page.locator('#contractPaper [data-key="companyId"]').waitFor({state:"visible"});
     await page.evaluate(() => {cfg.requiredFields = ["buyer"];render();});
     for (const theme of ["light","dark"]) {
       await page.evaluate(theme=>UIPreferences.set("theme",theme),theme);
@@ -28,8 +28,10 @@ const { chromium } = require("playwright"),
       // Missing-value colors are shown after focus leaves the field.
       await buyer.blur();
       assert.equal(await buyer.getAttribute("aria-invalid"),"true");
-      await buyer.fill("اسم الزبون");await buyer.blur();assert.equal(await buyer.getAttribute("aria-invalid"),null);
-      await buyer.fill("");await buyer.blur();assert.equal(await buyer.getAttribute("aria-invalid"),"true");
+      await buyer.fill("اسم الزبون");await buyer.blur();
+      await page.waitForFunction(()=>!document.querySelector('#contractPaper [data-key="buyer"]')?.hasAttribute("aria-invalid"));
+      await buyer.fill("");await buyer.blur();
+      await page.waitForFunction(()=>document.querySelector('#contractPaper [data-key="buyer"]')?.getAttribute("aria-invalid")==="true");
       assert.equal(
         await page.locator('#contractPaper [data-key="notes"]').getAttribute("aria-invalid"),
         null,
@@ -94,6 +96,7 @@ const { chromium } = require("playwright"),
       );
     }
     await page.locator('#contractPaper [data-key="noWarranty"]').check();
+    await page.locator('.paper[data-page="2"]').waitFor({state:"detached"});
     assert.equal(
       await page
         .locator(
@@ -104,6 +107,7 @@ const { chromium } = require("playwright"),
     );
     assert(!(await page.locator('#contractPaper [data-key="warrantyYears"]').isVisible()));
     await page.locator('#contractPaper [data-key="noWarranty"]').uncheck();
+    await page.locator('.paper[data-page="2"]').waitFor({state:"attached"});
     assert.equal(
       await page
         .locator(
