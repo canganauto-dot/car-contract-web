@@ -73,8 +73,8 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
      if(!numbers.has(p.record))numbers.set(p.record,p.expected||"F-"+(numbers.size+2));
      data={number:numbers.get(p.record)};
    }
-   else if(p.action==="qr_verify")data={approved:ownership.approved,brand:ownership.brand||{code:"bakheet",name:"لؤلؤة البخيت"},fields:ownership.approved?ownership.fields:[]};
-   else if(p.action==="qr_issue"){qrRequests.push([p.record,p.company]);data={id:ownership.id,approved:true,revision:1};}
+   else if(["qr_verify","qr_read"].includes(p.action))data={approved:ownership.approved,brand:ownership.brand||{code:"bakheet",name:"لؤلؤة البخيت"},fields:ownership.approved?ownership.fields:[]};
+   else if(p.action==="qr_issue"){qrRequests.push([p.record,p.company]);data={id:ownership.id,approved:true,revision:1,appOnly:!!p.appOnly};}
    else if(p.action==="ownership_list")data=[ownership];
    else if(p.action==="qr_change"){assert.equal(p.revision,ownership.revision);ownership.approved=p.approved;ownership.revision++;data=ownership;}
    else if(p.action==="list")data=contractDraft?[archived,{...contractDraft,company:contractDraft.draft.companyId}]:[archived];
@@ -388,10 +388,20 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await page.reload();await panel.getByRole("button",{name:"زبون أول",exact:true}).waitFor();
   await panel.getByRole("button",{name:"زبون أول",exact:true}).click();
   await panel.getByRole("button",{name:"تعديل استمارتي",exact:true}).click();
+  assert(await page.evaluate(()=>{
+    const old={contractType:"cash",externalBuyer:"اسم سابق"};
+    const next={...old,contractType:"external",buyer:"اسم سابق",externalBuyer:""};
+    return [old,next].every(v=>{try{SalesForms.publication(v);return false;}catch(e){return e.message.includes("اسم الزبون");}})&&
+      SalesForms.publication({...next,externalBuyer:"المشتري الحالي"}).buyer==="";
+  }));
   const sellerEdit=panel.locator('select[data-key="formSellerId"]');
   assert(await sellerEdit.isEnabled());await sellerEdit.selectOption("seller-example");
   assert(await sellerEdit.evaluate(el=>el.getBoundingClientRect().top<el.closest(".sales-paper").querySelector('[data-key="buyer"]').getBoundingClientRect().top));
   await panel.locator('[data-key="notes"]').fill("تعديل من موظف المبيعات");
+  await page.reload();
+  await panel.getByRole("button",{name:"حفظ نسخة جديدة",exact:true}).waitFor();
+  assert.equal(await panel.locator('[data-key="notes"]').inputValue(),"تعديل من موظف المبيعات");
+  assert.equal(await panel.locator('select[data-key="formSellerId"]').inputValue(),"seller-example");
   await panel.getByRole("button",{name:"حفظ نسخة جديدة",exact:true}).click();
   await panel.getByRole("button",{name:"تعديل استمارتي",exact:true}).waitFor();
   assert([...forms.values()].some(f=>f.data.notes==="تعديل من موظف المبيعات"&&f.data.formSellerId==="seller-example"));
@@ -797,9 +807,11 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     const row=SalesForms.displayedRows.find(r=>r.ownership);
     const source={cloudRevision:"rev",data:{companyId:"bakheet",recordId:"variant",standaloneBook:"12001",bookTitle:"نقل ملكية من زبون لآخر"}};
     const variant=SalesForms.ownershipRow({id:"variant-qr",standalone:true,page_id:12001,page_ids:[12001,100000001],revision_id:"rev",sheet_key:"book:12001/100000001",record:"variant",company:"bakheet",branch:"الدورة",fields:[]},source);
-    return {embedded:row.source,standalone:variant.source===source,usesFullEntry:variant.entry===source};
+    source.cloudSigned=true;
+    const unsigned=SalesForms.registerSigned({...variant,ownership:{...variant.ownership,signed:false}});
+    return {embedded:row.source,standalone:variant.source===source,usesFullEntry:variant.entry===source,unsigned};
   });
-  assert.deepEqual(link,{embedded:null,standalone:true,usesFullEntry:true});
+  assert.deepEqual(link,{embedded:null,standalone:true,usesFullEntry:true,unsigned:false});
   await panel.getByRole("searchbox",{name:"بحث"}).fill("TEST-TRANSFER");
   await page.reload();await transferRow.waitFor();
   assert.equal(await panel.getByRole("searchbox",{name:"بحث"}).inputValue(),"TEST-TRANSFER");

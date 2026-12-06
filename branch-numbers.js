@@ -4,7 +4,7 @@ const BranchNumbers = {
     const branch=data.numberBranch || cfg.fixed.branch;
     if(!branch)throw Error("اختَر الفرع أولاً لحجز العدد.");
     if(Cloud.enabled){
-      const deal=mode==="verify"&&data.repeatFormId?this.repeatFields(data):undefined;
+      const deal=mode==="verify"?this.repeatFields(data):undefined;
       const result=await Cloud.call("number",{company:data.companyId,branch,record:data.recordId,mode,label,prefix:"",expected:data.number||"",offline:!!data.offlineNumber,deal});
       data.numberBranch=branch;return result.number;
     }

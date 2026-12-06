@@ -24,8 +24,7 @@ const Plate={
     return Object.hasOwn(this.labels,override)?override:this.region(data[key]);
   },
   documentValue(data,key){
-    const number=this.printed(data[key]),region=this.effective(data,key);
-    return number&&region?number+" · "+this.labels[region]:number;
+    return this.printed(data[key]);
   },
   async refreshPreference(signal){
     if(!Cloud.formsReady||typeof Cloud.account.plateCompanyRouting!=="boolean")return;
@@ -523,10 +522,12 @@ function normalizeData(raw) {
       .slice(0,24).map(({id,kind})=>({id,kind}));
   }
   if(raw.offlineSalesForm===true)result.offlineSalesForm=true;
-  if(typeof raw.formInstallmentNote==="string")result.formInstallmentNote=raw.formInstallmentNote;
+  for(const key of ["formInstallmentNote","exchangeOldDebt"])
+    if(typeof raw[key]==="string")result[key]=raw[key];
   if(typeof raw.rewriteRevision==="string")result.rewriteRevision=raw.rewriteRevision;
   if(raw.transferExcluded===true)result.transferExcluded=true;
   if(typeof raw.repeatFormId==="string" && raw.repeatFormId)result.repeatFormId=raw.repeatFormId;
+  if(/-F$/i.test(String(result.number)))result.offlineNumber=true;
   result.verificationCodes=DocumentQR.clean(raw.verificationCodes);
   if(Array.isArray(raw.pendingQr))result.pendingQr=raw.pendingQr.filter(v=>DocumentQR.uuid.test(v?.id)&&typeof v.signature==="string"&&v.signature.length<80000);
   result.plate=Plate.clean(result.plate);result.oldPlate=Plate.clean(result.oldPlate);

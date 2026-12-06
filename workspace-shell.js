@@ -4,8 +4,15 @@ const WorkspaceShell={
     const dlg=document.createElement("dialog"),frame=document.createElement("iframe");
     dlg.className="reader-window";dlg.ariaLabel="قارئ الباركود";frame.title=dlg.ariaLabel;frame.allow="camera";frame.src="./reader/index.html";
     const close=document.createElement("button");close.textContent="عودة";close.onclick=()=>dlg.close();
-    const receive=e=>{
+    const receive=async e=>{
       if(e.origin!==location.origin||e.source!==frame.contentWindow)return;
+      if(e.data?.type==="verify-document-code"&&DocumentQR.uuid.test(e.data.id)){
+        const {id,request}=e.data;let info,status=200;
+        try{info=await Cloud.call("qr_read",{id});}
+        catch(error){status=error.status||503;}
+        if(dlg.open)frame.contentWindow?.postMessage({type:"document-code-result",request,id,status,info},location.origin);
+        return;
+      }
       if(e.data?.type==="close-document-reader"){dlg.close();return;}
     };
     window.addEventListener("message",receive);dlg.onclose=()=>{window.removeEventListener("message",receive);dlg.remove();};

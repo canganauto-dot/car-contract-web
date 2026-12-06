@@ -107,6 +107,7 @@ const ContractTemplates = {
     const name=target.sheetTitle||(source.sheetTitle&&target.name);
     delete target.qrRemoved;
     delete target.qrFields;
+    delete target.qrAppOnly;
     Object.assign(target,clone(source),place);
     if(name)target.name=name;
   },

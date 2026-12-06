@@ -42,7 +42,7 @@ const assert = require("node:assert/strict");
       mimeType: "image/png",
       buffer: Buffer.from(upload, "base64"),
     });
-    await p.waitForFunction(() => d.customerPhoto.startsWith("data:image/png"));
+    await p.waitForFunction(() => d.customerPhoto.startsWith("data:image/jpeg;base64,"));
     const checkHeaders = () =>
       p.evaluate(() =>
         [...document.querySelectorAll("#pages > article")].every((page) => {
@@ -135,11 +135,13 @@ const assert = require("node:assert/strict");
       [1, 2, 4, 5, 7, 8, 9002, 0],
     );
     await p.locator('#contractPaper [data-key="noWarranty"]').check();
+    await p.waitForFunction(()=>d.noWarranty&&!App.displayPages.some(page=>page.id===2));
     assert.deepEqual(
       await p.evaluate(() => App.displayPages.map((p) => p.id)),
       [1, 4, 7, 8, 9002, 0],
     );
     await p.locator('#contractPaper [data-key="noWarranty"]').uncheck();
+    await p.waitForFunction(()=>!d.noWarranty&&App.displayPages.some(page=>page.id===2));
     assert.equal(await p.evaluate(() => Archive.balances(d).paid), 4000000);
     assert.deepEqual(await positions(), blankLayout);
     await p.locator('#contractPaper [data-key="cashPayments.1.amount"]').fill("");
@@ -316,7 +318,7 @@ const assert = require("node:assert/strict");
             Schedule.enabled(Number(paper.dataset.page)),
           ),
           d,
-        ).length,
+        ).length + PrintPlan.formCover({data:d},PrintPlan.mode()).childElementCount,
     );
     await p.evaluate(async()=>{await BranchNumbers.verify(d);Services.refreshPrintClock();render();await DocumentQR.issueSelected();BranchNumbers.printing=BranchNumbers.signature(d);});
     const pdf = await p.pdf({ preferCSSPageSize: true });

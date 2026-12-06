@@ -61,7 +61,7 @@ BEGIN
  BEGIN PERFORM public.workspace_tools(clerk,'ownership_remove',a||jsonb_build_object('id',qr,'revision',3));RAISE EXCEPTION 'clerk deleted book';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  PERFORM public.workspace_tools(boss,'ownership_remove',a||jsonb_build_object('id',qr,'revision',3));
  ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.workspace_tools(agent,'ownership_list',a)) r WHERE r->>'id'=qr::text);
- ASSERT public.document_qr(NULL,'verify',jsonb_build_object('id',qr))->>'approved'='false';
+ ASSERT public.document_qr(NULL,'verify',jsonb_build_object('id',qr)) IS NULL;
  UPDATE app.employees SET active=false WHERE id=agent;
  BEGIN PERFORM public.workspace_tools(agent,'ownership_list',a);RAISE EXCEPTION 'inactive agent';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
 END $$;

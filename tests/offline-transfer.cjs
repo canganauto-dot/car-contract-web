@@ -67,9 +67,17 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
    const repeated=await send(off);await approve(repeated);await success(repeated);await repeated.close();assert.equal(writes.size,1);
    console.log("PASS confirmation and cancellation before write; signed-in workspace receives a file-origin book and repeat without another login or duplicate");
    const guest=await context(),other=await local(guest,file);await edit(other,"form","استمارة تجريبية");
+   const paper=other.locator("#contractPaper");
+   await paper.locator('[data-key="contractType"]').selectOption("exchange");
+   await paper.locator('[data-key="exchangeOldDebt"]').fill("ذمة تجريبية");
+   await paper.locator('[data-key="formInstallmentNote"]').fill("اختبار بداية الجدول");
+   assert(await paper.locator('[data-key="firstDate"]').isVisible());
+   assert(await paper.locator('[data-key="formSellerName"]').isEditable());
+   assert.equal(await paper.locator('[data-key="exchangeTransferLetter"]').count(),0);
+   await paper.locator('[data-key="formInstallmentNote"]').blur();
    const form=await send(other);await approve(form);await form.getByLabel("اسم المستخدم",{exact:true}).waitFor();assert.equal(writes.size,1);
    await form.reload();await login(form,true);await success(form);await form.close();assert.equal(logins,2);
-   const sale=[...writes.values()].find(x=>x.action==="form_save");assert.equal(sale.data.buyer,"استمارة تجريبية");assert.equal(sale.branch,"الدورة");
+   const sale=[...writes.values()].find(x=>x.action==="form_save");assert.equal(sale.data.buyer,"استمارة تجريبية");assert.equal(sale.branch,"الدورة");assert.equal(sale.data.contractType,"exchange");assert.equal(sale.data.exchangeOldDebt,"ذمة تجريبية");assert.equal(sale.data.formInstallmentNote,"اختبار بداية الجدول");
    await edit(other,"contract","عقد تجريبي");const contract=await send(other);await approve(contract);await success(contract);await contract.close();assert.equal(logins,2);
    assert.equal(writes.size,3);assert([...writes.values()].some(p=>p.action==="draft"&&p.data.buyer==="عقد تجريبي"&&!p.data.standaloneBook));
    console.log("PASS login resumes the same form after reload; remembered session uploads a contract");

@@ -115,23 +115,19 @@ fs.mkdirSync(output, { recursive: true });
     });
     await test("offline download preserves fill layout and light field interiors", async () => {
       const snapshot = p => p.evaluate(() => {
-        const fill = $("fillPanel").getBoundingClientRect();
-        const box = el => {
-          const rect = el.getBoundingClientRect();
-          return [rect.left - fill.left, rect.top - fill.top, rect.width, rect.height].map(value => Math.round(value));
-        };
-        const fields = ["buyer", "buyerIdDate", "car", "total"].map(id => {
-          const control = $(id);
-          const label = control.closest("label");
-          const value = label.querySelector(".date-text") || control;
-          const style = getComputedStyle(value);
-          return {box:box(label), framed:!!label.querySelector(".entry-frame"),
-            ink:style.color, background:style.backgroundColor, font:style.fontFamily, size:style.fontSize};
+        const sheet=$("contractPaper").querySelector(".sales-paper");
+        const bounds=sheet.getBoundingClientRect();
+        const fields=["buyer","buyerIdDate","car","total"].map(key=>{
+          const value=sheet.querySelector('[data-key="'+key+'"]');
+          const rect=value.getBoundingClientRect(),style=getComputedStyle(value);
+          return {visible:rect.width>0&&rect.height>0,
+            box:[(rect.x-bounds.x)/bounds.width,(rect.y-bounds.y)/bounds.height,rect.width/bounds.width,rect.height/bounds.height].map(n=>Math.round(n*1000)),
+            ink:style.color,background:style.backgroundColor,font:style.fontFamily};
         });
-        return {fields, fill:box($("fillPanel")), payment:box($("paymentCard")), theme:UIPreferences.value};
+        return {fields,paper:getComputedStyle(sheet).backgroundColor,theme:UIPreferences.value};
       });
       const previous = await page.evaluate(() => ({
-        appearance:{...UIPreferences.value}, fill:clone(cfg.design.fillAppearance),
+        appearance:{...UIPreferences.value}, layouts:clone(cfg.design.documentLayouts||{}),
       }));
       const temp = fs.mkdtempSync(path.join(os.tmpdir(), "contract-fill-parity-"));
       const offline = await browser.newPage({viewport:page.viewportSize(), deviceScaleFactor:2});
@@ -140,17 +136,19 @@ fs.mkdirSync(output, { recursive: true });
           UIPreferences.set("theme", "deep-ocean");
           UIPreferences.set("scale", 110);
           await Services.createContract();
-          const fields = cfg.design.fillAppearance[FillDesigner.scope()];
+          const layouts=cfg.design.documentLayouts??={};
+          const fields=(layouts[FillDesigner.scope()]??={}).paperFields??={};
           (fields.buyer ||= {}).ink = "#154a30";
           (fields.buyerIdDate ||= {}).ink = "#67357c";
           document.activeElement.blur();
-          FillDesigner.apply();
+          ContractPaper.refresh(true);
           await document.fonts.ready;
         });
         const online = await snapshot(page);
-        assert(online.fields.every(field => field.framed && field.background === "rgb(248, 250, 252)"));
+        assert.equal(online.paper,"rgb(255, 255, 255)");
+        assert(online.fields.every(field=>field.visible&&field.background==="rgba(0, 0, 0, 0)"));
         assert.deepEqual(online.fields.map(field => field.ink), [
-          "rgb(21, 74, 48)", "rgb(103, 53, 124)", "rgb(17, 17, 17)", "rgb(17, 17, 17)",
+          "rgb(21, 74, 48)", "rgb(103, 53, 124)", "rgb(23, 47, 67)", "rgb(23, 47, 67)",
         ]);
         const download = page.waitForEvent("download");
         await page.locator(".workspace-menu summary").click();await page.getByRole("button",{name:"تنزيل نسخة دون اتصال"}).click();
@@ -265,10 +263,10 @@ fs.mkdirSync(output, { recursive: true });
         if (fs.existsSync(file)) fs.unlinkSync(file);
         fs.rmdirSync(temp);
         await page.evaluate(previous => {
-          cfg.design.fillAppearance = previous.fill;
+          cfg.design.documentLayouts = previous.layouts;
           UIPreferences.set("theme", previous.appearance.theme);
           UIPreferences.set("scale", previous.appearance.scale);
-          FillDesigner.apply();
+          ContractPaper.refresh(true);
         }, previous);
       }
     });

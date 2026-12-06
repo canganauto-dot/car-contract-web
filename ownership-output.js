@@ -19,7 +19,7 @@ const OwnershipOutput={
         if(part.qr&&!page.nodes.some(n=>n.binding==="documentQR"))page.nodes.push(DocumentQR.make(page));
         for(const n of [...page.nodes].sort((a,b)=>(a.z||0)-(b.z||0))){
           if(n.binding==="documentQR"){
-            if(part.qr){const box=document.createElement("div");box.className="scene-node";App.nodeStyle(box,n);DocumentQR.mark(box,{id:part.qr});el.append(box);}
+            if(part.qr){const box=document.createElement("div");box.className="scene-node";App.nodeStyle(box,n);DocumentQR.mark(box,{id:part.qr,appOnly:part.appOnly===true});el.append(box);}
           }else if(!n.condition||n.condition==="transfer-note"&&ctx.cashTransferNote?.trim()||n.condition==="agent"&&ctx.agent)el.append(App.renderNode(n,part.id,true,page));
         }
         fragment.append(el);

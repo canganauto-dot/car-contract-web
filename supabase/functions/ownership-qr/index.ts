@@ -20,6 +20,7 @@ Deno.serve(async req => {
       const {data,error} = await db.rpc("document_qr",{actor:null,action:"verify",p:{id:p.id}});
       if (error) throw error;
       if(!data)return reply(404,{error:"السجل غير موجود."});
+      if(data.locked)return reply(403,{locked:true,error:"هذا الرمز مقفل. امسحه من داخل التطبيق."});
       if(!data.approved)return reply(409,{approved:false,error:"هذا الباركود غير معتمد."});
       const values=Object.fromEntries(data.fields.map((f:{key:string,value:string})=>[f.key,f.value]));
       return reply(200,{...data,buyer:values.buyer||"",vin:values.vin||""});

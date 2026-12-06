@@ -942,7 +942,7 @@ class ContractServices {
   copyNodes(cut=false,clipboard=null){
     if(App.mode!=="design"||!App.selection.size)return;
     const page=App.current(),nodes=clone(page.nodes.filter(n=>App.selection.has(n.id)));
-    for(const n of nodes)if(n.binding==="documentQR")n.qrFields=[...DocumentQR.selection(page,n)];
+    for(const n of nodes)if(n.binding==="documentQR"){n.qrFields=[...DocumentQR.selection(page,n)];n.qrAppOnly=(page.qrAppOnly??n.qrAppOnly)!==false;}
     this.copiedPage=page;
     this.clipboard={kind:"contract-nodes",version:6,nodes};
     const text=JSON.stringify(this.clipboard);

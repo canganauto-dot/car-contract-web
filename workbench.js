@@ -459,6 +459,7 @@ const Workbench = {
     d.bookBodies ||= {};
     d.bookBodies[d.standaloneBook] = d.bookBody || "";
     d.templateId = "";
+    if(String(d.standaloneBook)!==String(id)&&Cloud.enabled)d.verificationCodes={};
     d.standaloneBook = String(id);
     d.bookTitle = type.name;
     d.bookBody = d.bookBodies[id] ?? type.body ?? "";

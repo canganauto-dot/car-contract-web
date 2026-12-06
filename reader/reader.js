@@ -37,6 +37,20 @@ function showIssuer(brand){
   image.alt=brand.name;image.onerror=()=>{if(image.parentNode===box)box.textContent=brand.name;};
   box.append(image);
 }
+function verifyInside(id){
+  const request=crypto.randomUUID();
+  return new Promise((resolve,reject)=>{
+    const finish=()=>{clearTimeout(timer);window.removeEventListener("message",receive);};
+    const receive=event=>{
+      if(event.origin!==location.origin||event.source!==parent||event.data?.type!=="document-code-result"||
+        event.data.request!==request||event.data.id!==id)return;
+      finish();resolve({ok:event.data.status===200,status:event.data.status,json:async()=>event.data.info});
+    };
+    const timer=setTimeout(()=>{finish();reject(Error("timeout"));},20000);
+    window.addEventListener("message",receive);
+    parent.postMessage({type:"verify-document-code",request,id},location.origin);
+  });
+}
 let verification=0;
 async function showResult(id){
   const request=++verification;
@@ -47,12 +61,14 @@ async function showResult(id){
   details.replaceChildren();details.hidden=true;retry.hidden=true;verdict.textContent="جارٍ التحقق…";
   if(!validId.test(id)){verdict.textContent="رمز غير صالح";return;}
   try{
-    const response=await fetch(get('meta[name="contract-cloud"]').content,{method:"POST",credentials:"omit",cache:"no-store",
+    const response=staffReader?await verifyInside(id):await fetch(get('meta[name="contract-cloud"]').content,{method:"POST",credentials:"omit",cache:"no-store",
       headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"qr_verify",id}),signal:AbortSignal.timeout(20000)});
     if(request!==verification)return;
     if(response.status===404){verdict.textContent="الرمز غير موجود";retry.hidden=false;return;}
     if(!response.ok)throw Error();
-    const info=await response.json();if(typeof info?.approved!=="boolean")throw Error();
+    const info=await response.json();
+    if(info?.locked){verdict.textContent="رمز مقفل · افتح ماسح الباركود داخل التطبيق";return;}
+    if(typeof info?.approved!=="boolean")throw Error();
     if(request!==verification)return;
     showIssuer(info.brand);
     result.dataset.state=info.approved?"approved":"rejected";verdict.textContent=info.approved?"معتمد":"مرفوض";

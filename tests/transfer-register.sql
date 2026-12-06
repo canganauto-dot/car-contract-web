@@ -39,6 +39,9 @@ BEGIN
  -- A printed page from a different branch must not enter this employee's list.
  key:='transfer-foreign';number:=public.contract_number(manager,jsonb_build_object('company','bakheet','branch','النجف','record',key,'mode','claim'))->>'number';
  data:=data||jsonb_build_object('number',number,'numberBranch','النجف','recordId',key);
+ BEGIN PERFORM public.contract_archive(manager,'issue',request||jsonb_build_object('record',key,'data',data));
+  RAISE EXCEPTION 'Issued with a seller from another branch'; EXCEPTION WHEN SQLSTATE 'P3003' THEN NULL; END;
+ data:=data-'formSellerId';
  PERFORM public.contract_archive(manager,'issue',request||jsonb_build_object('record',key,'data',data));
  ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.workspace_tools(manager,'ownership_list','{"company":"bakheet","includePrinted":true,"branch":"النجف"}')) j WHERE j->>'record'=key);
  ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.workspace_tools(clerk,'ownership_list','{"company":"bakheet","includePrinted":true,"branch":"النجف"}')) j WHERE j->>'record'=key);
@@ -95,3 +98,46 @@ BEGIN
   ASSERT NOT has_table_privilege('authenticated','contract_private.transfer_register','SELECT');
  END;
 END $test$;
+
+-- A neighboring variant must use the same printed UUID without exposing the
+-- replacement customer's data until that revision is successfully archived.
+DO $lifecycle$
+DECLARE clerk uuid; chief uuid; outsider uuid; key text:='lifecycle-test-unit'; company text:='bakheet';
+ branch text:='الدورة'; label text; stamp jsonb; newstamp jsonb; readq jsonb; req jsonb; data jsonb;
+ issuance jsonb; issued jsonb; fixed jsonb; result jsonb; code uuid;
+BEGIN
+ SELECT employee INTO STRICT clerk FROM contract_private.handles WHERE username='newuser';
+ SELECT employee INTO STRICT chief FROM contract_private.handles WHERE username='admin';
+ SELECT employee INTO STRICT outsider FROM contract_private.handles WHERE username='poa.manager';
+ label:=public.contract_number(clerk,jsonb_build_object('record',key,'company',company,'branch',branch,'mode','claim'))->>'number';
+ req:=jsonb_build_object('record',key,'company',company,'branch',branch,'sheet','book:0/0','transferBook','0','vehicleVin','VIN12345','appOnly',true,
+  'letter','[]'::jsonb,'fields','[{"key":"buyer","label":"المشتري","value":"الأول"},{"key":"vin","label":"الشاصي","value":"VIN12345"}]'::jsonb);
+ stamp:=public.document_qr(clerk,'issue',req); code:=(stamp->>'id')::uuid; readq:=jsonb_build_object('id',code);
+ ASSERT stamp->>'appOnly'='true';
+ ASSERT public.document_qr(NULL,'verify',readq)='{"locked":true}';
+ ASSERT public.document_qr(outsider,'verify_staff',readq) IS NULL;
+ ASSERT public.document_qr(clerk,'verify_staff',readq)#>>'{fields,0,value}'='الأول';
+ data:=jsonb_build_object('recordId',key,'number',label,'numberBranch',branch,'companyId',company,'contractType','cash','buyer','الأول',
+  'vin','VIN12345','standaloneBook','0','bookTitle','نقل ملكية','contractDate','2026-12-06','verificationCodes',jsonb_build_object('0',stamp));
+ issuance:=jsonb_build_object('company',company,'record',key,'version',0,'data',data,'config','{}'::jsonb);
+ issued:=public.contract_archive(clerk,'issue',issuance);
+ req:=jsonb_set(req,'{fields,0,value}','"الثاني"')||'{"sheet":"book:12001/12001","transferBook":"12001"}';
+ newstamp:=public.document_qr(clerk,'issue',req);
+ ASSERT newstamp->>'id'=code::text AND newstamp?'change','replacement allocated a second UUID';
+ ASSERT public.document_qr(clerk,'issue',req)=newstamp,'prepared print retry allocated a different receipt';
+ ASSERT public.document_qr(clerk,'verify_staff',readq)#>>'{fields,0,value}'='الأول';
+ data:=data||jsonb_build_object('buyer','الثاني','standaloneBook','12001','bookTitle','نقل ملكية من زبون لآخر',
+   'verificationCodes',jsonb_build_object('0',stamp,'12001',newstamp));
+ fixed:=public.contract_archive(clerk,'issue',issuance||jsonb_build_object('version',issued->'version','data',data));
+ ASSERT fixed->>'revision' IS DISTINCT FROM issued->>'revision' AND fixed?'revision';
+ ASSERT public.document_qr(clerk,'verify_staff',readq)#>>'{fields,0,value}'='الثاني','scan did not switch to the issued customer';
+ ASSERT public.document_qr(NULL,'verify',readq)='{"locked":true}';
+ ASSERT (SELECT count(*)=1 FROM contract_private.transfer_register t WHERE t.record=key);
+ ASSERT (SELECT custom_fields->>'buyer'='الأول' FROM app.revisions WHERE id=(issued->>'revision')::uuid);
+ readq:=readq||jsonb_build_object('company',company,'revision',(SELECT revision FROM public.ownership_qr WHERE id=code),'archiveRevision',fixed->'revision');
+ BEGIN PERFORM public.workspace_tools(clerk,'ownership_remove',readq);RAISE EXCEPTION 'employee deleted archive';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ PERFORM public.workspace_tools(chief,'ownership_remove',readq);
+ ASSERT public.document_qr(clerk,'verify_staff',readq) IS NULL AND public.document_qr(NULL,'verify',readq) IS NULL;
+ ASSERT NOT EXISTS(SELECT FROM contract_private.transfer_register t WHERE t.record=key);
+ ASSERT EXISTS(SELECT FROM app.contracts WHERE client_key=key AND archive_removed_at IS NOT NULL);
+END $lifecycle$;

@@ -112,7 +112,7 @@ BEGIN
    issue:=public.contract_archive(admin,'issue',source);
    source:=jsonb_set(source,'{data,buyer}','"ب"')||jsonb_build_object('version',issue->'version');
    amended:=public.contract_archive(worker,'draft',source);
-   BEGIN PERFORM public.contract_archive(admin,'draft',source); RAISE EXCEPTION 'overwrote another employee draft'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+   BEGIN PERFORM public.contract_archive(admin,'draft',source); RAISE EXCEPTION 'overwrote another employee draft'; EXCEPTION WHEN SQLSTATE 'P4032' THEN NULL; END;
    source:=source||jsonb_build_object('version',amended->'version');
    amended:=public.contract_archive(worker,'issue',source);
    ASSERT amended->>'revision'<>issue->>'revision';

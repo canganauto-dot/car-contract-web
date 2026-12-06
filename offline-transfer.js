@@ -95,7 +95,7 @@ const OfflineTransfer={
       const hex=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
       const id=hex.replace(/^(........)(....)(....)(....)(............)$/,"$1-$2-$3-$4-$5");
       // Keep the customer portrait with the form. Signed scans and verification belong to issued documents.
-      for(const key of ["signedFile","pendingQr","verificationCodes","tableData"])delete data[key];
+      for(const key of ["offlineSalesForm","signedFile","pendingQr","verificationCodes","tableData"])delete data[key];
       if(data.customerPhoto)data.customerPhoto=await Services.portraitJPEG(data.customerPhoto);
       const result=await Cloud.call("form_save",{id,company:raw.companyId,branch:raw.numberBranch,version:0,data});
       if(!Number.isSafeInteger(result?.version))throw Error("تعذّر تأكيد حفظ الاستمارة.");

@@ -4,8 +4,17 @@ const DocumentQR={
   labels:{buyer:"المشتري",vin:"الشاصي",number:"العدد",date:"التاريخ",car:"المركبة",plate:"اللوحة",model:"الموديل",color:"اللون",shortCompany:"الشركة",manager:"المدير المفوض",organizer:"المنظّم"},
   clean(source){
     const result={};
-    for(const [key,v] of Object.entries(source||{}))if(/^[-\d]{1,12}$/.test(key)&&this.uuid.test(v?.id)&&typeof v.signature==="string"&&v.signature.length<80000)
-      result[key]={id:v.id,signature:v.signature,local:v.local===true,pending:v.pending===true,...(v.privateUnverified===true?{privateUnverified:true}:{})};
+    for(const [key,v] of Object.entries(source||{})){
+      if(!/^[-\d]{1,12}$/.test(key)||!this.uuid.test(v?.id)||typeof v.signature!=="string"||v.signature.length>=80000)continue;
+      const code={id:v.id,signature:v.signature,local:v.local===true,pending:v.pending===true};
+      if(v.appOnly===true)code.appOnly=true;
+      if(this.uuid.test(v.change))code.change=v.change;
+      if(v.privateUnverified===true){
+        code.privateUnverified=true;
+        if(typeof v.registeredSignature==="string"&&v.registeredSignature.length<80000)code.registeredSignature=v.registeredSignature;
+      }
+      result[key]=code;
+    }
     return result;
   },
   mandatory(page){return page.id===0||page.sourcePage===0||page.id===12001||page.sourcePage===12001||/نقل\s+(?:ال)?ملكية/.test(page.name||"")||!!this.parties(page);},
@@ -72,21 +81,23 @@ const DocumentQR={
     const grid=document.createElement("div");grid.className="qr-choices";
     const parties=this.parties(p)||{},selected=this.selection(p,current);
     for(const [key,label] of Object.entries(this.options(p,selected))){const l=document.createElement("label"),i=document.createElement("input");i.type="checkbox";i.value=key;i.disabled=Object.hasOwn(parties,key);i.checked=i.disabled||selected.includes(key);l.append(i,document.createTextNode(label));grid.append(l);}
+    const lock=document.createElement("input"),setting=document.createElement("label");lock.type="checkbox";lock.checked=(p.qrAppOnly??current?.qrAppOnly)!==false;
+    setting.append(lock,document.createTextNode("قفل الباركود · القراءة داخل التطبيق فقط"));dlg.append(setting);
     const foot=document.createElement("footer");
     foot.append(this.button(current?"حفظ":"إضافة باركود",()=>{const fields=[...grid.querySelectorAll(":checked")].map(i=>i.value);
       if(fields.length>24){note.textContent="اختر 24 خانة كحد أقصى.";return;}
       const page=editor.current(p.id);
       if(!page||page.id!==p.id)return;
       editor.checkpoint();
-      page.qrFields=fields;
+      page.qrFields=fields;page.qrAppOnly=lock.checked;
       const n=page.nodes.find(node=>node.binding==="documentQR")||this.make(page);
       if(!page.nodes.includes(n))page.nodes.push(n);
-      delete page.qrRemoved;n.qrFields=[...fields];editor.selection=new Set([n.id]);editor.render();editor.persist();dlg.close();
+      delete page.qrRemoved;n.qrFields=[...fields];n.qrAppOnly=lock.checked;editor.selection=new Set([n.id]);editor.render();editor.persist();dlg.close();
       $("saveStatus").textContent=dealerBook?"حُفظ اختيار الخانات. اعتمد التصميم لتحديث نتيجة المسح.":"حُفظ اختيار الحقول في المسودة. اعتمد التصميم لتطبيقه على الإصدارات الجديدة."; }));
     if(current)foot.append(this.button("حذف الباركود",()=>{editor.checkpoint();this.remove(p);editor.selection.clear();editor.render();editor.persist();dlg.close();}));
     foot.append(this.button("إلغاء",()=>dlg.close()));dlg.append(grid,foot);dlg.showModal();
   },
-  scanUrl(code){return code.local?"http://127.0.0.1:8088/?verify="+code.id:"https://canganauto-dot.github.io/QR/?id="+code.id;},
+  scanUrl(code){if(code.appOnly)return code.id;return code.local?"http://127.0.0.1:8088/?verify="+code.id:"https://canganauto-dot.github.io/QR/?id="+code.id;},
   cache:new Map(),
   picture(code){
     const url=this.scanUrl(code);if(this.cache.has(url))return this.cache.get(url);
@@ -105,8 +116,13 @@ const DocumentQR={
     if(parties.externalBuyer&&(d.pendingQr?.length||d.verificationCodes?.[pageId]?.privateUnverified))
       el.dataset.previousQrFields=JSON.stringify(selected.map(key=>field(key)));
     const payload={company:d.companyId,branch:d.numberBranch||cfg.fixed.branch,record:d.recordId,sheet:ContractTemplates.scopeKey()+"/"+pageId,fields};
+    if((page?.qrAppOnly??n.qrAppOnly)!==false)payload.appOnly=true;
     if(page&&this.mandatory(page)){
       if(![0,12001].includes(pageId))payload.ownership=true;
+      if(this.transferBook(d)){
+        payload.transferBook=String(d.standaloneBook);
+        payload.vehicleVin=String(d.vin||"").trim().toUpperCase();
+      }
       const titles={...labels,transferAddressee:"الوكيل المخاطب",cashTransferNote:"ملاحظة نقل الملكية"};
       payload.letter=Object.entries(titles).filter(([key])=>!keys.includes(key)).map(([key,label])=>({key,label,value:String(values[key]??"").replace(/[\u2066-\u2069]/g,"").slice(0,2000)}));
     }
@@ -130,12 +146,13 @@ const DocumentQR={
       if(existing?.signature===signature){this.mark(el,existing);continue;}
       if(!Cloud.enabled){
         const ledger=data.pendingQr||=[],previous=ledger.find(q=>q.signature===signature);
-        const code=previous||{id:crypto.randomUUID(),signature,local:!!seed.localQr,pending:true};
-        if(!previous)ledger.push(code);(data.verificationCodes||={})[id]=code;this.mark(el,code);continue;
+        const code=previous||{id:crypto.randomUUID(),signature,appOnly:p.appOnly===true,local:!!seed.localQr,pending:true};
+        if(!previous)ledger.push(code);data.pendingQr=ledger;(data.verificationCodes||={})[id]=code;this.mark(el,code);continue;
       }
       const r=await Cloud.call("qr_issue",p);if(!this.uuid.test(r?.id))throw Error("تعذّر تأكيد إصدار الرمز.");
       if(data.recordId!==p.record||data.companyId!==p.company)throw Error("تغيّرت شركة المستند أثناء إصدار الباركود. أعد الطباعة.");
-      const code={id:r.id,signature,local:new URL(Cloud.endpoint).hostname==="127.0.0.1"};
+      if(p.appOnly&&r.appOnly!==true)throw Error("حدّث خدمة الباركود قبل طباعة رمز مقفل.");
+      const code={id:r.id,signature,appOnly:r.appOnly===true,...(r.change?{change:r.change}:{}),local:new URL(Cloud.endpoint).hostname==="127.0.0.1"};
       (data.verificationCodes||={})[id]=code;this.mark(el,code);
     }
   },
@@ -153,8 +170,9 @@ const DocumentQR={
     let rendered;
     for(const code of Cloud.enabled ? pending.concat(retries) : []){
       if(!!code.local!==local)throw Error("ملف الباركود تابع لبيئة مختلفة. استورده في الموقع الذي صدرت منه نسخته.");
-      const p=JSON.parse(code.signature);if(!p.record||p.record!==data.recordId)throw Error("بيانات الباركود لا تطابق رقم المستند.");
-      const registered=await Cloud.call("qr_issue",{...p,reserved:code.id,acceptPublicOnly:true,historicalOnly:savedCodes.some(saved=>saved.id===code.id&&saved.privateUnverified)});if(registered.id!==code.id)throw Error("تعذّر تسجيل الرمز المطبوع.");
+      const registeredSignature=code.registeredSignature||code.signature;
+      const p=JSON.parse(registeredSignature);if(!p.record||p.record!==data.recordId)throw Error("بيانات الباركود لا تطابق رقم المستند.");
+      const registered=await Cloud.call("qr_issue",{...p,reserved:code.id,acceptPublicOnly:true,historicalOnly:savedCodes.some(saved=>saved.id===code.id&&saved.privateUnverified)});if(registered.id!==code.id||p.appOnly&&registered.appOnly!==true)throw Error("تعذّر تسجيل الرمز المطبوع.");
       if(registered.privateUnverified){
         warn=true;
         rendered??=ArchiveOutput.papers({kind:"draft",data,config},false);
@@ -166,8 +184,9 @@ const DocumentQR={
         const previous=data.verificationCodes[match.dataset.qrPage];
         if(previous && previous.id!==code.id)throw Error("رمز المستند لا يطابق الرمز التاريخي المطبوع.");
         // Reuse this UUID for the imported print. Future edits still invalidate its signature.
-        const signature=this.publicMatch(p,JSON.parse(match.dataset.qrPayload))?match.dataset.qrPayload:code.signature;
-        data.verificationCodes[match.dataset.qrPage]={id:code.id,signature,local,pending:false,privateUnverified:true};
+        const current=JSON.parse(match.dataset.qrPayload);
+        const signature=this.publicMatch(p,current)?match.dataset.qrPayload:code.signature;
+        data.verificationCodes[match.dataset.qrPage]={id:code.id,signature,registeredSignature,local,appOnly:registered.appOnly===true,pending:false,privateUnverified:true};
       }
       for(const saved of savedCodes)if(saved.id===code.id){
         saved.pending=false;

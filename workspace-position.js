@@ -50,6 +50,9 @@ const WorkspacePosition={
     }
     if(design)p.design={scope:ContractTemplates.scopeKey(),fill:!!FillLayout.panel};
     if(form)p.form={id:form.id,company:form.company||form.data.companyId,new:!form.version&&!form.published,revising:!!form.revising,version:form.version};
+    if(form?.revising&&form.correctionDirty){
+      p.form.correction={data:form.data,photoData:form.photoData,sellerDisplay:form.sellerDisplay};
+    }
     if(settings)p.settings=[...(WorkspaceShell.options||[])].find(([,panel])=>panel.open)?.[0]||"";
     const fields=document.querySelector("dialog[open][data-paper-scope]");
     if(fields)p.design={scope:fields.dataset.paperScope,fill:true};
@@ -91,8 +94,13 @@ const WorkspacePosition={
     }
     await ui.view(row||{id:ref.id,company:ref.company});
     const form=ui.active;
-    if(ref.revising&&form?.published&&form.version===ref.version&&
-      (Cloud.brands.some(c=>c.id===ref.company&&c.role==="administrator")||form.rejected_at&&ui.canApprove(form))){
+    if(ref.revising&&form?.id===ref.id&&form.data.companyId===ref.company&&form.version===ref.version&&ui.canCorrect(form)){
+      if(ref.correction?.data?.companyId===ref.company){
+        form.data=ref.correction.data;
+        form.photoData=ref.correction.photoData;
+        form.sellerDisplay=ref.correction.sellerDisplay;
+        form.correctionDirty=true;
+      }
       form.revising=true;ui.edit();
     }
     if(row?.mine&&ui.active&&!ui.active.published&&saved?.id===ref.id&&saved.version===ui.active.version&&saved.data.companyId===ref.company)

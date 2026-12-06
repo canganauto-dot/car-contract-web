@@ -5,12 +5,12 @@ const {PGlite}=require("@electric-sql/pglite"),{chromium}=require("playwright");
 const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js"),serve=require("./server.cjs");
 
 (async()=>{
- const db=new PGlite(),company="bakheet",branch="الدورة",admin=randomUUID(),staff=randomUUID(),other=randomUUID(),manager=randomUUID(),seller=randomUUID();
+ const db=new PGlite(),company="bakheet",branch="الدورة",admin=randomUUID(),staff=randomUUID(),peer=randomUUID(),other=randomUUID(),manager=randomUUID(),seller=randomUUID();
  let browser,server;
  try{
   await db.exec(fs.readFileSync("tests/hosted-bootstrap.sql","utf8"));
   for(const name of fs.readdirSync("supabase/migrations").sort())await db.exec(fs.readFileSync(path.join("supabase/migrations",name),"utf8"));
-  for(const actor of [admin,staff,other,manager,seller])await db.query("insert into auth.users(id,email) values($1,$2)",[actor,actor+"@dummy.invalid"]);
+  for(const actor of [admin,staff,peer,other,manager,seller])await db.query("insert into auth.users(id,email) values($1,$2)",[actor,actor+"@dummy.invalid"]);
   await db.exec("insert into contract_private.initial_access(singleton,digest,companies,expires_at) values(true,encode(sha256(convert_to('fixture','UTF8')),'hex'),ARRAY['bakheet'],now()+interval '1 minute')");
   const rpc=(name,actor,action,p)=>db.transaction(async tx=>{
     await tx.exec("set local role service_role");
@@ -18,7 +18,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js"),serve=require("./
   });
   await rpc("contract_portal",null,"bootstrap",{target:admin,secret:"fixture"});
   const branches=(await db.query("select b.id,b.name from app.branches b join app.companies c on c.id=b.company_id where c.code=$1",[company])).rows;
-  for(const [actor,name] of [[staff,"clerk"],[other,"outside"],[manager,"manager"],[seller,"seller"]]){
+  for(const [actor,name] of [[staff,"clerk"],[peer,"colleague"],[other,"outside"],[manager,"manager"],[seller,"seller"]]){
     const b=branches.find(b=>actor===other?b.name!==branch:b.name===branch);
     const role=actor===manager?"branch_manager":"employee";
     await rpc("contract_staff_assignment",admin,"create",{company,target:actor,username:name,name:"موظف تجريبي",department:actor===seller?"sales":"contracts",role,active:true,branchRoles:{[b.id]:role}});
@@ -71,7 +71,11 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js"),serve=require("./
   const again=await entry(independent);assert.equal(again.draft.total,"600");
   await issue(staff,independent,again.draft,again.version);
   const unchanged=await repeat(staff,"repeat_create",{...source,request:randomUUID()});
-  const normal=await entry(unchanged);await issue(staff,unchanged,normal.draft,normal.version);
+  const normal=await entry(unchanged),first=await issue(staff,unchanged,normal.draft,normal.version);
+  assert.equal((await verify(peer,unchanged,normal.draft.number,normal.draft)).number,normal.draft.number);
+  await assert.rejects(verify(other,unchanged,normal.draft.number,normal.draft),{code:"42501"});
+  const correction=await issue(peer,unchanged,{...normal.draft,notes:"تصحيح من موظف آخر"},first.version);
+  assert.notEqual(correction.revision,first.revision);
   assert.equal(await rpc("contract_archive",admin,"download",file),signedPath);
   assert.deepEqual((await db.query("select custom_fields from app.revisions where id=$1",[revision])).rows[0].custom_fields,printed);
   console.log("PASS numbered copies, printed fields, signed original, retry, unchanged issue, term changes, manager approval, private and branch access");
@@ -143,7 +147,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js"),serve=require("./
   const edited=await page.evaluate(()=>({...d}));
   await sale("form_reject",{version:(await sale("form_read",{})).version,note:"مراجعة تجريبية"});
   await assert.rejects(repeat(admin,"repeat_create",{...source,request:randomUUID()}),{code:"42501"});
-  await assert.rejects(verify(admin,edited.recordId,edited.number,edited),{code:"42501"});
+  await assert.rejects(verify(admin,edited.recordId,edited.number,edited),{code:"P4033"});
   assert.equal(await rpc("contract_archive",admin,"download",file),signedPath);
   assert.deepEqual(errors,[]);
   console.log("PASS both entry points, saved edits, pre-print check, exact manager review and reopening in Edge");

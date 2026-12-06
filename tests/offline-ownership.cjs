@@ -219,7 +219,13 @@ async function main() {
     assert.equal((await db.query("select count(*)::integer as n from contract_private.workspace_records where draft->>'buyer' like 'اختبار الرفع %'")).rows[0].n,2);
     console.log("PASS real form, contract and book uploads and idempotent retries against database permissions");
     const promise = page.waitForEvent("download");
-    await page.evaluate(() => OfflineEdition.download());
+    await page.evaluate(() => {
+      // This edition deliberately publishes a link; raw UUIDs are tested separately.
+      for(const [scope,design] of [["",cfg.design],...Object.entries(cfg.design.documentLayouts||{})]){
+        for(const {page} of ContractTemplates.sheets(design,scope))if(DocumentQR.mandatory(page))page.qrAppOnly=false;
+      }
+      return OfflineEdition.download();
+    });
     const exported = await promise;
     const html = path.join(out, "offline.html");
     if (process.env.QR_OFFLINE_HTML)
@@ -301,6 +307,10 @@ async function main() {
       },
       fs.readFileSync(path.join(out, "printed.png"), "base64"),
     );
+    const locked=await off.evaluate(async()=>{const id=crypto.randomUUID(),img=new Image();img.src=DocumentQR.picture({id,appOnly:true});await img.decode();
+      const canvas=document.createElement("canvas");canvas.width=img.width;canvas.height=img.height;const ctx=canvas.getContext("2d");ctx.drawImage(img,0,0);
+      return jsQR(ctx.getImageData(0,0,img.width,img.height).data,img.width,img.height)?.data===id;});
+    assert(locked,"a locked printed code contains the identifier only");
     assert.match(url, /^https:\/\/canganauto-dot.github.io\/QR\/\?id=/);
     const id = new URL(url).searchParams.get("id"),
       exportedData = JSON.parse(read(file)).data;
@@ -593,6 +603,6 @@ async function main() {
   }
 }
 main().catch((e) => {
-  console.error(e.message, e.stack?.split("\n").slice(1, 4));
+  console.error(e.stack || e);
   process.exitCode = 1;
 });

@@ -16,7 +16,8 @@ const FormPaper = {
     if(this.isIPad(device)||/Tablet|PlayBook|Silk\//i.test(ua))return false;
     return device.userAgentData?.mobile===true||/iPhone|iPod|Windows Phone|Android.*\bMobile\b|\bMobi\//i.test(ua);
   },
-  layout(f,{contract=false,phone=false,capture=false,editing=false}={}){
+  layout(f,{contract:documentEditor=false,phone=false,capture=false,editing=false}={}){
+    const contract=documentEditor&&!f.data.offlineSalesForm;
     const v=f.data,brands=Cloud.formsReady?Cloud.brands:cfg.companies,selected=v.companyId||f.company||brands[0]?.id;
     const company=cfg.companies.find(c=>c.id===selected)||{id:selected,name:brands.find(c=>c.id===selected)?.name||""};
     const types=SalesForms.types,external=v.contractType==="external",exchange=v.contractType==="exchange",cash=v.contractType==="cash";
@@ -28,7 +29,8 @@ const FormPaper = {
       const automatic=v.plateCompanyMode==="auto";
       lists.companyId.push(automatic?["pin","تثبيت الشركة الحالية"]:["auto","العودة للاختيار التلقائي"]);
     }
-    const style=cfg.design?.documentLayouts?.["contract:"+(v.templateId||v.contractType)]?.paperFields||{};
+    const scope="contract:"+(v.templateId||v.contractType);
+    const style=cfg.design?.documentLayouts?.[scope]?.paperFields||{};
     const sheets=[];let sheet,y;
     const text=(x,y,w,h,value,size=18,align="right",bold=false,color=this.ink)=>sheet.push({kind:"text",x,y,w,h,value,size,align,bold,color});
     const rect=(x,y,w,h,fill="#fff",stroke=this.line)=>sheet.push({kind:"rect",x,y,w,h,fill,stroke});
@@ -79,7 +81,7 @@ const FormPaper = {
     lists.formSellerId=[["",seller?"":sellerName]];
     if(editing&&!sellerName&&SalesForms.needsSeller(v))lists.formSellerId[0][1]="اختر موظف المبيعات";
     if(seller)lists.formSellerId.push([seller,sellerName]);
-    const sellerKey=contract&&!Cloud.enabled?"formSellerName":"formSellerId";
+    const sellerKey=documentEditor&&!Cloud.enabled?"formSellerName":"formSellerId";
     const meta=[["companyId","الشركة",null,4],["contractType","نوع العقد",null,3],["branch","الفرع",null,3]];
     if(editing)meta.push([sellerKey,"البائع",null,5]);
     const split=editing?2:1;
@@ -123,7 +125,7 @@ const FormPaper = {
       const regionKey=key("plate")+"RegionOverride",detected=Plate.labels[Plate.region(v[key("plate")])];
       lists[regionKey]=[["",editing?(detected?detected+" · تلقائي":"تلقائي"):(detected||"")],...Object.entries(Plate.labels)];
       const region=[regionKey,old?"منطقة اللوحة القديمة":"منطقة اللوحة","region",phone?1.65:1.5];
-      const plateRow=[plate,region,mileage];
+      const plateRow=editing?[plate,region,mileage]:[plate,mileage];
       const lines=compact?[[car,model],plateRow,[color],[vin]]:[[car,color,model],plateRow,[vin,guarantee]];
       if(compact&&!old)lines[2].push(guarantee);
       if(contract&&v.noWarranty&&!external)for(const line of lines){const i=line.indexOf(guarantee);if(i>=0)line.splice(i,1);}
@@ -149,7 +151,7 @@ const FormPaper = {
     const installment=!external&&!cash&&(!exchange||v.exchangeManual!=="1");
     if(installment){
       lane("الأقساط",left,y,wide);
-      const schedule=[["payment","القسط","money",1.45],["count","عددها","number",.85],contract&&!v.offlineSalesForm?["firstDate","بداية الأقساط","date",3.4]:["formInstallmentNote","ملاحظة الأقساط","text",3.4]];
+      const schedule=[["payment","القسط","money",1.45],["count","عددها","number",.85],contract?["firstDate","بداية الأقساط","date",3.4]:["formInstallmentNote","ملاحظة الأقساط","text",3.4]];
       if(phone){grid(schedule.slice(0,2),left,rowY(0),wide);grid(schedule.slice(2),left,rowY(1),wide);advance(2);}
       else{grid(schedule,left,rowY(0),wide);advance(1);}
     }
@@ -169,7 +171,7 @@ const FormPaper = {
     if(!external)terms.push(...dataDefs.noteInputs.filter(([k])=>k!=="warrantyYears"));
     else terms.push(["externalPurchaseDate","تاريخ شراء المركبة","date"],["externalWaiverDate","تاريخ التنازل","date"]);
     const used=new Set(sheets.flat().filter(c=>c.key).map(c=>c.key));
-    for(const [id,spec] of Object.entries(cfg.design?.fillAppearance?.["contract:"+v.contractType]||{})){
+    for(const [id,spec] of Object.entries(cfg.design?.fillAppearance?.[scope]||{})){
       const key=spec.binding||id;
       if(spec.kind==="field"&&!spec.hidden&&!used.has(key)&&!terms.some(d=>d[0]===key)&&key!=="number"&&/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(key)&&!Object.hasOwn(Object.prototype,key))
         terms.push(["bookValues."+key,spec.title||key,spec.type||"text"]);

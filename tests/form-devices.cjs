@@ -88,7 +88,7 @@ async function checkLandscapeKeyboard(page,viewer,field){
           await commit("model","2024");await commit("plate","٢٤ A١٢٣٤");
           await page.waitForFunction(()=>d.companyId==="bakheet");
           await field("plateRegionOverride").selectOption("baghdad");
-          await page.waitForFunction(()=>d.companyId==="imad"&&context().plate.includes("بغداد"));
+          await page.waitForFunction(()=>d.companyId==="imad"&&Plate.effective(d)==="baghdad"&&!context().plate.includes("بغداد"));
           await field("companyId").selectOption("bakheet");
           await commit("model","2025");
           assert.deepEqual(await page.evaluate(()=>[normalizeData(clone(d)).plateCompanyMode,d.companyId,d.plateRegionOverride]),["manual","bakheet","baghdad"]);

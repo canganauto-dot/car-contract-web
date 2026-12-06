@@ -1291,7 +1291,7 @@ class ContractEditor extends DocumentSceneRenderer {
       n.id="node-"+crypto.randomUUID();n.x=roundMM(n.x+dx);n.y=roundMM(n.y+dy);n.z=++z;
       if(rename)n.name+=" · نسخة";
     }
-    if(qr){page.qrFields=[...DocumentQR.selection(null,qr)];delete page.qrRemoved;}
+    if(qr){page.qrFields=[...DocumentQR.selection(null,qr)];page.qrAppOnly=qr.qrAppOnly!==false;delete page.qrRemoved;}
     page.nodes.push(...copies);this.selection=new Set(copies.map(n=>n.id));this.tableId=null;this.cells=[];
     this.render();this.persist();
   }

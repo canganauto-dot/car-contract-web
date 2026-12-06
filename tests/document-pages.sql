@@ -70,6 +70,7 @@ BEGIN
  -- Issue and pin an exact revision. The old list and the single-record RPC
  -- both retain full data, while the screen-level list omits it.
  params:=params||'{"version":1,"config":{"test":true},"finance":{"mode":"cash","total":500,"deposit":100,"depositDate":"2026-11-29","count":0,"payment":0,"interval":1,"earlyCount":0,"earlyPayment":0,"split":false,"rows":[{"kind":"initial","label":"dummy","amount":100,"date":"2026-11-29"}]}}';
+ params:=jsonb_set(params,'{data,formSellerId}',to_jsonb((SELECT employee FROM contract_private.handles WHERE username='testdealer')));
  claimed:=public.contract_archive(clerk,'issue',params);
  ASSERT jsonb_array_length(public.workspace_documents(clerk,args||jsonb_build_object('mode','links','records',jsonb_build_array(record_id)))->'rows')=1;
  ASSERT jsonb_array_length(public.workspace_documents(clerk,args||'{"mode":"links","records":["missing"]}')->'rows')=0;
