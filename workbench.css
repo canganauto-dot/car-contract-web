@@ -105,3 +105,6 @@
 .book-work #archiveContractType {
   pointer-events: none;
 }
+#archiveRewriteActions { max-inline-size:min(26rem,94vw); }
+#archiveRewriteActions button { display:block; width:100%; margin-block:.35rem; }
+#printShortcut:has(.rewrite-caption) { display:inline-flex; align-items:center; gap:.35em; width:auto; inline-size:auto; padding-inline:.65em; }

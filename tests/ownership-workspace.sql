@@ -58,8 +58,8 @@ BEGIN
  ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.workspace_tools(clerk,'ownership_list',a)) r WHERE r->>'id'=qr::text AND (r->>'can_change')::boolean AND NOT (r->>'editable')::boolean);
  ASSERT public.document_qr(clerk,'change',a||jsonb_build_object('id',qr,'revision',2,'approved',false))->>'approved'='false';
  BEGIN PERFORM public.document_qr(clerk,'change',a||jsonb_build_object('id',other_qr,'revision',1,'approved',false));RAISE EXCEPTION 'other branch status';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
- BEGIN PERFORM public.workspace_tools(clerk,'ownership_remove',a||jsonb_build_object('id',qr,'revision',3));RAISE EXCEPTION 'clerk deleted book';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
- PERFORM public.workspace_tools(boss,'ownership_remove',a||jsonb_build_object('id',qr,'revision',3));
+ BEGIN PERFORM public.workspace_tools(clerk,'ownership_remove',a||jsonb_build_object('id',other_qr,'revision',1));RAISE EXCEPTION 'clerk deleted outside branch';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ PERFORM public.workspace_tools(clerk,'ownership_remove',a||jsonb_build_object('id',qr,'revision',3));
  ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.workspace_tools(agent,'ownership_list',a)) r WHERE r->>'id'=qr::text);
  ASSERT public.document_qr(NULL,'verify',jsonb_build_object('id',qr)) IS NULL;
  UPDATE app.employees SET active=false WHERE id=agent;

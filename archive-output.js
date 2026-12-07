@@ -129,6 +129,9 @@ const ArchiveOutput = {
     this.show(title,entry);
     const request=this.previewRequest=new AbortController(),current=()=>!request.signal.aborted&&dlg.open;
     this.rows=[];this.viewerActions(false);
+    // Editing reads the current record directly and does not require a rendered preview.
+    $("viewEdit").hidden=entry!==parent||!Cloud.canEditDocument(entry);
+    $("viewEdit").disabled=$("viewEdit").hidden;
     body.replaceChildren(Activity.indicator("جارٍ فتح المستند"));
     try{
       await Activity.afterPaint();
@@ -164,10 +167,13 @@ const ArchiveOutput = {
         finally{if(current())toggle.disabled=false;}
       };
       this.rows=[entry];this.viewerActions(true);
-      if(entry===parent && entry.repeatFormId){
+      if(entry===parent && entry.kind==="printed" && Cloud.canEditDocument(entry)){
         const btn=$("viewRepeat"),source={record:entry.data.recordId,revision:entry.cloudRevision};
         btn.hidden=false;
-        btn.onclick=()=>Activity.run(()=>SalesForms.repeatDraft(entry.repeatFormId,entry.data.companyId,source,dlg,current),btn)
+        btn.title=btn.ariaLabel=btn.querySelector("span").textContent="نسخة بعدد جديد";
+        btn.onclick=()=>Activity.run(()=>entry.repeatFormId
+          ?SalesForms.repeatDraft(entry.repeatFormId,entry.data.companyId,source,dlg,current)
+          :Archive.rewrite(entry,true),btn)
           .catch(error=>Feedback.error(error));
       }
       $("viewCopy").hidden=!!signed||entry!==parent;

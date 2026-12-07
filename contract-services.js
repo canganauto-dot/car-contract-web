@@ -698,6 +698,10 @@ class ContractServices {
     const selectors=[$("companySelect"),$("bookCompany"),$("externalBuyerCompany"),$("externalSellerCompany")].filter(el=>el&&!el.disabled);
     for(const el of selectors)el.disabled=true;
     try{
+      if(record.rewriteRevision&&next!==previous){
+        if(automatic)return false;
+        throw Error("الاستبدال يحفظ شركة المستند وعدده. لتغيير الشركة أنشئ نسخة بعدد جديد.");
+      }
       if(record.repeatFormId&&next!==previous)throw Error("هذا العقد مرتبط باعتماد الاستمارة في شركتها وفرعها.");
       if(!withoutBrand&&String(record.standaloneBook)==="0"&&!Cloud.canTransfer(next))throw Error("هذه الشركة غير مخوّلة لك لإصدار نقل ملكية.");
       if(Cloud.enabled&&record.recordId&&(next!==previous||!!record.bookNoCompany!==withoutBrand)){
@@ -865,7 +869,7 @@ class ContractServices {
   }
   refreshPrintClock() {
     const printed = this.library.entries.find(e => e.kind === "printed" && e.data.recordId === d.recordId);
-    if (printed && this.fingerprint(printed.data) === this.fingerprint(d)) return;
+    if (d.rewriteRevision || printed && this.fingerprint(printed.data) === this.fingerprint(d)) return;
     if (this.home || !this.stamp(d)) return;
     $("contractDate").value = d.contractDate;
     $("contractTime").value = d.contractTime;
@@ -897,13 +901,18 @@ class ContractServices {
       const data=candidate.data, result=await Cloud.issue(data,candidate.ownershipPages,candidate.bookPages);
       const previous=this.library.entries.find(e=>e.kind==="printed"&&e.data.recordId===data.recordId);
       const same=!!previous&&previous.cloudRevision===result.revision;
-      const entry={kind:"printed",id:"printed:"+data.recordId,data:result.transferExcluded?{...data,transferExcluded:true}:data,
+      const {rewriteRevision,...issued}=data;
+      const entry={kind:"printed",id:"printed:"+data.recordId,data:result.transferExcluded?{...issued,transferExcluded:true}:issued,
         cloudRevision:result.revision,cloudVersion:result.version,cloudSigned:result.signed??(same&&!!previous.cloudSigned),
         seller:data.formSellerName||previous?.seller,updatedAt:Date.parse(result.issuedAt)||(same?previous.updatedAt:Date.now())};
       this.library.entries=[entry,...this.library.entries.filter(e=>e.data.recordId!==data.recordId)];
       if($("printResultDialog").open)$("printResultDialog").close();
-      if(result.formSaved)SalesForms.registerCache?.clear();
-      $("saveStatus").textContent=result.formSaved
+      if(rewriteRevision&&d.recordId===data.recordId){
+        d.rewriteRevision=result.revision;
+        this.cleanDraft={id:d.recordId,signature:this.fingerprint(d)};
+      }
+      SalesForms.registerCache?.clear();Workbench.draftCache=null;
+      $("saveStatus").textContent=rewriteRevision?"تم استبدال المستند بنفس العدد وحفظ الإصدار السابق.":result.formSaved
         ?"حُفظ العقد في الأرشيف. يمكنك نشر الفورمة من مسودات الاستمارات."
         :"حُفظت بيانات المستند في أرشيف الفرع.";
       this.archivePanel();

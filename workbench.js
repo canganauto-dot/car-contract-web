@@ -211,6 +211,25 @@ const Workbench = {
       ContractFiles.paintTransferQrAction();
     }).hidden=true;
   },
+  rewriteActions(){
+    if(document.getElementById("archiveRewriteActions"))return;
+    const source=d,dlg=document.createElement("dialog");
+    dlg.id="archiveRewriteActions";dlg.className="template-dialog";dlg.dir="rtl";
+    const title=document.createElement("h3");title.id="rewriteActionsTitle";
+    title.textContent="تعديل المستند المؤرشف · "+source.number;
+    dlg.setAttribute("aria-labelledby",title.id);dlg.append(title);
+    for(const [label,run] of [
+      ["طباعة واستبدال",()=>prepareDocumentOutput(false)],
+      ["استبدال فقط",()=>prepareDocumentOutput(true)],
+      ["تصدير JSON",()=>ContractFiles.save(source)],
+      ["رجوع",null]
+    ]){
+      const button=document.createElement("button");button.type="button";button.textContent=label;
+      button.onclick=async()=>{dlg.close();if(run&&source===d)try{await run();}catch(error){await Feedback.error(error);}};
+      dlg.append(button);
+    }
+    dlg.onclose=()=>dlg.remove();document.body.append(dlg);dlg.showModal();
+  },
   initLocalArchive(){
     const refresh = Archive.refresh.bind(Archive);
     Archive.refresh = () => {
@@ -473,6 +492,15 @@ const Workbench = {
       "تم تغيير الكتاب؛ البيانات الأخرى محفوظة عند الرجوع إليه";
   },
   form() {
+    const replacing=!!d.rewriteRevision&&App.mode!=="design";
+    const shortcut=$("printShortcut");
+    shortcut.title=shortcut.ariaLabel=replacing?"خيارات استبدال المستند":"طباعة";
+    let caption=shortcut.querySelector(".rewrite-caption");
+    if(replacing&&!caption){
+      caption=document.createElement("span");caption.className="rewrite-caption";caption.textContent="استبدال";shortcut.append(caption);
+    }else if(!replacing&&caption)caption.remove();
+    $("contractNumber").readOnly=replacing;
+    if($("issueDocument"))$("issueDocument").hidden=replacing;
     if(Cloud.formsReady&&SalesForms.bar?.parentElement===$("toolbar")){
       const heading=SalesForms.bar.querySelector("h1");if(heading)heading.textContent=d.standaloneBook?"تعبئة كتاب":"تعبئة عقد";
     }

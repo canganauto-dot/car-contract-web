@@ -229,7 +229,13 @@ const Cloud = {
     if(!this.enabled||entry.kind==="draft")return true;
     const membership=this.account?.companies.find(c=>c.id===entry.data.companyId);
     const branch=membership?.branches.find(b=>b.name===entry.data.numberBranch);
-    return !!membership&&(membership.role==="administrator"||!!branch&&(membership.department==="contracts"||membership.branchRoles?.[branch.id]==="branch_manager"));
+    return !!membership&&(membership.role==="administrator"||!!branch&&(membership.department==="contracts"||
+      membership.department==="management"&&membership.branchRoles?.[branch.id]==="branch_manager"));
+  },
+  checkReplacement(data){
+    if(this.enabled&&data.rewriteRevision)return this.call("archive_edit_check",{
+      company:data.companyId,record:data.recordId,revision:data.rewriteRevision
+    });
   },
   get restricted(){return ["agent","sales","finance"].includes(this.company?.department) && this.company?.role==="employee";},
   clearLogin(){
@@ -459,7 +465,10 @@ const Cloud = {
   write(action,data,extra={}){
     const record=data.recordId;
     return this.serialize(async()=>{
-      const result=await this.call(action,{company:data.companyId,record,data,version:this.versions.get(record)||0,...extra});
+      const {rewriteRevision,...issued}=data;
+      const result=await this.call(action,{company:data.companyId,record,data:action==="remove_issued"||action==="remove"?undefined:action==="issue"?issued:data,
+        ...(rewriteRevision&&["draft","issue"].includes(action)?{baseRevision:rewriteRevision}:{}),
+        version:this.versions.get(record)||0,...extra});
       if(result.version!=null)this.versions.set(record,result.version);return result;
     });
   },

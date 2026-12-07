@@ -39,7 +39,7 @@ const ContractFiles = {
       values = {};
     for (const [k, v] of Object.entries(data))
       if (
-        k !== "signedFile" && k !== "formPhotos" &&
+        k !== "signedFile" && k !== "formPhotos" && k !== "rewriteRevision" &&
         k !== "updatedAt" &&
         (JSON.stringify(v) !== JSON.stringify(defaults[k]) ||
           /Date$|Time$|^companyId$/.test(k) ||

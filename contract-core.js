@@ -1070,7 +1070,7 @@ function bindEvents() {
         "application/json",
       );
   };
-  $("printAll").onclick = () => prepareDocumentOutput(false);
+  $("printAll").onclick = () => d.rewriteRevision ? Workbench.rewriteActions() : prepareDocumentOutput(false);
 }
 
 async function prepareDocumentOutput(issueOnly){
@@ -1137,6 +1137,11 @@ async function prepareDocumentOutput(issueOnly){
     }
     try{
       if(!current())throw Error("تغيّر المستند أو الشركة. اختر الطباعة من المستند المطلوب.");
+      if(selected.rewriteRevision){
+        await Services.flush();
+        await Cloud.checkReplacement(selected);
+        if(!current())return;
+      }
       const deal=BranchNumbers.repeatSignature(d);
       await BranchNumbers.verify(d);
       if(!current()||deal!==BranchNumbers.repeatSignature(d))throw Error("تغيّرت بيانات المستند. راجعها وأعد المحاولة.");

@@ -21,7 +21,7 @@ async function upstream(path:string,method:string,key:string,body?:unknown,beare
   if(code==="P4032")throw new Failure(409,"هذا المستند قيد التعديل لدى موظف آخر. افتحه مجدداً بعد إنهاء التعديل.");
   if(code==="P4031")throw new Failure(409,"تعذّر تأكيد اعتماد بيانات العقد. حدّث الصفحة وافتح المسودة ثم اضغط إصدار.");
   if(code==="repeat_pending")throw new Failure(409,"أُرسلت بيانات الصفقة الجديدة للاعتماد. يمكن لمدير الفرع أو مدير النظام مراجعتها من العقود المرتبطة بالاستمارة.");
-  if(response.status===409 && code==="archive_open_draft")throw new Failure(409,"للمستند مسودة مفتوحة. أكمل المسودة أو احذفها قبل حذف النسخة المطبوعة.");
+  if(response.status===409 && code==="archive_open_draft")throw new Failure(409,"للمستند تعديل مفتوح. يجب أن ينهيه الموظف الذي فتحه أو يحذف مسودته قبل حذف المستند.");
   if(response.status===409 && code==="archive_stale")throw new Failure(409,"تغيّرت نسخة المستند. راجع النسخة المحدّثة قبل اختيار الحذف مجدداً.");
   if(code==="PT409")throw new Failure(409,"تغيّرت البيانات أو الاسم مستخدم. حدّث القائمة ثم راجع تعديلاتك.");
   console.error("Upstream error",path.split("?")[0],response.status,code);
@@ -292,7 +292,7 @@ Deno.serve(async(req)=>{
    return new Response(file.body,{headers:{...headers,"Content-Type":"application/pdf","Cache-Control":"private, no-store"}});
   }
   if(action==="document_page")return reply(200,await rpc("workspace_documents",{actor:user.id,p}));
-  if(["ownership_list","ownership_correct","ownership_remove","agent_directory","agent_directory_save","province_create","paper_fields","layout_revision"].includes(action))return reply(200,await workspace(action));
+  if(["archive_edit_check","ownership_list","ownership_correct","ownership_remove","agent_directory","agent_directory_save","province_create","paper_fields","layout_revision"].includes(action))return reply(200,await workspace(action));
   // document_qr checks agent, company and branch permissions inside the transaction.
   if(action==="qr_read"){
     const result=await rpc("document_qr",{actor:user.id,action:"verify_staff",p:{id:p.id}});

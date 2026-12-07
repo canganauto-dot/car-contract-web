@@ -95,38 +95,32 @@ const Archive = {
     };
     $("viewSave").onclick=()=>ArchiveDownloads.choose(ArchiveOutput.rows,entry=>ArchiveDownloads.source(entry,ArchiveOutput.file),ArchiveOutput.face?"first":"full");
   },
-  rewrite(entry){
+  async rewrite(entry,copy=false){
     if(!Cloud.canEditDocument(entry))return;
-    const dlg=document.createElement("dialog");dlg.className="template-dialog";dlg.dir="rtl";
-    const title=document.createElement("h3");title.textContent="إعادة كتابة المستند";dlg.append(title);
-    const source={record:entry.data.recordId,revision:entry.cloudRevision},copyId="contract-"+crypto.randomUUID();
-    const run=async(copy)=>{
-      if(dlg.dataset.busy)return;dlg.dataset.busy="1";
-      try{
-        if(copy&&entry.repeatFormId&&Cloud.enabled){
-          await SalesForms.repeatDraft(entry.repeatFormId,entry.data.companyId,source,dlg,()=>dlg.open);
-          if(!dlg.open)$("archiveViewer").close();return;
-        }
-        const data=normalizeData(clone(entry.data));
-        if(copy){
-          for(const key of ["number","numberBranch","numberRequest","numberUnconfirmed","offlineNumber","verificationCodes","pendingQr"])data[key]=fresh()[key];
-          delete data.rewriteRevision;delete data.signedFile;delete data.formPhotos;data.recordId=copyId;
-          await BranchNumbers.begin(data);
-          if(!data.number)throw Error("تعذّر حجز عدد جديد. تحقق من الاتصال وأعد المحاولة.");
-        }else{
-          data.rewriteRevision=entry.cloudRevision||String(entry.updatedAt);
-        }
-        const target={kind:"draft",id:"draft:"+data.recordId,data,...(!copy&&entry.cloudVersion!=null?{cloudVersion:entry.cloudVersion}:{})};
-        dlg.close();$("archiveViewer").close();
-        const open=()=>Services.openEntry(target);
-        if(Cloud.formsReady)await SalesForms.launchDocument("جارٍ فتح المستند",open);else await open();
-      }catch(e){await Feedback.error(e);}finally{delete dlg.dataset.busy;}
+    const viewer=$("archiveViewer");
+    const open=async()=>{
+      const full=await Cloud.hydrateDocument(entry);
+      if(!copy&&Cloud.enabled)await Cloud.checkReplacement({...full.data,rewriteRevision:full.cloudRevision});
+      const pending=!copy&&Cloud.documentPages?await Cloud.getDocument(full.data.recordId,"draft"):null;
+      if(pending?.data.rewriteRevision&&pending.data.rewriteRevision!==full.cloudRevision)
+        throw Error("تخصّ مسودة التعديل إصداراً سابقاً. صدّرها من المسودات ثم احذفها لتعديل الإصدار الحالي.");
+      const data=normalizeData(clone(pending?.data||full.data));
+      if(copy){
+        const defaults=fresh();
+        for(const key of ["number","numberBranch","numberRequest","numberUnconfirmed","offlineNumber","verificationCodes","pendingQr"])data[key]=defaults[key];
+        delete data.rewriteRevision;delete data.signedFile;delete data.formPhotos;
+        data.recordId="contract-"+crypto.randomUUID();
+        await BranchNumbers.begin(data);
+        if(!data.number)throw Error("تعذّر حجز عدد جديد. تحقق من الاتصال وأعد المحاولة.");
+      }else{
+        data.rewriteRevision=full.cloudRevision||String(full.updatedAt);
+      }
+      const target={kind:"draft",id:"draft:"+data.recordId,data,cloudVersion:copy?undefined:pending?.cloudVersion??full.cloudVersion};
+      return Services.openEntry(target);
     };
-    for(const [label,copy] of [["نسخة جديدة بعدد جديد",true],["إعادة النشر بنفس العدد",false]]){
-      const b=document.createElement("button");b.textContent=label;b.onclick=()=>run(copy);dlg.append(b);
-    }
-    const cancel=document.createElement("button");cancel.textContent="رجوع";cancel.onclick=()=>dlg.close();dlg.append(cancel);
-    dlg.onclose=()=>dlg.remove();document.body.append(dlg);dlg.showModal();
+    if(viewer.open)viewer.close();
+    if(Cloud.formsReady)return SalesForms.launchDocument("جارٍ فتح واجهة الملء",open);
+    return open();
   },
   signed(entry) {
     const f = entry.signedFile ?? entry.data?.signedFile;

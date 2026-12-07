@@ -43,7 +43,7 @@ const OwnershipOutput={
         numberBranch:row.branch,buyer:fields.buyer||summary.buyer||fields.externalBuyer||"",vin:fields.vin||summary.vin||"",
         standaloneBook:String(row.page_id??0),contractDate:row.issued_at?.slice(0,10)}};
   },
-  async view(row){
+  async view(row,source){
     const dlg=$("archiveViewer"),body=$("archiveViewBody"),agent=Cloud.agent;
     ArchiveOutput.show(row.title||"نقل ملكية",null);
     dlg.dataset.ownershipId=row.id;
@@ -73,6 +73,11 @@ const OwnershipOutput={
       signal.throwIfAborted();busy.remove();
       if(!agent){
         ArchiveOutput.rows=[entry];ArchiveOutput.viewerActions(true);
+        if(source&&Cloud.canEditDocument(source)){
+          ArchiveOutput.entry=source;
+          $("viewEdit").hidden=false;
+          $("viewEdit").disabled=false;
+        }
         if(!Cloud.restricted){
           ArchiveOutput.transferRow=row;ArchiveOutput.transferUpload=entry;
           const upload=$("viewSigned");upload.hidden=false;Archive.signedButton(upload,packet.signed,"",true);
@@ -80,7 +85,7 @@ const OwnershipOutput={
       }
     }catch(e){
       if(signal.aborted)return;busy.remove();const msg=document.createElement("p"),retry=document.createElement("button");
-      msg.textContent=Diagnostics.failure(e,"read").message;retry.textContent="إعادة المحاولة";retry.onclick=()=>this.view(row);body.replaceChildren(msg,retry);
+      msg.textContent=Diagnostics.failure(e,"read").message;retry.textContent="إعادة المحاولة";retry.onclick=()=>this.view(row,source);body.replaceChildren(msg,retry);
     }
   }
 };

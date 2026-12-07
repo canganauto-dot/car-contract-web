@@ -285,7 +285,7 @@ const SalesForms = {
   },
   async openOwnership(ownership,source){
     if(!Cloud.agent&&source&&!ownership.separate_signed)return this.openRegisterDocument(source,false);
-    return OwnershipOutput.view(ownership);
+    return OwnershipOutput.view(ownership,source);
   },
   async ownershipPage(cursor,ticket,dates){
     const items=await Cloud.request("ownership_list",{
@@ -403,6 +403,7 @@ const SalesForms = {
     tools.append(toggle);
     if(tab==="archive"){
       const group=this.tabs([["contracts","العقود"],["letters","الكتب"],["ownership","نقل الملكية"]],state.collection||"contracts",key=>{
+        if(key===(state.collection||"contracts")&&this.listing)return;
         const reload=!this.listing||Cloud.documentPages||key==="ownership"||state.collection==="ownership";
         state.collection=key;state.kind="";state.balance="";if(key!=="ownership")state.transferApproval="";
         if(reload)return this.open(tab);
@@ -761,33 +762,43 @@ const SalesForms = {
       if(ticket===this.listTicket&&!ticket?.aborted)return ArchiveOutput.output(entries,action);
     });
   },
-  canDeleteIssued(row){return (!row.ownership?.paper_only||!!row.source)&&Cloud.brands.some(c=>c.id===row.company&&c.role==="administrator");},
+  canDeleteIssued(row){
+    if(!row.entry)return Cloud.brands.some(c=>c.id===row.company&&c.role==="administrator");
+    return Cloud.canEditDocument(row.source||row.entry);
+  },
   async deleteRows(rows,forms){
     if(!rows.length)return;
     const archived=rows.some(r=>r.published||r.entry?.kind==="printed");
-    if(!await Feedback.ask("تأكيد حذف "+rows.length+(archived?" من الأرشيف؟ تُحفظ النسخة الصادرة في سجل التدقيق.":" من مسوداتك؟")))return;
+    const message=archived
+      ?" من الأرشيف؟ تُحفظ النسخ الصادرة في سجل التدقيق."+(forms?"":" يشمل الحذف مسودة التعديل الخاصة بك إن وجدت.")
+      :" من مسوداتك؟";
+    if(!await Feedback.ask("تأكيد حذف "+rows.length+message))return;
     try{
       for(const row of rows){
         if(forms){
           await Cloud.call(row.published?"form_remove_published":"form_delete",{company:row.company,id:row.id,version:row.version});
           continue;
         }
-        if(row.ownership&&!row.ownership.paper_only){await Cloud.call("ownership_remove",{id:row.id,company:row.company,revision:row.ownership.revision,archiveRevision:row.ownership.revision_id});continue;}
         const entry=row.source||row.entry;
-        if(entry.kind==="printed"){
+        if(row.ownership){
+          await Cloud.call("ownership_remove",{id:row.id,company:row.company,revision:row.ownership.revision,
+            archiveRevision:row.ownership.revision_id,documentVersion:row.source?.cloudVersion,discardOwnDraft:!!row.source});
+          if(!row.ownership.standalone)continue;
+        }else if(entry.kind==="printed"){
           if(!Number.isSafeInteger(entry.cloudVersion)||!entry.cloudRevision)
             throw Error("تحتاج هذه القائمة إلى تحديث. راجع المستند ثم اختر الحذف مجدداً.");
-          if(Services.library.entries.some(e=>e.kind==="draft" && e.data.recordId===entry.data.recordId))
-            throw Error("للمستند مسودة مفتوحة. أكمل المسودة أو احذفها قبل حذف النسخة المطبوعة.");
-          await Cloud.write("remove_issued",entry.data,{revision:entry.cloudRevision,version:entry.cloudVersion});
-        }
-        else await Cloud.write("remove",entry.data,entry.summary?{version:entry.cloudVersion}:{});
+          await Cloud.write("remove_issued",entry.data,{revision:entry.cloudRevision,version:entry.cloudVersion,discardOwnDraft:true});
+        }else await Cloud.write("remove",entry.data,entry.summary?{version:entry.cloudVersion}:{});
+        const record=entry.data.recordId;
+        Services.library.entries=Services.library.entries.filter(e=>e.data.recordId!==record);
+        if(Services.pendingData?.recordId===record)Services.pendingData=null;
+        if(Services.draftConflict?.record===record)Services.draftConflict=null;
         if(d.recordId===entry.data.recordId){
           d=fresh();
           await putDB("draft",clone(d));
         }
       }
-    }finally{this.registerCache?.clear();await this.open(forms?"forms":archived?"archive":"drafts");}
+    }finally{Workbench.draftCache=null;this.selected.clear();this.registerCache?.clear();await this.open(forms?"forms":archived?"archive":"drafts");}
   },
   publication(data){
     const external=data.contractType==="external";

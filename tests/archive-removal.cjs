@@ -9,6 +9,7 @@ const { chromium } = require("playwright");
 const serve = require("./server.cjs");
 
 (async () => {
+  let actor;
   const db = new PGlite(),
     admin = randomUUID(),
     company = "bakheet",
@@ -28,6 +29,11 @@ const serve = require("./server.cjs");
     await db.query("select public.contract_portal(null,'bootstrap',$1)", [
       { target: admin, secret: "fixture" },
     ]);
+    actor=admin;
+    const staff=randomUUID();
+    const {rows:[office]}=await db.query("select b.id from app.branches b join app.companies c on c.id=b.company_id where c.code=$1 and b.name=$2",[company,branch]);
+    await db.query("insert into auth.users(id,email) values($1,'contracts@dummy.invalid')",[staff]);
+    await db.query("select public.contract_staff_assignment($1,'create',$2)",[admin,{company,target:staff,username:"contracts",name:"موظف اختبار",department:"contracts",role:"employee",active:true,branchRoles:{[office.id]:"employee"}}]);
     const archive = (action, payload) =>
       db.transaction(async (tx) => {
         await tx.exec("set local role service_role");
@@ -37,7 +43,7 @@ const serve = require("./server.cjs");
           null,
         );
         return (
-          await tx.query("select public.contract_archive($1,$2,$3) as result", [admin, action, payload])
+          await tx.query("select public.contract_archive($1,$2,$3) as result", [actor, action, payload])
         ).rows[0].result;
       });
     const names = ["عقد اختبار", "كتاب تجريبي أول", "كتاب تجريبي ثان"];
@@ -88,13 +94,15 @@ const serve = require("./server.cjs");
     const summary=(await db.query("select public.workspace_documents($1,$2) as page",
       [admin,{company,mode:"archive",collection:"contracts"}])).rows[0].page.rows[0].data;
     assert.equal(summary.externalBuyerCompany,company);assert.equal(summary.externalSellerCompany,"");
+    actor=staff;
     const account = {
-      ...(await db.query("select public.contract_portal($1,'session','{}') as result", [admin])).rows[0]
+      ...(await db.query("select public.contract_portal($1,'session','{}') as result", [actor])).rows[0]
         .result,
-      formsWorkspace: true,
+      formsWorkspace: true,documentPages:true,
     };
     const page = await browser.newPage();
-    page.setDefaultTimeout(30_000);
+    page.setDefaultTimeout(15_000);
+    page.on("pageerror",error=>console.error("Browser:",error.message));
     const failures = [];
     await page.route("**/functions/v1/contract-access", async (route) => {
       const p = route.request().postDataJSON();
@@ -115,10 +123,13 @@ const serve = require("./server.cjs");
           forms_list: [],
           form_sellers: [],
         };
-        const result = Object.hasOwn(fixtures, p.action) ? fixtures[p.action] : await archive(p.action, p);
+        const sql={document_page:"select public.workspace_documents($1,$2) v",number:"select public.contract_number($1,$2) v",
+          archive_edit_check:"select public.workspace_tools($1,'archive_edit_check',$2) v"};
+        const result = Object.hasOwn(fixtures,p.action)?fixtures[p.action]:sql[p.action]?
+          (await db.query(sql[p.action],[actor,p])).rows[0].v:await archive(p.action,p);
         await route.fulfill({ json: result });
       } catch (error) {
-        failures.push(error.message);
+        failures.push(p.action+" "+error.message);console.error("Fixture RPC:",failures.at(-1));
         await route.fulfill({ status: 403, json: { error: error.message } });
       }
     });
@@ -139,6 +150,42 @@ const serve = require("./server.cjs");
       .getByRole("navigation", { name: "قسم الأرشيف" })
       .getByRole("button", { name: "الكتب", exact: true })
       .click();
+    const key="archive-test-1";
+    const revisions=async()=> (await db.query("select r.id,r.custom_fields data,r.previous_revision_id from app.revisions r join app.contracts c on c.id=r.contract_id where c.client_key=$1 order by r.revision_no",[key])).rows;
+    const [original]=await revisions();
+    await register.getByRole("button",{name:names[1],exact:true}).click();
+    await page.locator("#viewEdit").click();
+    await page.waitForFunction(id=>!Services.home&&d.rewriteRevision===id,original.id);
+    assert.equal(await page.evaluate(()=>d.number),original.data.number);
+    await page.evaluate(()=>{
+      d.notes="تعديل الكتاب بعد الإصدار";Services.saveCurrent(d);
+      window.print=()=>{Services.beforePrint();Services.afterPrint();};
+    });
+    const choose=async label=>{
+      await page.locator("#printShortcut").click();
+      await page.locator("#archiveRewriteActions").getByRole("button",{name:label,exact:true}).click();
+    };
+    const exported=page.waitForEvent("download");await choose("تصدير JSON");await exported;
+    assert.equal((await revisions()).length,1);
+    await page.evaluate(()=>{window.originalFixtureAsk=Feedback.ask;Feedback.ask=async()=>true;});
+    await choose("طباعة واستبدال");
+    await page.locator("#printResultDialog").waitFor();
+    await page.locator("#cancelPrinted").click();
+    assert.equal((await revisions()).length,1);
+    const issued=page.waitForResponse(r=>r.request().method()==="POST"&&r.request().postDataJSON()?.action==="issue"&&r.request().postDataJSON().record===key);
+    await choose("استبدال فقط");assert.equal((await issued).status(),200,failures.join("\n"));
+    await page.waitForFunction(id=>d.rewriteRevision&&d.rewriteRevision!==id,original.id);
+    const history=await revisions();assert.equal(history.length,2);assert.equal(history[1].data.number,original.data.number);
+    assert.equal(history[1].previous_revision_id,original.id);assert.equal(history[1].data.notes,"تعديل الكتاب بعد الإصدار");
+    await page.evaluate(()=>{d.notes="تعديل مطبوع";Services.saveCurrent(d);});
+    await choose("طباعة واستبدال");
+    await page.locator("#confirmPrinted").click();
+    await page.waitForFunction(id=>d.rewriteRevision!==id,history[1].id);
+    const final=await revisions();
+    assert.equal(final.length,3);assert.equal(final[2].previous_revision_id,history[1].id);
+    assert.equal(final[2].data.notes,"تعديل مطبوع");assert.equal(final[2].data.number,original.data.number);
+    await page.evaluate(()=>{Feedback.ask=window.originalFixtureAsk;return SalesForms.open("archive");});
+    await register.getByRole("navigation",{name:"قسم الأرشيف"}).getByRole("button",{name:"الكتب",exact:true}).click();
     for (const name of names.slice(1))
       await register.getByRole("checkbox", { name: "تحديد " + name, exact: true }).check();
     await register.getByRole("button", { name: "حذف المحدد" }).click();
@@ -157,11 +204,11 @@ const serve = require("./server.cjs");
              where e.entity_type = 'contracts' and e.entity_id = c.id::text
                and e.actor_id = $1 and e.action in ('UPDATE', 'remove_issued')) = 2
     `,
-      [admin],
+      [actor],
     );
     assert.equal(audit.rows.length, 3);
     console.log(
-      "PASS single and bulk archive removal from the register under the API role, retained revisions and administrator attribution",
+      "PASS single and bulk archive removal from the register under the API role, same-number replacement, cancelled printing, export and contracts staff attribution",
     );
   } finally {
     await browser.close();

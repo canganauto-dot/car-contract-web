@@ -35,6 +35,21 @@ BEGIN
  PERFORM public.workspace_tools(manager,'ownership_remove',jsonb_build_object('company','bakheet','id',id,'revision',1));
  result:=public.workspace_tools(clerk,'ownership_list','{"company":"bakheet","includePrinted":true,"search":"عميل تجريبي"}');
  ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(result) j WHERE j->>'record'=embedded);
+ -- A paper-only standalone book and an attached paper must not share a deletion target.
+ SELECT to_jsonb(t) INTO STRICT q FROM contract_private.transfer_register t WHERE t.record='register-test-12001';
+ PERFORM public.workspace_tools(clerk,'ownership_remove',q||jsonb_build_object('archiveRevision',q->'revision_id'));
+ ASSERT NOT EXISTS(SELECT FROM contract_private.transfer_register WHERE record='register-test-12001');
+ -- A different contract has an attachment that has never had a QR.
+ embedded:='paper-only-parent';
+ number:=public.contract_number(clerk,jsonb_build_object('record',embedded,'mode','claim','company','bakheet','branch','الدورة'))->>'number';
+ data:=(request->'data')||jsonb_build_object('number',number,'recordId',embedded);
+ PERFORM public.contract_archive(clerk,'issue',request||jsonb_build_object('record',embedded,'data',data,'version',0));
+ SELECT to_jsonb(t) INTO STRICT q FROM contract_private.transfer_register t WHERE t.record=embedded;
+ ASSERT q->'paper_only'='true';
+ PERFORM public.workspace_tools(clerk,'ownership_remove',q||jsonb_build_object('archiveRevision',q->'revision_id'));
+ ASSERT NOT EXISTS(SELECT FROM contract_private.transfer_register WHERE record=embedded);
+ ASSERT EXISTS(SELECT FROM app.contracts WHERE client_key=embedded AND archive_removed_at IS NULL);
+ ASSERT NOT has_table_privilege('authenticated','contract_private.removed_transfer_units','select');
  ASSERT NOT has_table_privilege('authenticated','contract_private.transfer_prints','select');
  -- A printed page from a different branch must not enter this employee's list.
  key:='transfer-foreign';number:=public.contract_number(manager,jsonb_build_object('company','bakheet','branch','النجف','record',key,'mode','claim'))->>'number';
@@ -130,7 +145,12 @@ BEGIN
  ASSERT public.document_qr(clerk,'verify_staff',readq)#>>'{fields,0,value}'='الأول';
  data:=data||jsonb_build_object('buyer','الثاني','standaloneBook','12001','bookTitle','نقل ملكية من زبون لآخر',
    'verificationCodes',jsonb_build_object('0',stamp,'12001',newstamp));
- fixed:=public.contract_archive(clerk,'issue',issuance||jsonb_build_object('version',issued->'version','data',data));
+ BEGIN
+  PERFORM public.contract_archive(clerk,'issue',issuance||jsonb_build_object('version',issued->'version','data',data,'baseRevision',gen_random_uuid()));
+  RAISE EXCEPTION 'stale correction succeeded';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+ fixed:=public.contract_archive(clerk,'issue',issuance||jsonb_build_object('version',issued->'version','data',data,'baseRevision',issued->'revision'));
+ ASSERT fixed->>'revision'<>issued->>'revision';
  ASSERT NOT EXISTS(SELECT FROM contract_private.transfer_register t CROSS JOIN LATERAL contract_private.latest_transfer_scan(t) s WHERE t.record=key),'previous customer signature reused';
  ASSERT fixed->>'revision' IS DISTINCT FROM issued->>'revision' AND fixed?'revision';
  ASSERT public.document_qr(clerk,'verify_staff',readq)#>>'{fields,0,value}'='الثاني','scan did not switch to the issued customer';
@@ -138,8 +158,8 @@ BEGIN
  ASSERT (SELECT count(*)=1 FROM contract_private.transfer_register t WHERE t.record=key);
  ASSERT (SELECT custom_fields->>'buyer'='الأول' FROM app.revisions WHERE id=(issued->>'revision')::uuid);
  readq:=readq||jsonb_build_object('company',company,'revision',(SELECT revision FROM public.ownership_qr WHERE id=code),'archiveRevision',fixed->'revision');
- BEGIN PERFORM public.workspace_tools(clerk,'ownership_remove',readq);RAISE EXCEPTION 'employee deleted archive';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
- PERFORM public.workspace_tools(chief,'ownership_remove',readq);
+ BEGIN PERFORM public.workspace_tools(outsider,'ownership_remove',readq);RAISE EXCEPTION 'other branch deleted archive';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ PERFORM public.workspace_tools(clerk,'ownership_remove',readq);
  ASSERT public.document_qr(clerk,'verify_staff',readq) IS NULL AND public.document_qr(NULL,'verify',readq) IS NULL;
  ASSERT NOT EXISTS(SELECT FROM contract_private.transfer_register t WHERE t.record=key);
  ASSERT EXISTS(SELECT FROM app.contracts WHERE client_key=key AND archive_removed_at IS NOT NULL);
