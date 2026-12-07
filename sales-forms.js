@@ -790,7 +790,8 @@ const SalesForms = {
           await Cloud.write("remove_issued",entry.data,{revision:entry.cloudRevision,version:entry.cloudVersion,discardOwnDraft:true});
         }else await Cloud.write("remove",entry.data,entry.summary?{version:entry.cloudVersion}:{});
         const record=entry.data.recordId;
-        Services.library.entries=Services.library.entries.filter(e=>e.data.recordId!==record);
+        Services.library.entries=Services.library.entries.filter(e=>e.data.recordId!==record ||
+          entry.kind==="draft"&&e.kind==="printed");
         if(Services.pendingData?.recordId===record)Services.pendingData=null;
         if(Services.draftConflict?.record===record)Services.draftConflict=null;
         if(d.recordId===entry.data.recordId){
