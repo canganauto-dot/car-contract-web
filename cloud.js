@@ -254,7 +254,6 @@ const Cloud = {
     this.pendingLists.clear();
     if(!SalesForms.panel||SalesForms.panel.hidden||SalesForms.active)return;
     SalesForms.navigationRequest?.abort();
-    SalesForms.contractPage=null;
     SalesForms.registerCache?.clear();
     SalesForms.listTicket=null;
     SalesForms.displayedRows=[];

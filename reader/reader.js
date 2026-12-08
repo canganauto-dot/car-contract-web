@@ -13,6 +13,7 @@ let stream,
   timer,
   generation = 0,
   promptInstall;
+let paused=false,choosingImage=false;
 const validId=/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
 let staffReader=false;
 try{staffReader=!!window.frameElement?.closest("dialog.reader-window");}catch{}
@@ -88,7 +89,9 @@ if(scanId()!==null){
   get("#result nav a").hidden=!staffReader;
   showResult(scanId());
 }
-window.addEventListener("pageshow",e=>{if(e.persisted&&scanId()!==null)showResult(scanId());});
+window.addEventListener("pageshow",e=>{
+  if(e.persisted&&scanId()!==null)showResult(scanId());
+});
 function stop() {
   generation++;
   clearTimeout(timer);
@@ -96,12 +99,13 @@ function stop() {
   stream = null;
   video.srcObject = null;
   video.hidden = true;
+  get("#camera").title=get("#camera").ariaLabel="تشغيل الكاميرا";
 }
 function decode(image, w, h, maxSize = 2048) {
   if (!w || !h) return false;
   const scale = Math.min(1, maxSize / Math.max(w, h));
-  const width = Math.round(w * scale),
-    height = Math.round(h * scale);
+  const width = Math.max(1,Math.round(w * scale)),
+    height = Math.max(1,Math.round(h * scale));
   if (canvas.width !== width) canvas.width = width;
   if (canvas.height !== height) canvas.height = height;
   ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
@@ -121,17 +125,11 @@ function decode(image, w, h, maxSize = 2048) {
   showResult(id);
   return true;
 }
-get("#camera").onclick = async () => {
-  const running = !!stream;
-  stop();
-  if (running) {
-    out.textContent = "توقفت الكاميرا.";
-    return;
-  }
-  const ticket = generation;
-  try {
-    await loadDecoder();
-    if(ticket!==generation)return;
+async function startCamera(){
+  if(scanId()!==null)return;
+  paused=false;stop();const ticket=generation;
+  out.textContent="جارٍ فتح الكاميرا…";
+  try{
     const cam = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: { ideal: "environment" } },
       audio: false,
@@ -143,8 +141,9 @@ get("#camera").onclick = async () => {
     stream = cam;
     video.srcObject = cam;
     video.hidden = false;
-    await video.play();
+    await Promise.all([video.play(),loadDecoder()]);
     if (ticket !== generation) return;
+    get("#camera").title=get("#camera").ariaLabel="إيقاف الكاميرا";
     out.textContent = "وجّه الكاميرا نحو الرمز.";
     function scan() {
       if (ticket !== generation) return;
@@ -161,13 +160,39 @@ get("#camera").onclick = async () => {
   } catch {
     if (ticket !== generation) return;
     stop();
-    out.textContent = "تعذر فتح الكاميرا. تحقق من إذن الكاميرا أو اختر صورة.";
+    out.textContent = "تعذّر بدء المسح. تحقّق من إذن الكاميرا أو اختر صورة من الجهاز.";
   }
+}
+get("#camera").onclick=()=>{
+  if(!stream)return startCamera();
+  paused=true;stop();out.textContent="توقفت الكاميرا.";
+};
+const imageInput=get("#qrImage");
+get("#pickImage").onclick=()=>{choosingImage=true;stop();imageInput.click();};
+imageInput.oncancel=()=>{choosingImage=false;if(!paused&&!stream&&!document.hidden)startCamera();};
+imageInput.onchange=async()=>{
+  const file=imageInput.files[0];imageInput.value="";choosingImage=false;
+  if(!file)return;
+  paused=true;stop();const ticket=generation;
+  const url=URL.createObjectURL(file),image=new Image();
+  out.textContent="جارٍ قراءة الصورة…";
+  try{
+    image.src=url;await Promise.all([loadDecoder(),image.decode()]);
+    if(ticket!==generation)return;
+    const w=image.naturalWidth,h=image.naturalHeight;
+    if(decode(image,w,h,1600))return;
+    if(Math.max(w,h)>1600&&decode(image,w,h,3000))return;
+    out.textContent="لم نعثر على رمز مستند واضح. اختر صورة أقرب أو شغّل الكاميرا.";
+  }catch{
+    if(ticket===generation)out.textContent="تعذّرت قراءة الصورة. جرّب صورة أخرى أو شغّل الكاميرا.";
+  }finally{URL.revokeObjectURL(url);}
 };
 addEventListener("pagehide", stop);
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) stop();
+document.addEventListener("visibilitychange",()=>{
+  if(document.hidden)stop();
+  else if(!paused&&!choosingImage&&scanId()===null)startCamera();
 });
+if(scanId()===null&&!document.hidden)startCamera();
 addEventListener("beforeinstallprompt", (e) => {
   e.preventDefault();
   promptInstall = e;

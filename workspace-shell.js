@@ -25,39 +25,50 @@ const WorkspaceShell={
     heading.textContent="المحذوفات";hint.textContent="يمكن استعادة العنصر خلال ٧٢ ساعة من حذفه.";
     const close=SalesForms.button("إغلاق",()=>dlg.close());
     const types={document:"مستند",form:"استمارة",draft:"مسودة",revision:"إصدار سابق",transfer:"نقل ملكية"};
-    let cursor={},changed=false;
-    const more=SalesForms.button("عرض المزيد",()=>load());
-    const load=async(reset=false)=>{
-      more.disabled=true;
-      if(reset){items.replaceChildren();cursor={};}
-      try{
-        const rows=await Cloud.call("trash_list",cursor,true);
-        if(!dlg.open)return;
-        for(const row of rows){
-          const line=document.createElement("div"),name=document.createElement("strong"),details=document.createElement("small");
-          line.className="recycle-item";name.textContent=row.caption;
-          details.textContent=[types[row.kind],row.branch,SalesForms.time(row.removed_at)].join(" · ");
-          const label=document.createElement("div");label.append(name,details);line.append(label);
-          for(const [action,title] of [["trash_restore","استعادة"],...(row.can_purge?[["trash_purge","حذف نهائي"]]:[])]){
-            line.append(SalesForms.button(title,async()=>{
-              if(!await Feedback.ask(title+" «"+row.caption+"»؟",title))return;
-              try{await Activity.blocking(title,()=>Cloud.call(action,{id:row.id,company:row.company}));}
-              catch(error){await Feedback.error(error);return;}
-              changed=true;await load(true);
-            }));
-          }
-          items.append(line);
+    const ui=SalesForms,state=ui.filterState("trash"),status=ui.el("output");
+    const {period,pick,range}=ui.periodControls(state,()=>draw());
+    let retained=[],changed=false,request;
+    const draw=()=>{
+      items.replaceChildren();
+      const dates=ui.registerDates(state),from=dates.from?Date.parse(dates.from):-Infinity,until=dates.until?Date.parse(dates.until):Infinity;
+      const rows=retained.filter(row=>{const t=Date.parse(row.removed_at);return t>=from&&t<until;});
+      for(const row of rows){
+        const line=document.createElement("div"),name=document.createElement("strong"),details=document.createElement("small");
+        line.className="recycle-item";name.textContent=row.caption;
+        details.textContent=[types[row.kind],row.branch,SalesForms.time(row.removed_at)].join(" · ");
+        const label=document.createElement("div");label.append(name,details);line.append(label);
+        for(const [action,title] of [["trash_restore","استعادة"],...(row.can_purge?[["trash_purge","حذف نهائي"]]:[])]){
+          line.append(SalesForms.button(title,async()=>{
+            if(!await Feedback.ask(title+" «"+row.caption+"»؟",title))return;
+            try{await Activity.blocking(title,()=>Cloud.call(action,{id:row.id,company:row.company}));}
+            catch(error){await Feedback.error(error);return;}
+            changed=true;await load();
+          }));
         }
-        if(!items.childElementCount)items.textContent="لا توجد محذوفات.";
-        more.hidden=rows.length<100;
-        if(rows.length)cursor={before:rows.at(-1).removed_at,cursor:rows.at(-1).id};
-      }finally{more.disabled=false;}
+        items.append(line);
+      }
+      if(!items.childElementCount)items.textContent="لا توجد محذوفات ضمن الفترة المحددة.";
     };
-    dlg.append(heading,hint,items,more,close);document.body.append(dlg);
-    dlg.onclose=()=>{dlg.remove();if(changed){SalesForms.registerCache?.clear();Workbench.draftCache=null;
+    const load=async()=>{
+      request?.abort();request=new AbortController();const signal=request.signal;
+      items.replaceChildren();status.replaceChildren(Activity.indicator("جارٍ تحميل المحذوفات"));
+      try{
+        retained=await ui.collectPages(async cursor=>{
+          const rows=await Cloud.call("trash_list",cursor||{},true,signal),last=rows.at(-1);
+          return {rows,next:rows.length===100?{before:last.removed_at,cursor:last.id}:null};
+        },signal);
+        if(!signal.aborted&&dlg.open){status.replaceChildren();draw();}
+      }catch(error){
+        if(signal.aborted||!dlg.open)return;
+        retained=[];items.replaceChildren();status.replaceChildren(document.createTextNode(error.message),ui.button("إعادة المحاولة",load));
+      }
+    };
+    const filters=ui.el("div");filters.className="trash-period";filters.append(period,pick);
+    dlg.append(heading,hint,filters,range,status,items,close);document.body.append(dlg);
+    dlg.onclose=()=>{request?.abort();dlg.remove();if(changed){SalesForms.registerCache?.clear();Workbench.draftCache=null;
       if(SalesForms.listing&&!SalesForms.panel.hidden)SalesForms.open(SalesForms.currentTab).catch(e=>Feedback.error(e));
     }};
-    dlg.showModal();await load(true);
+    dlg.showModal();await load();
   },
   menu(){
     if(this.menuNode)return this.menuNode;

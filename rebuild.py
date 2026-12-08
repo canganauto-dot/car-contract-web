@@ -14,7 +14,7 @@ SCRIPTS = [
     'offline-edition.js', 'offline-transfer.js', 'pages-templates.js', 'shared-defaults.js', 'branch-numbers.js', 'contract-templates.js', 'sheet-library.js', 'document-qr.js', 'entry-dates.js', 'web-resources.js', 'smart-tables.js', 'workbench.js', 'excel-export.js',
     'letters.js', 'appearance-originals.js', 'box-appearance.js',
     'editor-enhancements.js', 'directory-source.js', 'unified-directory.js',
-    'company-sheet-data.js', 'camera-view.js', 'contract-files.js', 'print-plan.js', 'company-sheets.js',
+    'company-sheet-data.js', 'camera-view.js', 'document-scan.js', 'contract-files.js', 'print-plan.js', 'company-sheets.js',
     'app-state.js', 'archive-cleanup.js', 'legacy-templates.js', 'contract-core.js', 'bill-layout.js',
     'payment-schedule.js', 'cash-contract.js', 'exchange-contract.js',
     'external-contract.js', 'transfer-letter.js', 'paper-layout.js',

@@ -17,7 +17,7 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
    ContractFiles.open({data:{}});
   });
   const signed=page.locator("#signedDialog"),portrait=page.locator("#cameraDialog");
-  await page.locator("#signedCamera").click();await page.waitForFunction(()=>$("signedDialog").dataset.cameraState==="live");
+  await page.waitForFunction(()=>$("signedDialog").dataset.cameraState==="live");
   async function fits(dialog,button){
    for(const size of [{width:1280,height:800},{width:390,height:844},{width:844,height:390}]){
     await page.setViewportSize(size);
@@ -54,6 +54,43 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   });
   assert.ok(ink.paper[0]>235&&ink.text[0]<60&&ink.stamp[2]>ink.stamp[0]+80);
   assert.ok(ink.bytes<70000);
+  const paper=await page.evaluate(async()=>{
+    const canvas=document.createElement("canvas");canvas.width=840;canvas.height=940;
+    const ctx=canvas.getContext("2d"),points=[[190,90],[682,154],[621,859],[97,762]];
+    ctx.fillStyle="#413a34";ctx.fillRect(0,0,840,940);
+    ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();
+    const shade=ctx.createLinearGradient(80,0,750,890);shade.addColorStop(0,"#c6c2b9");shade.addColorStop(1,"#f4f1e9");
+    ctx.fillStyle=shade;ctx.fill();
+    ctx.save();ctx.setTransform(.96,.14,-.14,1,211,178);ctx.font="20px sans-serif";ctx.fillStyle="#303238";
+    for(let y=0;y<480;y+=35)ctx.fillText("Dummy signed archival document 123456789",0,y);
+    ctx.fillStyle="#3d60be";ctx.fillRect(304,485,68,23);ctx.restore();
+    const corners=DocumentScan.find(canvas,840,940,true);
+    const src=await new Promise(resolve=>canvas.toBlob(resolve));
+    const jpeg=await ContractFiles.imageBytes(new File([src],"sheet.png",{type:"image/png"}));
+    const bitmap=await createImageBitmap(new Blob([jpeg],{type:"image/jpeg"}));
+    const result=document.createElement("canvas");result.width=bitmap.width;result.height=bitmap.height;
+    const out=result.getContext("2d");out.drawImage(bitmap,0,0);bitmap.close();
+    const px=out.getImageData(0,0,result.width,result.height).data;
+    let blue=0,xSum=0,ySum=0,bright=0;
+    for(let i=0;i<px.length;i+=4){
+      if(px[i]>190&&px[i+1]>190&&px[i+2]>190)bright++;
+      if(px[i+2]>px[i]+65&&px[i+2]>px[i+1]+35){blue++;xSum+=(i/4)%result.width;ySum+=Math.floor(i/4/result.width);}
+    }
+    ctx.fillStyle="#f3f3f3";ctx.fillRect(0,0,840,940);ctx.fillStyle="#222";ctx.fillText("One signature on a pale background",180,410);
+    const ambiguous=DocumentScan.page(canvas,840,940);
+    const uncropped=await new Promise(resolve=>canvas.toBlob(resolve));
+    const fallback=await createImageBitmap(new Blob([await ContractFiles.imageBytes(uncropped)],{type:"image/jpeg"}));
+    const fallbackSize=[fallback.width,fallback.height];fallback.close();
+    return {corners,points,ratio:result.width/result.height,white:bright/(px.length/4),blue,
+      stamp:[xSum/blue/result.width,ySum/blue/result.height],fallback:!ambiguous,fallbackSize,bytes:jpeg.byteLength};
+  });
+  assert.ok(paper.corners,"a skewed page should be detected");
+  paper.corners.forEach((p,i)=>assert.ok(Math.hypot(p.x-paper.points[i][0],p.y-paper.points[i][1])<17));
+  assert.ok(Math.abs(paper.ratio-210/297)<.003&&paper.white>.84);
+  assert.ok(paper.blue>400&&paper.stamp[0]>.62&&paper.stamp[1]>.65&&paper.bytes<300000);
+  assert.ok(paper.fallback);assert.deepEqual(paper.fallbackSize,[840,940]);
+  console.log("PASS automatic paper corners, perspective, ink colour and full-image fallback");
+
   await page.waitForFunction(()=>!$("signedCapture").disabled);
   await page.locator("#signedCapture").press("Enter");await page.waitForFunction(()=>ContractFiles.shots.length===2);
   await signed.getByRole("button",{name:"معاينة الصفحة 2",exact:true}).click();
@@ -101,6 +138,11 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   });
   await page.waitForFunction(()=>lateTrack.readyState==="ended"&&currentTrack.readyState==="live");
   await portrait.locator("#closeCamera").click();
+  await page.evaluate(()=>{navigator.mediaDevices.getUserMedia=async()=>{throw new DOMException("denied","NotAllowedError");};ContractFiles.open({data:{}});});
+  await signed.getByText(/اسمح باستخدام الكاميرا/).waitFor();
+  assert(await signed.locator("#signedDevice").isEnabled());
+  assert((await signed.locator("#signedDevice").boundingBox()).y>=(await signed.locator("#signedFrame").boundingBox()).y);
+  await signed.locator("#signedClose").click();
   console.log("PASS square and A4 captures, shutter feedback, keyboard, responsive controls, lens switch, permission recovery, reduced motion and stream release");
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

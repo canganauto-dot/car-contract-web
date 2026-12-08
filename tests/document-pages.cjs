@@ -11,7 +11,9 @@ const buyer = i => "عميل تجريبي " + i;
 const recordId = i => "arch-" + String(i).padStart(5,"0");
 
 function dataSet(size){
-  const now = Date.now();
+  const today=new Date(Date.now()+3*3600000);
+  // Keep the large fixtures in one Baghdad month, even when the suite runs at midnight on the 1st.
+  const now=Date.UTC(today.getUTCFullYear(),today.getUTCMonth(),2,12);
   const rows = Array.from({length:size},(_,i)=>{
     const record=recordId(i), changed=new Date(now-i*1000).toISOString();
     const data={recordId:record,companyId:"bakheet",numberBranch:"الدورة",number:String(i+1),
@@ -41,8 +43,12 @@ async function run(browser, directory, paged, size, verify){
   try{
     const {rows,draft,picker}=dataSet(size), profile={formsWorkspace:true,documentPages:paged,name:"اختبار",userId:"staff",
       companies:[{id:"bakheet",name:"شركة تجريبية",role:"administrator",department:"contracts",branches:[{id:"branch",name:"الدورة"}]}]};
+    const monthStart=Date.parse(rows[0].changed.slice(0,7)+"-01T00:00:00+03:00");
+    const edges=[-86400001,-86400000,-1].map((offset,i)=>({...rows[0],record:"edge"+i,changed:new Date(monthStart+offset).toISOString(),
+      data:{...rows[0].data,buyer:"حد الفترة "+i}}));
     const ownership=rows.slice(0,27).map((r,i)=>({id:"qr-"+i,company:r.company,record:r.record,branch:r.branch,
       issued_at:r.changed,revision:1,approved:i%2===0,fields:[{key:"buyer",value:"نقل تجريبي "+i}]}));
+    const removed=Array.from({length:112},(_,i)=>({id:"trash-"+i,kind:"draft",caption:"مسودة "+i,removed_at:rows[i%rows.length].changed,company:"bakheet"}));
     const trace=[], ownershipRequests=[];
     let scope="authorized", rejectMore=false, deferMore;
     await context.route("**/functions/v1/contract-access",async route=>{
@@ -52,6 +58,9 @@ async function run(browser, directory, paged, size, verify){
       else if(p.action==="layouts")data={revision:"0",layouts:{}};
       else if(p.action==="layout_revision")data="0";
       else if(["agent_directory","alerts","forms_list","form_sellers"].includes(p.action))data=[];
+      else if(p.action==="trash_list"){
+        const offset=p.cursor?removed.findIndex(r=>r.id===p.cursor)+1:0;data=removed.slice(offset,offset+100);
+      }
       else if(p.action==="ownership_list"){
         const offset=p.cursor?ownership.findIndex(r=>r.id===p.cursor)+1:0;
         data=ownership.slice(offset,offset+25);
@@ -63,8 +72,10 @@ async function run(browser, directory, paged, size, verify){
         data=rows.slice(offset,offset+16).map(r=>({record:r.record,version:r.version,revision:r.revision,changed:r.changed,
           issuedAt:r.changed,printed:r.full,signed:r.signed,seller:r.seller}));
       }else if(p.action==="document_page"){
-        const set=p.mode==="entry"?[...rows,draft].filter(r=>r.record===p.record&&(!p.kind||r.type===p.kind)):
-          p.mode==="archive"?rows:p.mode==="links"?rows.filter(r=>p.records.includes(r.record)):p.mode==="picker"?picker:[draft];
+        let set=p.mode==="entry"?[...rows,draft].filter(r=>r.record===p.record&&(!p.kind||r.type===p.kind)):
+          p.mode==="archive"?[...rows,...edges.toReversed()]:p.mode==="links"?rows.filter(r=>p.records.includes(r.record)):p.mode==="picker"?picker:[draft];
+        if(p.from)set=set.filter(r=>Date.parse(r.changed)>=Date.parse(p.from));
+        if(p.until)set=set.filter(r=>Date.parse(r.changed)<Date.parse(p.until));
         const offset=p.cursor?set.findIndex(r=>r.record===p.cursor)+1:0;
         if(rejectMore&&p.cursor)scope="reduced";
         if(p.scope&&p.scope!==scope)data={scopeChanged:true};
@@ -113,7 +124,7 @@ async function run(browser, directory, paged, size, verify){
       metrics.searchBytes=trace.slice(index).reduce((sum,row)=>sum+row.bytes,0);
     }
     if(verify&&paged){
-      assert.equal(trace.length,1);assert.equal(await register.locator("tbody tr").count(),25);
+      assert.equal(trace.length,Math.ceil(size/100));assert.equal(await register.locator("tbody tr").count(),size);
       assert.equal(trace[0].p.mode,"archive");
       const search=register.getByRole("searchbox",{name:"بحث",exact:true});
       await search.fill("DUMMY");await page.waitForFunction(n=>document.querySelectorAll("#salesWorkspace .forms-lists tbody tr").length===n,size);
@@ -128,16 +139,21 @@ async function run(browser, directory, paged, size, verify){
       assert.equal(trace.at(-1).p.mode,"entry");
 
       await search.fill("");
-      await page.evaluate(()=>{SalesForms.filterState("archive").limit=25;return SalesForms.open("archive");});
-      await register.getByRole("button",{name:buyer(0),exact:true}).waitFor();
-      await register.getByRole("button",{name:"إظهار المزيد"}).click();
-      await register.getByRole("button",{name:buyer(25),exact:true}).waitFor();
-
-      await page.evaluate(()=>{SalesForms.filterState("archive").limit=25;return SalesForms.open("archive");});
+      const selection=register.getByLabel("تاريخ السجل"),previous=new Date(monthStart-1+3*3600000).toISOString().slice(0,10);
+      await selection.selectOption("previous");
+      await register.getByRole("button",{name:"حد الفترة 0",exact:true}).waitFor();
+      assert.equal(await register.locator("tbody tr").count(),3);
+      await selection.selectOption("range");
+      await register.getByLabel("من تاريخ",{exact:true}).fill(previous);
+      await register.getByLabel("إلى تاريخ",{exact:true}).fill(rows[0].changed.slice(0,10));
+      await register.getByRole("button",{name:"تطبيق الفترة"}).click();
+      await register.getByRole("button",{name:buyer(size-1),exact:true}).waitFor();
+      assert.equal(await register.locator("tbody tr").count(),size+2);
+      assert.equal(await register.getByRole("button",{name:"حد الفترة 0",exact:true}).count(),0);
       let release;
       deferMore=new Promise(resolve=>{release=resolve;});
       const requested=page.waitForRequest(req=>req.method()==="POST"&&req.postDataJSON()?.cursor);
-      await register.getByRole("button",{name:"إظهار المزيد"}).click();
+      await selection.selectOption("current");
       await requested;
       await page.evaluate(()=>SalesForms.open("drafts"));
       await register.getByRole("button",{name:"مسودة عقد تجريبية",exact:true}).waitFor();
@@ -147,28 +163,32 @@ async function run(browser, directory, paged, size, verify){
       await page.evaluate(()=>Workbench.chooseDraft());
       const picker=page.locator(".draft-picker");
       await picker.getByText("مسودة عقد تجريبية",{exact:true}).waitFor();
-      assert.equal(await picker.locator("tbody tr").count(),25);
+      assert.equal(await picker.locator("tbody tr").count(),27);
       await picker.getByLabel("ترتيب المسودات").selectOption("number");
       await picker.getByText("مسودة استمارة تجريبية",{exact:true}).waitFor();
       assert.equal(await picker.locator("tbody tr").first().locator("td").nth(1).innerText(),"80");
       await picker.getByRole("button",{name:"إلغاء"}).click();
 
-      await page.evaluate(()=>SalesForms.open("archive"));
       rejectMore=true;
-      await register.getByRole("button",{name:"إظهار المزيد"}).click();
+      await page.evaluate(()=>SalesForms.open("archive"));
       await register.getByText("تغيّرت صلاحيات السجل.",{exact:false}).waitFor();
       assert.equal(await register.locator("tbody tr").count(),0);
       rejectMore=false;
       await register.getByRole("button",{name:"إعادة المحاولة",exact:true}).click();
       await register.getByRole("button",{name:buyer(0),exact:true}).waitFor();
 
+      await page.evaluate(()=>WorkspaceShell.trash());
+      const trash=page.getByRole("dialog",{name:"المحذوفات"});
+      assert.equal(await trash.locator(".recycle-item").count(),112);
+      await trash.getByLabel("تاريخ السجل").selectOption("previous");
+      assert.equal(await trash.locator(".recycle-item").count(),0);
+      await trash.getByLabel("تاريخ السجل").selectOption("current");
+      assert.equal(await trash.locator(".recycle-item").count(),112);
+      await trash.getByRole("button",{name:"إغلاق"}).click();
       const mark=trace.length;
       await register.getByRole("button",{name:"نقل الملكية",exact:true}).click();
       await register.getByRole("button",{name:"نقل تجريبي 0",exact:true}).waitFor();
-      assert.equal(ownershipRequests.length,1);
-      assert.equal(await register.locator("tbody tr").count(),25);
-      await register.getByRole("button",{name:"إظهار المزيد"}).click();
-      await register.getByRole("button",{name:"نقل تجريبي 25",exact:true}).waitFor();
+      assert.equal(await register.locator("tbody tr").count(),27);
       assert.equal(ownershipRequests.length,2);
       assert.deepEqual(trace.slice(mark).map(t=>t.p.mode),["links","links"]);
       const exports=await page.evaluate(async()=>{
@@ -186,7 +206,7 @@ async function run(browser, directory, paged, size, verify){
         return calls;
       });
       assert.equal(fired,1);
-      console.log("PASS first page, search beyond page, full detail and export, next-page cancellation, mixed draft sort, ownership paging, scope reset, and coalesced refresh events");
+      console.log("PASS whole-month registers, inclusive cross-month range, search, full detail and export, next-page cancellation, mixed draft sort, ownership paging, scope reset, and coalesced refresh events");
     }
     return metrics;
   }finally{await context.close();server.close();}
@@ -195,13 +215,14 @@ async function run(browser, directory, paged, size, verify){
   const browser=await chromium.launch({channel:"msedge"});
   try{
     const [before,after]=process.argv.slice(2);
-    assert.ok(before&&after,"Provide baseline and candidate hosted build paths");
+    if(before&&!after){await run(browser,before,true,140,true);return;}
+    assert.ok(before&&after,"Provide the hosted build path, or a baseline and candidate for benchmarks");
     for(const size of sizes){
       const samples={before:[],after:[]};
       for(let runIndex=0;runIndex<runs;runIndex++){
         for(const label of runIndex%2?["after","before"]:["before","after"]){
           const paged=label==="after";
-          samples[label].push(await run(browser,paged?after:before,paged,size,paged&&size===40&&runIndex===0));
+          samples[label].push(await run(browser,paged?after:before,paged,size,paged&&size===400&&runIndex===0));
         }
       }
       const summary=Object.fromEntries(Object.entries(samples).map(([label,list])=>[label,

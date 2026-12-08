@@ -108,7 +108,7 @@ const ContractFiles = {
       try {
         this.folder = await showDirectoryPicker({ mode: "readwrite" });
         await putDB("signedDirectory", this.folder);
-        $("signedStatus").textContent = "مجلد الحفظ: " + this.folder.name;
+        $("signedStatus").hidden=false;$("signedStatus").textContent = "مجلد الحفظ: " + this.folder.name;
       } catch (e) {
         if (e.name !== "AbortError") Feedback.error(e);
       }
@@ -117,19 +117,16 @@ const ContractFiles = {
     $("signedInput").onchange = async (e) => {
       const files = [...e.target.files];
       e.target.value = "";
-      if (files.length) await this.attach(files);
+      if (files.length) await this.attach([...this.shots,...files]);
     };
     this.camera=new CaptureView($("signedDialog"),{
       facingMode:{ideal:"environment"},width:{ideal:2560},height:{ideal:2560},aspectRatio:{ideal:210/297}
     });
-    $("signedCamera").onclick = () => {
-      $("signedStage").hidden=false;$("signedCapture").hidden=false;
-      $("signedCamera").hidden=true;$("signedStatus").hidden=true;
-      return this.camera.start();
-    };
     $("signedCapture").onclick = () => {
-      if(this.uploading)return;
-      const canvas=this.camera.capture(210/297,1,2340,2340);
+      if(this.uploading||this.camera.shutter.disabled)return;
+      const video=this.camera.video;
+      if(!video.videoWidth||!video.videoHeight)return;
+      const canvas=DocumentScan.page(video,video.videoWidth,video.videoHeight,true)||this.camera.capture(210/297,1,2340,2340);
       if(!canvas)return;
       this.camera.feedback("التُقطت الصفحة "+(this.shots.length+1));
       this.enhanceScan(canvas);
@@ -165,8 +162,8 @@ const ContractFiles = {
       for(let x=0;x<w;x++){
         const gx=Math.max(0,x/tile-0.5),i=Math.floor(gx),j=Math.min(i+1,cols-1),fx=gx-i;
         const left=paper[a*cols+i]*(1-fy)+paper[b*cols+i]*fy,right=paper[a*cols+j]*(1-fy)+paper[b*cols+j]*fy;
-        const gain=267/(left*(1-fx)+right*fx),k=4*(y*w+x);
-        for(let c=0;c<3;c++)p[k+c]=p[k+c]*gain-12;
+        const gain=260/(left*(1-fx)+right*fx),k=4*(y*w+x);
+        for(let c=0;c<3;c++)p[k+c]=p[k+c]*gain-7;
       }
     }
     ctx.putImageData(image,0,0);
@@ -175,11 +172,15 @@ const ContractFiles = {
     const url=URL.createObjectURL(file),image=new Image();
     try{
       image.src=url;await image.decode();
-      const scale=Math.min(1,2340/Math.max(image.naturalWidth,image.naturalHeight));
-      const c=document.createElement("canvas");
-      c.width=Math.max(1,Math.round(image.naturalWidth*scale));c.height=Math.max(1,Math.round(image.naturalHeight*scale));
-      const ctx=c.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,c.width,c.height);
-      ctx.drawImage(image,0,0,c.width,c.height);this.enhanceScan(c);
+      const w=image.naturalWidth,h=image.naturalHeight;
+      let c=DocumentScan.page(image,w,h);
+      if(!c){
+        const scale=Math.min(1,2340/Math.max(w,h));
+        c=document.createElement("canvas");c.width=Math.max(1,Math.round(w*scale));c.height=Math.max(1,Math.round(h*scale));
+        const ctx=c.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,c.width,c.height);
+        ctx.drawImage(image,0,0,c.width,c.height);
+      }
+      this.enhanceScan(c);
       const blob=await new Promise(resolve=>c.toBlob(resolve,"image/jpeg",0.84));
       if(!blob)throw Error("تعذّرت قراءة صورة الصفحة.");
       return blob.arrayBuffer();
@@ -245,16 +246,13 @@ const ContractFiles = {
       if(!replace)return;
     }
     this.entry = entry;
-    this.camera.stop();$("signedStage").hidden=true;
-    $("signedCamera").hidden=false;$("signedStatus").hidden=false;
     this.shots = [];
     this.showShots();
     $("signedFolder").hidden=Cloud.enabled||typeof showDirectoryPicker!=="function";
-    $("signedStatus").textContent = Cloud.enabled ? "ارفع ملف PDF الموقّع أو صوّر الصفحات بالترتيب داخل إطار A4." : this.folder
-      ? "مجلد الحفظ: " + this.folder.name
-      : "اختر مجلد النسخ الممسوحة ضوئياً لحفظ النسخة، أو ستُنزل إلى الجهاز.";
-    $("signedCapture").hidden = true;
+    $("signedStatus").hidden=Cloud.enabled||!this.folder;
+    $("signedStatus").textContent=this.folder?"مجلد الحفظ: "+this.folder.name:"";
     $("signedDialog").showModal();
+    this.camera.start();
   },
   async attach(files) {
     if(this.uploading||!files.length)return;

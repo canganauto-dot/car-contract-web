@@ -587,5 +587,8 @@ dialog button.primary {
 @media print{body:has(#archiveViewer[open][data-read-only]){display:none!important}}
 
 .recycle-dialog{width:min(36rem,94vw);max-height:85dvh;overflow:auto}
+.trash-period,:is(.recycle-dialog,.draft-picker) .register-range{display:flex;align-items:end;gap:.5rem;flex-wrap:wrap}
+:is(.recycle-dialog,.draft-picker) .register-range label{display:grid;gap:.2rem}
+:is(.recycle-dialog,.draft-picker) .register-range[hidden]{display:none}
 .recycle-item{display:flex;align-items:center;gap:.5rem;padding:.55rem 0;border-bottom:1px solid currentColor}
 .recycle-item>div{flex:1;min-width:0}.recycle-item small{display:block;opacity:.8}

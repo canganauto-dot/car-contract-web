@@ -109,6 +109,19 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
    else if(p.action==="logout")data=true;else throw Error("unexpected operation "+p.action);
    await route.fulfill({json:data});
   };
+  await ctx.addInitScript(id=>{
+    if(!location.pathname.endsWith("/reader/index.html"))return;
+    window.cameraOpens=0;
+    navigator.mediaDevices.getUserMedia=async()=>{
+      window.cameraOpens++;if(window.parent===window)throw new DOMException("denied","NotAllowedError");
+      const c=document.createElement("canvas");c.width=c.height=360;
+      const code=parent.qrcode(0,"M");code.addData(id);code.make();
+      const n=code.getModuleCount(),step=Math.floor(360/(n+8)),g=c.getContext("2d");
+      const paint=()=>{g.fillStyle="#fff";g.fillRect(0,0,360,360);g.fillStyle="#000";
+        for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(code.isDark(y,x))g.fillRect((x+4)*step,(y+4)*step,step,step);};
+      paint();window.qrPicture=c.toDataURL("image/png");const stream=c.captureStream(10);setTimeout(paint,80);return stream;
+    };
+  },ownership.id);
   await ctx.route("**/functions/v1/contract-access",contractAccess);
   const page=await ctx.newPage();page.on("pageerror",e=>errors.push(e.message));await page.goto(server.url);
   const login=async(remember)=>{const form=page.locator("#startupThread form");await form.locator("[name=username]").fill(dept);await form.locator("[name=password]").fill("fixture");if(remember)await form.locator("[name=remember]").check();await form.getByRole("button",{name:"تسجيل الدخول"}).click();};
@@ -145,7 +158,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     const table=panel.getByRole("table",{name:"سجل الاستمارات"}),search=panel.getByRole("searchbox",{name:"بحث",exact:true});
     await seller.waitFor();
     assert.equal(await panel.locator("#registerFilters").isVisible(),false);
-    assert.equal(await table.locator("tbody tr").count(),25);
+    assert.equal(await table.locator("tbody tr").count(),130);
     assert.deepEqual(await seller.locator("option").allTextContents(),["كل البائعين","بائع أول","بائع ثان"]);
     const viewport=page.viewportSize();await page.setViewportSize({width:390,height:844});
     const box=await seller.boundingBox();assert(box.width>0&&box.x>=0&&box.x+box.width<=390);
@@ -153,7 +166,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     assert.equal(await table.locator("tbody tr").count(),30);
     assert.deepEqual([...new Set(await table.locator('td[data-label="البائع"]').allTextContents())],["بائع ثان"]);
     await search.fill("استمارة 129");assert.equal(await table.locator("tbody tr").count(),1);
-    await search.fill("");await seller.selectOption("");assert.equal(await table.locator("tbody tr").count(),25);
+    await search.fill("");await seller.selectOption("");assert.equal(await table.locator("tbody tr").count(),130);
     await page.setViewportSize(viewport);
   }
   for(let i=0;i<130;i++)forms.delete("seller-page-"+i);
@@ -504,7 +517,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   }
   await login(false);await panel.getByRole("heading",{name:"كشف المبيعات"}).waitFor();
   await panel.locator("tbody tr").first().waitFor();
-  assert.equal(await panel.locator("tbody tr").count(),25);
+  assert.equal(await panel.locator("tbody tr").count(),[...forms.values()].filter(f=>f.published).length);
   assert.equal(await panel.getByRole("button",{name:/إضافة استمارة|مسوداتي|المسودات|الأرشيف/}).count(),0);
   const hrExport=async()=>{
     await panel.getByLabel("خيارات السجل").click();
@@ -663,12 +676,11 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   }
   await page.evaluate(()=>{
     const fixture=Array.from({length:31},(_,i)=>SalesForms.contractRow({kind:"printed",id:"bulk-"+i,data:{...fresh(),buyer:"تحديد "+i,recordId:"bulk-"+i,number:String(i)},updatedAt:Date.now()}));
-    SalesForms.contractPage={tab:"archive",ticket:SalesForms.listTicket,next:{cursor:"next"},rows:fixture.slice(0,25),read:async()=>({rows:fixture.slice(25),next:null})};
-    SalesForms.register("archive",SalesForms.contractPage.rows);
+    SalesForms.register("archive",fixture);
   });
   await panel.getByLabel("تحديد جميع نتائج الأرشيف").check();await page.waitForFunction(()=>SalesForms.selected.size===31);
   await panel.getByLabel("تحديد جميع نتائج الأرشيف").uncheck();assert.equal(await page.evaluate(()=>SalesForms.selected.size),0);
-  await page.evaluate(()=>{SalesForms.contractPage=null;return SalesForms.open("archive");});await archiveRow.waitFor();
+  await page.evaluate(()=>SalesForms.open("archive"));await archiveRow.waitFor();
   const releasePreview=hold("read");
   const previousSize=page.viewportSize();await page.setViewportSize({width:390,height:844});
   const signedRow=archiveRow.locator("xpath=ancestor::tr"),signedButton=signedRow.locator(".register-upload");
@@ -825,7 +837,6 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   const scan=page.locator("#signedDialog"),save=scan.locator("#signedFinish"),device=scan.locator("#signedDevice"),block=page.locator(".operation-wait:modal");
   assert((await save.boundingBox()).x>(await device.boundingBox()).x);
   await page.evaluate(()=>{
-    $("signedCamera").hidden=true;$("signedStage").hidden=false;$("signedCapture").hidden=false;
     const c=document.createElement("canvas");c.width=80;c.height=100;
     ContractFiles.shots=[c.toDataURL("image/jpeg")];ContractFiles.showShots();
   });
@@ -876,22 +887,21 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await panel.locator(".workspace-menu summary").click();
   await panel.getByRole("button",{name:"ماسح الباركود"}).click();
   const reader=page.frameLocator(".reader-window iframe");
-  assert.equal(await reader.locator('input[type="file"]').count(),0);
-  await reader.locator("#camera").evaluate((_,id)=>{
-    navigator.mediaDevices.getUserMedia=async()=>{
-      const c=document.createElement("canvas");c.width=c.height=360;
-      const code=parent.qrcode(0,"M");code.addData(id);code.make();
-      const n=code.getModuleCount(),step=Math.floor(360/(n+8)),g=c.getContext("2d");
-      const paint=()=>{g.fillStyle="#fff";g.fillRect(0,0,360,360);g.fillStyle="#000";
-        for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(code.isDark(y,x))g.fillRect((x+4)*step,(y+4)*step,step,step);};
-      paint();const stream=c.captureStream(10);setTimeout(paint,80);return stream;
-    };
-  },ownership.id);
-  await reader.locator("#camera").click();await reader.getByRole("heading",{name:"مرفوض",exact:true}).waitFor();
+  await reader.getByRole("heading",{name:"مرفوض",exact:true}).waitFor();
+  assert.equal(await reader.locator("body").evaluate(()=>window.cameraOpens),1);
+  const picture=await reader.locator("body").evaluate(()=>window.qrPicture.split(",")[1]);
+  const standalone=await ctx.newPage();
+  await standalone.goto(server.url+"reader/index.html");
+  await standalone.getByText(/تعذّر بدء المسح/).waitFor();
+  assert(await standalone.getByRole("button",{name:"قراءة صورة من الجهاز"}).isVisible());
+  await standalone.locator("#qrImage").setInputFiles({name:"code.png",mimeType:"image/png",buffer:Buffer.from(picture,"base64")});
+  await standalone.getByRole("heading",{name:"مرفوض",exact:true}).waitFor();
+  await standalone.close();
   const publicPage=await ctx.newPage(),url=server.url+"reader/index.html?id="+ownership.id;
   await publicPage.goto(url);const publicState=publicPage.locator("#verdict");
   assert.equal(await publicPage.getByRole("link").count(),0);
   await publicPage.getByRole("heading",{name:"مرفوض",exact:true}).waitFor();
+  assert.equal(await publicPage.evaluate(()=>window.cameraOpens),0);
   const logoPath=async reader=>{
     const logo=reader.locator("#issuer img");
     return logo.evaluate(async img=>{await img.decode();return new URL(img.currentSrc).pathname;});

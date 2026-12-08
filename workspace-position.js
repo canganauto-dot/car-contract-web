@@ -42,7 +42,6 @@ const WorkspacePosition={
       (!ui.panel||ui.panel.hidden)&&!ui.settingsReturn&&!Services.home);
     const p={tab:design?.tab||ui.settingsReturn||ui.currentTab,filters:ui.filtersByTab,formTab:ui.formTab,
       branch:ui.registerBranch,choosing:ui.choosingContract,scroll:ui.panel?.scrollTop,collection:Workbench.archiveKind};
-    if(Cloud.agent)p.agent={search:ui.panel?.querySelector("input[type=search]")?.value,count:ui.agentRows?.length};
     if(editing)p.doc=this.document(design?.data||d);
     if(design||editing){
       p.page=App.page;p.zoom=$("zoom").value;p.canvas=$("canvas").scrollTop;
@@ -80,7 +79,6 @@ const WorkspacePosition={
       for(const k of ["query","collection","period","custom","from","to","seller","formBranch","company","kind","approval","transferApproval","balance","signed"])
         if(typeof from[k]==="string")state[k]=from[k].slice(0,512);
       state.filtersOpen=from.filtersOpen===true;
-      if(Number.isSafeInteger(from.limit)&&from.limit>=25)state.limit=from.limit;
     }
   },
   async form(ref){

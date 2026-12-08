@@ -125,7 +125,6 @@
 
 }
 
-#salesWorkspace .register-more{display:block;margin:12px auto}
 #salesWorkspace .is-rejected{background:#f6dbe1;color:#79263a}
 #salesWorkspace .form-history{width:min(92vw,860px);max-height:92vh;overflow:auto}
 .form-alert-dialog{max-width:min(94vw,34rem);max-height:85vh;overflow:auto;padding:1rem;border-radius:10px;background:var(--ui-surface,#fff);color:var(--ui-ink,#172f43)}

@@ -297,8 +297,8 @@ const Workbench = {
     return {form,kind:"استمارة "+(SalesForms.types[form.kind]||""),number:form.number||form.id,
       buyer:form.buyer,company:this.draftCompany(form.company),branch:form.branch,when:form.changed};
   },
-  async readDraftPage(cursor,signal,all){
-    const {rows,next}=await Cloud.documentPage({mode:"picker",size:all?100:25},cursor,signal);
+  async readDraftPage(cursor,signal,dates){
+    const {rows,next}=await Cloud.documentPage({mode:"picker",size:100,...dates},cursor,signal);
     return {next,rows:rows.map(row=>{
       if(row.type!=="form")return this.draftEntry(Cloud.documentEntry(row,true));
       const v=row.data;
@@ -335,14 +335,14 @@ const Workbench = {
     search.type="search";search.placeholder=search.ariaLabel="بحث في المسودات";
     const sort=ui.select("ترتيب المسودات",[["new","الأحدث أولاً"],["old","الأقدم أولاً"],["number","حسب العدد"]],"new");
     const head=ui.el("header"),controls=ui.el("div"),status=ui.el("output"),list=ui.el("div");
-    head.append(ui.el("h3","تعديل مسودة"),cancel);controls.append(search,type,sort);
-    status.setAttribute("role","status");dialog.append(head,controls,status,list);
+    const state=ui.filterState("draftPicker"),{period,pick,range}=ui.periodControls(state,()=>load());
+    head.append(ui.el("h3","تعديل مسودة"),cancel);controls.append(search,type,sort,period,pick);
+    status.setAttribute("role","status");dialog.append(head,controls,range,status,list);
     const controller=new AbortController(),signal=controller.signal;
     const scope=Cloud.enabled?Cloud.accessScope():null;
     const paged=Cloud.documentPages;
-    let rows=!paged&&scope && this.draftCache?.scope===scope?this.draftCache.rows:[];
-    let ready=false,opening=false,cursor=null,loading=false,limit=25,searchTimer,complete=false;
-    const needsAll=()=>!!(search.value.trim()||type.value||sort.value!=="new");
+    const cacheKey=()=>JSON.stringify([scope,ui.registerDates(state)]);
+    let rows=[],ready=false,opening=false,request;
     const active=()=>dialog.open && !signal.aborted && (!scope||scope===Cloud.accessScope());
     const paint=()=>{
       const term=normalizeDigits(search.value.trim()).toLowerCase();
@@ -353,7 +353,7 @@ const Workbench = {
       const table=ui.el("table"),titles=table.createTHead().insertRow();
       for(const label of ["نوع المستند","العدد","الزبون","الشركة","الفرع","آخر تعديل",""])titles.append(ui.el("th",label));
       const body=table.createTBody();
-      for(const row of paged&&!needsAll()?shown.slice(0,limit):shown){
+      for(const row of shown){
         const tr=body.insertRow();
         for(const value of [row.kind,row.number,row.buyer,row.company,row.branch,ui.time(row.when)])tr.insertCell().textContent=value||"—";
         const button=ui.el("button","فتح");button.disabled=!ready||opening;
@@ -371,7 +371,7 @@ const Workbench = {
             if(active())dialog.close();
           }catch(error){
             if(active()){
-              if([401,403].includes(error.status)){rows=[];cursor=null;ready=false;update();}
+              if([401,403].includes(error.status)){rows=[];ready=false;update();}
               status.textContent=error.message;
             }else if(row.form && ui.panel&&!ui.panel.hidden)ui.status.textContent=error.message;
           }
@@ -381,52 +381,34 @@ const Workbench = {
         if(seed.offline&&row.entry){const upload=ui.button("رفع إلى الموقع",()=>OfflineTransfer.send(row.entry.data));actions.append(upload);}
       }
       if(shown.length)list.append(table);
-      if(paged&&!needsAll()&&(cursor||limit<shown.length)){
-        const more=ui.el("button","إظهار المزيد");more.type="button";more.disabled=loading;
-        more.onclick=()=>{limit+=25;if(cursor&&limit>shown.length)load(true);else paint();};
-        list.append(more);
-      }
     };
     const update=()=>{
       const selected=type.value;type.replaceChildren(new Option("كل الأنواع",""));
       for(const kind of new Set(rows.map(r=>r.kind).concat(paged&&selected?[selected]:[])))type.add(new Option(kind,kind));
       type.value=[...type.options].some(o=>o.value===selected)?selected:"";paint();
     };
-    const load=async(append=false)=>{
-      if(loading||!active())return;
-      loading=true;paint();
-      status.replaceChildren(Activity.indicator("جارٍ تحميل المسودات"));
+    const load=async()=>{
+      if(!active())return;
+      request?.abort();request=new AbortController();const pending=request.signal;
+      const key=cacheKey();
+      rows=!paged&&scope&&this.draftCache?.key===key?this.draftCache.rows:[];
+      ready=false;update();status.replaceChildren(Activity.indicator("جارٍ تحميل المسودات"));
       try{
-        if(paged){
-          if(!append){rows=[];cursor=null;ready=false;}
-          const known=new Set(rows.map(row=>row.entry?.id||"form:"+row.form.id));
-          do{
-            const page=await this.readDraftPage(cursor,signal,complete);
-            if(!active())return;
-            for(const row of page.rows){
-              const id=row.entry?.id||"form:"+row.form.id;
-              if(!known.has(id)){known.add(id);rows.push(row);}
-            }
-            cursor=page.next;
-          }while(cursor&&complete);
-        }else{
-          rows=await this.readDraftRows(signal);
-          if(!active())return;
-          if(scope)this.draftCache={scope,rows:rows.map(({entry,form,...metadata})=>metadata)};
-        }
+        const dates=ui.registerDates(state);
+        const next=paged?await ui.collectPages(cursor=>this.readDraftPage(cursor,pending,dates),pending,row=>row.entry?.id||"form:"+row.form.id):await this.readDraftRows(pending);
+        if(pending.aborted||!active())return;
+        const from=dates.from?Date.parse(dates.from):-Infinity,until=dates.until?Date.parse(dates.until):Infinity;
+        rows=next.filter(row=>{const time=new Date(row.when).getTime();return time>=from&&time<until;});
+        if(!paged&&scope)this.draftCache={key,rows:rows.map(({entry,form,...metadata})=>metadata)};
         ready=true;status.replaceChildren();
       }catch(error){
-        if(!active())return;
-        if([401,403].includes(error.status)){rows=[];cursor=null;ready=false;this.draftCache=null;}
-        const retry=ui.el("button","إعادة المحاولة");retry.onclick=()=>load(!!cursor);
-        status.replaceChildren(document.createTextNode(error.message),retry);
-      }finally{loading=false;if(active())update();}
+        if(pending.aborted||!active())return;
+        if([401,403].includes(error.status)){this.draftCache=null;rows=[];}
+        status.replaceChildren(document.createTextNode(error.message),ui.button("إعادة المحاولة",load));
+      }finally{if(!pending.aborted&&active())update();}
     };
-    search.oninput=type.onchange=sort.onchange=()=>{
-      limit=25;paint();clearTimeout(searchTimer);complete=paged&&needsAll();
-      if(paged&&needsAll())searchTimer=setTimeout(()=>{if(active()&&cursor){complete=true;load(true);}},200);
-    };
-    dialog.onclose=()=>{controller.abort();dialog.remove();if(this.draftDialog===dialog)this.draftDialog=null;};
+    search.oninput=type.onchange=sort.onchange=paint;
+    dialog.onclose=()=>{controller.abort();request?.abort();dialog.remove();if(this.draftDialog===dialog)this.draftDialog=null;};
     const trigger=document.activeElement;
     document.body.append(dialog);dialog.show();search.focus();
     document.addEventListener("pointerdown",e=>{if(active()&&!dialog.contains(e.target))dialog.close();},{capture:true,signal});
