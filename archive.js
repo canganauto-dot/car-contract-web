@@ -95,32 +95,45 @@ const Archive = {
     };
     $("viewSave").onclick=()=>ArchiveDownloads.choose(ArchiveOutput.rows,entry=>ArchiveDownloads.source(entry,ArchiveOutput.file),ArchiveOutput.face?"first":"full");
   },
-  async rewrite(entry,copy=false){
+  async rewrite(entry){
     if(!Cloud.canEditDocument(entry))return;
-    const viewer=$("archiveViewer");
     const open=async()=>{
       const full=await Cloud.hydrateDocument(entry);
-      if(!copy&&Cloud.enabled)await Cloud.checkReplacement({...full.data,rewriteRevision:full.cloudRevision});
-      const pending=!copy&&Cloud.documentPages?await Cloud.getDocument(full.data.recordId,"draft"):null;
-      if(pending?.data.rewriteRevision&&pending.data.rewriteRevision!==full.cloudRevision)
-        throw Error("تخصّ مسودة التعديل إصداراً سابقاً. صدّرها من المسودات ثم احذفها لتعديل الإصدار الحالي.");
-      const data=normalizeData(clone(pending?.data||full.data));
-      if(copy){
-        const defaults=fresh();
-        for(const key of ["number","numberBranch","numberRequest","numberUnconfirmed","offlineNumber","verificationCodes","pendingQr"])data[key]=defaults[key];
-        delete data.rewriteRevision;delete data.signedFile;delete data.formPhotos;
-        data.recordId="contract-"+crypto.randomUUID();
-        await BranchNumbers.begin(data);
-        if(!data.number)throw Error("تعذّر حجز عدد جديد. تحقق من الاتصال وأعد المحاولة.");
-      }else{
-        data.rewriteRevision=full.cloudRevision||String(full.updatedAt);
-      }
-      const target={kind:"draft",id:"draft:"+data.recordId,data,cloudVersion:copy?undefined:pending?.cloudVersion??full.cloudVersion};
-      return Services.openEntry(target);
+      const data=normalizeData(clone(full.data));
+      data.rewriteRevision=full.cloudRevision||String(full.updatedAt);
+      if(Cloud.enabled)await Cloud.checkReplacement(data);
+      this.editSource={entry:full,request:crypto.randomUUID()};
+      return Services.openEntry({kind:"draft",id:"draft:"+data.recordId,data,cloudVersion:full.cloudVersion});
     };
-    if(viewer.open)viewer.close();
-    if(Cloud.formsReady)return SalesForms.launchDocument("جارٍ فتح واجهة الملء",open);
-    return open();
+    if($("archiveViewer").open)$("archiveViewer").close();
+    return Cloud.formsReady?SalesForms.launchDocument("جارٍ فتح واجهة الملء",open):open();
+  },
+  async printAsNew(){
+    commitDocumentInput();
+    const original=d, edit=this.editSource;
+    if(!original.rewriteRevision||!edit||original.recordId!==edit.entry.data.recordId)return;
+    const data=normalizeData(clone(original));
+    for(const key of ["rewriteRevision","verificationCodes","signedFile","pendingQr","numberRequest","numberUnconfirmed","offlineNumber","repeatFormId"])delete data[key];
+    let version;
+    if(Cloud.enabled){
+      await Cloud.checkReplacement(original);
+      const meta=await Cloud.call("read",{company:data.companyId,record:original.recordId,revision:original.rewriteRevision});
+      if(meta.repeatFormId){
+        data.recordId=await Cloud.call("repeat_create",{id:meta.repeatFormId,company:data.companyId,record:original.recordId,revision:original.rewriteRevision,request:edit.request});
+        const reserved=await Cloud.getDocument(data.recordId,"draft");
+        if(!reserved)throw Error("تعذّر فتح العدد الجديد.");
+        data.repeatFormId=meta.repeatFormId;data.number=reserved.data.number;version=reserved.cloudVersion;
+      }else{
+        data.recordId="contract-"+edit.request;data.number="";
+        data.number=await BranchNumbers.send(data,"claim");
+      }
+    }else{
+      data.recordId="contract-"+edit.request;data.number="";
+      await BranchNumbers.begin(data);
+    }
+    if(!data.number||d!==original)return;
+    await Services.openEntry({kind:"draft",id:"draft:"+data.recordId,data,cloudVersion:version});
+    await prepareDocumentOutput(false);
   },
   signed(entry) {
     const f = entry.signedFile ?? entry.data?.signedFile;

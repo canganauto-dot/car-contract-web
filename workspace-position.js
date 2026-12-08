@@ -121,7 +121,14 @@ const WorkspacePosition={
       return;
     }
     const data=Object.assign(fresh(),r,{companyId:ref.company,initialCompanyId:ref.company,recordId:ref.id});
-    if(Cloud.enabled)await BranchNumbers.send(data,"verify",r.number);
+    if(Cloud.enabled){
+      try{await BranchNumbers.send(data,"verify",r.number);}
+      catch(error){
+        if(![403,409].includes(error.status))throw error;
+        if(Cloud.formsReady)SalesForms.status.textContent="المستند السابق لم يعد متاحاً في سجلك.";
+        return;
+      }
+    }
     if(data.standaloneBook){
       const id=Number(data.standaloneBook),book=cfg.letterTemplates?.find(t=>t.id===id);
       if(id!==0&&id!==4&&!book)return;

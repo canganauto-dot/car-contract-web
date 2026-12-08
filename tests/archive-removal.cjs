@@ -114,6 +114,7 @@ const serve = require("./server.cjs");
     await page.route("**/functions/v1/contract-access", async (route) => {
       const p = route.request().postDataJSON();
       try {
+        if(p.action==="diagnostic_report")return route.fulfill({json:true});
         const fixtures = {
           login: {
             access_token: "fixture",
@@ -132,7 +133,8 @@ const serve = require("./server.cjs");
         };
         const sql={document_page:"select public.workspace_documents($1,$2) v",number:"select public.contract_number($1,$2) v",
           archive_edit_check:"select public.workspace_tools($1,'archive_edit_check',$2) v"};
-        const result = Object.hasOwn(fixtures,p.action)?fixtures[p.action]:sql[p.action]?
+        const result = p.action.startsWith("trash_")?(await db.query("select public.workspace_trash($1,$2,$3) v",[actor,p.action,p])).rows[0].v:
+          Object.hasOwn(fixtures,p.action)?fixtures[p.action]:sql[p.action]?
           (await db.query(sql[p.action],[actor,p])).rows[0].v:await archive(p.action,p);
         if(result?.code==="archive_confirm_draft")
           return route.fulfill({status:409,json:{error:"للمستند مسودة موظف آخر.",archiveDraftVersion:result.version}});
@@ -164,14 +166,15 @@ const serve = require("./server.cjs");
     const key="archive-test-1";
     const revisions=async()=> (await db.query("select r.id,r.custom_fields data,r.previous_revision_id from app.revisions r join app.contracts c on c.id=r.contract_id where c.client_key=$1 order by r.revision_no",[key])).rows;
     const [original]=await revisions();
-    await register.getByRole("button",{name:names[1],exact:true}).click();
-    await page.locator("#viewEdit").click();
+    await register.getByRole("button",{name:"تعديل "+names[1],exact:true}).click();
     await page.waitForFunction(id=>!Services.home&&d.rewriteRevision===id,original.id);
     assert.equal(await page.evaluate(()=>d.number),original.data.number);
     await page.evaluate(()=>{
       d.notes="تعديل الكتاب بعد الإصدار";Services.saveCurrent(d);
       window.print=()=>{Services.beforePrint();Services.afterPrint();};
     });
+    await page.evaluate(()=>{saveDraft();return Services.flush();});
+    assert.equal((await db.query("select draft from contract_private.workspace_records where client_key=$1",[key])).rows[0].draft,null);
     const choose=async label=>{
       await page.locator("#printShortcut").click();
       await page.locator("#archiveRewriteActions").getByRole("button",{name:label,exact:true}).click();
@@ -242,6 +245,17 @@ const serve = require("./server.cjs");
       [actor],
     );
     assert.equal(audit.rows.length, 4);
+    await page.locator(".workspace-menu summary:visible").click();
+    await page.getByRole("button",{name:"المحذوفات",exact:true}).click();
+    const bin=page.getByRole("dialog",{name:"المحذوفات"});
+    const archived=bin.locator(".recycle-item").filter({hasText:managedBuyer}).filter({hasText:"مستند"});
+    assert.equal(await bin.getByRole("button",{name:"حذف نهائي"}).count(),0);
+    await archived.getByRole("button",{name:"استعادة"}).click();
+    await page.locator("#feedbackAccept").click();
+    await archived.waitFor({state:"detached"});
+    await bin.getByRole("button",{name:"إغلاق"}).click();
+    await managedRow.waitFor();
+    actor=admin;assert((await archive("list",{company})).some(row=>row.record===managedKey));
     console.log("PASS manager cancellation and confirmed deletion of an issued cash contract with another employee’s private draft, two revisions and three QR codes");
     console.log(
       "PASS single and bulk archive removal from the register under the API role, same-number replacement, cancelled printing, export and contracts staff attribution",

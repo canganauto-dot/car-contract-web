@@ -111,11 +111,9 @@ const ArchiveOutput = {
     this.entry = entry;
     this.rows = entry ? [entry] : [];
     $("viewSigned").hidden=true;
-    $("viewRepeat").hidden=true;
-    $("viewRepeat").onclick=null;
     $("viewTitle").textContent = title;
     $("viewCopy").hidden = !entry || !!Archive.signed(entry);
-    $("viewEdit").hidden = !entry || !Cloud.canEditDocument(entry);
+    $("viewEdit").hidden = !entry || !Cloud.canEditDocument(entry)||Cloud.formsReady&&entry.kind==="printed";
     const edit=$("viewEdit"),label=entry?.kind==="draft"?"إكمال العقد":"إعادة كتابة المستند";
     edit.querySelector("span").textContent=edit.title=edit.ariaLabel=label;
     if (!$("archiveViewer").open) $("archiveViewer").showModal();
@@ -130,7 +128,7 @@ const ArchiveOutput = {
     const request=this.previewRequest=new AbortController(),current=()=>!request.signal.aborted&&dlg.open;
     this.rows=[];this.viewerActions(false);
     // Editing reads the current record directly and does not require a rendered preview.
-    $("viewEdit").hidden=entry!==parent||!Cloud.canEditDocument(entry);
+    $("viewEdit").hidden=entry!==parent||!Cloud.canEditDocument(entry)||Cloud.formsReady&&entry.kind==="printed";
     $("viewEdit").disabled=$("viewEdit").hidden;
     body.replaceChildren(Activity.indicator("جارٍ فتح المستند"));
     try{
@@ -167,17 +165,8 @@ const ArchiveOutput = {
         finally{if(current())toggle.disabled=false;}
       };
       this.rows=[entry];this.viewerActions(true);
-      if(entry===parent && entry.kind==="printed" && Cloud.canEditDocument(entry)){
-        const btn=$("viewRepeat"),source={record:entry.data.recordId,revision:entry.cloudRevision};
-        btn.hidden=false;
-        btn.title=btn.ariaLabel=btn.querySelector("span").textContent="نسخة بعدد جديد";
-        btn.onclick=()=>Activity.run(()=>entry.repeatFormId
-          ?SalesForms.repeatDraft(entry.repeatFormId,entry.data.companyId,source,dlg,current)
-          :Archive.rewrite(entry,true),btn)
-          .catch(error=>Feedback.error(error));
-      }
       $("viewCopy").hidden=!!signed||entry!==parent;
-      $("viewEdit").hidden=entry!==parent || !Cloud.canEditDocument(entry);
+      $("viewEdit").hidden=entry!==parent || !Cloud.canEditDocument(entry)||Cloud.formsReady&&entry.kind==="printed";
       $("viewSigned").hidden=entry.kind!=="printed"||entry!==parent||Cloud.restricted;
       Archive.signedButton($("viewSigned"),signed,"",true);
       if(entry.kind==="printed"&&remote)this.showHistory(remote,entry);

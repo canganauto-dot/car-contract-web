@@ -26,6 +26,16 @@ async function upstream(path:string,method:string,key:string,body?:unknown,beare
   if(code==="repeat_pending")throw new Failure(409,"أُرسلت بيانات الصفقة الجديدة للاعتماد. يمكن لمدير الفرع أو مدير النظام مراجعتها من العقود المرتبطة بالاستمارة.");
   if(response.status===409 && code==="archive_open_draft")throw new Failure(409,"للمستند تعديل مفتوح. يجب أن ينهيه الموظف الذي فتحه أو يحذف مسودته قبل حذف المستند.");
   if(response.status===409 && code==="archive_stale")throw new Failure(409,"تغيّرت نسخة المستند. راجع النسخة المحدّثة قبل اختيار الحذف مجدداً.");
+  if(code==="PT409"){
+   const messages:Record<string,string>={
+    "Draft has been removed":"حُذفت هذه المسودة. يمكنك مراجعة المحذوفات.",
+    "Document was removed":"حُذف هذا المستند من سجل الفرع.",
+    "Restore the archived document first":"استعد المستند من المحذوفات أولاً، ثم استعد هذا العنصر.",
+    "Trash item is no longer available":"لم يعد العنصر في المحذوفات. قد يكون استعيد أو انتهت مهلة الاستعادة.",
+    "Trash item changed":"تغيّرت حالة العنصر. افتح المحذوفات مجدداً."
+   };
+   if(Object.hasOwn(messages,data?.message))throw new Failure(409,messages[data.message]);
+  }
   if(code==="PT409")throw new Failure(409,"تغيّرت البيانات أو الاسم مستخدم. حدّث القائمة ثم راجع تعديلاتك.");
   console.error("Upstream error",path.split("?")[0],response.status,code);
   if(code==="P3002")throw new Failure(409,"انتهت مهلة تعديل الاستمارة وهي ساعتان من أول نشر.");
@@ -285,6 +295,8 @@ Deno.serve(async(req)=>{
   if(action==="session")return reply(200,{...await portal(user.id,"session"),passwordRotation:true,passwordClock:Date.now(),passwordChangeAt:passwordState.dueAt||null});
   if(action==="schedule_passwords")return reply(200,await rpc("schedule_staff_passwords",{actor:user.id,company:p.company,targets:p.targets}));
   const workspace=(op:string,args=p)=>rpc("workspace_tools",{actor:user.id,action:op,p:args});
+  if(["trash_list","trash_restore","trash_purge","trash_staff_draft"].includes(action))
+   return reply(200,await rpc("workspace_trash",{actor:user.id,action,p}));
   if(action==="diagnostic_report"||action==="diagnostic_list")return reply(200,await rpc("workspace_diagnostics",{actor:user.id,action,p}));
   if(action==="ownership_open")return reply(200,await workspace(action));
   if(action==="ownership_file"){
@@ -363,6 +375,7 @@ Deno.serve(async(req)=>{
   }
   if(action==="form_brand_preference")return reply(200,await rpc("form_brand_preference",{actor:user.id,p}));
   if(action==="form_photo")return reply(200,await rpc("form_photo",{actor:user.id,p}));
+  if(action==="assign_form_seller"){const result=await rpc("assign_form_seller",{actor:user.id,p});queuePush();return reply(200,result);}
   if(action==="form_sellers")return reply(200,await rpc("form_sellers",{actor:user.id,p}));
   if(["repeat_list","repeat_create","repeat_approve"].includes(action))
    return reply(200,await rpc("repeat_contract",{actor:user.id,action,p}));

@@ -584,3 +584,7 @@ dialog button.primary {
 
 #archiveViewer[data-read-only] .archive-view-actions > :not(:has(#viewZoom)){display:none!important}
 @media print{body:has(#archiveViewer[open][data-read-only]){display:none!important}}
+
+.recycle-dialog{width:min(36rem,94vw);max-height:85dvh;overflow:auto}
+.recycle-item{display:flex;align-items:center;gap:.5rem;padding:.55rem 0;border-bottom:1px solid currentColor}
+.recycle-item>div{flex:1;min-width:0}.recycle-item small{display:block;opacity:.8}

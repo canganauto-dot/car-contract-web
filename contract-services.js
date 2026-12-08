@@ -590,7 +590,7 @@ class ContractServices {
     );
   }
   saveCurrent(data) {
-    if(this.creatingData===data || this.switchingRecord===data)return false;
+    if(data.rewriteRevision || this.creatingData===data || this.switchingRecord===data)return false;
     if ((!data.number && !data.recordId) || !this.initialized || App.mode === "design") return;
     if (!data.recordId) data.recordId = "contract-" + crypto.randomUUID();
     if (this.emptyRecord?.id===data.recordId && this.emptyRecord.signature===this.fingerprint(data))return false;
@@ -826,7 +826,9 @@ class ContractServices {
     if(entry.cloudVersion!=null){
       Cloud.versions.set(entry.data.recordId,entry.cloudVersion);
       const at=this.library.entries.findIndex(item=>item.id===entry.id);
-      if(at<0)this.library.entries.unshift(entry);else this.library.entries[at]=entry;
+      if(!entry.data.rewriteRevision){
+        if(at<0)this.library.entries.unshift(entry);else this.library.entries[at]=entry;
+      }
     }
     const opened=normalizeData(clone(entry.data));
     d=opened;

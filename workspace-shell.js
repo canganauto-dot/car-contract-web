@@ -18,6 +18,47 @@ const WorkspaceShell={
     window.addEventListener("message",receive);dlg.onclose=()=>{window.removeEventListener("message",receive);dlg.remove();};
     dlg.append(close,frame);document.body.append(dlg);dlg.showModal();close.focus();
   },
+  async trash(){
+    const dlg=document.createElement("dialog");
+    dlg.className="template-dialog recycle-dialog";dlg.dir="rtl";dlg.ariaLabel="المحذوفات";
+    const heading=document.createElement("h3"),hint=document.createElement("p"),items=document.createElement("div");
+    heading.textContent="المحذوفات";hint.textContent="يمكن استعادة العنصر خلال ٧٢ ساعة من حذفه.";
+    const close=SalesForms.button("إغلاق",()=>dlg.close());
+    const types={document:"مستند",form:"استمارة",draft:"مسودة",revision:"إصدار سابق",transfer:"نقل ملكية"};
+    let cursor={},changed=false;
+    const more=SalesForms.button("عرض المزيد",()=>load());
+    const load=async(reset=false)=>{
+      more.disabled=true;
+      if(reset){items.replaceChildren();cursor={};}
+      try{
+        const rows=await Cloud.call("trash_list",cursor,true);
+        if(!dlg.open)return;
+        for(const row of rows){
+          const line=document.createElement("div"),name=document.createElement("strong"),details=document.createElement("small");
+          line.className="recycle-item";name.textContent=row.caption;
+          details.textContent=[types[row.kind],row.branch,SalesForms.time(row.removed_at)].join(" · ");
+          const label=document.createElement("div");label.append(name,details);line.append(label);
+          for(const [action,title] of [["trash_restore","استعادة"],...(row.can_purge?[["trash_purge","حذف نهائي"]]:[])]){
+            line.append(SalesForms.button(title,async()=>{
+              if(!await Feedback.ask(title+" «"+row.caption+"»؟",title))return;
+              try{await Activity.blocking(title,()=>Cloud.call(action,{id:row.id,company:row.company}));}
+              catch(error){await Feedback.error(error);return;}
+              changed=true;await load(true);
+            }));
+          }
+          items.append(line);
+        }
+        if(!items.childElementCount)items.textContent="لا توجد محذوفات.";
+        more.hidden=rows.length<100;
+        if(rows.length)cursor={before:rows.at(-1).removed_at,cursor:rows.at(-1).id};
+      }finally{more.disabled=false;}
+    };
+    dlg.append(heading,hint,items,more,close);document.body.append(dlg);
+    dlg.onclose=()=>{dlg.remove();if(changed){SalesForms.registerCache?.clear();Workbench.draftCache=null;
+      if(SalesForms.listing&&!SalesForms.panel.hidden)SalesForms.open(SalesForms.currentTab).catch(e=>Feedback.error(e));
+    }};
+    dlg.showModal();await load(true);
+  },
   menu(){
     if(this.menuNode)return this.menuNode;
     const box=document.createElement("details");box.className="workspace-menu";
@@ -31,6 +72,8 @@ const WorkspaceShell={
       box.addEventListener("toggle",()=>{if(!box.open)return;const editing=!(Services.home||Cloud.formsReady&&SalesForms.panel&&!SalesForms.panel.hidden||!$("settingsDrawer").hidden);save.hidden=!editing;load.hidden=false;});
 
     }
+    if(Cloud.enabled&&(Cloud.company?.department==="contracts"||SalesForms.managesBranches))
+      item("المحذوفات","trash",()=>this.trash());
     if(Cloud.enabled&&(Cloud.company?.role==="administrator"||Cloud.company?.role==="branch_manager"||Object.values(Cloud.company?.branchRoles||{}).includes("branch_manager")))item("سجل الأخطاء","history",()=>Diagnostics.show());
     if(!Cloud.restricted)item("طباعة نموذج فارغ","print",()=>BlankModel.open());
     if(Cloud.enabled)item("تثبيت التطبيق","download",()=>FormInbox.install());

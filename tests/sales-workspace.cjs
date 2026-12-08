@@ -670,7 +670,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   assert(await page.locator("#viewPrint").isDisabled());await page.locator("#viewClose").click();releasePreview();
   failRead=true;await archiveRow.click();await viewer.getByRole("button",{name:"إعادة المحاولة"}).click();
   await viewer.locator("iframe").waitFor();assert(await page.locator("#viewPrint").isEnabled());
-  assert(await page.locator("#viewEdit").isVisible());assert.equal(await page.evaluate(()=>ArchiveOutput.file.size),signedPdf.length);
+  assert(await page.locator("#viewEdit").isHidden());assert.equal(await page.evaluate(()=>ArchiveOutput.file.size),signedPdf.length);
   const historyButton=viewer.getByRole("button",{name:"سجل المستند"});
   await historyButton.click();
   assert.equal(await historyButton.getAttribute("aria-expanded"),"true");

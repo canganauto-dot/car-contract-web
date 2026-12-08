@@ -13,7 +13,7 @@ BEGIN
  ASSERT jsonb_array_length(public.contract_portal(money,'session','{}')->'companies')=2;
  p:=jsonb_build_object('company','bakheet','branch','الدورة','id',id,'version',0,'data',jsonb_build_object('contractType','cash','buyer','زبون اختبار','total','300','formFees','50','formInstallmentNote','اختبار'));
  x:=public.sales_forms(sales,'form_save',p);ASSERT x->>'version'='1';
- ASSERT public.sales_forms(boss,'forms_list',p)='[]' AND public.sales_forms(money,'forms_list',p)='[]';
+ ASSERT public.sales_forms(boss,'forms_list',p)->0->>'id'=id::text AND public.sales_forms(money,'forms_list',p)='[]';
  BEGIN PERFORM public.sales_forms(boss,'form_read',p);RAISE EXCEPTION 'admin read another draft';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  BEGIN PERFORM public.sales_forms(sales,'form_publish',p);RAISE EXCEPTION 'stale publication';EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL;END;
  x:=public.sales_forms(sales,'form_publish',p||'{"version":1}');ASSERT x->>'version'='2';
@@ -125,7 +125,7 @@ BEGIN
  END;
  BEGIN PERFORM public.sales_forms(sales,'form_remove_published',p||'{"version":3}');RAISE EXCEPTION 'sales deleted publication';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  PERFORM public.sales_forms(boss,'form_remove_published',p||'{"version":3}');
- ASSERT jsonb_array_length(public.sales_forms(boss,'forms_list',p||'{"scope":"removed"}'))=1;
+ ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.workspace_trash(boss,'trash_list',p)) item WHERE item->>'kind'='form');
  BEGIN PERFORM public.sales_forms(money,'form_read',p);RAISE EXCEPTION 'finance read trash';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  ASSERT jsonb_array_length(public.sales_forms(boss,'form_history',p))>0;
  ASSERT NOT has_function_privilege('authenticated','public.form_devices(uuid,text,jsonb)','EXECUTE');
@@ -141,7 +141,11 @@ BEGIN
  PERFORM public.sales_forms(clerk,'form_reject',p||'{"version":2,"note":"هوية"}');
  PERFORM public.sales_forms(clerk,'form_correct',p||'{"version":3}');
  PERFORM public.sales_forms(clerk,'form_approve',p||'{"version":4,"approval_note":"تم"}');
- BEGIN PERFORM public.sales_forms(clerk,'form_remove_published',p||'{"version":5}');RAISE EXCEPTION 'manager deleted publication';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ BEGIN
+   ASSERT public.sales_forms(clerk,'form_remove_published',p||'{"version":5}')->>'version'='6';
+   ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.workspace_trash(clerk,'trash_list',p)) item WHERE item->>'kind'='form');
+   RAISE SQLSTATE 'P0999';
+ EXCEPTION WHEN SQLSTATE 'P0999' THEN NULL;END;
  ASSERT jsonb_array_length(public.sales_forms(clerk,'form_history',p))=3;
  x:=public.form_devices(NULL,'claim','{}');
  ASSERT jsonb_array_length(x)=3 AND public.form_devices(NULL,'claim','{}')='[]';

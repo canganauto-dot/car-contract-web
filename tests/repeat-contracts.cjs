@@ -91,6 +91,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js"),serve=require("./
       const fixtures={login:{access_token:"dummy",refresh_token:"dummy",expires_at:Date.now()/1000+3600,account:profile},session:profile,layout_revision:"0",layouts:{revision:"0",layouts:{}},paper_fields:{},agent_directory:[],alerts:[],form_sellers:[]};
       let result;
       if(Object.hasOwn(fixtures,p.action))result=fixtures[p.action];
+      else if(p.action==="archive_edit_check")result=await rpc("workspace_tools",admin,p.action,p);
       else if(p.action==="document_page")result=(await db.query("select public.workspace_documents($1,$2) as v",[admin,p])).rows[0].v;
       else if(p.action==="diagnostic_report")result=await rpc("workspace_diagnostics",admin,p.action,p);
       else if(p.action==="number"){
@@ -109,9 +110,13 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js"),serve=require("./
   const originalRow=reg.getByRole("row").filter({has:page.getByRole("cell",{name:printed.number,exact:true})});
   await originalRow.getByRole("button",{name:data.buyer,exact:true}).click();
   await page.locator("#archiveViewer iframe").waitFor();
-  await page.locator("#viewRepeat").click();
-  await page.waitForFunction(key=>d.repeatFormId===key&&!Services.home,id);
-  const firstKey=await page.evaluate(()=>d.recordId);
+  await page.locator("#viewClose").click();
+  await originalRow.getByRole("button",{name:"تعديل "+data.buyer,exact:true}).click();
+  await page.evaluate(()=>{window.fixturePrepare=prepareDocumentOutput;prepareDocumentOutput=async()=>{window.newNumberPrinted=true;};});
+  await page.locator("#printShortcut").click();
+  await page.locator("#archiveRewriteActions").getByRole("button",{name:"طباعة بعدد جديد"}).click();
+  await page.waitForFunction(key=>d.repeatFormId===key&&!Services.home&&window.newNumberPrinted,id);
+  const firstKey=await page.evaluate(()=>{prepareDocumentOutput=window.fixturePrepare;return d.recordId;});
   assert.equal(await page.evaluate(()=>d.notes),printed.notes);
   await page.evaluate(()=>SalesForms.open("forms"));
   await reg.getByRole("button",{name:data.buyer,exact:true}).click();

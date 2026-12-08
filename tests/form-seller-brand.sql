@@ -51,24 +51,34 @@ BEGIN
  args:=jsonb_build_object('company','bakheet','branch','الدورة','version',0,'id',form_id,
    'data',jsonb_build_object('contractType','cash','buyer','اختبار تغيير البائع','formSellerId',author_id));
  PERFORM public.sales_forms(author_id,'form_save',jsonb_set(args,'{data,formSellerId}',to_jsonb(peer)));
- PERFORM public.sales_forms(author_id,'form_save',args||'{"version":1}');
+ BEGIN PERFORM public.sales_forms(author_id,'form_save',args||'{"version":1}');RAISE EXCEPTION 'changed draft assignment';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ PERFORM public.assign_form_seller(boss,args||jsonb_build_object('seller',author_id,'version',1));
  PERFORM public.sales_forms(author_id,'form_publish',args||'{"version":2}');
  PERFORM public.sales_forms(boss,'form_approve',args||'{"version":3,"approval_note":"تمت المراجعة"}');
  args:=args||'{"version":4}';
  BEGIN PERFORM public.sales_forms(peer,'form_correct',jsonb_set(args,'{data,formSellerId}',to_jsonb(peer)));RAISE EXCEPTION 'unrelated seller reassigned a form';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
- BEGIN PERFORM public.sales_forms(author_id,'form_correct',jsonb_set(args,'{data,formSellerId}',to_jsonb(finance)));RAISE EXCEPTION 'non-sales assignee accepted';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
- BEGIN PERFORM public.sales_forms(author_id,'form_correct',args#-'{data,formSellerId}');RAISE EXCEPTION 'lost the published seller';EXCEPTION WHEN SQLSTATE 'P3003' THEN NULL;END;
+ BEGIN PERFORM public.sales_forms(author_id,'form_correct',jsonb_set(args,'{data,formSellerId}',to_jsonb(peer)));
+   RAISE EXCEPTION 'seller reassigned after publication';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  args:=jsonb_set(args,'{data,formSellerId}',to_jsonb(peer));
- PERFORM public.sales_forms(author_id,'form_correct',args);
- result:=public.sales_forms(author_id,'form_read',args);
+ PERFORM public.assign_form_seller(boss,args||jsonb_build_object('seller',peer));
+ result:=public.sales_forms(peer,'form_read',args);
  ASSERT result->>'seller_name'='بائع تجريبي' AND result->>'approved' IS NULL AND result->>'version'='5';
  ASSERT (SELECT author=author_id FROM contract_private.sales_forms WHERE id=form_id);
+ ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(peer,'forms_list',args)) x WHERE x->>'id'=form_id::text);
+ ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(author_id,'forms_list',args)) x WHERE x->>'id'=form_id::text);
+ BEGIN PERFORM public.sales_forms(author_id,'form_read',args);RAISE EXCEPTION 'previous seller read form';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(boss,'form_history',args)) h
    WHERE h->>'action'='form_correct' AND h#>>'{snapshot,seller_name}'='موظف المبيعات');
  UPDATE contract_private.sales_forms SET first_release=now()-interval '121 minutes' WHERE id=form_id;
- BEGIN PERFORM public.sales_forms(author_id,'form_correct',jsonb_set(args,'{data,formSellerId}',to_jsonb(author_id))||'{"version":5}');
-   RAISE EXCEPTION 'changed seller after the deadline';EXCEPTION WHEN SQLSTATE 'P3002' THEN NULL;END;
+ BEGIN PERFORM public.sales_forms(peer,'form_correct',args||'{"version":5}');
+   RAISE EXCEPTION 'changed after deadline';EXCEPTION WHEN SQLSTATE 'P3002' THEN NULL;END;
  result:=public.sales_forms(clerk,'form_convert',args||'{"version":5}');
  ASSERT public.workspace_documents(clerk,jsonb_build_object('company','bakheet','mode','entry','record',result->>'record'))#>>'{rows,0,data,formSellerId}'=peer::text;
+ -- A salesperson may prepare a new form for a colleague. The publisher loses archive access.
+ args:=jsonb_set(args||jsonb_build_object('id',gen_random_uuid(),'version',0),'{data,formSellerId}',to_jsonb(peer));
+ PERFORM public.sales_forms(author_id,'form_save',args);
+ PERFORM public.sales_forms(author_id,'form_publish',args||'{"version":1}');
+ ASSERT public.sales_forms(peer,'form_read',args)->>'mine'='true';
+ BEGIN PERFORM public.sales_forms(author_id,'form_read',args);RAISE EXCEPTION 'publisher retained access';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
 END $reassign$;
 ROLLBACK;

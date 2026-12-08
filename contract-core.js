@@ -134,6 +134,10 @@ function interpolate(template) {
   );
 }
 function saveDraft({schedule = true} = {}) {
+  if (d.rewriteRevision) {
+    $("saveStatus").textContent="تعديل مؤقت بانتظار اعتمادك";
+    return;
+  }
   if (!d.number && !d.recordId) return;
   if(schedule && Services.saveCurrent(d)===false){$("saveStatus").textContent="مستند جديد";return;}
   const current=d;current.updatedAt=Date.now();
