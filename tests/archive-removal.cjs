@@ -48,7 +48,8 @@ const serve = require("./server.cjs");
       });
     const names = ["عقد اختبار", "كتاب تجريبي أول", "كتاب تجريبي ثان"];
     const contractDate = new Date().toLocaleDateString("sv-SE");
-    for (const [i, buyer] of names.entries()) {
+    const managedBuyer="عميل نقدي تجريبي",managedKey="archive-test-3";
+    for (const [i, buyer] of [...names,managedBuyer].entries()) {
       const record = "archive-test-" + i;
       const { number } = (
         await db.query("select public.contract_number($1,$2) as result", [
@@ -64,7 +65,7 @@ const serve = require("./server.cjs");
         buyer,
         contractDate,
         contractType: "cash",
-        standaloneBook: i ? "4" : "",
+        standaloneBook: i===1||i===2 ? "4" : "",
       };
       if(i===0)Object.assign(data,{contractType:"external",externalBuyer:"مدير تجريبي",externalBuyerCompany:company,
         externalSeller:buyer,externalSellerCompany:""});
@@ -89,10 +90,16 @@ const serve = require("./server.cjs");
         },
       };
       const draft = await archive("draft", payload);
-      await archive("issue", { ...payload, version: draft.version });
+      const issued=await archive("issue", { ...payload, version: draft.version });
+      if(record===managedKey){
+        const corrected={...data,notes:"إصدار ثانٍ"};
+        const amended=await archive("issue",{...payload,data:corrected,version:issued.version});
+        await archive("draft",{...payload,data:{...corrected,notes:"مسودة خاصة"},version:amended.version});
+        await db.query("insert into public.ownership_qr(id,buyer,vin,company,issued_by,branch_id,record_key,sheet_key,details) select gen_random_uuid(),'','', $1,$2,$3,$4,'fixture/'||n,'[]' from generate_series(1,3) n",[company,admin,office.id,record]);
+      }
     }
     const summary=(await db.query("select public.workspace_documents($1,$2) as page",
-      [admin,{company,mode:"archive",collection:"contracts"}])).rows[0].page.rows[0].data;
+      [admin,{company,mode:"archive",collection:"contracts"}])).rows[0].page.rows.find(r=>r.record==="archive-test-0").data;
     assert.equal(summary.externalBuyerCompany,company);assert.equal(summary.externalSellerCompany,"");
     actor=staff;
     const account = {
@@ -127,6 +134,10 @@ const serve = require("./server.cjs");
           archive_edit_check:"select public.workspace_tools($1,'archive_edit_check',$2) v"};
         const result = Object.hasOwn(fixtures,p.action)?fixtures[p.action]:sql[p.action]?
           (await db.query(sql[p.action],[actor,p])).rows[0].v:await archive(p.action,p);
+        if(result?.code==="archive_confirm_draft")
+          return route.fulfill({status:409,json:{error:"للمستند مسودة موظف آخر.",archiveDraftVersion:result.version}});
+        if(result?.code==="archive_open_draft")
+          return route.fulfill({status:409,json:{error:"للمستند تعديل مفتوح."}});
         await route.fulfill({ json: result });
       } catch (error) {
         failures.push(p.action+" "+error.message);console.error("Fixture RPC:",failures.at(-1));
@@ -193,7 +204,31 @@ const serve = require("./server.cjs");
     await register
       .getByRole("checkbox", { name: "تحديد " + names[2], exact: true })
       .waitFor({ state: "detached" });
+    assert.equal((await archive("list",{company})).length,1);
+    await register.getByRole("navigation",{name:"قسم الأرشيف"}).getByRole("button",{name:"العقود",exact:true}).click();
+    const managedRow=register.getByRole("row").filter({hasText:managedBuyer});
+    const startRemoval=async()=>{
+      await managedRow.getByRole("button",{name:"حذف من الأرشيف"}).click();
+      await page.locator("#feedbackAccept").click();
+    };
+    // A contracts clerk cannot close a colleague's draft.
+    await startRemoval();
+    await page.getByText("للمستند تعديل مفتوح.",{exact:true}).waitFor();
+    await page.locator("#feedbackAccept").click();
+    assert(await managedRow.isVisible());
+    // Grant branch management to the fixture. The server now requests confirmation for this draft.
+    await db.query("update app.branch_memberships set role='branch_manager' where branch_id=$1 and employee_id=$2",[office.id,staff]);
+    const confirm=page.getByRole("button",{name:"إغلاق المسودة وحذف المستند",exact:true});
+    await startRemoval();await confirm.waitFor();assert((await page.locator("#feedbackMessage").innerText()).includes(managedBuyer));
+    await page.locator("#feedbackCancel").click();
+    assert(await managedRow.isVisible());assert.equal((await archive("list",{company})).length,1);
+    await startRemoval();await confirm.click();await managedRow.waitFor({state:"detached"});
     assert.deepEqual(await archive("list", { company }), []);
+    const saved=await db.query(`select w.draft is null closed,w.deleted_draft->>'notes' notes,
+      (select count(*)::int from app.revisions r join app.contracts c on c.id=r.contract_id where c.client_key=w.client_key) revisions,
+      (select count(*)::int from public.ownership_qr q where q.record_key=w.client_key and q.archive_removed_at is not null) retired
+      from contract_private.workspace_records w where w.client_key=$1`,[managedKey]);
+    assert.deepEqual(saved.rows,[{closed:true,notes:"مسودة خاصة",revisions:2,retired:3}]);
     assert.deepEqual(failures, []);
     const audit = await db.query(
       `
@@ -206,7 +241,8 @@ const serve = require("./server.cjs");
     `,
       [actor],
     );
-    assert.equal(audit.rows.length, 3);
+    assert.equal(audit.rows.length, 4);
+    console.log("PASS manager cancellation and confirmed deletion of an issued cash contract with another employee’s private draft, two revisions and three QR codes");
     console.log(
       "PASS single and bulk archive removal from the register under the API role, same-number replacement, cancelled printing, export and contracts staff attribution",
     );

@@ -143,7 +143,8 @@ BEGIN
   ASSERT current_setting('response.status')='409';
   ASSERT public.contract_archive(admin,'remove_issued',deleted||jsonb_build_object('revision',gen_random_uuid()))->>'code'='archive_stale';
   UPDATE contract_private.workspace_records SET draft=p->'data',draft_owner=worker WHERE client_key='fixture-1';
-  ASSERT public.contract_archive(admin,'remove_issued',deleted||'{"discardOwnDraft":true}')->>'code'='archive_open_draft';
+  ASSERT public.contract_archive(admin,'remove_issued',deleted||'{"discardOwnDraft":true}')='{"code":"archive_confirm_draft","version":2}';
+  ASSERT public.contract_archive(admin,'remove_issued',deleted||'{"closeDraftVersion":1}')->>'code'='archive_stale';
   ASSERT public.contract_archive(worker,'remove_issued',deleted)->>'code'='archive_open_draft';
   BEGIN PERFORM public.workspace_tools(admin,'archive_edit_check',deleted);RAISE EXCEPTION 'editor missed colleague draft';
   EXCEPTION WHEN SQLSTATE 'P4032' THEN NULL; END;
@@ -152,16 +153,21 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   ASSERT EXISTS(SELECT FROM contract_private.workspace_records WHERE client_key='fixture-1' AND draft IS NOT NULL);
   ASSERT NOT EXISTS(SELECT FROM app.audit_events WHERE action='remove_issued' AND entity_id=doc::text);
-  UPDATE contract_private.workspace_records SET draft_owner=admin WHERE client_key='fixture-1';
+  UPDATE contract_private.workspace_records SET version=3 WHERE client_key='fixture-1';
+  ASSERT public.contract_archive(admin,'remove_issued',deleted||'{"closeDraftVersion":2}')->>'code'='archive_stale';
+  deleted:=deleted||'{"version":3}';
   PERFORM set_config('response.status','200',true);
   PERFORM set_config('contract.actor_id','',true);
   SET LOCAL ROLE service_role;
-  ASSERT public.contract_archive(admin,'remove_issued',deleted||'{"discardOwnDraft":true}')->>'version'='3';
+  ASSERT public.contract_archive(admin,'remove_issued',deleted||'{"closeDraftVersion":3}')->>'version'='4';
   RESET ROLE;
   ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.contract_archive(admin,'list',deleted)) j WHERE j->>'record'='fixture-1');
   BEGIN PERFORM public.contract_archive(worker,'download',deleted);RAISE EXCEPTION 'removed signed file visible';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
   ASSERT EXISTS(SELECT FROM app.revisions WHERE id=rev);
-  ASSERT EXISTS(SELECT FROM app.audit_events WHERE action='remove_issued' AND entity_id=doc::text AND actor_id=admin);
+  ASSERT EXISTS(SELECT FROM app.audit_events WHERE action='remove_issued' AND entity_id=doc::text AND actor_id=admin
+    AND detail->>'closedDraftOwner'=worker::text AND detail->>'closedDraftVersion'='3');
+  ASSERT EXISTS(SELECT FROM contract_private.workspace_records WHERE client_key='fixture-1' AND draft IS NULL
+    AND deleted_draft=p->'data' AND deleted_by=admin);
   PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',worker)::text,true);
   SET LOCAL ROLE authenticated;
   ASSERT NOT EXISTS(SELECT FROM app.revisions WHERE id=rev);

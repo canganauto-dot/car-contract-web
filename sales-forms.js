@@ -610,7 +610,7 @@ const SalesForms = {
       const btn=this.tool(title,["print","download",forms?"share":"face"][i],()=>forms?this.output(i,chosen()):this.documentOutput(chosen(),["print","download","face"][i]));actions.push(btn);tools.append(btn);
     }
     if(tab==="archive"||forms&&this.formTab==="published"||drafts||forms&&this.formTab==="drafts"&&Cloud.company.department!=="finance"){
-      const del=this.tool("حذف المحدد","trash",()=>this.deleteRows(chosen(),forms));del.dataset.deletesIssued=String(!drafts&&!(forms&&this.formTab==="drafts"));actions.push(del);tools.append(del);
+      const del=this.tool("حذف المحدد","trash",()=>this.requestDelete(chosen(),forms));del.dataset.deletesIssued=String(!drafts&&!(forms&&this.formTab==="drafts"));actions.push(del);tools.append(del);
     }
     register.append(tools,options,list);this.showContent(view,register);
     const inScope=r=>{
@@ -693,9 +693,9 @@ const SalesForms = {
         else icon("print","طباعة",()=>forms?this.output(0,[r]):this.documentOutput([r],"print"));
         if(forms&&this.canOpenContract(r))rowActions.append(this.contractAction(r));
         if(!r.history_only&&!r.removed_at&&(forms&&r.published||tab==="archive")&&this.canDeleteIssued(r))
-          icon("trash","حذف من الأرشيف",()=>this.deleteRows([r],forms));
-        if(forms&&!r.published&&!r.removed_at){icon("upload","نشر",()=>this.publishRow(r));icon("trash","حذف",()=>this.deleteRows([r],true));}
-        if(drafts)icon("trash","حذف",()=>this.deleteRows([r],false));
+          icon("trash","حذف من الأرشيف",()=>this.requestDelete([r],forms));
+        if(forms&&!r.published&&!r.removed_at){icon("upload","نشر",()=>this.publishRow(r));icon("trash","حذف",()=>this.requestDelete([r],true));}
+        if(drafts)icon("trash","حذف",()=>this.requestDelete([r],false));
         if(!forms&&!drafts&&!Cloud.restricted){
           const entry=r.source||r.entry;
           const signed=this.registerSigned(r);
@@ -766,6 +766,33 @@ const SalesForms = {
     if(!row.entry)return Cloud.brands.some(c=>c.id===row.company&&c.role==="administrator");
     return Cloud.canEditDocument(row.source||row.entry);
   },
+  async requestDelete(rows,forms){
+    try{await this.deleteRows(rows,forms);}
+    catch(error){await Feedback.error(error);}
+  },
+  async removeArchiveRow(row,entry){
+    const transfer=row.ownership;
+    if(!transfer&&(!Number.isSafeInteger(entry.cloudVersion)||!entry.cloudRevision))
+      throw Error("حدّث القائمة ثم اختر المستند المطلوب حذفه.");
+    const remove=async closeDraftVersion=>{
+      const receipt=transfer
+        ?await Cloud.call("ownership_remove",{id:row.id,company:row.company,revision:transfer.revision,
+          archiveRevision:transfer.revision_id,documentVersion:row.source?.cloudVersion,discardOwnDraft:!!row.source,closeDraftVersion})
+        :await Cloud.write("remove_issued",entry.data,{revision:entry.cloudRevision,version:entry.cloudVersion,discardOwnDraft:true,closeDraftVersion});
+      if(receipt?.code||!(Number.isSafeInteger(receipt?.version)||transfer&&receipt===true))
+        throw Error("لم يؤكد الخادم حذف المستند. حدّث الأرشيف للتحقق من حالته.");
+    };
+    try{await remove();}
+    catch(error){
+      if(!Number.isSafeInteger(error.archiveDraftVersion))throw error;
+      const subject=[row.buyer||entry.data.buyer,row.number||entry.data.number].filter(Boolean).join(" · ");
+      const confirmed=await Feedback.ask("توجد مسودة تعديل لموظف آخر على المستند "+subject+
+        ". هل تريد إغلاق المسودة وحذف المستند من الأرشيف؟ تُحفظ بيانات المسودة والنسخ الصادرة في السجل.","إغلاق المسودة وحذف المستند");
+      if(!confirmed)return false;
+      await remove(error.archiveDraftVersion);
+    }
+    return true;
+  },
   async deleteRows(rows,forms){
     if(!rows.length)return;
     const archived=rows.some(r=>r.published||r.entry?.kind==="printed");
@@ -773,22 +800,20 @@ const SalesForms = {
       ?" من الأرشيف؟ تُحفظ النسخ الصادرة في سجل التدقيق."+(forms?"":" يشمل الحذف مسودة التعديل الخاصة بك إن وجدت.")
       :" من مسوداتك؟";
     if(!await Feedback.ask("تأكيد حذف "+rows.length+message))return;
+    let removed=0;
     try{
       for(const row of rows){
         if(forms){
           await Cloud.call(row.published?"form_remove_published":"form_delete",{company:row.company,id:row.id,version:row.version});
+          removed++;
           continue;
         }
         const entry=row.source||row.entry;
-        if(row.ownership){
-          await Cloud.call("ownership_remove",{id:row.id,company:row.company,revision:row.ownership.revision,
-            archiveRevision:row.ownership.revision_id,documentVersion:row.source?.cloudVersion,discardOwnDraft:!!row.source});
-          if(!row.ownership.standalone)continue;
-        }else if(entry.kind==="printed"){
-          if(!Number.isSafeInteger(entry.cloudVersion)||!entry.cloudRevision)
-            throw Error("تحتاج هذه القائمة إلى تحديث. راجع المستند ثم اختر الحذف مجدداً.");
-          await Cloud.write("remove_issued",entry.data,{revision:entry.cloudRevision,version:entry.cloudVersion,discardOwnDraft:true});
+        if(row.ownership||entry.kind==="printed"){
+          if(!await this.removeArchiveRow(row,entry))break;
         }else await Cloud.write("remove",entry.data,entry.summary?{version:entry.cloudVersion}:{});
+        removed++;
+        if(row.ownership&&!row.ownership.standalone)continue;
         const record=entry.data.recordId;
         Services.library.entries=Services.library.entries.filter(e=>e.data.recordId!==record ||
           entry.kind==="draft"&&e.kind==="printed");
@@ -799,7 +824,13 @@ const SalesForms = {
           await putDB("draft",clone(d));
         }
       }
-    }finally{Workbench.draftCache=null;this.selected.clear();this.registerCache?.clear();await this.open(forms?"forms":archived?"archive":"drafts");}
+    }finally{
+      if(removed){
+        Workbench.draftCache=null;this.selected.clear();this.registerCache?.clear();
+        await this.open(forms?"forms":archived?"archive":"drafts");
+        this.status.textContent="تم الحذف ("+removed+" من "+rows.length+").";
+      }
+    }
   },
   publication(data){
     const external=data.contractType==="external";

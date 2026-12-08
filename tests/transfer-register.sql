@@ -159,7 +159,11 @@ BEGIN
  ASSERT (SELECT custom_fields->>'buyer'='الأول' FROM app.revisions WHERE id=(issued->>'revision')::uuid);
  readq:=readq||jsonb_build_object('company',company,'revision',(SELECT revision FROM public.ownership_qr WHERE id=code),'archiveRevision',fixed->'revision');
  BEGIN PERFORM public.workspace_tools(outsider,'ownership_remove',readq);RAISE EXCEPTION 'other branch deleted archive';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
- PERFORM public.workspace_tools(clerk,'ownership_remove',readq);
+ -- An attached correction is private; a manager must confirm this exact workspace version.
+ result:=public.contract_archive(clerk,'draft',issuance||jsonb_build_object('version',fixed->'version','data',data||'{"notes":"private edit"}'));
+ ASSERT public.workspace_tools(chief,'ownership_remove',readq)->>'code'='archive_confirm_draft';
+ ASSERT public.workspace_tools(chief,'ownership_remove',readq||jsonb_build_object('closeDraftVersion',(result->>'version')::int-1))->>'code'='archive_stale';
+ ASSERT public.workspace_tools(chief,'ownership_remove',readq||jsonb_build_object('closeDraftVersion',result->'version'))?'version';
  ASSERT public.document_qr(clerk,'verify_staff',readq) IS NULL AND public.document_qr(NULL,'verify',readq) IS NULL;
  ASSERT NOT EXISTS(SELECT FROM contract_private.transfer_register t WHERE t.record=key);
  ASSERT EXISTS(SELECT FROM app.contracts WHERE client_key=key AND archive_removed_at IS NOT NULL);

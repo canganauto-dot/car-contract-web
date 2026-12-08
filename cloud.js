@@ -177,6 +177,8 @@ const Cloud = {
       let result;
       try{result=await response.json();}catch{if(response.ok)throw Object.assign(Error(),{diagnostic:"response"});}
       if(!response.ok){
+        if(response.status===409&&Number.isSafeInteger(result?.archiveDraftVersion))
+          throw Object.assign(Error(result.error),{status:409,archiveDraftVersion:result.archiveDraftVersion,reported:true});
         const error=Diagnostics.failure(Object.assign(Error(result?.error||""),{status:response.status}),action);
         if(authenticated&&response.status===401&&this.tokens?.access_token===token){this.clearLogin();location.reload();}
         throw error;

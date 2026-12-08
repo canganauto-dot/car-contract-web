@@ -9,11 +9,14 @@ const origin = "https://canganauto-dot.github.io";
 const headers = {"Access-Control-Allow-Origin":origin,"Vary":"Origin","Cache-Control":"no-store",
  "Access-Control-Allow-Headers":"authorization,apikey,content-type","Access-Control-Allow-Methods":"POST,OPTIONS","Content-Type":"application/json"};
 const reply=(status:number,data:unknown)=>new Response(JSON.stringify(data ?? null),{status,headers});
-class Failure extends Error {constructor(public status:number,message:string){super(message)}}
+class Failure extends Error {constructor(public status:number,message:string,public archiveDraftVersion?:number){super(message)}}
 async function upstream(path:string,method:string,key:string,body?:unknown,bearer=key){
  const response=await fetch(root+path,{method,headers:{apikey:key,Authorization:"Bearer "+bearer,"Content-Type":"application/json"},
  body:body===undefined?undefined:JSON.stringify(body)});
  const data=await response.json().catch(()=>null);
+ if(data?.code==="archive_confirm_draft" && Number.isSafeInteger(data.version)){
+  throw new Failure(409,"للمستند مسودة تعديل تخص موظفاً آخر.",data.version);
+ }
  if(!response.ok){
   const code=data?.code;
   if(code==="55P03")throw new Failure(409,"يجري تغيير كلمة المرور. انتظر قليلاً ثم سجّل الدخول مجدداً.");
@@ -382,6 +385,6 @@ Deno.serve(async(req)=>{
   return reply(200,await portal(user.id,action,p));
  }catch(e){
   const status=e instanceof Failure?e.status:e instanceof SyntaxError?400:500;
-  return reply(status,{error:e instanceof Failure?e.message:"تعذّر تنفيذ العملية."});
+  return reply(status,{error:e instanceof Failure?e.message:"تعذّر تنفيذ العملية.",archiveDraftVersion:e instanceof Failure?e.archiveDraftVersion:undefined});
  }
 });
