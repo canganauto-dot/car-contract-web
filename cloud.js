@@ -223,7 +223,7 @@ const Cloud = {
     if(!this.formsReady)return !Array.isArray(seed.transferCompanies)||seed.transferCompanies.includes(company);
     const membership=this.account.companies.find(c=>c.id===company);
     return !!membership&&(membership.role==="administrator"||membership.department==="contracts"||
-      membership.canTransfer===true&&!["sales","finance","agent"].includes(membership.department));
+      membership.canTransfer===true&&!["sales","finance","agent","hr"].includes(membership.department));
   },
   get agent(){return this.company?.department==="agent"&&this.company.role==="employee";},
   canEditDocument(entry){
@@ -239,7 +239,9 @@ const Cloud = {
       company:data.companyId,record:data.recordId,revision:data.rewriteRevision
     });
   },
-  get restricted(){return ["agent","sales","finance"].includes(this.company?.department) && this.company?.role==="employee";},
+  get hr(){return this.company?.department==="hr"&&this.company.role==="employee";},
+  get readOnlyForms(){return this.hr||this.company?.department==="finance";},
+  get restricted(){return ["agent","sales","finance","hr"].includes(this.company?.department) && this.company?.role==="employee";},
   clearLogin(){
     clearTimeout(this.passwordTimer);
     this.pendingLists.clear();
@@ -419,7 +421,7 @@ const Cloud = {
     if(!c.branches.some(b=>b.name===cfg.fixed.branch))cfg.fixed.branch=c.branches[0]?.name||"";
     cfg.setupComplete=true;cfg.offlineAgentConfigured=false;
     cfg.fixed.organizer=this.account.name;
-    cfg.fixed.staffTitle=c.role==="administrator"?"المدير العام":c.branchRoles?.[c.branches.find(b=>b.name===cfg.fixed.branch)?.id]==="branch_manager"?"مسؤول الفرع":({sales:"موظف المبيعات",finance:"موظف المالية",contracts:"موظف العقود"}[c.department]||"موظف");
+    cfg.fixed.staffTitle=c.role==="administrator"?"المدير العام":c.branchRoles?.[c.branches.find(b=>b.name===cfg.fixed.branch)?.id]==="branch_manager"?"مسؤول الفرع":({sales:"موظف المبيعات",finance:"موظف المالية",hr:"الموارد البشرية",contracts:"موظف العقود"}[c.department]||"موظف");
     if(!branchHasAgent(cfg.fixed.branch))cfg.fixed.hasAgent=false;
   },
   versions:new Map(), writes:Promise.resolve(),

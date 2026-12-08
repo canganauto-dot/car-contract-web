@@ -457,7 +457,7 @@ const StaffConsole = {
     const state=this.directoryFilters;
     const query=staffElement("input");query.type="search";query.value=state.query||"";
     query.placeholder="ابحث بالاسم أو حساب الدخول";query.setAttribute("aria-label",query.placeholder);
-    const departments={contracts:"العقود",sales:"المبيعات",finance:"المالية",agent:"وكيل نقل الملكية"};
+    const departments={contracts:"العقود",sales:"المبيعات",finance:"المالية",hr:"الموارد البشرية",agent:"وكيل نقل الملكية"};
     const role=staffSelect("تصفية الدور",[["","كل الأدوار"],...Object.entries(staffRoles)],state.role);
     const department=staffSelect("تصفية القسم",[["","كل الأقسام"],...Object.entries(departments)],state.department);
     const branch=staffSelect("تصفية الفرع",[["","كل الفروع"],...c.branches.map(b=>[b.id,b.name])],state.branch);
@@ -559,7 +559,7 @@ const StaffConsole = {
       Object.entries(staffRoles),
       member?.role || "employee",
     );
-    const department=staffSelect("القسم",[["contracts","العقود"],["sales","المبيعات"],["finance","المالية"],["agent","وكيل نقل الملكية"]],member?.department||"contracts");
+    const department=staffSelect("القسم",[["contracts","العقود"],["sales","المبيعات"],["finance","المالية"],["hr","الموارد البشرية"],["agent","وكيل نقل الملكية"]],member?.department||"contracts");
     const nameCaption=staffField("الاسم",name);
     const updateNameCaption=()=>{
       const full=department.value==="sales"||["administrator","branch_manager"].includes(role.value);
@@ -585,6 +585,12 @@ const StaffConsole = {
     );
     const branches = staffElement("fieldset");
     branches.append(staffElement("legend", "الفروع المسندة"));
+    if(Cloud.formsReady){
+      const note=staffElement("p","للموارد البشرية صلاحية قراءة الاستمارات المنشورة في جميع فروع الشركة.");
+      const showScope=()=>{note.hidden=role.value!=="employee"||department.value!=="hr";};
+      department.addEventListener("change",showScope);role.addEventListener("change",showScope);showScope();
+      branches.append(note);
+    }
     const defaultBranchTitle = "الفرع الافتراضي للاستمارات";
     const defaultBranch = staffSelect(defaultBranchTitle, []);
     const defaultBranchField = staffField(defaultBranchTitle, defaultBranch);

@@ -70,14 +70,14 @@ const WorkspacePosition={
   },
   register(p){
     const ui=SalesForms;
-    ui.formTab=p.formTab==="drafts"&&Cloud.company.department!=="finance"?"drafts":
+    ui.formTab=p.formTab==="drafts"&&!Cloud.readOnlyForms?"drafts":
       p.formTab==="history"&&ui.managesBranches?"history":"published";
     ui.choosingContract=!!p.choosing&&!Cloud.restricted&&p.tab==="forms";
     ui.registerBranch=ui.managesBranches&&Cloud.brands.some(c=>c.branches.some(b=>b.name===p.branch))?p.branch:"";
     for(const tab of ["archive","forms","drafts"]){
       const from=p.filters?.[tab];if(!from)continue;
       const state=ui.filterState(tab);
-      for(const k of ["query","collection","period","custom","from","to","seller","company","kind","approval","transferApproval","balance","signed"])
+      for(const k of ["query","collection","period","custom","from","to","seller","formBranch","company","kind","approval","transferApproval","balance","signed"])
         if(typeof from[k]==="string")state[k]=from[k].slice(0,512);
       state.filtersOpen=from.filtersOpen===true;
       if(Number.isSafeInteger(from.limit)&&from.limit>=25)state.limit=from.limit;
@@ -87,7 +87,7 @@ const WorkspacePosition={
     const ui=SalesForms;
     if(!Cloud.brands.some(c=>c.id===ref.company))return;
     const row=ui.rows.find(r=>r.id===ref.id&&r.company===ref.company),saved=ui.recovered();
-    if(!row&&ref.new&&Cloud.company.department!=="finance"){
+    if(!row&&ref.new&&!Cloud.readOnlyForms){
       if(saved?.id===ref.id&&saved.version===0&&saved.data.companyId===ref.company)await ui.restore(saved);
       else if(!saved)ui.newForm(ref.id,ref.company);
       return;

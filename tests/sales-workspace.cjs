@@ -52,7 +52,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
    else if(["alerts","alerts_seen","agent_directory"].includes(p.action))data=[];
    else if(p.action==="session")data=account();
    else if(p.action==="forms_list"){
-     const available=[...forms.values()].filter(f=>dept!=="finance"||f.published);
+     const available=[...forms.values()].filter(f=>!["finance","hr"].includes(dept)||f.published);
      const start=p.cursor?available.findIndex(f=>f.id===p.cursor)+1:0;
      data=available.slice(start,start+100).map(f=>({...f,buyer:f.data.buyer,author_name:f.author_name||"موظف"}));
    }
@@ -395,22 +395,24 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
       SalesForms.publication({...next,externalBuyer:"المشتري الحالي"}).buyer==="";
   }));
   const sellerEdit=panel.locator('select[data-key="formSellerId"]');
-  assert(await sellerEdit.isEnabled());await sellerEdit.selectOption("seller-example");
+  assert(await sellerEdit.isDisabled());
+  const savedSeller=await page.evaluate(()=>({id:SalesForms.active.data.formSellerId,name:SalesForms.active.data.formSellerName}));
+  assert(savedSeller.id&&savedSeller.name);
   assert(await sellerEdit.evaluate(el=>el.getBoundingClientRect().top<el.closest(".sales-paper").querySelector('[data-key="buyer"]').getBoundingClientRect().top));
   await panel.locator('[data-key="notes"]').fill("تعديل من موظف المبيعات");
   await page.reload();
   await panel.getByRole("button",{name:"حفظ نسخة جديدة",exact:true}).waitFor();
   assert.equal(await panel.locator('[data-key="notes"]').inputValue(),"تعديل من موظف المبيعات");
-  assert.equal(await panel.locator('select[data-key="formSellerId"]').inputValue(),"seller-example");
+  assert.equal(await panel.locator('select[data-key="formSellerId"]').inputValue(),savedSeller.id);
   await panel.getByRole("button",{name:"حفظ نسخة جديدة",exact:true}).click();
   await panel.getByRole("button",{name:"تعديل استمارتي",exact:true}).waitFor();
-  assert([...forms.values()].some(f=>f.data.notes==="تعديل من موظف المبيعات"&&f.data.formSellerId==="seller-example"));
-  assert(await page.evaluate(()=>{
+  assert([...forms.values()].some(f=>f.data.notes==="تعديل من موظف المبيعات"&&f.data.formSellerId===savedSeller.id));
+  assert(await page.evaluate(sellerName=>{
     const fields=FormPaper.layout(SalesForms.active).flat(),seller=fields.filter(f=>f.key==="formSellerId");
     const total=fields.find(f=>f.key==="total"),signature=fields.find(f=>f.value==="التوقيع");
-    return seller.length===1&&seller[0].y>total.y&&seller[0].y<signature.y&&FormPaper.displayValue(seller[0])==="بائع تجريبي";
-  }));
-  console.log("PASS sales corrects their published seller at the top and prints the selected name once beside the signature");
+    return seller.length===1&&seller[0].y>total.y&&seller[0].y<signature.y&&FormPaper.displayValue(seller[0])===sellerName;
+  },savedSeller.name));
+  console.log("PASS sales corrects its own form while the assigned seller stays fixed and prints once beside the signature");
   await page.evaluate(()=>SalesForms.list());
   await panel.getByLabel("تحديد كل الاستمارات المعروضة").check();
   const other=await ctx.newPage();await other.goto(server.url);await other.locator("#salesWorkspace").getByRole("button",{name:"إضافة استمارة"}).waitFor();await other.close();
@@ -491,6 +493,51 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   assert.equal(await page.evaluate(()=>localStorage.getItem("contract-auth")),null);
   await panel.getByRole("button",{name:"الاستمارات",exact:true}).click();
   await panel.locator(".workspace-menu summary").click();await panel.getByRole("button",{name:"تسجيل الخروج",exact:true}).click();await page.locator("#startupThread form").waitFor();
+  dept="hr";
+  const hrIds=[];
+  for(let i=0;i<105;i++){
+    const id="hr-"+i,when=new Date().toISOString();
+    hrIds.push(id);
+    forms.set(id,{id,version:1,published:when,changed:when,branch:i%2?"النجف":"الموصل",company:"bakheet",
+      seller_login:i%2?"seller.n":"seller.m",seller_name:"بائع الاختبار",kind:"cash",car:"اختبار",vin:"TEST"+i,total:"3,000",
+      approved:i%3?null:when,rejected_at:i%3===1?when:null,data:{buyer:"اختبار كشف "+i,contractType:"cash",total:"3,000",car:"اختبار",vin:"TEST"+i}});
+  }
+  await login(false);await panel.getByRole("heading",{name:"كشف المبيعات"}).waitFor();
+  await panel.locator("tbody tr").first().waitFor();
+  assert.equal(await panel.locator("tbody tr").count(),25);
+  assert.equal(await panel.getByRole("button",{name:/إضافة استمارة|مسوداتي|المسودات|الأرشيف/}).count(),0);
+  const hrExport=async()=>{
+    await panel.getByLabel("خيارات السجل").click();
+    const download=page.waitForEvent("download");
+    await panel.getByRole("button",{name:"تنزيل كشف المبيعات (Excel)"}).click();
+    const file=await download;
+    assert.match(file.suggestedFilename(),/^كشف المبيعات \d{4}-\d{2}\.xlsx$/);
+    // The workbook writer stores XML without compression.
+    return fs.readFileSync(await file.path(),"utf8");
+  };
+  const fullStatement=await hrExport();
+  assert.equal((fullStatement.match(/اختبار كشف /g)||[]).length,105);
+  assert(!fullStatement.includes("بونص"));
+  await panel.getByLabel("البائع",{exact:true}).selectOption("seller.n");
+  const oneSeller=await hrExport();
+  assert.equal((oneSeller.match(/اختبار كشف /g)||[]).length,52);
+  assert(oneSeller.includes("seller.n")&&!oneSeller.includes("seller.m"));
+  assert(oneSeller.includes("<v>3000</v>")&&oneSeller.includes("معتمدة")&&oneSeller.includes("مرفوضة"));
+  const hrRow=panel.getByRole("row").filter({has:page.getByRole("button",{name:"اختبار كشف 1",exact:true})});
+  await hrRow.locator(".row-more").click();
+  assert.deepEqual(await hrRow.locator(".register-action-list button").allTextContents(),["طباعة"]);
+  await page.keyboard.press("Escape");
+  await hrRow.getByRole("button",{name:"اختبار كشف 1",exact:true}).click();
+  await panel.locator(".sales-paper .form-art").first().waitFor();
+  assert(await panel.getByLabel("المشتري",{exact:true}).isDisabled());
+  assert(await panel.getByRole("button",{name:"طباعة",exact:true}).isVisible());
+  await panel.getByRole("button",{name:"طباعة",exact:true}).click();
+  await panel.locator("dialog.forms-output iframe").contentFrame().locator("img").first().waitFor();
+  await panel.locator("dialog.forms-output").getByRole("button",{name:"إغلاق"}).click();
+  await panel.locator(".workspace-menu summary").click();await panel.getByRole("button",{name:"تسجيل الخروج",exact:true}).click();
+  await page.locator("#startupThread form").waitFor();
+  for(const id of hrIds)forms.delete(id);
+  console.log("PASS HR reads, prints and exports all matching publications across pages with seller identities and numeric prices");
   dept="contracts";await login(false);await page.waitForFunction(()=>startReady);
   assert.equal(await page.locator("#setupDialog").isVisible(),false);
   const archiveRow=panel.getByRole("button",{name:"عقد تجريبي مطبوع",exact:true}),viewer=page.locator("#archiveViewer");
@@ -626,7 +673,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   const previousSize=page.viewportSize();await page.setViewportSize({width:390,height:844});
   const signedRow=archiveRow.locator("xpath=ancestor::tr"),signedButton=signedRow.locator(".register-upload");
   await signedRow.getByRole("button",{name:/النسخة الموقّعة مرفوعة/}).waitFor();
-  assert.equal(await signedRow.locator("td").nth(1).locator(".register-detail").innerText(),"نقدي");
+  assert.equal(await signedRow.locator("td").nth(1).locator(".register-detail").innerText(),"العدد T-100 · نقدي");
   assert.equal(await signedRow.locator("td").nth(3).locator(".register-detail").innerText(),"شانجان");
   const vinCell=signedRow.locator("td").nth(2),search=panel.getByRole("searchbox",{name:"بحث"});
   for(const term of [archived.printed.vin,"TESTCAR1","XAB123456"]){
@@ -648,9 +695,14 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     assert(signed?rgb[1]>rgb[0]:rgb[0]>rgb[1]);
   }
   await assertUploadState(true);
-  const uploadBox=await signedButton.boundingBox(),printBox=await signedRow.locator(".form-print").first().boundingBox();
-  assert(uploadBox.height>=24&&uploadBox.height<=30&&uploadBox.width>=44);
-  assert.equal(uploadBox.height,printBox.height);
+  const uploadBox=await signedButton.boundingBox();
+  assert(uploadBox.height>=44&&uploadBox.width>=44,JSON.stringify(uploadBox));
+  assert.equal(await signedRow.locator(".register-action-list").count(),0);
+  const moreButton=signedRow.getByRole("button",{name:"إجراءات عقد تجريبي مطبوع"});
+  await moreButton.click();
+  const rowMenu=signedRow.locator(".register-action-list");
+  for(const name of ["طباعة","تعديل","حذف من الأرشيف"])assert(await rowMenu.getByRole("button",{name,exact:true}).isVisible());
+  await page.keyboard.press("Escape");assert(await moreButton.evaluate(b=>document.activeElement===b));
   const mobileHeight=(await signedRow.boundingBox()).height;
   assert(mobileHeight<94,"mobile archive row height "+mobileHeight+"; "+await signedRow.locator("td").evaluateAll(cells=>cells.map(c=>[c.innerText,c.offsetHeight,getComputedStyle(c).lineHeight]).join(" / ")));
   assert.equal(await signedRow.locator("td").nth(2).evaluate(el=>getComputedStyle(el,"::before").content),"none");
@@ -658,7 +710,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     await page.setViewportSize({width,height:900});
     const positions=await signedRow.locator(".register-row-actions").evaluate(actions=>{
       const cell=actions.parentElement.getBoundingClientRect(),buttons=[...actions.children].map(b=>b.getBoundingClientRect());
-      return buttons.length>=3&&buttons.every(b=>b.left>=cell.left&&b.right<=cell.right&&Math.abs(b.y-buttons[0].y)<1);
+      return buttons.length===2&&buttons.every(b=>b.left>=cell.left&&b.right<=cell.right&&Math.abs(b.y-buttons[0].y)<1);
     });
     assert(positions,"all desktop actions fit one row at "+width);
   }
@@ -743,9 +795,9 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await page.locator(".form-photo-inspect").getByRole("button",{name:"رجوع"}).click();await galleryDialog.getByRole("button",{name:"إغلاق"}).click();
   console.log("PASS converted contract opens read-only form photos beside the portrait");
   const sellerBox=page.locator('#contractPaper [data-key="formSellerId"]');
-  assert.equal(await sellerBox.inputValue(),"seller-example");
-  assert.equal(await sellerBox.locator("option:checked").textContent(),"بائع تجريبي");
-  assert(await page.evaluate(()=>cfg.fixed.organizer!==d.formSellerName&&normalizeData(d).formSellerName==="بائع تجريبي"));
+  assert.equal(await sellerBox.inputValue(),savedSeller.id);
+  assert.equal(await sellerBox.locator("option:checked").textContent(),savedSeller.name);
+  assert(await page.evaluate(name=>cfg.fixed.organizer!==d.formSellerName&&normalizeData(d).formSellerName===name,savedSeller.name));
   console.log("PASS converted contract retains the selected seller independently of its organizer");
   assert.equal(await page.locator("#buyer").inputValue(),"زبون أول");console.log("PASS supervisor approval and populated, editable contract");
   await page.locator('#contractPaper [data-key="companyId"]').selectOption("imad");
@@ -802,7 +854,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   console.log("PASS orphan QR upload, blocked publication and scan saving, recoverable failure and confirmation");
   assert.equal(await tabs.getByRole("button",{name:"نقل الملكية",exact:true}).getAttribute("aria-current"),"true");
   assert(await tabs.evaluate(nav=>{const active=nav.querySelector('[aria-current=true]'),inactive=nav.querySelector('[aria-current=false]');return getComputedStyle(active).backgroundColor!==getComputedStyle(inactive).backgroundColor;}));
-  assert.equal(await panel.getByRole("columnheader").count(),8);
+  assert.deepEqual(await panel.getByRole("columnheader").allTextContents(),["ت","الزبون","الشاصي","السعر (د.ع)","البائع","التاريخ والوقت","الإجراء"]);
   const link=await page.evaluate(()=>{
     const row=SalesForms.displayedRows.find(r=>r.ownership);
     const source={cloudRevision:"rev",data:{companyId:"bakheet",recordId:"variant",standaloneBook:"12001",bookTitle:"نقل ملكية من زبون لآخر"}};

@@ -152,6 +152,7 @@ const serve = require("./server.cjs");
     await page.getByRole("button", { name: "تسجيل الدخول", exact: true }).click();
     const register = page.locator("#salesWorkspace");
     const row = register.getByRole("row").filter({ hasText: names[0] });
+    await row.getByRole("button",{name:"إجراءات "+names[0]}).click();
     await row.getByRole("button", { name: "حذف من الأرشيف" }).click();
     const reply = page.waitForResponse(
       (r) => r.request().method() === "POST" && r.request().postDataJSON().action === "remove_issued",
@@ -166,7 +167,8 @@ const serve = require("./server.cjs");
     const key="archive-test-1";
     const revisions=async()=> (await db.query("select r.id,r.custom_fields data,r.previous_revision_id from app.revisions r join app.contracts c on c.id=r.contract_id where c.client_key=$1 order by r.revision_no",[key])).rows;
     const [original]=await revisions();
-    await register.getByRole("button",{name:"تعديل "+names[1],exact:true}).click();
+    await register.getByRole("button",{name:"إجراءات "+names[1],exact:true}).click();
+    await register.getByRole("button",{name:"تعديل",exact:true}).click();
     await page.waitForFunction(id=>!Services.home&&d.rewriteRevision===id,original.id);
     assert.equal(await page.evaluate(()=>d.number),original.data.number);
     await page.evaluate(()=>{
@@ -211,6 +213,7 @@ const serve = require("./server.cjs");
     await register.getByRole("navigation",{name:"قسم الأرشيف"}).getByRole("button",{name:"العقود",exact:true}).click();
     const managedRow=register.getByRole("row").filter({hasText:managedBuyer});
     const startRemoval=async()=>{
+      await managedRow.locator(".row-more").click();
       await managedRow.getByRole("button",{name:"حذف من الأرشيف"}).click();
       await page.locator("#feedbackAccept").click();
     };

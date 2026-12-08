@@ -61,10 +61,14 @@
 #salesWorkspace .forms-lists th:nth-child(6){width:16%}
 #salesWorkspace .forms-lists th:last-child{width:112px}
 #salesWorkspace .forms-lists table:has(.form-contract-action) th:last-child{width:12em}
-#salesWorkspace .forms-lists table:has(.register-upload) th:last-child{width:132px}
-#salesWorkspace .forms-lists table:has(.register-row-actions .form-state) th:last-child{width:calc(128px + 5em)}
+#salesWorkspace .forms-lists table:has(.register-upload) th:last-child{width:88px}
+#salesWorkspace .forms-lists table:has(.register-row-actions .form-state) th:last-child{width:calc(88px + 5em)}
 #salesWorkspace .register-row-actions{display:flex;align-items:center;gap:3px;white-space:nowrap}
 #salesWorkspace .register-row-actions>*{flex:none}
+#salesWorkspace .register-action-list{position:fixed;inset:auto;z-index:20001;box-sizing:border-box;margin:0;padding:4px;inline-size:max-content;max-inline-size:calc(100vw - 8px);max-block-size:calc(100dvh - 8px);overflow:auto;text-align:start;background:var(--reg-surface);color:var(--reg-ink);border:1px solid var(--reg-line);border-radius:9px;box-shadow:0 6px 20px #0003}
+#salesWorkspace .register-action-list button{display:flex;align-items:center;gap:.6em;width:100%;min-height:38px;padding:5px 12px;border:0;text-align:start;white-space:nowrap}
+#salesWorkspace .row-more[aria-expanded=true]{background:var(--reg-soft)}
+#salesWorkspace .forms-lists .register-detail{display:block}
 #salesWorkspace .form-contract-action{display:inline-flex;align-items:center;justify-content:center;inline-size:max-content;flex:none;min-height:30px;padding:2px .55em;white-space:nowrap}
 #salesWorkspace .forms-lists tbody tr:hover{background:color-mix(in srgb,var(--reg-soft) 60%,transparent)}
 #salesWorkspace .forms-lists td[dir=ltr]{text-align:right;font:500 .82em/1.4 Arial,sans-serif;font-variant-numeric:tabular-nums}
@@ -95,6 +99,8 @@
  #salesWorkspace .forms-lists thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
  #salesWorkspace .forms-lists{--row-control-height:max(26px,1.45em)}
  #salesWorkspace .forms-lists tbody tr{display:grid;grid-template-columns:max-content minmax(0,1fr) minmax(0,1.2fr) auto;grid-template-areas:"select buyer buyer number" "vin vin seller actions" "price price date actions";align-items:center;padding:3px 8px;border-top:1px solid var(--reg-line);column-gap:6px}
+ #salesWorkspace .forms-lists .document-register tbody tr{grid-template-areas:"select buyer buyer actions" "vin vin seller actions" "price price date actions"}
+ #salesWorkspace .forms-lists .document-register td:last-child{display:flex;align-self:stretch;align-items:stretch}
  #salesWorkspace .forms-lists tbody td{border:0;padding:0;white-space:normal;min-width:0;overflow-wrap:anywhere;text-align:start;line-height:1.15}
  #salesWorkspace .forms-lists td:first-child{grid-area:select;display:flex;align-self:start;align-items:center;min-height:var(--row-control-height);gap:4px;padding-inline:0;white-space:nowrap}
  #salesWorkspace .forms-lists td:first-child :is(input,small){margin:0}
@@ -108,9 +114,14 @@
  #salesWorkspace .register-row-actions{display:grid;justify-items:center;grid-template-columns:repeat(2,minmax(0,32px));gap:2px}
  #salesWorkspace .register-row-actions:has(.form-contract-action){inline-size:max-content;grid-template-columns:repeat(2,minmax(30px,1fr))}
  #salesWorkspace .forms-lists :is(.forms-name,.form-print,.form-contract-action){min-height:var(--row-control-height);padding-block:1px}
- #salesWorkspace .forms-lists .register-upload{grid-column:1/-1;width:100%;margin:0}
- #salesWorkspace .forms-lists .register-upload>svg{width:19px;height:19px}
- #salesWorkspace .forms-lists td:last-child .form-state,#salesWorkspace .forms-lists td:last-child .form-contract-action{grid-column:1/-1}
+ #salesWorkspace .document-register .register-row-actions{grid-template-columns:auto;align-items:center}
+ #salesWorkspace .document-register .register-row-actions:has(.register-upload){grid-template-columns:auto 44px;grid-template-rows:auto;gap:4px}
+ #salesWorkspace .document-register .register-row-actions:has(.form-state){grid-template-rows:auto auto}
+ #salesWorkspace .document-register .row-more{grid-column:1;grid-row:1}
+ #salesWorkspace .document-register .register-row-actions .form-state{grid-column:1;grid-row:2}
+ #salesWorkspace .forms-lists .register-upload{grid-column:2;grid-row:1/-1;align-self:stretch;min-height:44px;width:44px;margin:0}
+ #salesWorkspace .forms-lists .register-upload>svg{width:22px;height:22px}
+ #salesWorkspace .sales-register td:last-child .form-contract-action{grid-column:1/-1}
 
 }
 
@@ -241,7 +252,5 @@
 @container workspace-shell (max-width:760px){
  #salesWorkspace .forms-lists tr:has(.register-detail){padding-block:2px;row-gap:0}
  #salesWorkspace .forms-lists tr:has(.register-detail) td{line-height:1.05}
- #salesWorkspace .forms-lists tr:has(.register-detail) .register-row-actions{gap:1px}
- #salesWorkspace .forms-lists tr:has(.register-detail) .register-row-actions .form-print{min-height:24px;height:24px}
  #salesWorkspace .forms-lists td small.register-detail{font-size:.73em;line-height:1.05;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 }

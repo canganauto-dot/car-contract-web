@@ -84,7 +84,7 @@ const ExcelExport = {
     ];
     this.write(rows);
   },
-  write(rows){
+  write(rows,filename="كشف.xlsx"){
     const xml = (s) =>
       String(s ?? "").replace(
         /[<>&"']/g,
@@ -138,7 +138,7 @@ const ExcelExport = {
     const url = URL.createObjectURL(this.zip(files)),
       a = document.createElement("a");
     a.href = url;
-    a.download = "كشف.xlsx";
+    a.download = filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   },

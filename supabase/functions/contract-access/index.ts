@@ -390,7 +390,7 @@ Deno.serve(async(req)=>{
   if(["layouts","propose"].includes(action)){
    const profile=await portal(user.id,"session");
    const membership=profile?.companies?.find((c:{id:string})=>c.id===p.company);
-   if(!membership || (membership.role==="employee" && ["sales","finance"].includes(membership.department)))throw new Failure(403,"هذه العملية تخص قسم العقود.");
+   if(!membership || (membership.role==="employee" && ["sales","finance","hr"].includes(membership.department)))throw new Failure(403,"هذه العملية تخص قسم العقود.");
   }
   if(["publish","propose"].includes(action))cleanLayout(p);
   if(["pending","propose","approve_design","reject","inspect"].includes(action))return reply(200,await rpc("contract_review",{actor:user.id,action,p}));

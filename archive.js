@@ -4,6 +4,7 @@ const Archive = {
   metrics: new WeakMap(),
   tables: new Map(),
   paths: {
+    more:"M5 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2 M12 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2 M19 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2",
     grid:"M3 3h18v18H3z M9 3v18 M15 3v18 M3 9h18 M3 15h18",
     switchCamera:"M2 8h3l2-3h8l2 3h4v11H3v-6 M8 13a4 4 0 0 1 7-2l1 1 M16 9v3h-3 M15 14a4 4 0 0 1-6 1",
     settings:"M4 6h16M4 12h16M4 18h16M8 3v6M16 9v6M10 15v6",
@@ -38,6 +39,16 @@ const Archive = {
       this.paths[name] +
       '"/></svg>'
     );
+  },
+  numberAndType(number,type){
+    const line=document.createElement("small");
+    line.className="register-detail";
+    if(number!=null&&number!==""){
+      const value=document.createElement("bdi");value.textContent=number;
+      line.append("العدد ",value);if(type)line.append(" · ");
+    }
+    if(type)line.append(type);
+    return line;
   },
   labelButton(button,icon,label){
     button.title=button.ariaLabel=label;
@@ -291,7 +302,7 @@ const Archive = {
     let table = this.tables.get(kind);
     if (!table) {
       box.innerHTML = '<table class="archive-list"><thead><tr><th class="tickcol"><input type="checkbox"></th>' +
-        '<th class="ordinal">#</th><th>اسم الزبون</th><th>العدد</th><th>التاريخ والوقت</th>' +
+        '<th class="ordinal">#</th><th>اسم الزبون</th><th>التاريخ والوقت</th>' +
         (printed ? '<th class="statecol">موقّع</th>' : "") +
         '<th>الموظف</th></tr></thead><tbody></tbody></table><p class="archive-empty" hidden></p>';
       const all = box.querySelector("th input");
@@ -346,7 +357,7 @@ const Archive = {
     row.document = data;
     row.signed = signed;
     row.innerHTML = '<td class="tickcol"><input type="checkbox"></td><td class="ordinal"></td>' +
-      '<td><button class="archive-open"></button></td><td><bdi></bdi></td><td><time dir="ltr"></time></td>' +
+      '<td><button class="archive-open"></button></td><td><time dir="ltr"></time></td>' +
       (printed ? '<td class="statecol"></td>' : "");
     const check = row.querySelector("input"), open = row.querySelector("button");
     row.checkbox = check;
@@ -354,12 +365,14 @@ const Archive = {
     row.classList.toggle("is-picked", check.checked);
     check.setAttribute("aria-label", "تحديد عقد " + data.number);
     open.textContent = ContractFiles.customer(data) || "عقد غير مكتمل";
-    row.querySelector("bdi").textContent = data.number;
+    const type=data.standaloneBook?data.bookTitle||cfg.letterTemplates?.find(t=>String(t.id)===String(data.standaloneBook))?.name||"كتاب":
+      (data.templateId&&ContractTemplates.find(data.templateId,cfg.design)?.name)||this.types[this.type(entry)];
+    open.after(this.numberAndType(data.number,type));
     row.querySelector("time").textContent = entry.updatedAt ? SalesForms.time(entry.updatedAt) :
       [dateLabel(data.contractDate),data.contractTime].filter(Boolean).join(" ");
     row.insertCell().textContent = data.formSellerName || entry.seller || (data.standaloneBook && (data.organizer || entry.config?.fixed?.organizer)) || "—";
     if (printed) {
-      const status = row.cells[5];
+      const status = row.querySelector(".statecol");
       const upload = document.createElement("button");
       upload.className = "upload-signed";
       status.append(this.signedButton(upload,signed,open.textContent));

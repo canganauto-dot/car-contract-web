@@ -262,6 +262,7 @@ body.home-mode {
 .archive-list tr.is-picked {
   background: var(--archive-wash);
 }
+.archive-list .register-detail {display:block;font-size:.84em}
 #homeScreen .archive-open {
   padding: 2px 0;
   border: 0;

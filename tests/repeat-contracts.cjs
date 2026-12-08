@@ -107,11 +107,12 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js"),serve=require("./
   await page.getByRole("button",{name:"تسجيل الدخول",exact:true}).click();
   await page.waitForFunction(()=>SalesForms.listing);
   const reg=page.locator("#salesWorkspace");
-  const originalRow=reg.getByRole("row").filter({has:page.getByRole("cell",{name:printed.number,exact:true})});
+  const originalRow=reg.getByRole("row").filter({has:page.locator(".register-detail").getByText(printed.number,{exact:true})});
   await originalRow.getByRole("button",{name:data.buyer,exact:true}).click();
   await page.locator("#archiveViewer iframe").waitFor();
   await page.locator("#viewClose").click();
-  await originalRow.getByRole("button",{name:"تعديل "+data.buyer,exact:true}).click();
+  await originalRow.getByRole("button",{name:"إجراءات "+data.buyer,exact:true}).click();
+  await originalRow.getByRole("button",{name:"تعديل",exact:true}).click();
   await page.evaluate(()=>{window.fixturePrepare=prepareDocumentOutput;prepareDocumentOutput=async()=>{window.newNumberPrinted=true;};});
   await page.locator("#printShortcut").click();
   await page.locator("#archiveRewriteActions").getByRole("button",{name:"طباعة بعدد جديد"}).click();

@@ -84,7 +84,7 @@ const OfflineTransfer={
   async store(upload){
     const raw=this.validate(upload),company=Cloud.account.companies.find(c=>c.id===raw.companyId);
     if(!company||!company.branches.some(b=>b.name===raw.numberBranch))throw Error("لا يملك الحساب صلاحية الحفظ في شركة المستند وفرعه.");
-    const restricted=company.role==="employee"&&["agent","finance","sales"].includes(company.department);
+    const restricted=company.role==="employee"&&["agent","finance","sales","hr"].includes(company.department);
     if(restricted&&(upload.kind!=="form"||company.department!=="sales"))throw Error("لا يملك الحساب صلاحية حفظ هذا النوع من المستندات.");
     const data=normalizeData(raw);
     // Always create a private draft. The existing server operations handle exact retries

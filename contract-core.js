@@ -390,7 +390,7 @@ function renderExtraInputs() {
 function companyOptions() {
   for (const id of ["companySelect", "settingsCompany"]) {
     $(id).replaceChildren();
-    const options=Cloud.formsReady && id==="companySelect"?Cloud.brands.filter(c=>!["sales","finance"].includes(c.department)):cfg.companies;
+    const options=Cloud.formsReady && id==="companySelect"?Cloud.brands.filter(c=>!["sales","finance","hr"].includes(c.department)):cfg.companies;
     for (const c of options) $(id).add(new Option(c.name, c.id));
     $(id).value = d.companyId;
   }
