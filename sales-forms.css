@@ -31,8 +31,6 @@
 #salesWorkspace>output:not(:empty){padding-inline:8px}
 #salesWorkspace .register-tabs{display:flex;align-items:center;gap:3px}
 #salesWorkspace .register-tabs button{background:transparent;color:inherit;border-color:transparent}
-#salesWorkspace .forms-actions .register-tabs{background:var(--reg-soft);border-radius:8px;padding:3px;gap:2px}
-#salesWorkspace .forms-actions .register-tabs button[aria-current=true]{background:var(--ui-ink,#23323a);color:var(--ui-surface,#fff);border-radius:6px;font-weight:700;box-shadow:inset 0 -3px var(--ui-accent,#3987a9)}
 #salesWorkspace .forms-register{background:var(--reg-surface);border:1px solid var(--reg-line);border-radius:12px;overflow:hidden;box-shadow:0 6px 22px #1228340a}
 #salesWorkspace .forms-register>.register-tabs{border-bottom:1px solid var(--reg-line);padding:6px 16px 0}
 #salesWorkspace .forms-register>.register-tabs button{border-radius:0;padding:9px 15px;border-bottom:3px solid transparent}
@@ -45,6 +43,8 @@
 #salesWorkspace .register-search input{font:inherit;width:100%;padding:5px 34px 5px 10px;background:var(--reg-soft)}
 #salesWorkspace select{padding-inline:8px}
 #salesWorkspace .register-filters{display:flex;align-items:end;flex-wrap:wrap;gap:10px;padding:10px 18px 14px;border-block-start:1px solid var(--reg-line);background:var(--reg-soft)}
+#salesWorkspace .forms-register .apply-register-filter{margin-inline-start:auto;padding-inline:16px;min-height:34px;background:var(--ui-accent,#236879);color:var(--ui-accent-ink,#fff);border:1px solid transparent;border-radius:6px;font-weight:700}
+#salesWorkspace .forms-register .apply-register-filter:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 #salesWorkspace .register-filters label{display:grid;gap:3px;min-width:0}
 #salesWorkspace .register-range{display:flex;align-items:end;flex-wrap:wrap;gap:8px;margin:0}
 #salesWorkspace .register-range input{width:9.2em;max-width:100%;min-height:34px;padding:3px 7px;border:1px solid var(--reg-line);border-radius:6px;color:var(--reg-ink);background:var(--reg-surface);font:inherit}
@@ -171,6 +171,10 @@
     border:1px solid transparent;border-radius:6px;box-shadow:none;cursor:pointer;
     background:transparent;color:inherit;
   }
+  #workspaceHeader .shell-archive{display:grid;justify-items:center;align-items:center;gap:1px;padding-inline-end:5px;border-inline-end:1px solid var(--shell-line)}
+  #workspaceHeader .shell-archive-label{font-size:.82em;font-weight:600;line-height:1;color:var(--ui-muted,#596976)}
+  #workspaceHeader .shell-archive .register-tabs{display:flex;align-items:center;gap:2px}
+  :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .shell-archive button{height:28px;min-height:28px;padding-inline:8px}
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-navigation button[aria-current=true]{background:var(--ui-surface,#fff)!important;color:inherit;box-shadow:0 1px 3px #0002}
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader :is(button,summary):hover{background:var(--shell-fill)}
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .sales-primary{background:var(--ui-accent,#226e77);color:var(--ui-accent-ink,#fff);font-weight:700!important;padding-inline:12px}
@@ -220,7 +224,8 @@
   @container workspace-shell (max-width:650px){
     :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader{grid-template-areas:"identity tools" "tabs tabs" "commands commands";padding:7px 12px;gap:5px}
     :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .shell-identity small{display:none}
-    :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-navigation{justify-self:start}
+    :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-navigation{justify-self:start;max-width:100%;flex-wrap:wrap}
+    :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-navigation button{padding-inline:7px}
     :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .shell-commands{justify-content:start}
     :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .shell-commands:empty{display:none}
     #toolbar>#workspaceHeader{grid-template-areas:"identity tools" "tabs tabs" "commands commands";grid-template-columns:minmax(0,1fr) auto}

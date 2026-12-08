@@ -30,10 +30,12 @@ const serve = require("./server.cjs");
       { target: admin, secret: "fixture" },
     ]);
     actor=admin;
-    const staff=randomUUID();
+    const staff=randomUUID(),seller=randomUUID();
     const {rows:[office]}=await db.query("select b.id from app.branches b join app.companies c on c.id=b.company_id where c.code=$1 and b.name=$2",[company,branch]);
     await db.query("insert into auth.users(id,email) values($1,'contracts@dummy.invalid')",[staff]);
     await db.query("select public.contract_staff_assignment($1,'create',$2)",[admin,{company,target:staff,username:"contracts",name:"موظف اختبار",department:"contracts",role:"employee",active:true,branchRoles:{[office.id]:"employee"}}]);
+    await db.query("insert into auth.users(id,email) values($1,'seller@dummy.invalid')",[seller]);
+    await db.query("select public.contract_staff_assignment($1,'create',$2)",[admin,{company,target:seller,username:"dealer",name:"بائع تجريبي",department:"sales",role:"employee",active:true,branchRoles:{[office.id]:"employee"}}]);
     const archive = (action, payload) =>
       db.transaction(async (tx) => {
         await tx.exec("set local role service_role");
@@ -67,6 +69,7 @@ const serve = require("./server.cjs");
         contractType: "cash",
         standaloneBook: i===1||i===2 ? "4" : "",
       };
+      if(!data.standaloneBook)data.formSellerId=seller;
       if(i===0)Object.assign(data,{contractType:"external",externalBuyer:"مدير تجريبي",externalBuyerCompany:company,
         externalSeller:buyer,externalSellerCompany:""});
       const payload = {
@@ -162,7 +165,7 @@ const serve = require("./server.cjs");
     await row.waitFor({ state: "detached" });
     await register
       .getByRole("navigation", { name: "قسم الأرشيف" })
-      .getByRole("button", { name: "الكتب", exact: true })
+      .getByRole("button", { name: "كتب", exact: true })
       .click();
     const key="archive-test-1";
     const revisions=async()=> (await db.query("select r.id,r.custom_fields data,r.previous_revision_id from app.revisions r join app.contracts c on c.id=r.contract_id where c.client_key=$1 order by r.revision_no",[key])).rows;
@@ -201,7 +204,7 @@ const serve = require("./server.cjs");
     assert.equal(final.length,3);assert.equal(final[2].previous_revision_id,history[1].id);
     assert.equal(final[2].data.notes,"تعديل مطبوع");assert.equal(final[2].data.number,original.data.number);
     await page.evaluate(()=>{Feedback.ask=window.originalFixtureAsk;return SalesForms.open("archive");});
-    await register.getByRole("navigation",{name:"قسم الأرشيف"}).getByRole("button",{name:"الكتب",exact:true}).click();
+    await register.getByRole("navigation",{name:"قسم الأرشيف"}).getByRole("button",{name:"كتب",exact:true}).click();
     for (const name of names.slice(1))
       await register.getByRole("checkbox", { name: "تحديد " + name, exact: true }).check();
     await register.getByRole("button", { name: "حذف المحدد" }).click();
@@ -210,7 +213,7 @@ const serve = require("./server.cjs");
       .getByRole("checkbox", { name: "تحديد " + names[2], exact: true })
       .waitFor({ state: "detached" });
     assert.equal((await archive("list",{company})).length,1);
-    await register.getByRole("navigation",{name:"قسم الأرشيف"}).getByRole("button",{name:"العقود",exact:true}).click();
+    await register.getByRole("navigation",{name:"قسم الأرشيف"}).getByRole("button",{name:"عقود",exact:true}).click();
     const managedRow=register.getByRole("row").filter({hasText:managedBuyer});
     const startRemoval=async()=>{
       await managedRow.locator(".row-more").click();

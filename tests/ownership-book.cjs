@@ -65,7 +65,7 @@ async function pinchAndPan(page,dialog,sheet){
      layout.pages=[...layout.pages.filter(p=>![root.id,attachment.id].includes(p.id)),root,attachment];
      c.design.documentLayouts[scope]=layout;return c;
     },{root,attachment});
-    await page.getByRole("navigation",{name:"قسم الأرشيف"}).getByRole("button",{name:"نقل الملكية",exact:true}).click();
+    await page.getByRole("navigation",{name:"قسم الأرشيف"}).getByRole("button",{name:"نقل ملكية",exact:true}).click();
    }
    const open=page.locator("#salesWorkspace").getByRole("button",{name,exact:true}),dlg=page.locator("#archiveViewer"),papers=dlg.locator("#archiveViewBody > .paper");
    await open.click();await papers.nth(1).waitFor({timeout:15000});
@@ -103,7 +103,7 @@ async function pinchAndPan(page,dialog,sheet){
    if(mobile&&department==="contracts"){
     await page.setViewportSize({width:320,height:740});signed=false;
     const tabs=page.getByRole("navigation",{name:"قسم الأرشيف"});
-    await tabs.getByRole("button",{name:"العقود",exact:true}).click();
+    await tabs.getByRole("button",{name:"عقود",exact:true}).click();
     await page.locator("#salesWorkspace").getByRole("button",{name:contract.buyer,exact:true}).click();
     await papers.first().waitFor();await checkPhoneLayout(page,dlg,papers.first());
     assert((await dlg.locator("#viewTitle").innerText()).includes(contract.buyer));

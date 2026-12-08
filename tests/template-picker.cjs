@@ -52,7 +52,7 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     assert.equal(await page.evaluate(()=>SalesForms.content.getAnimations().length),0);
     await page.emulateMedia({reducedMotion:"no-preference"});
     const arrival=await page.evaluateHandle(()=>Activity.entrance);
-    await bar.getByRole("button",{name:"الأرشيف",exact:true}).click();
+    await bar.getByRole("button",{name:"عقود",exact:true}).click();
     await page.waitForFunction(()=>SalesForms.currentTab==="archive"&&SalesForms.listing);
     assert(await page.evaluate(previous=>!!Activity.entrance&&Activity.entrance!==previous,arrival));
     await arrival.dispose();

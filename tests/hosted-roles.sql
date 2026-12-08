@@ -39,6 +39,7 @@ BEGIN
  BEGIN
  INSERT INTO auth.users(id,email) VALUES(seller_id,'seller-test@dummy.invalid');
  PERFORM public.contract_staff_assignment(admin,'create',jsonb_build_object('company','bakheet','target',seller_id,'username','testdealer','name','بائع تجريبي','department','sales','role','employee','active',true,'branchRoles',jsonb_build_object(branch,'employee')));
+ BEGIN PERFORM public.contract_archive(admin,'issue',p); RAISE EXCEPTION 'administrator issued without a seller'; EXCEPTION WHEN SQLSTATE 'P3003' THEN NULL; END;
  BEGIN PERFORM public.contract_archive(worker,'issue',p); RAISE EXCEPTION 'issued without salesperson'; EXCEPTION WHEN SQLSTATE 'P3003' THEN NULL; END;
  p:=jsonb_set(p,'{data,formSellerId}',to_jsonb(seller_id));
  x:=public.contract_archive(worker,'draft',p); ASSERT x->>'version'='1';

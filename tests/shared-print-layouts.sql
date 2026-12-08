@@ -23,6 +23,7 @@ BEGIN
  ASSERT NOT has_table_privilege('authenticated','contract_private.print_layouts','SELECT');
  ASSERT NOT has_function_privilege('authenticated','contract_private.print_config(app.revisions)','EXECUTE');
  data:='{"contractType":"cash","buyer":"تجريبي","customerPhoto":"data:image/jpeg;base64,/9j/AAAA"}';
+ data:=data||jsonb_build_object('formSellerId',(SELECT employee FROM contract_private.handles WHERE username='testdealer'));
  got:=public.sales_forms(clerk,'form_save',jsonb_build_object('id',form,'company','bakheet','branch','الدورة','data',data,'version',0));
  got:=public.sales_forms(clerk,'form_publish',jsonb_build_object('id',form,'company','bakheet','branch','الدورة','data',data,'version',got->'version'));
  got:=public.sales_forms(clerk,'form_convert',jsonb_build_object('id',form,'company','bakheet','version',got->'version'));
@@ -35,6 +36,7 @@ BEGIN
  SELECT employee INTO STRICT clerk FROM contract_private.handles WHERE username='admin';
  SELECT b.id INTO STRICT branch FROM app.branches b JOIN app.companies c ON c.id=b.company_id WHERE c.code='bakheet' AND b.name='الدورة';
  fields:='{"contractType":"cash","buyer":"Form publication fixture","total":"500"}';
+ fields:=fields||jsonb_build_object('formSellerId',(SELECT employee FROM contract_private.handles WHERE username='testdealer'));
  FOREACH rec IN ARRAY ARRAY['direct-auto-form','existing-draft-form','existing-published-form','failed-auto-form'] LOOP
   num:=public.contract_number(clerk,jsonb_build_object('company','bakheet','record',rec,'branch','الدورة','mode','claim'))->>'number';
   p:=jsonb_build_object('company','bakheet','record',rec,'version',0,'config','{}'::jsonb,'issuedFormData',fields,
@@ -89,6 +91,7 @@ BEGIN
  number:=public.contract_number(actor,jsonb_build_object('company','bakheet','branch','الدورة','record',record_key,'mode','claim'))->>'number';
  result:=public.contract_archive(actor,'issue',jsonb_build_object('company','bakheet','record',record_key,'version',0,'config','{}'::jsonb,
   'data',jsonb_build_object('recordId',record_key,'companyId','bakheet','numberBranch','الدورة','number',number,
+    'formSellerId',(SELECT employee FROM contract_private.handles WHERE username='testdealer'),
     'contractType','installment','buyer','Installment fixture','contractDate','2026-12-05','firstDate','2027-01-05'),
   'finance','{"mode":"installment","total":1000,"deposit":0,"count":3,"payment":600,"interval":1,"earlyCount":0,"earlyPayment":0,"split":false,
    "rows":[{"kind":"installment","label":"1","amount":600,"date":"2027-01-05"},{"kind":"installment","label":"2","amount":600,"date":"2027-02-05"},

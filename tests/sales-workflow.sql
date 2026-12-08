@@ -48,6 +48,8 @@ BEGIN
  PERFORM public.sales_forms(boss,'form_reject',p||'{"version":6,"note":"مطلوب تصحيح"}');
  BEGIN PERFORM public.sales_forms(clerk,'form_convert',p||'{"version":7}');RAISE EXCEPTION 'converted rejected form';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  BEGIN PERFORM public.sales_forms(sales,'form_correct',p||'{"version":7}');RAISE EXCEPTION 'sales corrected';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ BEGIN PERFORM public.sales_forms(boss,'form_correct',p||'{"version":7}');RAISE EXCEPTION 'manager corrected without a seller';EXCEPTION WHEN SQLSTATE 'P3003' THEN NULL;END;
+ p:=jsonb_set(p,'{data,formSellerId}',to_jsonb(sales));
  PERFORM public.sales_forms(boss,'form_correct',p||'{"version":7}');
  x:=public.sales_forms(clerk,'form_read',p);ASSERT x->>'rejected_at' IS NULL AND x->>'approved' IS NULL;
  x:=public.sales_forms(clerk,'form_convert',p||'{"version":8}');key:=x->>'record';
@@ -139,6 +141,7 @@ BEGIN
  PERFORM public.sales_forms(sales,'form_publish',p||'{"version":1}');
  BEGIN PERFORM public.sales_forms(clerk,'form_correct',p||'{"version":2}');RAISE EXCEPTION 'manager corrected un-rejected form';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  PERFORM public.sales_forms(clerk,'form_reject',p||'{"version":2,"note":"هوية"}');
+ p:=jsonb_set(p,'{data,formSellerId}',to_jsonb(sales));
  PERFORM public.sales_forms(clerk,'form_correct',p||'{"version":3}');
  PERFORM public.sales_forms(clerk,'form_approve',p||'{"version":4,"approval_note":"تم"}');
  BEGIN
@@ -161,7 +164,8 @@ BEGIN
  ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(money,'alerts',p)) n WHERE (n->>'seen')::boolean=false);
  ASSERT coalesce((public.sales_forms(money,'alerts',p)#>>'{0,unread_count}')::int,0)=0;
  SELECT br.id INTO STRICT other_branch FROM app.branches br WHERE br.company_id=company AND br.active AND br.id<>b ORDER BY br.id LIMIT 1;
- p:=jsonb_build_object('company','bakheet','branch',(SELECT name FROM app.branches WHERE branches.id=other_branch),'id',gen_random_uuid(),'version',0,'data',jsonb_build_object('contractType','cash','buyer','فرع ثان'));
+ INSERT INTO app.branch_memberships(company_id,branch_id,employee_id,role) VALUES(company,other_branch,sales,'employee');
+ p:=jsonb_build_object('company','bakheet','branch',(SELECT name FROM app.branches WHERE branches.id=other_branch),'id',gen_random_uuid(),'version',0,'data',jsonb_build_object('contractType','cash','buyer','فرع ثان','formSellerId',sales));
  PERFORM public.sales_forms(boss,'form_save',p);
  PERFORM public.sales_forms(boss,'form_publish',p||'{"version":1}');
  ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(clerk,'alerts',p)) n WHERE n->>'kind'='published' AND n->>'branch'=p->>'branch' AND n->>'form_id' IS NULL);

@@ -39,6 +39,13 @@ BEGIN
  args:=args||jsonb_build_object('id',gen_random_uuid(),'data',(args->'data')-'formSellerId');
  PERFORM public.sales_forms(boss,'form_save',args);
  ASSERT public.sales_forms(boss,'form_read',args)->>'seller_name' IS NULL;
+ args:=args||'{"version":1}';
+ BEGIN PERFORM public.sales_forms(boss,'form_publish',args); RAISE EXCEPTION 'administrator published without a seller'; EXCEPTION WHEN SQLSTATE 'P3003' THEN NULL; END;
+ ASSERT (public.sales_forms(boss,'form_read',args)->>'version')::int=1;
+ args:=jsonb_set(args,'{data,formSellerId}',to_jsonb(seller));
+ PERFORM public.sales_forms(boss,'form_save',args);
+ PERFORM public.sales_forms(boss,'form_publish',args||'{"version":2}');
+ ASSERT public.sales_forms(boss,'form_read',args)->>'seller_name'='موظف المبيعات';
 END $test$;
 DO $reassign$
 DECLARE author_id uuid; peer uuid; boss uuid; finance uuid; clerk uuid; form_id uuid:=gen_random_uuid(); args jsonb; result jsonb;

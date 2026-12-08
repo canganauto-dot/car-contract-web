@@ -124,6 +124,24 @@ async function run(browser, directory, paged, size, verify){
       metrics.searchBytes=trace.slice(index).reduce((sum,row)=>sum+row.bytes,0);
     }
     if(verify&&paged){
+      const bar=page.locator("#workspaceHeader"),scope=bar.getByRole("navigation",{name:"مساحة العمل"});
+      const archive=scope.getByRole("navigation",{name:"قسم الأرشيف"});
+      assert.deepEqual(await archive.getByRole("button").allTextContents(),["عقود","كتب","نقل ملكية"]);
+      assert.equal(await archive.getByRole("button",{name:"عقود",exact:true}).getAttribute("aria-current"),"true");
+      assert.deepEqual(await scope.locator(":scope > button").allTextContents(),["المسودات","فورمات"]);
+      assert.deepEqual(await bar.locator(".shell-commands .shell-create").allTextContents(),["+ عقد","+ كتاب"]);
+      assert.equal(await register.locator(".forms-register").getByRole("navigation",{name:"قسم الأرشيف"}).count(),0);
+      const desktop=page.viewportSize();
+      for(const width of [320,390,768,1280]){
+        await page.setViewportSize({width,height:800});
+        assert(await bar.evaluate(b=>{
+          const rect=el=>el.getBoundingClientRect(),panel=rect(b);
+          const buttons=[...b.querySelectorAll(".workspace-navigation button,.shell-create")].map(rect);
+          return buttons.every((r,i)=>r.width>0&&r.left>=panel.left-1&&r.right<=panel.right+1&&
+            buttons.slice(i+1).every(s=>r.right<=s.left+1||s.right<=r.left+1||r.bottom<=s.top+1||s.bottom<=r.top+1));
+        }),"header actions should fit without overlapping at "+width);
+      }
+      await page.setViewportSize(desktop);
       assert.equal(trace.length,Math.ceil(size/100));assert.equal(await register.locator("tbody tr").count(),size);
       assert.equal(trace[0].p.mode,"archive");
       const search=register.getByRole("searchbox",{name:"بحث",exact:true});
@@ -146,7 +164,9 @@ async function run(browser, directory, paged, size, verify){
       await selection.selectOption("range");
       await register.getByLabel("من تاريخ",{exact:true}).fill(previous);
       await register.getByLabel("إلى تاريخ",{exact:true}).fill(rows[0].changed.slice(0,10));
-      await register.getByRole("button",{name:"تطبيق الفترة"}).click();
+      const apply=register.getByRole("button",{name:"تطبيق الفلتر"});
+      assert(await apply.evaluate(b=>b.parentElement.lastElementChild===b&&b.form?.id==="registerDateRange"));
+      await apply.click();
       await register.getByRole("button",{name:buyer(size-1),exact:true}).waitFor();
       assert.equal(await register.locator("tbody tr").count(),size+2);
       assert.equal(await register.getByRole("button",{name:"حد الفترة 0",exact:true}).count(),0);
@@ -186,7 +206,7 @@ async function run(browser, directory, paged, size, verify){
       assert.equal(await trash.locator(".recycle-item").count(),112);
       await trash.getByRole("button",{name:"إغلاق"}).click();
       const mark=trace.length;
-      await register.getByRole("button",{name:"نقل الملكية",exact:true}).click();
+      await register.getByRole("button",{name:"نقل ملكية",exact:true}).click();
       await register.getByRole("button",{name:"نقل تجريبي 0",exact:true}).waitFor();
       assert.equal(await register.locator("tbody tr").count(),27);
       assert.equal(ownershipRequests.length,2);

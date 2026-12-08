@@ -56,7 +56,10 @@ BEGIN
  data:=data||jsonb_build_object('number',number,'numberBranch','النجف','recordId',key);
  BEGIN PERFORM public.contract_archive(manager,'issue',request||jsonb_build_object('record',key,'data',data));
   RAISE EXCEPTION 'Issued with a seller from another branch'; EXCEPTION WHEN SQLSTATE 'P3003' THEN NULL; END;
- data:=data-'formSellerId';
+ BEGIN PERFORM public.contract_archive(manager,'issue',request||jsonb_build_object('record',key,'data',data-'formSellerId'));
+  RAISE EXCEPTION 'Manager issued without a salesperson'; EXCEPTION WHEN SQLSTATE 'P3003' THEN NULL; END;
+ INSERT INTO app.branch_memberships(company_id,branch_id,employee_id,role)
+ SELECT b.company_id,b.id,(data->>'formSellerId')::uuid,'employee' FROM app.branches b JOIN app.companies c ON c.id=b.company_id WHERE c.code='bakheet' AND b.name='النجف';
  PERFORM public.contract_archive(manager,'issue',request||jsonb_build_object('record',key,'data',data));
  ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.workspace_tools(manager,'ownership_list','{"company":"bakheet","includePrinted":true,"branch":"النجف"}')) j WHERE j->>'record'=key);
  ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.workspace_tools(clerk,'ownership_list','{"company":"bakheet","includePrinted":true,"branch":"النجف"}')) j WHERE j->>'record'=key);
