@@ -498,7 +498,8 @@ const Workbench = {
     if (!bookType) {
       const label = document.createElement("label");
       label.className = "book-type-control";
-      label.append(document.createTextNode("نوع الكتاب"));
+      const caption=document.createElement("span");caption.className="type-caption";caption.textContent="نوع الكتاب";
+      label.append(caption);
       bookType = document.createElement("select");
       bookType.id = "bookType";
       label.append(bookType);

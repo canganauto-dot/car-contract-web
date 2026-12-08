@@ -24,8 +24,14 @@ const PrintPlan = {
     const byId = new Map(original.map(p => [Number(p.dataset.page), p]));
     const ordered = [],
       external = !book && data.contractType === "external";
-    if (external) mode = "duplex";
-    if (!book && !external && byId.has(1)) {
+    if (external) {
+      // One set per party. Each signed original starts on its own sheet.
+      for (let copy = 0; copy < 2; copy++) {
+        for (const id of [1, 3]) {
+          if (byId.has(id)) ordered.push({ p: byId.get(id), single: true });
+        }
+      }
+    } else if (!book && byId.has(1)) {
       for (let copy = 0; copy < 2; copy++) {
         ordered.push({ p: byId.get(1), single: !byId.has(2) || face });
         if (!face && byId.has(2)) ordered.push({ p: byId.get(2) });
@@ -34,7 +40,7 @@ const PrintPlan = {
     for (const p of original) {
       if (book) { ordered.push({p}); continue; }
       const id = Number(p.dataset.page);
-      if (!external && (id === 1 || (id === 2 && byId.has(1)))) continue;
+      if (id === 1 || (external ? id === 3 : id === 2 && byId.has(1))) continue;
       if (id === 9002 && byId.has(5)) continue;
       const cashTransfer = id === 0 && cash;
       const count = cashTransfer && TransferLetter.paidInFull(data) ? 2 : 1;
@@ -112,7 +118,7 @@ const PrintPlan = {
     const {data}=entry;
     if(entry.transferPacket||data.standaloneBook||data.standaloneBook===0)return document.createDocumentFragment();
     const cover=ArchiveOutput.formPages(entry);
-    if((mode==="duplex"||data.contractType==="external")&&cover.childElementCount%2){
+    if(mode==="duplex"&&cover.childElementCount%2){
       const back=document.createElement("article");
       back.className="paper print-blank";back.dataset.blank="true";cover.append(back);
     }

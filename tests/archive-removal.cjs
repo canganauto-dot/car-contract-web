@@ -69,9 +69,9 @@ const serve = require("./server.cjs");
         contractType: "cash",
         standaloneBook: i===1||i===2 ? "4" : "",
       };
-      if(!data.standaloneBook)data.formSellerId=seller;
       if(i===0)Object.assign(data,{contractType:"external",externalBuyer:"مدير تجريبي",externalBuyerCompany:company,
         externalSeller:buyer,externalSellerCompany:""});
+      else if(!data.standaloneBook)data.formSellerId=seller;
       const payload = {
         company,
         record,

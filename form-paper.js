@@ -79,7 +79,10 @@ const FormPaper = {
     const seller=v.formSellerId||"";
     const sellerName=v.formSellerName||f.sellerDisplay||f.seller_name||(seller&&f.author_name)||"";
     lists.formSellerId=[["",seller?"":sellerName]];
-    if(editing&&!sellerName&&SalesForms.needsSeller(v))lists.formSellerId[0][1]="اختر موظف المبيعات";
+    if(editing&&!sellerName){
+      if(v.contractType==="external")lists.formSellerId[0][1]="اختياري";
+      else if(SalesForms.needsSeller(v))lists.formSellerId[0][1]="اختر موظف المبيعات";
+    }
     if(seller)lists.formSellerId.push([seller,sellerName]);
     const sellerKey=documentEditor&&!Cloud.enabled?"formSellerName":"formSellerId";
     const meta=[["companyId","الشركة",null,4],["contractType","نوع العقد",null,3],["branch","الفرع",null,3]];

@@ -534,6 +534,8 @@ fs.mkdirSync(output, { recursive: true });
           return paper;
         });
         const data = { ...d, contractType: "installment", standaloneBook: "", noWarranty: false };
+        const purchaseSheets=papers.filter(p=>["1","3"].includes(p.dataset.page));
+        const purchase={...data,contractType:"external"};
         const ids = (papers) =>
           papers.map((paper) =>
             paper.dataset.blank ? "blank" : Number(paper.dataset.page),
@@ -541,21 +543,21 @@ fs.mkdirSync(output, { recursive: true });
         return {
           simplex: ids(PrintPlan.arrange(papers, data, false, "simplex", {})),
           duplex: ids(PrintPlan.arrange(papers, data, false, "duplex", {})),
-          external: ids(
-            PrintPlan.arrange(
-              papers.filter((p) => ["1", "3"].includes(p.dataset.page)),
-              { ...data, contractType: "external" },
-              false,
-              "duplex",
-              {},
-            ),
-          ),
+          purchaseSimplex: ids(PrintPlan.arrange(purchaseSheets,purchase,false,"simplex",{})),
+          purchaseDuplex: ids(PrintPlan.arrange(purchaseSheets,purchase,false,"duplex",{})),
+          purchaseFace: ids(PrintPlan.arrange(purchaseSheets,purchase,true,"simplex",{})),
+          purchaseWaiver: ids(PrintPlan.arrange(purchaseSheets.slice(1),purchase,false,"simplex",{})),
+          separateWaiver: ids(PrintPlan.arrange(purchaseSheets.slice(1),{...purchase,standaloneBook:"3"},false,"simplex",{})),
         };
       });
       assert.deepEqual(result.simplex, [1, 2, 1, 2, 3, 4, 5, 9002, 7]);
       assert.equal(result.duplex[result.duplex.indexOf(4) + 1], "blank");
       assert.equal(result.duplex[result.duplex.indexOf(5) + 1], 9002);
-      assert.deepEqual(result.external, [1, "blank", 3, "blank"]);
+      assert.deepEqual(result.purchaseSimplex,[1,3,1,3]);
+      assert.deepEqual(result.purchaseDuplex,[1,"blank",3,"blank",1,"blank",3,"blank"]);
+      assert.deepEqual(result.purchaseFace,[1,1]);
+      assert.deepEqual(result.purchaseWaiver,[3,3]);
+      assert.deepEqual(result.separateWaiver,[3]);
     });
     await test("archive face-only printing survives mode changes and skips continuation pages", async () => {
       const result = await page.evaluate(async () => {

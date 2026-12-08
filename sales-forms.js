@@ -75,8 +75,11 @@ const SalesForms = {
     this.refreshButton?.remove();
     const identity=this.el("div");identity.className="shell-identity";
     const scope=Cloud.company.role==="administrator"?"":cfg.fixed.branch;
-    const heading=this.el("div");heading.append(this.el("h1",title),this.el("small",[scope,Cloud.account.name].filter(Boolean).join(" / ")));heading.title=title;
+    const heading=this.el("div"),meta=this.el("div");meta.className="shell-meta";
+    const user=this.el("small",[scope,Cloud.account.name].filter(Boolean).join(" / "));user.title=user.textContent;
+    meta.append(user);heading.append(this.el("h1",title),meta);
     const back=this.button("رجوع",onBack||(()=>this.open(this.historyTabs.pop(),false,false,true)));back.className="shell-back";
+    Archive.labelButton(back,"back","رجوع");
     back.disabled=!onBack&&!this.historyTabs?.length;identity.append(back,heading);
     this.commands=this.el("div");this.commands.className="shell-commands";
     this.utilities??=this.el("div");
@@ -105,18 +108,35 @@ const SalesForms = {
       };
       if(!Cloud.restricted){
         const archive=this.el("div");archive.className="shell-archive";
-        const label=this.el("span","الأرشيف");label.className="shell-archive-label";
+        const label=this.el("span");label.className="shell-archive-label";label.title="الأرشيف";
+        label.innerHTML=Archive.icon("archiveBox");label.append(this.el("span","الأرشيف"));
         archive.append(label,this.tabs([["contracts","عقود"],["letters","كتب"],["ownership","نقل ملكية"]],
           active==="archive"?collection:"",key=>visit("archive",key),"قسم الأرشيف"));
         nav.append(archive);
-        const drafts=this.button("المسودات",()=>visit("drafts"));drafts.setAttribute("aria-current",String(active==="drafts"));nav.append(drafts);
+        const drafts=this.button("المسودات",()=>visit("drafts"));drafts.insertAdjacentHTML("afterbegin",Archive.icon("edit"));drafts.setAttribute("aria-current",String(active==="drafts"));nav.append(drafts);
       }
-      const forms=this.button("فورمات",()=>visit("forms"));forms.setAttribute("aria-current",String(active==="forms"));nav.append(forms);
+      const forms=this.button("فورمات",()=>visit("forms"));forms.insertAdjacentHTML("afterbegin",Archive.icon("grid"));forms.setAttribute("aria-current",String(active==="forms"));nav.append(forms);
       this.bar.append(nav);
     }
     if(this.utilities.parentNode!==this.bar)this.bar.append(this.utilities);
     if(this.commandSlot)this.commandSlot.replaceWith(this.commands);else this.utilities.before(this.commands);
     this.commandSlot=this.commands;
+  },
+  saveDisclosure(source){
+    const detail=this.el("details"),summary=this.el("summary"),caption=this.el("span");
+    detail.className="shell-save";summary.append(caption);detail.append(summary);
+    const sync=()=>{
+      const message=source.textContent.trim();
+      detail.hidden=!message;
+      const saved=/^(?:حُفظ|تم حفظ|تم استبدال)/.test(message);
+      detail.toggleAttribute("data-saved",saved);
+      caption.textContent=saved?(message.includes("محلي")?"محفوظ محلياً":message.includes("أرشيف")?"محفوظ في الأرشيف":"تم الحفظ"):message;
+      summary.title=message;summary.ariaLabel="حالة المستند، "+message;
+    };
+    new MutationObserver(sync).observe(source,{childList:true,characterData:true,subtree:true});sync();
+    detail.onfocusout=event=>{if(!detail.contains(event.relatedTarget))detail.open=false;};
+    detail.onkeydown=event=>{if(event.key==="Escape")detail.open=false;};
+    return detail;
   },
   editorHeader(){
     const preview=WorkspaceShell.previewContext;
@@ -127,8 +147,13 @@ const SalesForms = {
     this.editorGroups??=[this.toolbar.querySelector(".fill-tools"),$("saveStatus")].map(node=>{
       const anchor=document.createComment("document controls");node.before(anchor);return {node,anchor};
     });
-    for(const {node} of this.editorGroups)if(node.id!=="saveStatus"||App.mode!=="design")this.commands.append(node);
-
+    for(const {node} of this.editorGroups){
+      if(node.id!=="saveStatus"){this.commands.append(node);continue;}
+      if(App.mode==="design")continue;
+      const disclosure=this.editorSave??=this.saveDisclosure(node);
+      disclosure.open=false;disclosure.append(node);
+      this.identity.querySelector(".shell-meta").append(disclosure);
+    }
   },
   async settings(tab){
     if(!$("settingsDrawer").hidden)return;
@@ -140,7 +165,7 @@ const SalesForms = {
   },
   settingsOpened(){
     const drawer=$("settingsDrawer"),close=$("closeSettings");drawer.prepend(this.bar);this.shell("الإعدادات","");
-    close.textContent="رجوع";close.className="shell-back";this.bar.querySelector(".shell-back").replaceWith(close);
+    Archive.labelButton(close,"back","رجوع");close.className="shell-back";this.bar.querySelector(".shell-back").replaceWith(close);
   },
   settingsClosed(){
     const tab=this.settingsReturn;this.settingsReturn=null;
@@ -984,7 +1009,8 @@ const SalesForms = {
     const companyId=data.companyId||Cloud.company?.id;
     const member=Cloud.enabled&&Cloud.account&&Cloud.brands.find(c=>c?.id===companyId);
     const isBook=data.standaloneBook!=null&&data.standaloneBook!==""&&data.standaloneBook!==false;
-    return !!member&&!isBook&&(member.role==="administrator"||["contracts","management"].includes(member.department));
+    return !!member&&!isBook&&data.contractType!=="external"&&
+      (member.role==="administrator"||["contracts","management"].includes(member.department));
   },
   sellerMessage(data){
     return this.needsSeller(data)&&!data.formSellerId?"اختر موظف المبيعات المسؤول عن هذه الصفقة.":"";
@@ -1015,7 +1041,8 @@ const SalesForms = {
       const rows=await Cloud.call("form_sellers",{company,branch});
       if(!select.isConnected||company!==(f.data.companyId||Cloud.company.id)||branch!==f.branch)return;
       const current=f.data.formSellerId||"";
-      const options=[new Option(current?"اختر موظف المبيعات":f.sellerDisplay||"اختر موظف المبيعات","")];
+      const prompt=f.data.contractType==="external"?"اختياري":"اختر موظف المبيعات";
+      const options=[new Option(!current&&f.sellerDisplay||prompt,"")];
       if(f.revising&&f.can_edit_own&&current)options[0].disabled=true;
       for(const row of rows)options.push(new Option(row.name,row.id));
       if(current&&!rows.some(row=>row.id===current)){

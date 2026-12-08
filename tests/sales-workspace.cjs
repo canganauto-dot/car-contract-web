@@ -1005,6 +1005,8 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     }finally{cfg.provinceAgents=originalRows;d.numberBranch=branch;}
   }),"contract uses the assigned branch mandate in its printed fields");
   const paper=page.locator("#contractPaper");
+  const sellerRules=await page.evaluate(()=>["external","cash","installment","exchange"].map(contractType=>Boolean(SalesForms.sellerMessage({...d,standaloneBook:"",contractType,formSellerId:""}))));
+  assert.deepEqual(sellerRules,[false,true,true,true],"only a purchase can proceed without an assigned seller");
   await paper.locator('select[data-key="formSellerId"]').selectOption("seller-example");
   assert.deepEqual(await page.evaluate(()=>[d.formSellerId,d.formSellerName]),["seller-example","بائع تجريبي"]);
   await paper.locator('[data-key="buyer"]').fill("عقد مباشر");await paper.locator('[data-key="buyer"]').press("Tab");

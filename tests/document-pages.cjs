@@ -136,7 +136,7 @@ async function run(browser, directory, paged, size, verify){
         await page.setViewportSize({width,height:800});
         assert(await bar.evaluate(b=>{
           const rect=el=>el.getBoundingClientRect(),panel=rect(b);
-          const buttons=[...b.querySelectorAll(".workspace-navigation button,.shell-create")].map(rect);
+          const buttons=[...b.querySelectorAll("button,select,summary")].filter(el=>el.checkVisibility()&&el.offsetWidth).map(rect);
           return buttons.every((r,i)=>r.width>0&&r.left>=panel.left-1&&r.right<=panel.right+1&&
             buttons.slice(i+1).every(s=>r.right<=s.left+1||s.right<=r.left+1||r.bottom<=s.top+1||s.bottom<=r.top+1));
         }),"header actions should fit without overlapping at "+width);

@@ -88,4 +88,33 @@ BEGIN
  ASSERT public.sales_forms(peer,'form_read',args)->>'mine'='true';
  BEGIN PERFORM public.sales_forms(author_id,'form_read',args);RAISE EXCEPTION 'publisher retained access';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
 END $reassign$;
+
+DO $purchase$
+DECLARE admin_id uuid; clerk uuid; actor uuid; seller uuid; form_data jsonb; args jsonb; request jsonb; issued jsonb; rec text; serial text;
+BEGIN
+ SELECT employee INTO STRICT admin_id FROM contract_private.handles WHERE username='admin';
+ SELECT employee INTO STRICT clerk FROM contract_private.handles WHERE username='newuser';
+ SELECT employee INTO STRICT seller FROM contract_private.handles WHERE username='sales';
+ ASSERT NOT has_function_privilege('authenticated','contract_private.requires_branch_seller(jsonb)','EXECUTE');
+ FOREACH actor IN ARRAY ARRAY[admin_id,clerk] LOOP
+  form_data:='{"contractType":"external","externalBuyer":"مشتري تجريبي","externalSeller":"بائع المركبة","total":"500"}';
+  args:=jsonb_build_object('id',gen_random_uuid(),'branch','الدورة','company','bakheet','data',form_data,'version',0);
+  PERFORM public.sales_forms(actor,'form_save',args);
+  PERFORM public.sales_forms(actor,'form_publish',args||'{"version":1}');
+  ASSERT public.sales_forms(actor,'form_read',args)->>'seller_name' IS NULL;
+  PERFORM public.sales_forms(admin_id,'form_correct',jsonb_set(args,'{data,notes}','"تصحيح"')||'{"version":2}');
+  rec:='purchase-'||actor;
+  serial:=public.contract_number(actor,jsonb_build_object('company','bakheet','branch','الدورة','record',rec,'mode','claim'))->>'number';
+  request:=jsonb_build_object('company','bakheet','record',rec,'version',0,'config','{}'::jsonb,'issuedFormData',form_data,
+    'data',form_data||jsonb_build_object('numberBranch','الدورة','companyId','bakheet','recordId',rec,'number',serial,'contractDate','2026-12-08'),
+    'finance','{"mode":"external","total":500,"deposit":0,"count":0,"payment":0,"interval":1,"earlyCount":0,"earlyPayment":0,"split":false,"rows":[]}'::jsonb);
+  BEGIN PERFORM public.contract_archive(actor,'issue',jsonb_set(request,'{data,formSellerId}',to_jsonb(gen_random_uuid())));
+   RAISE EXCEPTION 'purchase accepted invalid seller'; EXCEPTION WHEN SQLSTATE 'P3003' THEN NULL; END;
+  issued:=public.contract_archive(actor,'issue',request);
+  ASSERT issued->>'revision' IS NOT NULL AND (issued->>'formSaved')::boolean;
+  ASSERT EXISTS(SELECT FROM app.revisions WHERE id=(issued->>'revision')::uuid AND custom_fields->>'formSellerId' IS NULL);
+  issued:=public.contract_archive(actor,'issue',jsonb_set(request,'{data,formSellerId}',to_jsonb(seller))||jsonb_build_object('version',issued->'version'));
+  ASSERT EXISTS(SELECT FROM app.revisions WHERE id=(issued->>'revision')::uuid AND custom_fields->>'formSellerName'='موظف المبيعات');
+ END LOOP;
+END $purchase$;
 ROLLBACK;
