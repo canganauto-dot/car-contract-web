@@ -3,7 +3,8 @@ class ContractEditor extends DocumentSceneRenderer {
     super();
     this.mode = "fill";
     this.approved = null;
-    this.draft = null;
+    this.temporaryDrafts = new Map();
+    this.unreadDrafts = new Set();
     this.scene = null;
     this.page = 1;
     this.selection = new Set();
@@ -100,14 +101,40 @@ class ContractEditor extends DocumentSceneRenderer {
       scope: ContractTemplates.scopeKey(),
       updatedAt: Date.now(),
     };
-    this.draft = payload;
-    this.draftQueue = this.draftQueue
-      .catch(() => {})
-      .then(() => putDB("designDraft:" + payload.scope, payload))
-      .then(() => ($("saveStatus").textContent = "مسودة التصميم محفوظة"))
-      .catch(
-        () => ($("saveStatus").textContent = "تعذر حفظ المسودة؛ احفظ نسخة"),
-      );
+    const scope = payload.scope;
+    this.draftQueue = this.draftQueue.then(async () => {
+      let persistent = false;
+      try {
+        // Keep an unread older draft intact until the user explicitly approves.
+        if (this.unreadDrafts.has(scope)) this.temporaryDrafts.set(scope, payload);
+        else {
+          await putDB("designDraft:" + scope, payload);
+          this.temporaryDrafts.delete(scope);
+          persistent = !sessionStore;
+        }
+      } catch (error) {
+        this.temporaryDrafts.set(scope, payload);
+        Diagnostics.record("draft", Diagnostics.identify(error, "draft"));
+      }
+      if (this.mode === "design" && ContractTemplates.scopeKey() === scope)
+        $("saveStatus").textContent = persistent ? "مسودة التصميم محفوظة" : this.temporaryDraftMessage();
+    });
+  }
+  temporaryDraftMessage() {
+    return "المسودة في هذه الصفحة مؤقتاً. أبقِها مفتوحة إلى حين اعتماد التصميم.";
+  }
+  async readDraft(scope) {
+    if (this.temporaryDrafts.has(scope)) return this.temporaryDrafts.get(scope);
+    try {
+      const saved = await getDB("designDraft:" + scope);
+      this.unreadDrafts.delete(scope);
+      return saved;
+    } catch (error) {
+      if (!Cloud.enabled || error.diagnostic !== "storage") throw error;
+      this.unreadDrafts.add(scope);
+      Diagnostics.record("layouts", "storage");
+      return null;
+    }
   }
   async enter() {
     if (seed.offline) return;
@@ -119,13 +146,13 @@ class ContractEditor extends DocumentSceneRenderer {
     if (saveTimer) {
       clearTimeout(saveTimer);
       saveTimer = null;
-      await saveConfig();
+      await SharedDefaults.localDesignCache(()=>saveConfig());
     }
     this.commitText();
     this.approved = ContractTemplates.scoped(cfg.design || migrateLegacy(cfg));
     const scope = ContractTemplates.scopeKey();
     await this.draftQueue;
-    const stored = this.draft?.scope === scope ? this.draft : await getDB("designDraft:" + scope);
+    const stored = await this.readDraft(scope);
     const stale=stored?.baseRevision && stored.baseRevision!==cfg.sharedRevision;
     const useDraft=stored?.version===6 && stored.scope===scope && (!stale ||
       await Feedback.ask("عدّل مستخدم آخر التصميم بعد حفظ مسودتك. هل تريد فتح مسودتك للمراجعة؟ سيحلّ التصميم المعتمد محل النسخة المنشورة."));
@@ -150,7 +177,9 @@ class ContractEditor extends DocumentSceneRenderer {
     $("shade").hidden = true;
     this.render();
     this.sheetBaseline=clone(useDraft?this.approved:this.scene);
-    $("saveStatus").textContent = useDraft && stored.recovered ? "استُرجع تعديلك المحلي. اضغط اعتماد لنشره لكل المستخدمين." : "تعديلاتك مسودة حتى الاعتماد";
+    $("saveStatus").textContent = this.unreadDrafts.has(scope) && !useDraft ? "تعذّرت قراءة المسودة المحلية. فُتحت النسخة المعتمدة، وستبقى تعديلاتك في هذه الصفحة حتى الاعتماد."
+      : sessionStore || this.temporaryDrafts.has(scope) ? this.temporaryDraftMessage()
+      : useDraft && stored.recovered ? "استُرجع تعديلك المحلي. اضغط اعتماد لنشره لكل المستخدمين." : "تعديلاتك مسودة حتى الاعتماد";
   }
   leave() {
     this.commitText();
@@ -184,10 +213,11 @@ class ContractEditor extends DocumentSceneRenderer {
     this.persist();
     await this.draftQueue;
     SharedDefaults.requirePublisher();
-    await putDB("beforeApprovalBackup", {
+    // The hosted service also preserves each approved version if this cache is full.
+    await SharedDefaults.localDesignCache(()=>putDB("beforeApprovalBackup", {
       config: clone(cfg),
       time: Date.now(),
-    });
+    }));
     const scene = clone(this.scene);
     const originalDesign=cfg.design;
     ContractTemplates.stamp(scene,this.sheetBaseline||this.approved,originalDesign,ContractTemplates.scopeKey());
@@ -207,8 +237,12 @@ class ContractEditor extends DocumentSceneRenderer {
     }
     this.approved = scene;
     await this.draftQueue;
-    await putDB("designDraft:" + ContractTemplates.scopeKey(), null).catch(()=>{});
-    this.draft = null;
+    const scope = ContractTemplates.scopeKey();
+    this.unreadDrafts.delete(scope);
+    try {
+      await removeDB("designDraft:" + scope);
+      this.temporaryDrafts.delete(scope);
+    } catch { this.temporaryDrafts.set(scope, null); }
     this.mode = "fill";
     editMode = false;
     this.scene = clone(scene);
@@ -1474,7 +1508,7 @@ class ContractEditor extends DocumentSceneRenderer {
         await putDB("designDraft", null);
       } catch {
         $("saveStatus").textContent = "تعذر نقل مسودة التصميم إلى مكانها الجديد";
-        this.draft = { ...legacy, scope };
+        this.temporaryDrafts.set(scope, { ...legacy, scope });
       }
     }
     const settingsButton = document.createElement("button");

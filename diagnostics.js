@@ -3,6 +3,7 @@ const Diagnostics={
   stages:{startup:"بدء التشغيل",font:"خط المستند",renderer:"عرض المستند",runtime:"تشغيل الواجهة",login:"تسجيل الدخول",refresh:"تجديد الجلسة",session:"الجلسة",document_page:"فتح المستند",draft:"حفظ المسودة",issue:"إصدار المستند",read:"قراءة الأرشيف",download:"تنزيل ملف",upload:"رفع ملف",layouts:"تحميل القوالب",forms_list:"عرض الاستمارات",form_publish:"نشر استمارة",form_save:"حفظ استمارة",number:"حجز العدد",qr_issue:"إصدار باركود",list:"عرض الأرشيف",print:"طباعة",request:"طلب الخدمة"},
   categories:{offline:"الاتصال بالإنترنت مقطوع. تحقق من الشبكة ثم أعد المحاولة.",timeout:"استغرق الاتصال بالخادم وقتاً طويلاً. أعد المحاولة.",network:"تعذّر الوصول إلى الخدمة. تحقق من الاتصال ثم أعد المحاولة.",session:"انتهت جلسة الدخول. سجّل الدخول مجدداً.",denied:"لا تملك صلاحية هذه العملية.",server:"الخدمة غير متاحة مؤقتاً. أعد المحاولة.",response:"وصل رد غير مكتمل من الخادم. أعد المحاولة.",font:"تعذّرت قراءة خط المستند.",renderer:"تعذّر تشغيل محرّك عرض المستند في هذا المتصفح.",storage:"تعذّر الوصول إلى مساحة الحفظ في المتصفح.",other:"تعذّر إكمال العملية.",conflict:"تغيّرت البيانات منذ فتحها. حدّث السجل ثم أعد المحاولة.",request:"تعذّر تنفيذ الطلب."},
   identify(e,stage){
+    if(e?.diagnostic==="storage")return "storage";
     if(navigator.onLine===false&&(typeof seed==="undefined"||!seed.offline))return "offline";
     if(e?.diagnostic)return e.diagnostic;
     if(e?.name==="TimeoutError")return "timeout";
@@ -10,7 +11,7 @@ const Diagnostics={
     if(code===401)return stage==="login"?"request":"session";if(code===403)return "denied";if(code===409)return "conflict";
     if(code>=500)return "server";if(code>=400)return "request";
     if(e?.name==="NetworkError"||/failed to fetch|network error|networkerror|load failed|fetch failed/i.test(e?.message||""))return "network";
-    if(["QuotaExceededError","InvalidStateError"].includes(e?.name))return "storage";
+    if(e?.name==="QuotaExceededError")return "storage";
     return this.categories[stage]?stage:"other";
   },
   failure(e,stage){

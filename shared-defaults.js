@@ -111,11 +111,18 @@ const SharedDefaults = {
       await this.install(base);
     }finally{this.reading=false;}
   },
+  async localDesignCache(operation){
+    try { return await operation(); }
+    catch(error){
+      if(!Cloud.enabled || !this.pages || error.diagnostic!=="storage")throw error;
+      Diagnostics.record("layouts","storage");
+    }
+  },
   async install(base){
-    if(this.unavailable)await this.recoverLocalDesign(cfg,base);
+    if(this.unavailable)await this.localDesignCache(()=>this.recoverLocalDesign(cfg,base));
     this.unavailable=false;
     cfg=this.accept(base,cfg);
-    App.draft=null;App.scene=null;
+    App.scene=null;
     const focused=document.activeElement,id=focused?.id;
     const date=focused?.matches(".date-text") && focused.parentElement.querySelector("[type=date]")?.id;
     $("printSides").value=cfg.printSides;
@@ -124,10 +131,10 @@ const SharedDefaults = {
       const next=date ? $(date)?.parentElement.querySelector(".date-text") : id && $(id);
       next?.focus?.({preventScroll:true});
     }
-    await putDB("config",cfg);
+    await this.localDesignCache(()=>putDB("config",cfg));
   },
   requirePublisher() {
-    if(this.unavailable || !this.enabled || !this.revision)throw Error("تعذّر الاتصال بخدمة اعتماد التصاميم. مسودة تعديلك محفوظة في هذا المتصفح.");
+    if(this.unavailable || !this.enabled || !this.revision)throw Error("تعذّر الاتصال بخدمة اعتماد التصاميم. أبقِ المحرّر مفتوحاً وأعد المحاولة.");
     if(this.pages && !PagesTemplates.endpoint)throw Error("هذا الموقع يعرض التصاميم المنشورة. للنشر من المحرّر اربط خدمة اعتماد التصاميم، أو اعتمد التعديل على خادم المشروع ثم انشر النسخة المحدّث. مسودتك محفوظة.");
   },
   async publish(config,scope) {

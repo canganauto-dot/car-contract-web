@@ -88,7 +88,11 @@ function render({persist = true} = {}) {
     if(Cloud.enabled)Cloud.prepare(cfg);
     d = normalizeData(await getDB("draft"));
     try{await putDB("config",cfg);}
-    catch(e){if(!Cloud.enabled)throw e;sessionStore=new Map([["config",cfg]]);console.warn("Browser cache is not writable",e.name);}
+    catch(e){
+      if(!Cloud.enabled || e.diagnostic!=="storage")throw e;
+      sessionStore=new Map([["config",cfg]]);
+      Diagnostics.record("startup","storage");
+    }
   } catch (e) {
     if(Cloud.enabled)throw e;
     d = fresh();

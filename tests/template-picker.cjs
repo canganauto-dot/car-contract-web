@@ -6,14 +6,20 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   const server=await serve(path.resolve(__dirname,"../dist"),{staticHost:true});
   const browser=await chromium.launch(process.env.TEST_BROWSER_CHANNEL?{channel:process.env.TEST_BROWSER_CHANNEL}:{});
   try{
-    const page=await browser.newPage(),errors=[],actions=[],published=[];
+    const page=await browser.newPage(),errors=[],actions=[],published=[],layouts={};
     page.on("pageerror",err=>errors.push(err.message));
     const account={userId:"test-admin",name:"مدير الاختبار",formsWorkspace:true,companies:[{id:"bakheet",name:"لؤلؤة البخيت",role:"administrator",department:"contracts",sharedBrand:true,branches:[{id:"b",name:"الدورة"}],branchRoles:{}}]};
-    let holdPublish,notifyPublish;
+    let holdPublish,notifyPublish,publishDenied=false;
     await page.route("**/functions/v1/contract-access",async route=>{
       const p=route.request().postDataJSON();actions.push(p.action);
-      if(p.action==="publish"){published.push(p.scope);notifyPublish?.();if(holdPublish)await holdPublish;return route.fulfill({json:{revision:"1"}});}
-      const fixtures={login:{access_token:"fixture",refresh_token:"fixture",expires_at:Date.now()/1000+3600,account},session:account,layout_revision:"0",layouts:{revision:"0",layouts:{}},diagnostic_report:true,diagnostic_list:[],paper_fields:{},list:[],agent_directory:[],alerts:[],form_sellers:[],forms_list:[]};
+      if(p.action==="publish"){
+        if(publishDenied)return route.fulfill({status:403,json:{error:"لا تملك صلاحية الاعتماد."}});
+        notifyPublish?.();if(holdPublish)await holdPublish;
+        published.push(p.scope);layouts[p.scope]={baseHash:p.baseHash,layout:p.layout};
+        return route.fulfill({json:{revision:String(published.length)}});
+      }
+      const revision=String(published.length);
+      const fixtures={login:{access_token:"fixture",refresh_token:"fixture",expires_at:Date.now()/1000+3600,account},session:account,layout_revision:revision,layouts:{revision,layouts},diagnostic_report:true,diagnostic_list:[],paper_fields:{},list:[],agent_directory:[],alerts:[],form_sellers:[],forms_list:[]};
       if(!Object.hasOwn(fixtures,p.action))return route.fulfill({status:400,json:{error:"Unexpected operation "+p.action}});
       return route.fulfill({json:fixtures[p.action]});
     });
@@ -76,7 +82,14 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
       assert(await page.evaluate(()=>!d.recordId&&!d.number));
     }
     await settings.getByRole("button",{name:"تصميم المستند",exact:true}).click();
+    await page.evaluate(async()=>{
+      const scope="book:0",scene=ContractTemplates.scoped(cfg.design,scope);
+      scene.transferLetter.name="مسودة اختبار محفوظة";
+      await putDB("designDraft:"+scope,{version:6,scope,scene,baseRevision:cfg.sharedRevision});
+      db.close();
+    });
     await open(picker.getByLabel("العقد أو الكتاب"),"book:0");assert.equal(await page.evaluate(()=>App.page),0);
+    assert.equal(await page.evaluate(()=>App.scene.transferLetter.name),"مسودة اختبار محفوظة","reopen the database and recover the saved design");
     const originalSize=page.viewportSize();
     for(const width of [1366,390]){
       await page.setViewportSize({width,height:800});
@@ -193,6 +206,66 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     await pageButton.click();
     assert.equal(await manage.locator("output").textContent(),"ownership-customer-transfer");
     await manage.getByRole("button",{name:"إلغاء"}).click();
+    const storageCases=await page.evaluate(async()=>{
+      const nativePut=IDBObjectStore.prototype.put,nativeGet=IDBObjectStore.prototype.get;
+      IDBObjectStore.prototype.put=function(value,key){
+        if(key==="abort-test"){const request=nativePut.call(this,value,key);this.transaction.abort();return request;}
+        if(key?.startsWith("designDraft:")||["backups","config","beforeApprovalBackup"].includes(key))
+          throw new DOMException("Test full storage","QuotaExceededError");
+        return nativePut.call(this,value,key);
+      };
+      const aborted=await putDB("abort-test",true).then(()=>false,e=>e.diagnostic);
+      const scope=ContractTemplates.scopeKey(),node=App.create("text");
+      node.html="مسودة مؤقتة";App.persist();await App.draftQueue;
+      const status=$("saveStatus").textContent;
+      await WorkspaceShell.startDesign("contract:exchange","استبدال",1,false);
+      await WorkspaceShell.startDesign(scope,"كتاب",null,false);
+      IDBObjectStore.prototype.get=function(key){
+        if(key==="designDraft:contract:installment")throw new DOMException("Test unavailable storage","InvalidStateError");
+        return nativeGet.call(this,key);
+      };
+      const retained=App.node(node.id)?.html;
+      await WorkspaceShell.startDesign("contract:installment","أقساط",1,false);
+      const readFailure=$("saveStatus").textContent;
+      IDBObjectStore.prototype.get=nativeGet;
+      await WorkspaceShell.startDesign(scope,"كتاب",null,false);
+      window.restoreDesignStorage=()=>{IDBObjectStore.prototype.put=nativePut;};
+      return {aborted,retained,status,readFailure,otherState:Diagnostics.identify(new DOMException("inactive item","InvalidStateError"),"renderer")};
+    });
+    assert.equal(storageCases.aborted,"storage");assert.equal(storageCases.retained,"مسودة مؤقتة");
+    assert.match(storageCases.status,/مؤقتاً/);assert.match(storageCases.readFailure,/فُتحت النسخة المعتمدة/);
+    assert.equal(storageCases.otherState,"renderer");
+    publishDenied=true;
+    const approve=page.getByRole("button",{name:"اعتماد التصميم",exact:true});
+    await approve.click();await page.locator("#feedbackAccept").click();
+    assert.equal(await page.evaluate(()=>App.mode),"design");assert.deepEqual(published,["book:0"]);
+    publishDenied=false;await approve.click();
+    await page.waitForFunction(()=>App.mode==="fill"&&!App.approving);
+    assert.deepEqual(published,["book:0","book:12001"]);
+    await page.evaluate(()=>window.restoreDesignStorage());
+    // A cache which became read-only overnight must still expose yesterday's saved draft.
+    await page.evaluate(async()=>{
+      const scope="contract:cash",scene=ContractTemplates.scoped(cfg.design,scope);
+      scene.cashTemplate.name="مسودة محفوظة قبل امتلاء التخزين";
+      await putDB("designDraft:"+scope,{version:6,scope,scene,baseRevision:cfg.sharedRevision});
+      sessionStorage.setItem("fixture-read-only-start","1");
+    });
+    await page.addInitScript(()=>{
+      if(!sessionStorage.getItem("fixture-read-only-start"))return;
+      sessionStorage.removeItem("fixture-read-only-start");
+      const put=IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put=function(value,key){
+        if(key==="config"){IDBObjectStore.prototype.put=put;throw new DOMException("Full on startup","QuotaExceededError");}
+        return put.call(this,value,key);
+      };
+    });
+    await page.reload();await page.waitForFunction(()=>typeof startReady!=="undefined"&&startReady&&!WorkspacePosition.restoring);
+    const recovered=await page.evaluate(async()=>{
+      await SharedDefaults.ready();await WorkspaceShell.startDesign("contract:cash","عقد نقدي",1,false);
+      return {name:App.scene.cashTemplate.name,temporary:!!sessionStore};
+    });
+    assert.deepEqual(recovered,{name:"مسودة محفوظة قبل امتلاء التخزين",temporary:true});
+    console.log("PASS design draft recovery after disconnect, aborted writes, per-template temporary edits and hosted approval with full storage");
     account.companies[0].role="employee";account.companies[0].department="finance";
     await page.reload();await page.locator("#salesWorkspace .forms-register").waitFor();
     assert.equal(await page.evaluate(()=>SalesForms.currentTab),"forms");

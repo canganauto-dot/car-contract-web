@@ -152,35 +152,74 @@ function fresh() {
   };
 }
 // A hosted session can still reach its server when a browser denies IndexedDB.
-let sessionStore=null;
-function openDB() {
-  return new Promise((resolve, reject) => {
-    const r = indexedDB.open(Cloud.enabled ? Cloud.storageKey() : KEY, 1);
+let sessionStore=null, openingDB=null, storeName=null;
+function storageFailure(error) {
+  if (!["InvalidStateError","QuotaExceededError","AbortError","SecurityError","NotAllowedError","UnknownError","NotReadableError","VersionError"].includes(error?.name)) return error;
+  return Object.assign(new Error("تعذّر الوصول إلى مساحة الحفظ في المتصفح.", {cause:error}), {diagnostic:"storage"});
+}
+function openDB(name = Cloud.enabled ? Cloud.storageKey() : KEY) {
+  if (db) return Promise.resolve(db);
+  if (openingDB) return openingDB;
+  openingDB = new Promise((resolve, reject) => {
+    const r = indexedDB.open(name, 1);
     r.onupgradeneeded = () => {
       r.result.createObjectStore("store");
     };
-    r.onsuccess = () => resolve(r.result);
+    r.onsuccess = () => {
+      const connection = r.result;
+      const forget = () => { if (db === connection) db = null; };
+      connection.onclose = forget;
+      connection.onversionchange = () => { connection.close(); forget(); };
+      db = connection;
+      storeName = name;
+      resolve(connection);
+    };
     r.onerror = () => reject(r.error);
-  });
+  }).catch(error => { throw storageFailure(error); }).finally(() => { openingDB = null; });
+  return openingDB;
 }
-function getDB(key) {
-  return new Promise((resolve, reject) => {
-    if(sessionStore)return resolve(sessionStore.get(key)??null);
-    if (!db) return resolve(null);
-    const r = db.transaction("store").objectStore("store").get(key);
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => reject(r.error);
-  });
+async function useStore(mode, operation) {
+  try {
+    if (!storeName) {
+      if (mode === "readonly") return null;
+      throw new DOMException("Storage unavailable", "InvalidStateError");
+    }
+    let connection = await openDB(storeName), tx;
+    try { tx = connection.transaction("store", mode); }
+    catch (error) {
+      // A tab can resume with a closing handle. No request has been issued yet.
+      if (error.name !== "InvalidStateError") throw error;
+      connection.close();
+      if (db === connection) db = null;
+      connection = await openDB(storeName);
+      tx = connection.transaction("store", mode);
+    }
+    return await new Promise((resolve, reject) => {
+      const request = operation(tx.objectStore("store"));
+      tx.oncomplete = () => resolve(mode === "readonly" ? request.result : undefined);
+      tx.onabort = () => reject(tx.error || (request.readyState === "done" && request.error) || new DOMException("Transaction aborted", "AbortError"));
+    });
+  } catch (error) { throw storageFailure(error); }
 }
-function putDB(key, value) {
-  return new Promise((resolve, reject) => {
-    if(sessionStore){sessionStore.set(key,clone(value));resolve();return;}
-    if (!db) return reject(Error("التخزين المحلي غير متاح"));
-    const tx = db.transaction("store", "readwrite");
-    tx.objectStore("store").put(value, key);
-    tx.oncomplete = resolve;
-    tx.onerror = () => reject(tx.error);
-  });
+async function getDB(key) {
+  if (sessionStore?.has(key)) return sessionStore.get(key);
+  // A read-only disk cache can still hold drafts from before this session.
+  try { return await useStore("readonly", store => store.get(key)); }
+  catch (error) {
+    if (!sessionStore || error.diagnostic !== "storage" || key.startsWith("designDraft:")) throw error;
+    return null;
+  }
+}
+async function putDB(key, value) {
+  if (sessionStore) { sessionStore.set(key, clone(value)); return; }
+  return useStore("readwrite", store => store.put(value, key));
+}
+async function removeDB(key) {
+  if (sessionStore) {
+    sessionStore.set(key, null);
+    if (!storeName) return;
+  }
+  return useStore("readwrite", store => store.delete(key));
 }
 function safeImage(value) {
   const s = String(value || "").trim();

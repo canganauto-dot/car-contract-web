@@ -353,6 +353,20 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
   }
   #salesWorkspace form-paper-viewer>nav .form-publish-pinned:focus-visible{outline:2px solid currentColor;outline-offset:-5px}
   @media (pointer:coarse){#salesWorkspace form-paper-viewer>nav button.form-publish-pinned{min-height:44px}}
+  #salesWorkspace:has(>#workspaceHeader .form-phone-submit){
+    top:calc(var(--form-view-top,0px) / var(--ui-scale,1));bottom:auto;
+    height:calc(var(--form-view-height,100dvh) / var(--ui-scale,1));
+  }
+  #salesWorkspace>#workspaceHeader:has(.form-phone-submit){
+    padding-left:max(8px,env(safe-area-inset-left));
+    padding-top:max(5px,env(safe-area-inset-top));
+  }
+  #salesWorkspace>#workspaceHeader .shell-utilities>button.form-phone-submit{
+    display:grid;place-items:center;flex:0 0 44px;width:44px;min-width:44px;height:44px;min-height:44px;
+    padding:0;border-radius:50%;border:2px solid var(--ui-ink,#203541);
+    background:var(--ui-accent,#1a615d);color:var(--ui-accent-ink,#fff);font:700 18px/1 Alyamama,sans-serif;
+  }
+  #salesWorkspace>#workspaceHeader .form-phone-submit:focus-visible{outline:2px solid currentColor;outline-offset:-5px}
   .form-attachments-dialog{box-sizing:border-box;width:min(460px,94vw);max-height:90dvh;overflow:auto;background:var(--ui-surface);color:var(--ui-ink);padding:12px;border-radius:12px}
   .form-attachments-dialog header,.form-attachments-dialog footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
   .form-attachments-dialog h2{font-size:20px;margin:0}
@@ -361,4 +375,4 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
   .form-photo-inspect{width:min(850px,96vw)}
   .form-photo-inspect>img{display:block;width:100%;height:auto;max-height:72dvh;object-fit:contain;margin-bottom:8px}
 }
-@media print{.form-photo-gallery,.form-photo-open,.phone-photo-slot,.form-publish-pinned,.form-attachments-dialog,#formPhotoCamera{display:none!important}}
+@media print{.form-photo-gallery,.form-photo-open,.phone-photo-slot,.form-publish-pinned,.form-phone-submit,.form-attachments-dialog,#formPhotoCamera{display:none!important}}

@@ -686,17 +686,21 @@ async function saveConfig(approvedScope) {
   writeQueue = writeQueue
     .catch(() => {})
     .then(async () => {
-      const prev = await getDB("config");
-      if (prev) {
-        let backups = (await getDB("backups")) || [];
-        backups.unshift({
-          id: Date.now() + "-" + Math.random().toString(16).slice(2),
-          time: new Date().toISOString(),
-          config: prev,
-          data: clone(d),
-        });
-        await putDB("backups", backups.slice(0, 10));
-      }
+      const backup = async () => {
+        const prev = await getDB("config");
+        if (prev) {
+          const backups = (await getDB("backups")) || [];
+          backups.unshift({
+            id: Date.now() + "-" + Math.random().toString(16).slice(2),
+            time: new Date().toISOString(),
+            config: prev,
+            data: clone(d),
+          });
+          await putDB("backups", backups.slice(0, 10));
+        }
+      };
+      if (approvedScope) await SharedDefaults.localDesignCache(backup);
+      else await backup();
       await SharedDefaults.publish(saved,approvedScope);
       try{
         await putDB("config", saved);

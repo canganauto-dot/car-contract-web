@@ -68,6 +68,7 @@ const SalesForms = {
   shell(title,active,onBack){
     FormInbox.close();
     this.closeRowMenu?.();
+    this.utilities?.querySelector(".form-phone-submit")?.remove();
     for(const {anchor,node} of this.editorGroups||[])anchor.after(node);
     this.refreshButton?.remove();
     const identity=this.el("div");identity.className="shell-identity";
@@ -1250,7 +1251,12 @@ const SalesForms = {
       repeat.className="form-contract-action";this.commands.append(repeat);
     }
     const [viewer]=FormPaper.editor(f,readOnly);
-    if(submit){
+    if(submit&&viewer.phone){
+      submit.title=submit.ariaLabel=submit.textContent;
+      if(f.revising)submit.textContent="حفظ";
+      submit.className="form-phone-submit";
+      this.utilities.append(submit);
+    }else if(submit){
       submit.className="form-publish-pinned";
       viewer.querySelector(":scope > nav").prepend(submit);
     }

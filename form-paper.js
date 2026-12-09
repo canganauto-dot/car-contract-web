@@ -419,7 +419,7 @@ const FormPaper = {
         }
       }return page;
     });
-    const viewer=document.createElement("form-paper-viewer");viewer.setup(pages,f.data,phone);
+    const viewer=document.createElement("form-paper-viewer");viewer.setup(pages,f.data,phone,!(phone&&captured));
     if(gallery){
       if(phone)viewer.area.append(gallery);else{viewer.classList.add("has-photo-gallery");viewer.append(gallery);}
     }
@@ -428,11 +428,10 @@ const FormPaper = {
 };
 
 customElements.define("form-paper-viewer",class extends HTMLElement{
-  setup(pages,data,phone){
+  setup(pages,data,phone,zoomControls=true){
     this.data=data;this.phone=phone;this.classList.toggle("phone-paper",phone);
-    const toolbar=document.createElement("nav");toolbar.ariaLabel="عرض الاستمارة";
     this.area=document.createElement("div");this.area.className="form-paper-area";
-    this.addEventListener("wheel",event=>{
+    if(zoomControls)this.addEventListener("wheel",event=>{
       if(!(event.ctrlKey||event.metaKey))return;
       event.preventDefault();event.stopPropagation();
       this.wheelFactor=(this.wheelFactor||1)*FormPaper.wheelFactor(event,this.area.clientHeight);
@@ -443,12 +442,16 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
         this.setZoom(this.scale*factor,this.wheelPoint);
       });
     },{passive:false});
-    const control=(label,caption,fn)=>{const b=document.createElement("button");b.type="button";b.title=b.ariaLabel=label;b.textContent=caption;b.onclick=fn;toolbar.append(b);return b;};
-    this.minus=control("تصغير الاستمارة","−",()=>this.step(-1));
-    this.fit=control("ملاءمة الورقة للشاشة","ملاءمة",()=>{this.zoomEffect?.cancel();FormPaper.scales.delete(this.data);this.resize();this.scrollHost.scrollTo(0,0);});
-    this.fit.dir="rtl";
-    this.plus=control("تكبير الاستمارة","+",()=>this.step(1));
-    this.area.append(...pages);this.append(toolbar,this.area);
+    if(zoomControls){
+      const toolbar=document.createElement("nav");toolbar.ariaLabel="عرض الاستمارة";
+      const control=(label,caption,fn)=>{const b=document.createElement("button");b.type="button";b.title=b.ariaLabel=label;b.textContent=caption;b.onclick=fn;toolbar.append(b);return b;};
+      this.minus=control("تصغير الاستمارة","−",()=>this.step(-1));
+      this.fit=control("ملاءمة الورقة للشاشة","ملاءمة",()=>{this.zoomEffect?.cancel();FormPaper.scales.delete(this.data);this.resize();this.scrollHost.scrollTo(0,0);});
+      this.fit.dir="rtl";
+      this.plus=control("تكبير الاستمارة","+",()=>this.step(1));
+      this.append(toolbar);
+    }
+    this.area.append(...pages);this.append(this.area);
   }
   connectedCallback(){
     const editable=this.area.querySelector(".paper-editable");
@@ -466,24 +469,37 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
     });
     this.observer.observe(this.area);
     if((tablet||this.phone)&&editable){
+      this.phoneFrame=this.phone&&!this.fit?this.closest("#salesWorkspace"):null;
       this.updateKeyboard=()=>{
         cancelAnimationFrame(this.keyboardFrame);
         this.keyboardFrame=requestAnimationFrame(()=>{
           const viewport=window.visualViewport,field=document.activeElement;
           const editing=field?.matches("input,textarea,select")&&this.contains(field);
-          const toolbar=this.querySelector(":scope>nav:has(.form-publish-pinned)");
-          if(toolbar){
-            const factor=toolbar.offsetWidth?toolbar.getBoundingClientRect().width/toolbar.offsetWidth:1;
-            const offset=viewport?Math.max(0,viewport.offsetTop-this.getBoundingClientRect().top):0;
-            toolbar.style.translate="0 "+offset/(factor||1)+"px";
+          if(tablet){
+            const toolbar=this.querySelector(":scope>nav:has(.form-publish-pinned)");
+            if(toolbar){
+              const factor=toolbar.offsetWidth?toolbar.getBoundingClientRect().width/toolbar.offsetWidth:1;
+              const offset=viewport?Math.max(0,viewport.offsetTop-this.getBoundingClientRect().top):0;
+              toolbar.style.translate="0 "+offset/(factor||1)+"px";
+            }
+            return this.focusTabletField(toolbar?.getBoundingClientRect().bottom??0);
           }
-          const toolbarBottom=toolbar?.getBoundingClientRect().bottom??0;
-          if(tablet)return this.focusTabletField(toolbarBottom);
-          const covered=editing&&viewport&&viewport.scale===1?Math.max(0,document.documentElement.clientHeight-viewport.height):0;
+          // Some phone keyboards pan the visual viewport. Keep the header and
+          // the scrolling paper in the same visible frame; never translate the button.
+          if(this.phoneFrame){
+            const frame=this.phoneFrame.style;
+            if(viewport?.scale===1){
+              frame.setProperty("--form-view-top",viewport.offsetTop+"px");
+              frame.setProperty("--form-view-height",viewport.height+"px");
+            }else{
+              frame.removeProperty("--form-view-top");frame.removeProperty("--form-view-height");
+            }
+          }
+          const covered=!this.phoneFrame&&editing&&viewport&&viewport.scale===1?Math.max(0,document.documentElement.clientHeight-viewport.height):0;
           this.style.setProperty("--keyboard-cover",covered+"px");
           if(!editing||!viewport||viewport.scale!==1)return;
           const scroller=this.scrollHost,box=field.getBoundingClientRect(),bounds=scroller.getBoundingClientRect();
-          const top=Math.max(bounds.top,viewport.offsetTop,toolbarBottom)+6;
+          const top=Math.max(bounds.top,viewport.offsetTop)+6;
           const bottom=Math.min(bounds.bottom,viewport.offsetTop+viewport.height)-8;
           if(bottom>top&&box.bottom>bottom)scroller.scrollBy(0,box.bottom-bottom);
           else if(bottom>top&&box.top<top)scroller.scrollBy(0,box.top-top);
@@ -491,6 +507,7 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
       };
       for(const event of ["focusin","focusout"])this.addEventListener(event,this.updateKeyboard);
       for(const event of ["resize","scroll"])window.visualViewport?.addEventListener(event,this.updateKeyboard);
+      if(this.phoneFrame)this.updateKeyboard();
     }
     this.resize();
   }
@@ -499,6 +516,9 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
     cancelAnimationFrame(this.zoomFrame);this.zoomFrame=0;this.wheelFactor=1;
     this.zoomEffect?.cancel();
     if(!this.updateKeyboard)return;
+    if(this.phoneFrame){
+      this.phoneFrame.style.removeProperty("--form-view-top");this.phoneFrame.style.removeProperty("--form-view-height");
+    }
     cancelAnimationFrame(this.keyboardFrame);
     for(const event of ["focusin","focusout"])this.removeEventListener(event,this.updateKeyboard);
     for(const event of ["resize","scroll"])window.visualViewport?.removeEventListener(event,this.updateKeyboard);
@@ -588,13 +608,15 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
     const width=this.phone?FormPaper.phoneWidth:FormPaper.width;
     const auto=this.phone?Math.min(1.25,(w-8)/width):Math.min((w-8)/width,(h-8)/FormPaper.height);
     if(auto<=0)return;
-    const scale=this.tabletFocus?.scale??FormPaper.scales.get(this.data)??auto;
+    const scale=this.tabletFocus?.scale??(this.fit?FormPaper.scales.get(this.data):undefined)??auto;
     if(scale===this.scale&&auto===this.fitScale)return;
     this.scale=scale;this.fitScale=auto;
     if(this.phone)this.style.setProperty("--paper-input-min",16*scale/auto+"px");
     this.style.setProperty("--sheet-width",Math.max(1,Math.floor(width*this.scale))+"px");
-    this.fit.textContent="ملاءمة · \u2066"+Math.round(this.scale*100)+"٪\u2069";
-    this.minus.disabled=this.scale<=.1;this.plus.disabled=this.scale>=3;
+    if(this.fit){
+      this.fit.textContent="ملاءمة · \u2066"+Math.round(this.scale*100)+"٪\u2069";
+      this.minus.disabled=this.scale<=.1;this.plus.disabled=this.scale>=3;
+    }
   }
 });
 FormPaper.scales=new WeakMap();

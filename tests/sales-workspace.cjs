@@ -236,8 +236,23 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     await sales.getByRole("button",{name:"مسوداتي",exact:true}).click();
     await sales.getByRole("button",{name:ownDraft.data.buyer,exact:true}).click();
     const view=sales.locator("form-paper-viewer.phone-paper"),buyer=view.locator('[data-key="buyer"]');
+    await buyer.waitFor();
+    const publish=sales.getByRole("button",{name:"نشر",exact:true});
+    const placement=()=>publish.evaluate(button=>{
+      const r=button.getBoundingClientRect(),paper=document.querySelector("#salesWorkspace .form-paper-area").getBoundingClientRect();
+      return {x:r.x,y:r.y,width:r.width,height:r.height,radius:parseFloat(getComputedStyle(button).borderRadius),aboveFields:r.bottom<=paper.top};
+    });
+    await checkPublishControl(sales);
+    const original=await placement();
+    assert(original.x<20&&original.y<20&&original.width===original.height&&original.width>=44&&original.radius>=22&&original.aboveFields);
+    assert.equal(await view.locator(":scope > nav").count(),0);
+    assert.equal(await sales.getByRole("button",{name:/تكبير الاستمارة|تصغير الاستمارة|ملاءمة الورقة/}).count(),0);
     await buyer.focus();
     await mobile.setViewportSize({width:393,height:435});
+    await mobile.waitForFunction(v=>{
+      const paper=v.querySelector(".sales-paper").getBoundingClientRect(),area=v.scrollHost.getBoundingClientRect();
+      return area.height<435&&paper.width<=area.width+1&&paper.height>area.height;
+    },await view.elementHandle());
     const point=await view.evaluate(v=>{
       const box=v.scrollHost.getBoundingClientRect(),r=v.querySelector(".sales-paper").getBoundingClientRect();
       return {x:Math.round(box.left+box.width/2),y:Math.min(innerHeight,box.bottom)-12,offset:v.scrollHost.scrollTop,
@@ -254,6 +269,19 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     await mobile.waitForFunction(el=>{const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1;},await view.locator('[data-key="formSellerId"]').elementHandle());
     await view.locator('[data-key="notes"]').focus();
     await checkPublishControl(sales);
+    const writing=await placement();
+    assert(Math.abs(writing.x-original.x)<=1&&Math.abs(writing.y-original.y)<=1&&writing.aboveFields);
+    await mobile.evaluate(()=>{
+      Object.defineProperty(visualViewport,"offsetTop",{value:68,configurable:true});
+      Object.defineProperty(visualViewport,"height",{value:360,configurable:true});
+      visualViewport.dispatchEvent(new Event("resize"));
+    });
+    await checkPublishControl(sales);
+    const panned=await placement();
+    assert(Math.abs(panned.y-68-original.y)<=1&&panned.aboveFields);
+    await mobile.evaluate(()=>{
+      delete visualViewport.offsetTop;delete visualViewport.height;visualViewport.dispatchEvent(new Event("resize"));
+    });
     const take=async(kind,initial=true)=>{
       if(initial)await view.locator(".phone-photo-slot").getByRole("button",{name:kind==="identity"?"صورة الهوية الموحدة":"صورة الشاصي"}).click();
       const studio=mobile.locator("#formPhotoCamera[open]");
@@ -278,6 +306,17 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     await mobile.getByRole("button",{name:"حذف الصورة",exact:true}).click();
     await mobile.evaluate(()=>SalesForms.flush());assert.equal(forms.get(ownDraft.id).data.formPhotos.length,2);
     assert.equal(Object.keys(photos.get(ownDraft.id)).length>=2,true);
+    await sales.getByRole("button",{name:"رجوع",exact:true}).click();
+    await sales.getByRole("button",{name:"إضافة استمارة",exact:true}).click();
+    await sales.locator('[data-key="buyer"]').fill("اختبار النشر من الهاتف");
+    const mobileId=await mobile.evaluate(()=>SalesForms.active.id);
+    if(await mobile.evaluate(()=>SalesForms.needsSeller(SalesForms.active.data)))
+      await sales.getByRole("combobox",{name:"البائع",exact:true}).selectOption("seller-example");
+    await sales.locator('[data-key="notes"]').focus();
+    await publish.tap();await sales.locator(".forms-register").waitFor();
+    assert(forms.get(mobileId).published);
+    assert.equal(await sales.locator(".form-phone-submit").count(),0);
+    forms.delete(mobileId);photos.delete(mobileId);
     console.log("PASS mobile pinned publish, two camera shapes, multiple photo acceptance, replacement and removal");
     console.log("PASS phone sales form scrolls by touch while editing and the last section is reachable");
   }finally{await phoneContext.close();}
