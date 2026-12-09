@@ -909,9 +909,28 @@ class ContractServices {
     catch(error){this.printCandidate=candidate;await Feedback.error(error);}
   }
   async savePrinted(candidate){
-    await this.flush();
+    const confirmed=Cloud.enabled && candidate.confirmedPrint && !PrintPlan.isBook(candidate.data);
+    let pending;
+    if(confirmed){
+      flushInputPreview();
+      clearTimeout(this.timer);
+      // Wait for existing writes, then issue the snapshot captured by the printer.
+      await this.flushQueue?.catch(()=>{});
+      if(this.pendingData && this.pendingData.recordId!==candidate.data.recordId)await this.flush();
+      pending=this.pendingData;
+      candidate.printRequest ||= crypto.randomUUID();
+    }else await this.flush();
     if(Cloud.enabled){
-      const data=candidate.data, result=await Cloud.issue(data,candidate.ownershipPages,candidate.bookPages,{confirmedPrint:candidate.confirmedPrint});
+      const data=candidate.data, result=await Cloud.issue(data,candidate.ownershipPages,candidate.bookPages,{confirmedPrint:candidate.confirmedPrint,printRequest:candidate.printRequest});
+      if(confirmed){
+        if(pending && this.pendingData===pending && this.fingerprint(pending)===this.fingerprint(data))this.pendingData=null;
+        if(this.draftConflict?.record===data.recordId)this.draftConflict=null;
+        if(result.superseded){
+          SalesForms.registerCache?.clear();Workbench.draftCache=null;
+          $("saveStatus").textContent="تأكدت هذه الطباعة سابقاً، وتوجد طبعة أحدث في الأرشيف.";
+          return;
+        }
+      }
       const previous=this.library.entries.find(e=>e.kind==="printed"&&e.data.recordId===data.recordId);
       const same=!!previous&&previous.cloudRevision===result.revision;
       const {rewriteRevision,...issued}=data;
@@ -964,7 +983,7 @@ class ContractServices {
   publicationStatus(result){
     if(result.formPublishedNow)return "نُشرت الفورمة في الفرومات المنشورة.";
     if(result.formPublished)return "الفورمة موجودة في الفرومات المنشورة.";
-    if(result.formPublicationHeld)return "احتفظت الفورمة بحالة المراجعة أو الحذف السابقة.";
+    if(result.formPublicationHeld)return "حُفظ العقد، وبقيت الفورمة المرتبطة بحالتها السابقة.";
     return result.formSaved?"حُفظت الفورمة كمسودة.":"";
   }
   copyNodes(cut=false,clipboard=null){

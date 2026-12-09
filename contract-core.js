@@ -1151,12 +1151,13 @@ async function prepareDocumentOutput(issueOnly){
     try{
       if(!current())throw Error("تغيّر المستند أو الشركة. اختر الطباعة من المستند المطلوب.");
       if(selected.rewriteRevision){
-        await Services.flush();
-        await Cloud.checkReplacement(selected);
+        const concurrentPrint=!issueOnly&&!PrintPlan.isBook(selected);
+        if(!concurrentPrint)await Services.flush();
+        await Cloud.checkReplacement(selected,concurrentPrint);
         if(!current())return;
       }
       const deal=BranchNumbers.repeatSignature(d);
-      await BranchNumbers.verify(d);
+      await BranchNumbers.verify(d,!issueOnly);
       if(!current()||deal!==BranchNumbers.repeatSignature(d))throw Error("تغيّرت بيانات المستند. راجعها وأعد المحاولة.");
       await DocumentQR.issueSelected();
       if(!current()||deal!==BranchNumbers.repeatSignature(d))throw Error("تغيّرت بيانات المستند. راجعها وأعد المحاولة.");

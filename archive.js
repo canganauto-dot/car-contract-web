@@ -130,7 +130,7 @@ const Archive = {
       const full=await Cloud.hydrateDocument(entry);
       const data=normalizeData(clone(full.data));
       data.rewriteRevision=full.cloudRevision||String(full.updatedAt);
-      if(Cloud.enabled)await Cloud.checkReplacement(data);
+      if(Cloud.enabled)await Cloud.checkReplacement(data,!PrintPlan.isBook(data));
       this.editSource={entry:full,request:crypto.randomUUID()};
       return Services.openEntry({kind:"draft",id:"draft:"+data.recordId,data,cloudVersion:full.cloudVersion});
     };
@@ -145,7 +145,7 @@ const Archive = {
     for(const key of ["rewriteRevision","verificationCodes","signedFile","pendingQr","numberRequest","numberUnconfirmed","offlineNumber","repeatFormId"])delete data[key];
     let version;
     if(Cloud.enabled){
-      await Cloud.checkReplacement(original);
+      await Cloud.checkReplacement(original,!PrintPlan.isBook(original));
       const meta=await Cloud.call("read",{company:data.companyId,record:original.recordId,revision:original.rewriteRevision});
       if(meta.repeatFormId){
         data.recordId=await Cloud.call("repeat_create",{id:meta.repeatFormId,company:data.companyId,record:original.recordId,revision:original.rewriteRevision,request:edit.request});

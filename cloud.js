@@ -234,9 +234,9 @@ const Cloud = {
     return !!membership&&(membership.role==="administrator"||!!branch&&(membership.department==="contracts"||
       membership.department==="management"&&membership.branchRoles?.[branch.id]==="branch_manager"));
   },
-  checkReplacement(data){
+  checkReplacement(data,forPrint=false){
     if(this.enabled&&data.rewriteRevision)return this.call("archive_edit_check",{
-      company:data.companyId,record:data.recordId,revision:data.rewriteRevision
+      company:data.companyId,record:data.recordId,revision:data.rewriteRevision,forPrint
     });
   },
   get hr(){return this.company?.department==="hr"&&this.company.role==="employee";},
@@ -502,7 +502,7 @@ const Cloud = {
       const result=await this.call(action,{company:data.companyId,record,data:action==="remove_issued"||action==="remove"?undefined:action==="issue"?issued:data,
         ...(rewriteRevision&&["draft","issue"].includes(action)?{baseRevision:rewriteRevision}:{}),
         version:this.versions.get(record)||0,...extra});
-      if(result.version!=null)this.versions.set(record,result.version);return result;
+      if(result.version!=null&&!result.superseded)this.versions.set(record,result.version);return result;
     });
   },
   async fileResponse(entry,purpose,blob,signal){
@@ -540,9 +540,9 @@ const Cloud = {
   fileDataURL(file){
     return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(file);});
   },
-  async issue(data,ownershipPages,bookPages,{confirmedPrint=false,settings:printSettings=cfg,version}={}){
+  async issue(data,ownershipPages,bookPages,{confirmedPrint=false,settings:printSettings=cfg,version,printRequest}={}){
     const {fixed,...settings}=printSettings,scope=JSON.stringify([this.account.userId,data.companyId,data.numberBranch]);
-    const intent={...(confirmedPrint&&!PrintPlan.isBook(data)?{confirmedPrint:true}:{}),...(version!=null?{version}:{})};
+    const intent={...(confirmedPrint&&!PrintPlan.isBook(data)?{confirmedPrint:true,printRequest}:{}),...(version!=null?{version}:{})};
     const signature=await PagesTemplates.hash(new TextEncoder().encode(JSON.stringify(settings)));
     const config={fixed,issuedOwnershipPages:ownershipPages||[],...(bookPages?{issuedBookPages:bookPages}:{})};
     const last=this.issuedLayout;

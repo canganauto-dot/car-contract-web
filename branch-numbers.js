@@ -4,8 +4,9 @@ const BranchNumbers = {
     const branch=data.numberBranch || cfg.fixed.branch;
     if(!branch)throw Error("اختَر الفرع أولاً لحجز العدد.");
     if(Cloud.enabled){
-      const deal=mode==="verify"?this.repeatFields(data):undefined;
-      const result=await Cloud.call("number",{company:data.companyId,branch,record:data.recordId,mode,label,prefix:"",expected:data.number||"",offline:!!data.offlineNumber,deal});
+      const deal=["verify","print_number"].includes(mode)?this.repeatFields(data):undefined;
+      const result=await Cloud.call("number",{company:data.companyId,branch,record:data.recordId,mode,label,prefix:"",expected:data.number||"",offline:!!data.offlineNumber,deal,
+        ...(mode==="print_number"?{editRequested:!!(data.numberUnconfirmed||data.numberRequest)}:{})});
       data.numberBranch=branch;return result.number;
     }
     const local=!seed.offline && SharedDefaults.enabled && !SharedDefaults.pages;
@@ -58,9 +59,17 @@ const BranchNumbers = {
     });
     return this.queue;
   },
-  async verify(data) {
+  async verify(data,forPrint=false) {
     await this.queue.catch(()=>{});
     if(data.repeatFormId&&!Cloud.enabled)throw Error("افتح مسودة العقد المرتبط في الموقع للتحقق من اعتمادها قبل الإصدار.");
+    if(forPrint && Cloud.enabled && !PrintPlan.isBook(data)){
+      let label=normalizeDigits(String(data.numberRequest || data.number || "").trim());
+      if(data.offlineNumber && label && !label.endsWith("-F"))label+="-F";
+      data.number=await this.send(data,"print_number",label);
+      data.numberRequest="";data.numberUnconfirmed=false;
+      if(d===data){$("contractNumber").value=data.number;$("contractNumber").removeAttribute("aria-invalid");render();saveDraft();}
+      return;
+    }
     if(data.numberUnconfirmed || data.numberRequest)throw Error("صحّح العدد المدخل أو امسحه لحجز العدد التالي.");
     if(seed.offline){
       if(!data.number)await this.begin(data);

@@ -499,7 +499,7 @@ const ArchiveOutput = {
           await DocumentQR.issue([...sheets.querySelectorAll("[data-qr-payload]")],entry.data);
           if(draft){
             if(entry.data.verificationCodes)draft.data.verificationCodes=clone(entry.data.verificationCodes);
-            jobs.push({draft});
+            jobs.push({draft,printRequest:crypto.randomUUID()});
           }
         }
         doc.body.append(sheets);
@@ -533,7 +533,7 @@ const ArchiveOutput = {
     while(jobs.length){
       const job=jobs[0],draft=job.draft;
       const result=draft
-        ?await Cloud.issue(draft.data,draft.ownershipPages,undefined,{confirmedPrint:true,settings:draft.settings,version:draft.version})
+        ?await Cloud.issue(draft.data,draft.ownershipPages,undefined,{confirmedPrint:true,settings:draft.settings,version:draft.version,printRequest:job.printRequest})
         :await Cloud.call("confirm_archive_print",job.archive);
       if(draft)job.archive={company:draft.data.companyId,record:draft.data.recordId,revision:result.revision};
       delete job.draft;
@@ -549,7 +549,7 @@ const ArchiveOutput = {
       if(printing&&Cloud.formsReady&&!PrintPlan.isBook(entry.data))SalesForms.publication(entry.data);
       else{const missing=SalesForms.sellerMessage(entry.data);if(missing)throw Error(missing);}
       entry.data.recordId ||= "contract-"+crypto.randomUUID();
-      await BranchNumbers.verify(entry.data);
+      await BranchNumbers.verify(entry.data,printing);
     }
   },
 };
