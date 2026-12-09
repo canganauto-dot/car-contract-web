@@ -344,7 +344,6 @@
     border-radius: var(--ui-radius);
     background: var(--ui-subtle);
   }
-  .theme-font-size input {grid-column: 1 / -1; width: 100%; margin: 0}
   .theme-font-size output {direction: ltr; font-variant-numeric: tabular-nums}
 
   [data-palette] :is(.app-ui,#toolbar,#workbench,#homeScreen,#fillPanel,#settingsDrawer,#editorPanel,dialog,.preview-controls,.fill-layout-panel)
@@ -412,7 +411,6 @@
   .verification-dialog footer,.sheet-library footer{display:flex;gap:6px;flex-wrap:wrap;margin-top:.7rem}
   .verification-dialog output{display:block;min-height:1.6em}
   .qr-placeholder{display:grid;place-items:center;width:100%;height:100%;border:1px dashed #556b79;background:#fff;color:#223945;font:13px/1.3 Alyamama,sans-serif}
-  @media(max-width:760px){#toolbar .workspace-navigation button,#salesWorkspace .workspace-navigation button{padding:.3em .5em}#salesWorkspace>header .workspace-navigation{justify-self:start}}
 }
 .review-dialog{width:min(26rem,92vw);max-height:85dvh;overflow:auto;background:var(--ui-surface,white);color:var(--ui-ink,#193749);border:0;border-radius:12px;padding:1.2rem}.review-dialog form,.review-dialog label{display:grid;gap:.5rem}.review-dialog [hidden]{display:none!important}.review-dialog h2,.review-dialog p{margin:0}.review-dialog select,.review-dialog textarea{width:100%;font:inherit}.review-dialog footer{display:flex;align-items:center;gap:.4rem}.review-dialog footer button{display:inline-flex;align-items:center;justify-content:center}
 

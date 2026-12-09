@@ -151,14 +151,16 @@
     --shell-hit:36px;
     direction:rtl;position:sticky;inset-block-start:0;z-index:12;isolation:isolate;
     box-sizing:border-box;width:100%;max-width:none;margin:0;
-    display:grid;grid-template-columns:clamp(164px,15vw,222px) max-content minmax(0,1fr) auto;
-    grid-template-areas:"identity tabs commands tools";align-items:center;gap:clamp(8px,1.3vw,20px);
+    display:grid;grid-template-columns:minmax(0,1fr) max-content minmax(0,1fr);
+    grid-template-areas:"start tabs tools";align-items:center;gap:clamp(8px,1.3vw,20px);
     padding:6px max(12px,calc((100% - 1440px)/2));
     font:17px/1.15 Alyamama,sans-serif;color:var(--ui-ink,#203544);
     background:linear-gradient(105deg,var(--shell-fill),var(--ui-surface,#fff) 44%,var(--ui-surface,#fff) 84%,var(--shell-tint));
     border:0;border-block-end:1px solid var(--shell-line);border-radius:0;box-shadow:none;
   }
   #workspaceHeader .shell-identity{grid-area:identity;display:grid;grid-template-columns:var(--shell-hit) minmax(0,1fr);align-items:center;gap:8px;min-width:0}
+  #workspaceHeader .shell-start{grid-area:start;display:flex;align-items:center;gap:clamp(5px,.65vw,10px);min-width:0}
+  #workspaceHeader .shell-identity{flex:0 1 clamp(150px,13vw,190px)}
   #workspaceHeader .shell-identity>div{min-width:0}
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader h1{
     margin:0;font:700 20px/1.18 Alyamama,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
@@ -166,8 +168,9 @@
   #workspaceHeader .shell-meta{display:flex;align-items:center;gap:7px;min-width:0;color:var(--ui-muted,#526879)}
   #workspaceHeader .shell-meta small{flex:0 1 auto;min-width:0;font:500 14px/1.2 Alyamama,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #workspaceHeader .workspace-navigation{grid-area:tabs;display:flex;align-items:center;min-width:0;padding:2px;gap:2px;background:var(--shell-fill);border:1px solid var(--shell-line);border-radius:9px}
-  #workspaceHeader .shell-commands{grid-area:commands;display:flex;align-items:center;flex-wrap:wrap;gap:5px;min-width:0}
-  #workspaceHeader .shell-utilities{grid-area:tools;display:flex;align-items:center;gap:1px}
+  #workspaceHeader .shell-commands{grid-area:commands;display:flex;align-items:center;flex-wrap:wrap;gap:4px;min-width:0}
+  #workspaceHeader .shell-utilities{grid-area:tools;justify-self:end;display:flex;align-items:center;gap:1px}
+  #workspaceHeader .workspace-navigation{justify-self:center}
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader :is(button,select,summary){
     box-sizing:border-box;position:static;display:inline-flex;align-items:center;justify-content:center;gap:5px;
     flex:0 0 auto;inline-size:auto;min-inline-size:0;max-width:100%;block-size:var(--shell-hit);min-block-size:var(--shell-hit);
@@ -240,15 +243,14 @@
   :is(#salesWorkspace,#toolbar,#settingsDrawer):has(>#workspaceHeader){container:workspace-shell / inline-size}
   @container workspace-shell (max-width:1100px){
     :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader{
-      grid-template-columns:minmax(140px,.8fr) minmax(0,2fr) auto;
-      grid-template-areas:"identity commands tools" "tabs tabs tabs";gap:4px 8px;
+      grid-template-columns:minmax(0,1fr) auto;
+      grid-template-areas:"start tools" "tabs tabs";gap:4px 8px;
     }
-    #workspaceHeader .workspace-navigation{justify-self:start}
-    #workspaceHeader .shell-commands{justify-content:end}
+    #workspaceHeader .workspace-navigation{justify-self:center}
     #workspaceHeader .shell-commands:empty{display:none}
   }
   @container workspace-shell (min-width:960px) and (max-width:1100px){
-    #toolbar>#workspaceHeader{grid-template-columns:162px max-content minmax(0,1fr) auto;grid-template-areas:"identity tabs commands tools"}
+    #toolbar>#workspaceHeader{grid-template-columns:minmax(0,1fr) max-content minmax(0,1fr);grid-template-areas:"start tabs tools"}
     #toolbar>#workspaceHeader .shell-commands{justify-content:start}
     #toolbar>#workspaceHeader .fill-tools select{max-width:15cqi}
   }
@@ -257,10 +259,11 @@
       --shell-hit:34px;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"identity tools" "tabs tabs" "commands commands";
       padding:5px 8px;gap:3px 6px;
     }
+    #workspaceHeader .shell-start{display:contents}
     #workspaceHeader .shell-identity{gap:5px}
     #workspaceHeader .shell-utilities{gap:0}
     #workspaceHeader .shell-meta{gap:4px}
-    #workspaceHeader .workspace-navigation{max-width:100%;justify-self:stretch;justify-content:space-between;box-sizing:border-box}
+    #workspaceHeader .workspace-navigation{max-width:100%;justify-self:center;justify-content:safe center;box-sizing:border-box;overflow-x:auto;scrollbar-width:thin}
     #workspaceHeader .shell-archive{gap:1px;padding-inline-end:2px}
     #workspaceHeader .shell-archive-label{padding-inline:3px}
     #workspaceHeader .shell-archive-label span{display:none}
@@ -277,6 +280,11 @@
   @container workspace-shell (max-width:380px){
     :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-navigation button{padding-inline:5px}
     :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-navigation>button svg{display:none}
+  }
+  @container workspace-shell (max-width:315px){
+    #workspaceHeader .workspace-navigation{flex-wrap:wrap;justify-content:center;overflow:visible;gap:1px}
+    #workspaceHeader .shell-archive-label{display:none}
+    :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-navigation button{padding-inline:4px}
   }
 }
 @media print {#workspaceHeader{display:none!important}}

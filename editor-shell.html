@@ -139,7 +139,6 @@
                 <option value="duplex">وجهان</option>
               </select>
               <button id="printShortcut" title="طباعة المستند">⎙</button>
-              <button id="printForm" type="button" hidden>طباعة الاستمارة</button>
             </div>
           </div><label hidden class="page-control"
             >الصفحة<select id="pagePreview">
@@ -157,7 +156,17 @@
         <div id="pages" data-build></div>
         <div id="selectionLayer" data-build></div>
       </section>
-      <aside id="fillPanel"><!--CARDS--></aside>
+      <aside id="fillPanel">
+        <div id="paperActionDock" hidden>
+          <button type="button" id="paperActionsToggle" popovertarget="paperActions" aria-expanded="false"></button>
+          <div id="paperActions" popover="auto" dir="rtl" role="group" aria-labelledby="paperActionsToggle">
+            <button type="button" id="publishEditorForm" hidden><span>نشر الفورمة</span></button>
+            <button type="button" id="printForm"><span>طباعة الفورمة</span></button>
+            <small id="paperPublishStatus" role="status" hidden></small>
+          </div>
+        </div>
+        <!--CARDS-->
+      </aside>
       <!--EDITOR-->
     </main>
     <div id="shapePicker" hidden>

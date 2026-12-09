@@ -117,4 +117,54 @@ BEGIN
   ASSERT EXISTS(SELECT FROM app.revisions WHERE id=(issued->>'revision')::uuid AND custom_fields->>'formSellerName'='موظف المبيعات');
  END LOOP;
 END $purchase$;
+DO $editor$
+DECLARE clerk uuid; boss uuid; seller uuid; args jsonb; data jsonb; result jsonb; form_id uuid; v bigint; rec text:='direct-editor-example'; serial text; approved_at timestamptz; archived jsonb;
+BEGIN
+ SELECT employee INTO STRICT clerk FROM contract_private.handles WHERE username='newuser';
+ SELECT employee INTO STRICT boss FROM contract_private.handles WHERE username='admin';
+ SELECT employee INTO STRICT seller FROM contract_private.handles WHERE username='sales';
+ ASSERT NOT has_function_privilege('authenticated','contract_private.editor_form(uuid,text,jsonb)','EXECUTE');
+ serial:=public.contract_number(clerk,jsonb_build_object('company','bakheet','branch','الدورة','record',rec,'mode','claim'))->>'number';
+ args:=jsonb_build_object('company','bakheet','editorRecord',rec,'version',0);
+ data:=jsonb_build_object('contractType','cash','buyer','زبون تجريبي','total','500','formSellerId',seller);
+ ASSERT public.sales_forms(clerk,'form_read',args)='{"available":true,"published":false,"version":0}';
+ ASSERT NOT EXISTS(SELECT FROM contract_private.sales_forms f WHERE f.contract_key=rec);
+ BEGIN PERFORM public.sales_forms(boss,'form_read',args); RAISE EXCEPTION 'private pending contract disclosed'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.sales_forms(seller,'form_publish',args||jsonb_build_object('data',data)); RAISE EXCEPTION 'sales entered contract editor publication'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.sales_forms(clerk,'form_read',args||'{"company":"imad"}'); RAISE EXCEPTION 'editor record crossed companies'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM public.contract_archive(clerk,'draft',jsonb_build_object('company','bakheet','record',rec,'version',0,'data',data||jsonb_build_object('companyId','bakheet','recordId',rec,'number',serial,'numberBranch','الدورة')));
+ BEGIN PERFORM public.sales_forms(clerk,'form_publish',args||jsonb_build_object('data',data-'formSellerId')); RAISE EXCEPTION 'missing salesperson accepted'; EXCEPTION WHEN SQLSTATE 'P3003' THEN NULL; END;
+ ASSERT NOT EXISTS(SELECT FROM contract_private.sales_forms f WHERE f.contract_key=rec);
+ result:=public.sales_forms(clerk,'form_publish',args||jsonb_build_object('data',data));
+ SELECT f.id,f.version INTO STRICT form_id,v FROM contract_private.sales_forms f WHERE f.contract_key=rec AND f.editor_origin AND f.published IS NOT NULL;
+ ASSERT (result->>'version')::bigint=v AND (result->>'published')::boolean;
+ ASSERT NOT EXISTS(SELECT FROM app.contracts c WHERE c.client_key=rec AND c.current_revision_id IS NOT NULL);
+ PERFORM public.sales_forms(boss,'form_approve',jsonb_build_object('company','bakheet','id',form_id,'version',v,'approval_note','تم التدقيق'));
+ SELECT f.approved,f.version INTO STRICT approved_at,v FROM contract_private.sales_forms f WHERE f.id=form_id;
+ ASSERT approved_at IS NOT NULL;
+ result:=public.sales_forms(clerk,'form_publish',args||jsonb_build_object('data',data));
+ ASSERT (result->>'unchanged')::boolean AND (result->>'version')::bigint=v;
+ data:=data||'{"notes":"تصحيح تجريبي"}';
+ BEGIN PERFORM public.sales_forms(clerk,'form_publish',args||jsonb_build_object('data',data)); RAISE EXCEPTION 'stale correction accepted'; EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+ ASSERT (SELECT f.approved=approved_at FROM contract_private.sales_forms f WHERE f.id=form_id);
+ result:=public.sales_forms(clerk,'form_publish',args||jsonb_build_object('version',v,'data',data));
+ ASSERT (result->>'version')::bigint=v+1 AND (SELECT count(*)=1 FROM contract_private.sales_forms f WHERE f.contract_key=rec);
+ ASSERT EXISTS(SELECT FROM contract_private.sales_forms f WHERE f.id=form_id AND f.approved IS NULL AND f.republished_at IS NOT NULL);
+ ASSERT EXISTS(SELECT FROM contract_private.form_history h JOIN contract_private.sales_forms f ON f.id=h.form_id WHERE f.contract_key=rec AND h.version=v AND h.action='form_correct');
+ result:=public.contract_archive(clerk,'issue',jsonb_build_object(
+   'company','bakheet','record',rec,'version',(SELECT w.version FROM contract_private.workspace_records w WHERE w.client_key=rec),
+   'data',data||jsonb_build_object('recordId',rec,'number',serial,'companyId','bakheet','numberBranch','الدورة','contractDate','2026-12-09'),
+   'config','{}'::jsonb,'issuedFormData',data,
+   'finance','{"mode":"cash","total":500,"deposit":500,"depositDate":"2026-12-09","count":0,"payment":0,"interval":1,"earlyCount":0,"earlyPayment":0,"split":false,"rows":[{"kind":"initial","label":"واصل","amount":500,"date":"2026-12-09"}]}'::jsonb));
+ ASSERT result->>'revision' IS NOT NULL AND (SELECT count(*)=1 FROM contract_private.sales_forms f WHERE f.contract_key=rec);
+ ASSERT EXISTS(SELECT FROM contract_private.sales_forms f WHERE f.id=form_id AND f.version=v+1 AND f.published IS NOT NULL);
+ SELECT f.contract_key INTO STRICT rec FROM contract_private.sales_forms f WHERE f.contract_key IS NOT NULL AND NOT f.editor_origin AND f.author=clerk LIMIT 1;
+ ASSERT public.sales_forms(clerk,'form_read',args||jsonb_build_object('editorRecord',rec))='{"available":false}';
+ SELECT f.contract_key INTO STRICT rec FROM contract_private.sales_forms f WHERE f.contract_key='purchase-'||clerk AND f.editor_origin;
+ archived:=public.sales_forms(clerk,'form_read',args||jsonb_build_object('editorRecord',rec));
+ ASSERT (archived->>'available')::boolean AND NOT (archived->>'published')::boolean;
+ result:=public.sales_forms(clerk,'form_publish',args||jsonb_build_object('editorRecord',rec,'version',archived->'version','data',
+   '{"contractType":"external","externalSeller":"بائع تجريبي"}'::jsonb));
+ ASSERT (result->>'published')::boolean AND (SELECT count(*)=1 FROM contract_private.sales_forms f WHERE f.contract_key=rec);
+END $editor$;
 ROLLBACK;

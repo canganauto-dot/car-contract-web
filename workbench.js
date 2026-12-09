@@ -145,10 +145,7 @@ const Workbench = {
     rail.className="document-create";
     rail.innerHTML='<button id="workNew">إضافة عقد</button><button id="workLetter">إضافة كتاب</button>';
     this.documentMenu(rail);
-    $("printForm").onclick=()=>{
-      if(this.switching||Services.home||d.standaloneBook)return;
-      return Activity.run(()=>SalesForms.printEditorForm(),$("printForm")).catch(error=>Feedback.error(error));
-    };
+    this.paperMenu();
     $("workNew").onclick = () => Services.startContract();
     $("workLetter").onclick = () => this.choose();
     rail.setAttribute("aria-label", "مساحة العمل");
@@ -173,6 +170,36 @@ const Workbench = {
     Archive.refresh();
     EntryDates.sync();
   },
+  paperMenu(){
+    const trigger=$("paperActionsToggle"),menu=$("paperActions"),publish=$("publishEditorForm"),print=$("printForm");
+    Archive.labelButton(trigger,"more","خيارات الفورمة");
+    publish.insertAdjacentHTML("afterbegin",Archive.icon("upload"));print.insertAdjacentHTML("afterbegin",Archive.icon("print"));
+    const place=()=>UIPreferences.placeOverlay(menu,trigger.getBoundingClientRect());
+    const viewport=window.visualViewport;
+    menu.addEventListener("toggle",()=>{
+      const open=menu.matches(":popover-open");
+      trigger.setAttribute("aria-expanded",String(open));
+      if(open){
+        place();SalesForms.editorPublicationOptions();
+        window.addEventListener("resize",place);window.addEventListener("scroll",place,true);
+        viewport?.addEventListener("resize",place);viewport?.addEventListener("scroll",place);
+      }else{
+        window.removeEventListener("resize",place);window.removeEventListener("scroll",place,true);
+        viewport?.removeEventListener("resize",place);viewport?.removeEventListener("scroll",place);
+      }
+    });
+    print.onclick=()=>{
+      if(this.switching||Services.home||d.standaloneBook)return;
+      menu.hidePopover();
+      Activity.run(()=>SalesForms.printEditorForm(),trigger).catch(error=>Feedback.error(error));
+    };
+    publish.onclick=()=>{
+      if(this.switching||Services.home||d.standaloneBook||publish.disabled)return;
+      if(!SalesForms.editorPublication?.state){SalesForms.editorPublicationOptions();return;}
+      menu.hidePopover();
+      SalesForms.publishEditorForm().catch(error=>Feedback.error(error));
+    };
+  },
   documentMenu(rail){
     const trigger=document.createElement("button"),menu=document.createElement("div");
     trigger.type="button";trigger.id="documentActionsToggle";
@@ -194,7 +221,7 @@ const Workbench = {
       else{window.removeEventListener("resize",position);window.removeEventListener("scroll",position,true);}
     });
     menu.addEventListener("click",e=>{
-      if(e.target.closest("button")&&!e.target.closest(".form-zoom-actions")&&menu.matches(":popover-open"))menu.hidePopover();
+      if(e.target.closest("button")&&menu.matches(":popover-open"))menu.hidePopover();
     },true);
     menu.append(rail);
     const item=(id,label,run)=>{

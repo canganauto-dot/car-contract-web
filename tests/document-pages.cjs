@@ -128,19 +128,35 @@ async function run(browser, directory, paged, size, verify){
       const archive=scope.getByRole("navigation",{name:"قسم الأرشيف"});
       assert.deepEqual(await archive.getByRole("button").allTextContents(),["عقود","كتب","نقل ملكية"]);
       assert.equal(await archive.getByRole("button",{name:"عقود",exact:true}).getAttribute("aria-current"),"true");
-      assert.deepEqual(await scope.locator(":scope > button").allTextContents(),["المسودات","فورمات"]);
+      assert.deepEqual(await scope.locator(":scope > button").allTextContents(),["المسودات","الفرومات"]);
       assert.deepEqual(await bar.locator(".shell-commands .shell-create").allTextContents(),["+ عقد","+ كتاب"]);
       assert.equal(await register.locator(".forms-register").getByRole("navigation",{name:"قسم الأرشيف"}).count(),0);
       const desktop=page.viewportSize();
-      for(const width of [320,390,768,1280]){
+      const initialScale=await page.evaluate(()=>UIPreferences.value.scale);
+      await page.emulateMedia({reducedMotion:"reduce"});
+      for(const [width,scale] of [[320,100],[390,100],[768,100],[1280,100],[390,130],[320,130],[1280,80]]){
         await page.setViewportSize({width,height:800});
-        assert(await bar.evaluate(b=>{
-          const rect=el=>el.getBoundingClientRect(),panel=rect(b);
-          const buttons=[...b.querySelectorAll("button,select,summary")].filter(el=>el.checkVisibility()&&el.offsetWidth).map(rect);
-          return buttons.every((r,i)=>r.width>0&&r.left>=panel.left-1&&r.right<=panel.right+1&&
-            buttons.slice(i+1).every(s=>r.right<=s.left+1||s.right<=r.left+1||r.bottom<=s.top+1||s.bottom<=r.top+1));
-        }),"header actions should fit without overlapping at "+width);
+        await page.evaluate(s=>UIPreferences.set("scale",s),scale);
+        const faults=await bar.evaluate(b=>{
+          const panel=b.getBoundingClientRect(),tabs=b.querySelector(".workspace-navigation").getBoundingClientRect();
+          const delta=tabs.left+tabs.width/2-panel.left-panel.width/2;
+          const issues=Math.abs(delta)>2?["navigation offset "+delta]:[];
+          const controls=[...b.querySelectorAll("button,select,summary")].filter(el=>el.checkVisibility()&&el.offsetWidth);
+          for(const [index,button] of controls.entries()){
+            const r=button.getBoundingClientRect(),name=button.ariaLabel||button.textContent.trim();
+            if(r.left<panel.left-1||r.right>panel.right+1)issues.push("outside: "+name);
+            for(const other of controls.slice(index+1)){
+              const s=other.getBoundingClientRect();
+              if(r.right>s.left+1&&s.right>r.left+1&&r.bottom>s.top+1&&s.bottom>r.top+1)
+                issues.push(name+" overlaps "+(other.ariaLabel||other.textContent.trim()));
+            }
+          }
+          return issues;
+        });
+        assert.deepEqual(faults,[],"header at "+width+"px, "+scale+"%: "+faults.join(", "));
       }
+      await page.evaluate(s=>UIPreferences.set("scale",s),initialScale);
+      await page.emulateMedia({reducedMotion:"no-preference"});
       await page.setViewportSize(desktop);
       assert.equal(trace.length,Math.ceil(size/100));assert.equal(await register.locator("tbody tr").count(),size);
       assert.equal(trace[0].p.mode,"archive");

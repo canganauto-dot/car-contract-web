@@ -77,7 +77,6 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
 .preview-controls #printSides{width:auto}
 .preview-controls :is(.document-meta input,.document-output-actions>select,.document-output-actions>button,#zoom){box-sizing:border-box;min-width:0;max-width:100%;height:32px;min-height:32px;margin:0;padding:0 6px;line-height:1.15}
 .preview-controls .document-output-actions>button:not([hidden]){display:inline-grid;place-items:center;inline-size:32px;padding:0}
-.preview-controls .document-output-actions>#printForm{inline-size:auto;padding-inline:7px;white-space:nowrap}
 .preview-controls .document-output-actions>button svg{display:block;width:17px;height:17px;margin:0}
 .preview-controls #contractNumber{width:7ch}
 .preview-controls .document-meta .entry-date,.preview-controls #contractDate{width:98px}
@@ -94,8 +93,33 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
 #documentActions button:not([hidden]){display:flex;width:100%;align-items:center;justify-content:flex-start;gap:6px;min-height:32px;padding-inline:10px;text-align:start}
 #documentActions [hidden]{display:none!important}
 #documentActions svg{width:18px;height:18px}
-#documentActions .form-zoom-actions{display:flex;align-items:center;gap:3px;border-block-start:1px solid var(--ui-line,#869aa6);padding-top:3px}
-#documentActions .form-zoom-actions button{justify-content:center;width:auto;flex:1}
+#paperActionDock[hidden],#paperActions [hidden]{display:none!important}
+@media screen{
+  body:not(.hosted-workspaces) #toolbar :is(.fill-tools,.design-tools){justify-content:center}
+  #fillPanel.has-contract-paper{position:relative;box-sizing:border-box;padding-left:48px}
+  #paperActionDock{position:absolute;left:5px;top:7px;z-index:2}
+  #paperActionsToggle{display:grid;place-items:center;width:38px;height:38px;min-width:38px;min-height:38px;padding:0;margin:0;border:1px solid color-mix(in srgb,var(--ui-ink) 20%,transparent);border-radius:50%;background:var(--ui-surface);color:var(--ui-ink);box-shadow:0 2px 7px #0002;cursor:pointer}
+  #paperActionsToggle svg{display:block;width:20px;height:20px}
+  #paperActionsToggle:hover,#paperActionsToggle[aria-expanded=true]{background:var(--ui-accent);color:var(--ui-accent-ink)}
+  #paperActions{position:fixed;inset:auto;margin:0;box-sizing:border-box;width:14.5em;max-width:calc((100vw - 16px)/var(--ui-scale,1));max-height:calc((100dvh - 16px)/var(--ui-scale,1));overflow:auto;padding:5px;border:1px solid var(--ui-border,#8a9aa7);border-radius:12px;background:var(--ui-surface,#fff);color:var(--ui-ink,#203544);box-shadow:0 6px 24px #0003;font:17px/1.35 Alyamama,sans-serif}
+  #paperActions:popover-open{display:grid;gap:2px}
+  #paperActions button{display:flex;align-items:center;justify-content:flex-start;gap:9px;min-height:36px;margin:0;padding:4px 10px;border:0;border-radius:7px;font:inherit;color:inherit;background:transparent;cursor:pointer;white-space:nowrap}
+  #paperActions button:hover:enabled,#paperActions button:focus-visible{background:var(--ui-hover,#e6edf3)}
+  #paperActions button:disabled{opacity:.55;cursor:default}
+  #paperActions svg{width:17px;height:17px;flex:none}
+  #paperActions .form-zoom-actions{display:grid;grid-template-columns:auto 1fr auto;direction:ltr;align-items:center;gap:3px;border-top:1px solid var(--ui-border,#8a9aa7);padding-top:4px}
+  #paperActions .form-zoom-actions button{justify-content:center;min-width:34px;padding-inline:6px}
+  #paperPublishStatus{padding:2px 8px;font-size:.87em;overflow-wrap:anywhere}
+}
+@media screen and (max-width:850px){
+  #fillPanel.has-contract-paper{padding-left:4px}
+  #paperActionDock{position:sticky;top:4px;left:auto;order:-1;align-self:flex-start;direction:ltr;margin:0 auto 2px 2px}
+}
+@media screen and (prefers-reduced-motion:no-preference){
+  #paperActions:popover-open{animation:paper-menu-in .13s ease-out}
+  @keyframes paper-menu-in{from{opacity:.3}to{opacity:1}}
+}
+@media print{#paperActionDock,#paperActions{display:none!important}}
 .home-mode .output-controls,.design-mode .output-controls,.design-mode .document-create{display:none}
 #settingsDrawer.settings-screen:not([hidden]){position:fixed!important;inset:0!important;width:100%!important;max-width:none!important;height:100dvh!important;transform:none!important;z-index:10000;overflow:auto;display:block!important;background:var(--ui-surface,#f8fafb);box-sizing:border-box;padding:clamp(12px,3vw,32px)}
 .settings-screen>header,.settings-screen #settingsContent{max-width:880px;margin:auto}
@@ -139,6 +163,15 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
   .report-picker footer{display:flex;gap:8px;align-items:end;margin-block:12px;flex-wrap:wrap}
 }
 
+@media screen{
+  .ui-settings-grid .theme-font-size{display:grid;grid-template-columns:1fr auto;align-items:center;gap:5px 10px}
+  .ui-settings-grid .theme-font-size output{font-variant-numeric:tabular-nums}
+  .ui-settings-grid .interface-scale-line{grid-column:1/-1;display:grid;grid-template-columns:34px minmax(0,1fr) 34px;align-items:center;gap:8px}
+  .interface-scale-line input[type=range]{grid-column:2;width:100%;min-width:0;margin:0}
+  .interface-scale-line button{display:grid;place-items:center;width:34px;height:34px;padding:0;line-height:1}
+}
+@property --ui-scale{syntax:"<number>";inherits:true;initial-value:1}
+@media screen and (prefers-reduced-motion:no-preference){:root[data-animate-scale]{transition:--ui-scale 140ms ease-out}}
 /* Scale interface panels once. Document canvases and print pages keep their own geometry. */
 @media screen{
   :where(body>.app-ui,body>dialog,#salesWorkspace,#startupThread,#accountInbox,#shapePicker,#boxColorPalette,#tokenSuggestions,.workspace>#fillPanel,.workspace>#editorPanel,.workspace>#pageRail,#canvas>.preview-controls){zoom:var(--ui-scale,1)}

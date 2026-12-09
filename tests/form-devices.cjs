@@ -20,7 +20,7 @@ async function checkLandscapeKeyboard(page,viewer,field){
   for(const mode of ["overlay","resize"]){
     // Safari can reduce only the visual viewport. Embedded browsers may resize the layout too.
     if(mode==="resize"){
-      await page.locator("#documentActionsToggle").click();
+      await page.locator("#paperActionsToggle").click();
       await page.getByRole("button",{name:"تكبير الاستمارة",exact:true}).click();
       await page.keyboard.press("Escape");
     }
@@ -72,6 +72,11 @@ async function checkLandscapeKeyboard(page,viewer,field){
         const viewer=page.locator("#contractPaper form-paper-viewer");
         const field=k=>viewer.locator('[data-key="'+k+'"]');
         await field("buyer").waitFor();
+        await page.locator("#paperActionsToggle").click();
+        assert(await page.locator("#paperActions #printForm").isVisible());
+        assert(await page.locator("#publishEditorForm").isHidden());
+        assert(await page.locator("#paperActions").evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1;}));
+        await page.keyboard.press("Escape");
         const structure=await viewer.evaluate(v=>{
           const at=k=>v.querySelector('[data-key="'+k+'"]').getBoundingClientRect();
           const b=at("buyer"),g=at("guarantor"),first=at("extras.0.amount"),note=at("notes"),p=v.querySelector(".sales-paper"),svg=p.querySelector(".form-art");

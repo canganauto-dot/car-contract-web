@@ -77,7 +77,8 @@ const SalesForms = {
     const scope=Cloud.company.role==="administrator"?"":cfg.fixed.branch;
     const heading=this.el("div"),meta=this.el("div");meta.className="shell-meta";
     const user=this.el("small",[scope,Cloud.account.name].filter(Boolean).join(" / "));user.title=user.textContent;
-    meta.append(user);heading.append(this.el("h1",title),meta);
+    const caption=this.el("h1",title);caption.title=title;
+    meta.append(user);heading.append(caption,meta);
     const back=this.button("رجوع",onBack||(()=>this.open(this.historyTabs.pop(),false,false,true)));back.className="shell-back";
     Archive.labelButton(back,"back","رجوع");
     back.disabled=!onBack&&!this.historyTabs?.length;identity.append(back,heading);
@@ -89,7 +90,8 @@ const SalesForms = {
       if(!Cloud.restricted)this.utilities.append(this.tool("الأدوات والإعدادات","settings",()=>this.settings(this.panel.hidden?null:this.currentTab)));
       this.utilities.append(WorkspaceShell.menu());
     }
-    if(this.identity)this.identity.replaceWith(identity);else this.bar.prepend(identity);
+    if(!this.start){this.start=this.el("div");this.start.className="shell-start";this.bar.prepend(this.start);}
+    this.start.replaceChildren(identity,this.commands);
     this.identity=identity;
     this.mainNav?.remove();
     if(!Cloud.agent){
@@ -115,12 +117,10 @@ const SalesForms = {
         nav.append(archive);
         const drafts=this.button("المسودات",()=>visit("drafts"));drafts.insertAdjacentHTML("afterbegin",Archive.icon("edit"));drafts.setAttribute("aria-current",String(active==="drafts"));nav.append(drafts);
       }
-      const forms=this.button("فورمات",()=>visit("forms"));forms.insertAdjacentHTML("afterbegin",Archive.icon("grid"));forms.setAttribute("aria-current",String(active==="forms"));nav.append(forms);
+      const forms=this.button("الفرومات",()=>visit("forms"));forms.insertAdjacentHTML("afterbegin",Archive.icon("grid"));forms.setAttribute("aria-current",String(active==="forms"));nav.append(forms);
       this.bar.append(nav);
     }
     if(this.utilities.parentNode!==this.bar)this.bar.append(this.utilities);
-    if(this.commandSlot)this.commandSlot.replaceWith(this.commands);else this.utilities.before(this.commands);
-    this.commandSlot=this.commands;
   },
   saveDisclosure(source){
     const detail=this.el("details"),summary=this.el("summary"),caption=this.el("span");
@@ -261,7 +261,7 @@ const SalesForms = {
     return nav;
   },
   header(tab){
-    this.shell(tab==="forms"?(Cloud.hr?"كشف المبيعات":this.choosingContract?"اختيار استمارة العقد":"سجل الاستمارات"):tab==="archive"?"أرشيف العقود والكتب":"مسودات العقود والكتب",tab);
+    this.shell(tab==="forms"?(Cloud.hr?"كشف المبيعات":this.choosingContract?"اختيار استمارة العقد":"الفرومات"):tab==="archive"?"أرشيف العقود والكتب":"مسودات العقود والكتب",tab);
     const commands=this.commands;
     if(tab==="forms"&&!Cloud.readOnlyForms){
       commands.append(this.tool("إضافة استمارة","add",()=>this.create(),true));
@@ -1365,6 +1365,65 @@ const SalesForms = {
     const img=frame.contentDocument.createElement("img");
     img.src=URL.createObjectURL(blob);urls.push(img.src);
     frame.contentDocument.body.append(img);await img.decode();
+  },
+  async editorPublicationOptions(){
+    const button=$("publishEditorForm"),note=$("paperPublishStatus"),label=button.querySelector("span");
+    if(Services.changingCompany){
+      button.hidden=true;note.hidden=true;
+      try{await Services.changingCompany;}catch{return;}
+      if(!$("paperActions").matches(":popover-open"))return;
+    }
+    const source=d,record=d.recordId,company=d.companyId,member=Cloud.formsReady&&Cloud.brands.find(b=>b.id===company);
+    const eligible=member&&(member.role==="administrator"||["contracts","management"].includes(member.department))
+      &&record&&!d.standaloneBook&&!d.repeatFormId&&!WorkspaceShell.previewContext;
+    button.hidden=!eligible;note.hidden=true;
+    if(!eligible){this.editorPublication=null;return;}
+    let entry=this.editorPublication;
+    if(!entry||entry.source!==source||entry.record!==record||entry.company!==company)
+      entry=this.editorPublication={source,record,company};
+    const current=()=>this.editorPublication===entry&&d===source&&d.companyId===company;
+    button.disabled=!entry.state;label.textContent=entry.state?.published?"تحديث الفورمة المنشورة":"نشر الفورمة";
+    try{
+      if(!entry.state){
+        entry.request??=Cloud.call("form_read",{company,editorRecord:record});
+        const state=await entry.request;
+        if(!current())return;
+        if(typeof state?.available!=="boolean")throw Error("تعذّر التحقق من حالة الفورمة.");
+        entry.state=state;
+      }
+      button.hidden=!entry.state.available;button.disabled=false;
+      label.textContent=entry.state.published?"تحديث الفورمة المنشورة":"نشر الفورمة";
+    }catch(error){
+      if(!current())return;
+      entry.request=null;button.disabled=false;label.textContent="إعادة محاولة الاتصال";
+      note.textContent=error.message;note.hidden=false;
+    }
+    if($("paperActions").matches(":popover-open"))UIPreferences.placeOverlay($("paperActions"),$("paperActionsToggle").getBoundingClientRect());
+  },
+  async publishEditorForm(){
+    const entry=this.editorPublication,source=d;
+    if(!entry?.state?.available||entry.source!==source||source.companyId!==entry.company)return;
+    commitDocumentInput();
+    const data=this.publication(source);
+    if(entry.state.published&&!await Feedback.ask("تحديث الفورمة المنشورة بهذه البيانات وإرسالها للاعتماد من جديد؟"))return;
+    await Activity.blocking(entry.state.published?"جارٍ تحديث الفورمة":"جارٍ نشر الفورمة",async()=>{
+      while(Services.changingCompany)await Services.changingCompany;
+      if(d!==source||source.companyId!==entry.company||source.recordId!==entry.record)return;
+      Services.saveCurrent(source);await Services.flush();
+      // The form API accepts business fields. Keep print assets, signatures and tables out of the request.
+      const payload=Object.fromEntries(Object.entries(data).filter(([key,value])=>
+        ["string","number","boolean"].includes(typeof value)||["extras","cashPayments","bookValues"].includes(key)));
+      let result;
+      try{
+        result=await Cloud.call("form_publish",{company:entry.company,editorRecord:entry.record,version:entry.state.version,data:payload});
+      }catch(error){
+        if(error.status===409){this.editorPublication=null;throw Error("تغيّرت نسخة الفورمة. راجع أحدث نسخة في الفرومات قبل إعادة النشر.");}
+        throw error;
+      }
+      if(!result?.published)throw Error("تعذّر تأكيد نشر الفورمة.");
+      entry.state=result;this.registerCache?.clear();
+      if(d===source)$("saveStatus").textContent=result.unchanged?"الفورمة المنشورة مطابقة للبيانات الحالية":"تم نشر الفورمة وهي بانتظار الاعتماد";
+    });
   },
   async printEditorForm(){
     commitDocumentInput();

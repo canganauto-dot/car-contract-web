@@ -56,7 +56,10 @@ const UIPreferences = {
     root.style.setProperty("--ui-scale",value.scale/100);
     for(const input of document.querySelectorAll("input[data-interface-scale]")){
       input.value=value.scale;
-      input.previousElementSibling.textContent=value.scale+"%";
+      const controls=input.closest(".theme-font-size");
+      controls.querySelector("output").textContent=value.scale+"%";
+      controls.querySelector("[data-smaller]").disabled=value.scale<=80;
+      controls.querySelector("[data-larger]").disabled=value.scale>=130;
     }
     if (root.dataset.palette === value.theme) return;
     const [, mode, background, key, text, secondary, pressed, zone] = this.themes[value.theme];
@@ -68,9 +71,11 @@ const UIPreferences = {
       accent:pressed, "accent-ink":contrastInk, zone,
     })) root.style.setProperty("--ui-" + name, color);
   },
-  set(key, value) {
+  set(key, value, persist=true) {
+    if(key==="scale")document.documentElement.toggleAttribute("data-animate-scale",persist);
     this.value = this.validate({...this.value, [key]:value});
     this.apply();
+    if(!persist)return;
     try {
       const stored = seed.offline ? {...this.value, appearanceId:seed.appearanceId} : this.value;
       localStorage.setItem(this.key, JSON.stringify(stored));
@@ -82,10 +87,12 @@ const UIPreferences = {
   controlId:0,
   get zoom(){return (this.value?.scale||100)/100;},
   placeOverlay(el,anchor){
-    const zoom=this.zoom,box=el.getBoundingClientRect(),pad=8;
-    const x=Math.max(pad,Math.min(anchor.left,innerWidth-box.width-pad));
+    const box=el.getBoundingClientRect(),zoom=box.width/el.offsetWidth||this.zoom,pad=8;
+    const view=window.visualViewport,left=view?.offsetLeft||0,top=view?.offsetTop||0;
+    const right=left+(view?.width||innerWidth),bottom=top+(view?.height||innerHeight);
+    const x=Math.max(left+pad,Math.min(anchor.left,right-box.width-pad));
     const below=anchor.bottom+5,above=anchor.top-box.height-5;
-    const y=below+box.height<=innerHeight-pad?below:Math.max(pad,above);
+    const y=below+box.height<=bottom-pad?below:Math.max(top+pad,above);
     Object.assign(el.style,{left:x/zoom+"px",top:y/zoom+"px"});
   },
   controls() {
@@ -120,7 +127,8 @@ const UIPreferences = {
       tiles.append(tile);
     }
     picker.append(legend, tiles);
-    const sizeLabel = document.createElement("label");
+    const sizeLabel = document.createElement("div");
+    sizeLabel.setAttribute("role","group");sizeLabel.setAttribute("aria-label","حجم الواجهة");
     const size = document.createElement("input");
     const output = document.createElement("output");
     size.id="ui-scale-"+(++this.controlId);
@@ -128,8 +136,18 @@ const UIPreferences = {
     size.type="range";size.dir="ltr";size.min="80";size.max="130";size.step="5";
     size.value=this.value.scale;size.setAttribute("aria-label","حجم الواجهة");
     output.htmlFor=size.id;output.dir="ltr";output.textContent=size.value+"%";
-    size.oninput=()=>this.set("scale",Number(size.value));
-    sizeLabel.append("حجم الواجهة",output,size);
+    const caption=document.createElement("label");caption.htmlFor=size.id;caption.textContent="حجم الواجهة";
+    const line=document.createElement("div");line.className="interface-scale-line";line.dir="ltr";
+    const stepButton=(label,symbol,amount)=>{
+      const b=document.createElement("button");b.type="button";b.textContent=symbol;b.ariaLabel=b.title=label;
+      b.dataset[amount<0?"smaller":"larger"]="";b.disabled=amount<0?this.value.scale<=80:this.value.scale>=130;
+      b.onclick=()=>this.set("scale",this.value.scale+amount);return b;
+    };
+    let frame=0;
+    size.oninput=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>this.set("scale",Number(size.value),false));};
+    size.onchange=()=>{cancelAnimationFrame(frame);this.set("scale",Number(size.value));};
+    line.append(stepButton("تصغير الواجهة","−",-5),size,stepButton("تكبير الواجهة","+",5));
+    sizeLabel.append(caption,output,line);
     sizeLabel.className = "theme-font-size";
     grid.append(picker, sizeLabel);
     return grid;

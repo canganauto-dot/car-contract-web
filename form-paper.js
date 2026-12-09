@@ -435,12 +435,18 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
     this.addEventListener("wheel",event=>{
       if(!(event.ctrlKey||event.metaKey))return;
       event.preventDefault();event.stopPropagation();
-      const next=this.scale*FormPaper.wheelFactor(event,this.area.clientHeight);
-      this.setZoom(next,event);
+      this.wheelFactor=(this.wheelFactor||1)*FormPaper.wheelFactor(event,this.area.clientHeight);
+      this.wheelPoint={target:event.target,clientX:event.clientX,clientY:event.clientY};
+      if(!this.zoomFrame)this.zoomFrame=requestAnimationFrame(()=>{
+        this.zoomFrame=0;
+        const factor=this.wheelFactor;this.wheelFactor=1;
+        this.setZoom(this.scale*factor,this.wheelPoint);
+      });
     },{passive:false});
     const control=(label,caption,fn)=>{const b=document.createElement("button");b.type="button";b.title=b.ariaLabel=label;b.textContent=caption;b.onclick=fn;toolbar.append(b);return b;};
     this.minus=control("تصغير الاستمارة","−",()=>this.step(-1));
-    this.fit=control("ملاءمة الورقة للشاشة","ملاءمة",()=>{FormPaper.scales.delete(this.data);this.resize();this.scrollHost.scrollTo(0,0);});
+    this.fit=control("ملاءمة الورقة للشاشة","ملاءمة",()=>{this.zoomEffect?.cancel();FormPaper.scales.delete(this.data);this.resize();this.scrollHost.scrollTo(0,0);});
+    this.fit.dir="rtl";
     this.plus=control("تكبير الاستمارة","+",()=>this.step(1));
     this.area.append(...pages);this.append(toolbar,this.area);
   }
@@ -490,6 +496,8 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
   }
   disconnectedCallback(){
     this.observer?.disconnect();
+    cancelAnimationFrame(this.zoomFrame);this.zoomFrame=0;this.wheelFactor=1;
+    this.zoomEffect?.cancel();
     if(!this.updateKeyboard)return;
     cancelAnimationFrame(this.keyboardFrame);
     for(const event of ["focusin","focusout"])this.removeEventListener(event,this.updateKeyboard);
@@ -548,12 +556,20 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
   }
   get scrollHost(){return (this.phone&&getComputedStyle(this.area).overflowY==="visible"&&this.closest(".workspace"))||this.area;}
   step(direction){
-    this.setZoom(this.scale+direction*.2);
+    const bounds=this.area.getBoundingClientRect(),viewport=window.visualViewport;
+    const x=Math.min(bounds.right,(viewport?.offsetLeft||0)+(viewport?.width||innerWidth));
+    const y=Math.min(bounds.bottom,(viewport?.offsetTop||0)+(viewport?.height||innerHeight));
+    const clientX=(Math.max(bounds.left,viewport?.offsetLeft||0)+x)/2;
+    const clientY=(Math.max(bounds.top,viewport?.offsetTop||0)+y)/2;
+    const target=document.elementFromPoint(clientX,clientY)||this.area;
+    this.setZoom(Math.round((this.scale+direction*.15)*100)/100,{target,clientX,clientY},true);
   }
-  setZoom(value,pointer){
+  setZoom(value,pointer,animate=false){
     const next=Math.min(3,Math.max(.1,value));
     if(!Number.isFinite(next)||next===this.scale)return;
-    const page=pointer&&(pointer.target.closest(".sales-paper")||this.area.firstElementChild);
+    this.zoomEffect?.cancel();
+    const hit=pointer?.target.closest?.(".sales-paper");
+    const page=pointer&&(hit&&this.area.contains(hit)?hit:this.area.querySelector(".sales-paper"));
     const before=page?.getBoundingClientRect();
     FormPaper.scales.set(this.data,next);this.resize();
     if(before?.width&&before.height){
@@ -561,6 +577,10 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
       const dx=after.left+(pointer.clientX-before.left)*after.width/before.width-pointer.clientX;
       const dy=after.top+(pointer.clientY-before.top)*after.height/before.height-pointer.clientY;
       if(factor>0)this.scrollHost.scrollBy(dx/factor,dy/factor);
+      if(animate&&after.width>0&&!matchMedia("(prefers-reduced-motion: reduce)").matches){
+        const origin=(pointer.clientX-before.left)/before.width*100+"% "+(pointer.clientY-before.top)/before.height*100+"%";
+        this.zoomEffect=page.animate([{transformOrigin:origin,transform:"scale("+before.width/after.width+")"},{transformOrigin:origin,transform:"scale(1)"}],{duration:145,easing:"ease-out"});
+      }
     }
   }
   resize(){
@@ -573,7 +593,7 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
     this.scale=scale;this.fitScale=auto;
     if(this.phone)this.style.setProperty("--paper-input-min",16*scale/auto+"px");
     this.style.setProperty("--sheet-width",Math.max(1,Math.floor(width*this.scale))+"px");
-    this.fit.textContent="ملاءمة · "+Math.round(this.scale*100)+"٪";
+    this.fit.textContent="ملاءمة · \u2066"+Math.round(this.scale*100)+"٪\u2069";
     this.minus.disabled=this.scale<=.1;this.plus.disabled=this.scale>=3;
   }
 });
@@ -604,7 +624,16 @@ const ContractPaper={
   refresh(force=false){
     const panel=$("fillPanel"),enabled=App.mode==="fill"&&!Services.home&&!d.standaloneBook&&!FillLayout.panel;
     panel.classList.toggle("has-contract-paper",enabled);
-    if(!enabled){if(this.host)this.host.hidden=true;if(this.options)this.options.hidden=true;this.zoomActions?.remove();this.data=null;return;}
+    const publicationKey=enabled?d.recordId+"/"+d.companyId:"";
+    if(this.publicationKey!==publicationKey){
+      this.publicationKey=publicationKey;SalesForms.editorPublication=null;
+      if($("paperActions").matches(":popover-open"))$("paperActions").hidePopover();
+    }
+    $("paperActionDock").hidden=!enabled;
+    if(!enabled){
+      if(this.host)this.host.hidden=true;if(this.options)this.options.hidden=true;
+      this.zoomActions?.remove();this.data=null;return;
+    }
     if(!this.host){
       this.host=document.createElement("section");this.host.id="contractPaper";
       this.options=document.createElement("button");this.options.type="button";this.options.id="paperCamera";
@@ -623,7 +652,7 @@ const ContractPaper={
     this.zoomActions?.remove();
     this.zoomActions=this.host.querySelector("form-paper-viewer > nav");
     this.zoomActions.className="form-zoom-actions";
-    $("documentActions").append(this.zoomActions);
+    $("paperActions").append(this.zoomActions);
     this.markRequired();
   },
   async routeCompany(data){
