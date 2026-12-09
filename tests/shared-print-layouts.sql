@@ -67,6 +67,8 @@ BEGIN
   issue:=public.contract_archive(clerk,'issue',p);
   IF rec='existing-published-form' THEN
    ASSERT coalesce(issue->>'formPublished','false')='false';
+   issue:=public.contract_archive(clerk,'issue',p||jsonb_build_object('version',issue->'version','confirmedPrint',true));
+   ASSERT issue->'formPublished'='true'::jsonb AND NOT(issue?'formPublishedNow');
    ASSERT EXISTS(SELECT FROM contract_private.sales_forms s WHERE s.id=form.id AND s.version=form.version AND s.data=form.data AND s.published=form.published AND s.approved=form.approved AND s.approver=form.approver);
   ELSE
    ASSERT NOT (issue?'formPublished');
@@ -98,4 +100,71 @@ BEGIN
    {"kind":"final","label":"3","amount":600,"date":"2027-03-05"}]}'::jsonb));
  ASSERT result->>'revision' IS NOT NULL;
  ASSERT (SELECT array_agg(amount::numeric ORDER BY ordinal) FROM app.payment_schedule WHERE revision_id=(result->>'revision')::uuid)=ARRAY[600,600,600]::numeric[];
+END $test$;
+
+-- Physical print is atomic and idempotent, including a reprint by another clerk.
+DO $test$
+DECLARE boss uuid; clerk uuid; seller uuid; finance uuid; rec text; fields jsonb; p jsonb; issued jsonb; confirm jsonb;
+        number text; f contract_private.sales_forms; first_version bigint; alerts bigint; res jsonb; revision_count bigint;
+BEGIN
+ SELECT employee INTO STRICT boss FROM contract_private.handles WHERE username='admin';
+ SELECT employee INTO STRICT clerk FROM contract_private.handles WHERE username='newuser';
+ SELECT employee INTO STRICT seller FROM contract_private.handles WHERE username='testdealer';
+ SELECT employee INTO STRICT finance FROM contract_private.handles WHERE username='finance';
+ FOREACH rec IN ARRAY ARRAY['confirmed-direct','confirm-private-reprint','confirm-rollback','confirm-external'] LOOP
+  number:=public.contract_number(boss,jsonb_build_object('company','bakheet','record',rec,'branch','الدورة','mode','claim'))->>'number';
+  fields:=jsonb_build_object('contractType','cash','buyer','مشتري تجريبي','formSellerId',seller,'total','500','vin','DUMMY000001');
+  IF rec='confirm-rollback' THEN fields:=fields||'{"buyer":"","externalBuyer":"اسم مخفي"}'; END IF;
+  IF rec='confirm-external' THEN fields:=(fields-'formSellerId')||'{"buyer":"","contractType":"external","externalSeller":"طرف تجريبي"}'; END IF;
+  p:=jsonb_build_object('company','bakheet','record',rec,'version',0,'config','{}'::jsonb,'issuedFormData',fields,
+   'data',fields||jsonb_build_object('recordId',rec,'companyId','bakheet','numberBranch','الدورة','number',number,'contractDate','2026-12-09'),
+   'finance','{"mode":"cash","total":500,"deposit":0,"depositDate":"2026-12-09","count":0,"payment":0,"interval":1,"earlyCount":0,"earlyPayment":0,"split":false,"rows":[]}'::jsonb);
+  IF rec='confirm-external' THEN p:=jsonb_set(p,'{finance,mode}','"external"'); END IF;
+  IF rec='confirm-rollback' THEN
+   BEGIN
+    PERFORM public.contract_archive(boss,'issue',p||'{"confirmedPrint":true}');
+    RAISE EXCEPTION 'Printed without a customer';
+   EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+   ASSERT NOT EXISTS(SELECT FROM app.contracts WHERE client_key=rec);
+   ASSERT NOT EXISTS(SELECT FROM contract_private.sales_forms WHERE contract_key=rec);
+   CONTINUE;
+  END IF;
+  issued:=public.contract_archive(boss,'issue',p||jsonb_build_object('confirmedPrint',rec<>'confirm-private-reprint'));
+  confirm:=jsonb_build_object('company','bakheet','record',rec,'revision',issued->'revision','issuedFormData',fields);
+  SELECT * INTO STRICT f FROM contract_private.sales_forms WHERE contract_key=rec;
+  IF rec='confirm-private-reprint' THEN
+   ASSERT f.published IS NULL AND NOT (issued?'formPublished');
+   BEGIN
+    PERFORM public.sales_forms(clerk,'form_publish',jsonb_build_object('company','bakheet','id',f.id,'version',f.version,'data',fields));
+    RAISE EXCEPTION 'Direct publish of another clerk''s draft was allowed';
+   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+   BEGIN
+    PERFORM public.contract_archive(finance,'confirm_archive_print',confirm);
+    RAISE EXCEPTION 'Finance could publish a private contract form by confirming a reprint';
+   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+   BEGIN
+    PERFORM public.contract_archive(boss,'confirm_archive_print',confirm||'{"company":"imad"}');
+    RAISE EXCEPTION 'Wrong company accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+   BEGIN
+    PERFORM public.contract_archive(boss,'confirm_archive_print',confirm||jsonb_build_object('revision',gen_random_uuid()));
+    RAISE EXCEPTION 'Wrong archive revision accepted'; EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+   issued:=public.contract_archive(clerk,'confirm_archive_print',confirm);
+  END IF;
+  ASSERT issued->'formPublishedNow'='true'::jsonb;
+  ASSERT (SELECT count(*) FROM contract_private.sales_forms WHERE contract_key=rec)=1;
+  SELECT * INTO STRICT f FROM contract_private.sales_forms WHERE contract_key=rec;
+  ASSERT f.published IS NOT NULL AND f.first_release IS NOT NULL;
+  ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(finance,'forms_list','{"company":"bakheet","scope":"published"}')) row WHERE row->>'id'=f.id::text AND row->>'published' IS NOT NULL);
+  ASSERT EXISTS(SELECT FROM app.audit_events WHERE action='form_publish' AND entity_id=f.id::text AND actor_id=CASE WHEN rec='confirm-private-reprint' THEN clerk ELSE boss END);
+  PERFORM public.sales_forms(boss,'form_approve',jsonb_build_object('company','bakheet','id',f.id,'version',f.version,'approval_note','تدقيق تجريبي'));
+  SELECT version INTO first_version FROM contract_private.sales_forms WHERE id=f.id;
+  SELECT count(*) INTO alerts FROM contract_private.form_alerts WHERE form_id=f.id;
+  SELECT count(*) INTO revision_count FROM app.revisions r JOIN app.contracts c ON r.contract_id=c.id WHERE c.client_key=rec;
+  res:=public.contract_archive(clerk,'confirm_archive_print',confirm);
+  ASSERT res->'formPublished'='true'::jsonb AND NOT(res?'formPublishedNow');
+  ASSERT (SELECT count(*) FROM app.revisions r JOIN app.contracts c ON r.contract_id=c.id WHERE c.client_key=rec)=revision_count;
+  ASSERT EXISTS(SELECT FROM contract_private.sales_forms WHERE id=f.id AND approved IS NOT NULL AND approver=boss AND version=first_version AND data=f.data);
+  ASSERT (SELECT count(*) FROM contract_private.form_alerts WHERE form_id=f.id)=alerts;
+  ASSERT (SELECT count(*) FROM app.audit_events WHERE action='form_publish' AND entity_id=f.id::text)=1;
+ END LOOP;
 END $test$;

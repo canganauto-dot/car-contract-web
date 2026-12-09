@@ -76,6 +76,7 @@ const serve = require("./server.cjs");
         company,
         record,
         data,
+        ...(i===0?{issuedFormData:{contractType:"external",externalSeller:buyer,externalBuyer:data.externalBuyer}}:{}),
         version: 0,
         config: {},
         finance: {
@@ -131,10 +132,20 @@ const serve = require("./server.cjs");
           paper_fields: {},
           agent_directory: [],
           alerts: [],
-          forms_list: [],
           form_sellers: [],
         };
+        if(p.action==="issue"&&p.record==="draft-print"){
+          const {contractType,buyer,formSellerId,total,cashReceived,contractDate}=p.data;
+          p.issuedFormData={contractType,buyer,formSellerId,total,cashReceived,contractDate};
+          p.finance={mode:"cash",total:500,deposit:0,count:0,payment:0,interval:1,earlyCount:0,earlyPayment:0,split:false,rows:[]};
+        }
+        if(p.action==="confirm_archive_print"){
+          const {rows:[{v}]}=await db.query("select public.workspace_documents($1,$2) v",[actor,{...p,mode:"entry",kind:"printed"}]);
+          const d=v.rows[0].data;
+          p.issuedFormData={contractType:d.contractType,externalBuyer:d.externalBuyer,externalSeller:d.externalSeller};
+        }
         const sql={document_page:"select public.workspace_documents($1,$2) v",number:"select public.contract_number($1,$2) v",
+          forms_list:"select public.sales_forms($1,'forms_list',$2) v",
           archive_edit_check:"select public.workspace_tools($1,'archive_edit_check',$2) v"};
         const result = p.action.startsWith("trash_")?(await db.query("select public.workspace_trash($1,$2,$3) v",[actor,p.action,p])).rows[0].v:
           Object.hasOwn(fixtures,p.action)?fixtures[p.action]:sql[p.action]?
@@ -155,6 +166,34 @@ const serve = require("./server.cjs");
     await page.getByRole("button", { name: "تسجيل الدخول", exact: true }).click();
     const register = page.locator("#salesWorkspace");
     const row = register.getByRole("row").filter({ hasText: names[0] });
+    // Only the native print dialogue is simulated. The application renders
+    // the archived pages and handles confirmation against the migrated database.
+    await page.evaluate(()=>{
+      const print=ArchiveOutput.printFile;
+      ArchiveOutput.printFile=function(){
+        const printer=this.printFrame.contentWindow;
+        printer.print=()=>printer.dispatchEvent(new Event("afterprint"));
+        return print.call(this);
+      };
+    });
+    const formState=async()=>(await db.query("select id,version,published from contract_private.sales_forms where contract_key='archive-test-0'")).rows;
+    const [privateForm]=await formState();assert.equal(privateForm.published,null);
+    await row.getByRole("button",{name:"إجراءات "+names[0]}).click();
+    await row.getByRole("button",{name:"طباعة",exact:true}).click();
+    await page.locator("#cancelPrinted").click();assert.deepEqual(await formState(),[privateForm]);
+    await page.locator("#viewPrint").click();await page.locator("#confirmPrinted").click();
+    await page.locator("#printResultDialog").waitFor({state:"hidden"});
+    const [published]=await formState();assert.equal(published.id,privateForm.id);assert(published.published);
+    await page.locator("#viewPrint").click();await page.locator("#confirmPrinted").click();
+    await page.locator("#printResultDialog").waitFor({state:"hidden"});
+    assert.deepEqual(await formState(),[published]);
+    await page.locator("#viewClose").click();
+    await register.getByRole("button",{name:"الفرومات",exact:true}).click();
+    const publishedRow=register.getByRole("table",{name:"سجل الاستمارات"}).getByRole("row").filter({hasText:"بانتظار الاعتماد"});
+    await publishedRow.waitFor();assert.equal(await publishedRow.count(),1);
+    assert((await publishedRow.innerText()).includes("مدير تجريبي")||(await publishedRow.innerText()).includes(names[0]));
+    await register.getByRole("navigation",{name:"قسم الأرشيف"}).getByRole("button",{name:"عقود",exact:true}).click();
+    console.log("PASS confirmed archive reprint appears once in published forms, cancellation leaves the form private");
     await row.getByRole("button",{name:"إجراءات "+names[0]}).click();
     await row.getByRole("button", { name: "حذف من الأرشيف" }).click();
     const reply = page.waitForResponse(
@@ -262,6 +301,19 @@ const serve = require("./server.cjs");
     await bin.getByRole("button",{name:"إغلاق"}).click();
     await managedRow.waitFor();
     actor=admin;assert((await archive("list",{company})).some(row=>row.record===managedKey));
+    // Print directly from the drafts register before the contract has any archive revision.
+    actor=staff;
+    const draftNumber=(await db.query("select public.contract_number($1,$2) as r",[staff,{company,branch,record:"draft-print",mode:"claim"}])).rows[0].r.number;
+    await archive("draft",{company,record:"draft-print",version:0,data:{contractType:"cash",recordId:"draft-print",companyId:company,numberBranch:branch,number:draftNumber,
+      buyer:"طباعة من المسودات",formSellerId:seller,total:"500",cashReceived:"0",contractDate,brand:"changan",cashTransferLetter:false}});
+    await register.getByRole("button",{name:"المسودات",exact:true}).click();
+    const draftRow=register.getByRole("row").filter({hasText:"طباعة من المسودات"});
+    await draftRow.locator(".row-more").click();await draftRow.getByRole("button",{name:"طباعة",exact:true}).click();
+    await page.locator("#confirmPrinted").click();
+    await page.locator("#printResultDialog").waitFor({state:"hidden"});
+    assert.deepEqual((await db.query("select c.current_revision_id is not null issued,f.published is not null published from app.contracts c join contract_private.sales_forms f on f.contract_key=c.client_key where c.client_key='draft-print'")).rows,[{issued:true,published:true}]);
+    assert.deepEqual(failures,[]);
+    console.log("PASS printing a contract from the drafts register archives the printed snapshot and publishes the form");
     console.log("PASS manager cancellation and confirmed deletion of an issued cash contract with another employee’s private draft, two revisions and three QR codes");
     console.log(
       "PASS single and bulk archive removal from the register under the API role, same-number replacement, cancelled printing, export and contracts staff attribution",

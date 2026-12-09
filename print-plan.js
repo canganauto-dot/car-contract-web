@@ -2,12 +2,13 @@ const PrintPlan = {
   mode() {
     return $("printSides")?.value || "simplex";
   },
+  isBook(data){return !!data.standaloneBook||data.standaloneBook===0;},
   layoutKey(data) {
-    return data.standaloneBook || data.standaloneBook === 0
+    return this.isBook(data)
       ? "book:" + data.standaloneBook : data.templateId || data.contractType;
   },
   arrange(papers, data, face = false, mode = this.mode(), scene = App.scene, layoutEditor = false) {
-    const book = !!data.standaloneBook || data.standaloneBook === 0;
+    const book = this.isBook(data);
     if(String(data.standaloneBook)==="0"&&!TransferLetter.visibleToIssuer(data))return [];
     const cash = !book && data.contractType === "cash";
     const includeTransfer = !TransferLetter.paymentContract(data) || layoutEditor || TransferLetter.applies(data);
@@ -116,7 +117,7 @@ const PrintPlan = {
   },
   formCover(entry,mode){
     const {data}=entry;
-    if(entry.transferPacket||data.standaloneBook||data.standaloneBook===0)return document.createDocumentFragment();
+    if(entry.transferPacket||this.isBook(data))return document.createDocumentFragment();
     const cover=ArchiveOutput.formPages(entry);
     if(mode==="duplex"&&cover.childElementCount%2){
       const back=document.createElement("article");

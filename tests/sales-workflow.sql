@@ -163,7 +163,8 @@ BEGIN
  PERFORM public.sales_forms(money,'alerts_seen',p||jsonb_build_object('through',99999999));
  ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(money,'alerts',p)) n WHERE (n->>'seen')::boolean=false);
  ASSERT coalesce((public.sales_forms(money,'alerts',p)#>>'{0,unread_count}')::int,0)=0;
- SELECT br.id INTO STRICT other_branch FROM app.branches br WHERE br.company_id=company AND br.active AND br.id<>b ORDER BY br.id LIMIT 1;
+ -- Keep the Bayaa branch unassigned for the form-branch denial fixture.
+ SELECT br.id INTO STRICT other_branch FROM app.branches br WHERE br.company_id=company AND br.active AND br.name='النجف';
  INSERT INTO app.branch_memberships(company_id,branch_id,employee_id,role) VALUES(company,other_branch,sales,'employee');
  p:=jsonb_build_object('company','bakheet','branch',(SELECT name FROM app.branches WHERE branches.id=other_branch),'id',gen_random_uuid(),'version',0,'data',jsonb_build_object('contractType','cash','buyer','فرع ثان','formSellerId',sales));
  PERFORM public.sales_forms(boss,'form_save',p);

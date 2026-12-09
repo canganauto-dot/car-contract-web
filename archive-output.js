@@ -3,7 +3,7 @@ const ArchiveOutput = {
   file: null,
   // Document rendering uses the archived company and template for this entry.
   // Restore the live form before yielding to any input, storage or image event.
-  papers(entry, face, printing = false, mode = PrintPlan.mode()) {
+  papers(entry, face, printing = false, mode = PrintPlan.mode(), captureDraft) {
     if(entry.transferPacket){
       const sheets=OwnershipOutput.papers(entry.transferPacket);
       if(face&&sheets.firstChild)sheets.replaceChildren(sheets.firstChild);
@@ -19,7 +19,8 @@ const ArchiveOutput = {
       tableParents: new Map(SmartTables.parents),
     };
     try {
-      cfg = Archive.config(entry);
+      const stored=Archive.config(entry);
+      cfg=stored===live.cfg?live.cfg:{...live.cfg,...stored};
       d = normalizeData(entry.data);
       TransferLetter.archivedData=entry.kind==="printed"?d:null;
       if (printing && entry.kind === "draft" && !entry.configKey)
@@ -28,8 +29,8 @@ const ArchiveOutput = {
       // installment form. Reprints must use the form captured at that time.
       if (
         (entry.configKey || entry.config) &&
-        cfg.design &&
-        !cfg.design.cashTemplate &&
+        stored.design &&
+        !stored.design.cashTemplate &&
         entry.data.contractType === "cash" &&
         entry.data.cashReceived == null
       ) {
@@ -44,7 +45,7 @@ const ArchiveOutput = {
       if(entry.kind==="draft")for(const page of [scene.transferLetter,...scene.pages].filter(Boolean))DocumentQR.ensure(page);
       if (!entry.configKey && !entry.config?.design)
         Services.upgradeScene(scene);
-      const { papers } = App.documentPages(
+      const { papers, displayPages } = App.documentPages(
         scene,
         false,
         (id) => face ? id === (d.standaloneBook ? Number(d.standaloneBook) : 1) : Schedule.enabled(id),
@@ -52,6 +53,12 @@ const ArchiveOutput = {
       );
       if (!papers.childElementCount)
         throw Error("لم تُحدّد صفحات للعقد " + d.number);
+      if(captureDraft){
+        const sheets=new Map([...papers.children].map(el=>[Number(el.dataset.page),el]));
+        const ownershipPages=displayPages.filter(p=>sheets.has(p.id)&&DocumentQR.mandatory(p))
+          .map(p=>({id:p.id,name:p.name,values:sheets.get(p.id).transferValues}));
+        captureDraft({data:SmartTables.snapshot(d),settings:cfg,ownershipPages,version:entry.cloudVersion});
+      }
       if (printing)
         papers.replaceChildren(
           ...PrintPlan.arrange(
@@ -91,6 +98,7 @@ const ArchiveOutput = {
     this.entry = null;
     this.file = null;
     this.printFrame = null;
+    this.printJobs=[];
     this.rows = [];
     this.face = false;
   },
@@ -445,7 +453,7 @@ const ArchiveOutput = {
     }
   },
   async printSheets(rows, face, signal, notice) {
-    await this.verifyDrafts(rows);
+    await this.verifyDrafts(rows,true);
     if(signal?.aborted)return;
     const mode = PrintPlan.mode();
     const frame = document.createElement("iframe");
@@ -460,8 +468,11 @@ const ArchiveOutput = {
       WebResources.styles() +
       "html,body{height:auto;overflow:auto}body{display:block;padding:12px;background:#dce3e2}.paper{display:block;margin:0 auto 12px}.signed-sheet img{display:block;width:100%;height:100%;object-fit:contain}.blank-image{visibility:hidden}@media print{html,body{margin:0!important;padding:0!important}.paper{translate:none!important;margin:0!important}}";
     doc.head.append(style);
+    const jobs=[];
     for (const entry of rows) {
       if(signal?.aborted)return;
+      const contract=Cloud.formsReady&&!Cloud.restricted&&!entry.transferPacket&&!PrintPlan.isBook(entry.data)&&!entry.id?.startsWith("revision:");
+      if(contract&&entry.kind==="printed"&&entry.cloudRevision)jobs.push({archive:{company:entry.data.companyId,record:entry.data.recordId,revision:entry.cloudRevision}});
       if (mode === "duplex" && doc.body.children.length % 2) {
         const blank = doc.createElement("article");
         blank.className = "paper print-blank";
@@ -471,25 +482,62 @@ const ArchiveOutput = {
       const signed = Archive.signed(entry);
       if (signed) await this.signedSheets(doc, signed, face);
       else if (entry.snapshot?.pdf) await this.signedSheets(doc, entry.snapshot.pdf, face, entry.snapshot.facePages);
-      else {const sheets=this.papers(entry,face,true,mode);if(entry.kind==="draft")await DocumentQR.issue([...sheets.querySelectorAll("[data-qr-payload]")],entry.data);doc.body.append(sheets);}
+      else{
+        let draft;
+        const sheets=this.papers(entry,face,true,mode,contract&&entry.kind==="draft"?snapshot=>{draft=snapshot;}:undefined);
+        if(entry.kind==="draft"){
+          await DocumentQR.issue([...sheets.querySelectorAll("[data-qr-payload]")],entry.data);
+          if(draft){
+            if(entry.data.verificationCodes)draft.data.verificationCodes=clone(entry.data.verificationCodes);
+            jobs.push({draft});
+          }
+        }
+        doc.body.append(sheets);
+      }
     }
     await Promise.all([...doc.images].map((img) => img.decode()));
     await WebResources.loadDocumentFont(doc);
     await doc.fonts.ready;
     if (!frame.isConnected || PrintPlan.mode() !== mode) return;
     this.printFrame = frame;
+    this.printJobs=jobs;
     notice?.remove();
     this.printFile();
   },
   printFile() {
-    if (this.printFrame) {
-      this.printFrame.contentWindow.focus();
-      this.printFrame.contentWindow.print();
-    }
+    const frame=this.printFrame;
+    if(!frame)return;
+    const jobs=this.printJobs?.slice()||[],printer=frame.contentWindow;
+    printer.onafterprint=()=>{
+      printer.onafterprint=null;
+      if(jobs.length&&this.printFrame===frame){
+        Services.printCandidate={archiveJobs:jobs};
+        Services.afterPrint();
+      }
+    };
+    printer.focus();
+    printer.print();
   },
-  async verifyDrafts(rows) {
+  async confirmJobs(jobs){
+    let message="";
+    while(jobs.length){
+      const job=jobs[0],draft=job.draft;
+      const result=draft
+        ?await Cloud.issue(draft.data,draft.ownershipPages,undefined,{confirmedPrint:true,settings:draft.settings,version:draft.version})
+        :await Cloud.call("confirm_archive_print",job.archive);
+      if(draft)job.archive={company:draft.data.companyId,record:draft.data.recordId,revision:result.revision};
+      delete job.draft;
+      jobs.shift();
+      if(result.formPublicationHeld||!message)message=Services.publicationStatus(result);
+      SalesForms.editorPublication=null;SalesForms.registerCache?.clear();Workbench.draftCache=null;
+    }
+    $("archiveStatus").textContent=message;
+    if(Cloud.formsReady)SalesForms.listUpdated=0;
+  },
+  async verifyDrafts(rows,printing=false) {
     for(const entry of rows)if(entry.kind==="draft" && !Archive.signed(entry)){
-      const missing=SalesForms.sellerMessage(entry.data);if(missing)throw Error(missing);
+      if(printing&&Cloud.formsReady&&!PrintPlan.isBook(entry.data))SalesForms.publication(entry.data);
+      else{const missing=SalesForms.sellerMessage(entry.data);if(missing)throw Error(missing);}
       entry.data.recordId ||= "contract-"+crypto.randomUUID();
       await BranchNumbers.verify(entry.data);
     }

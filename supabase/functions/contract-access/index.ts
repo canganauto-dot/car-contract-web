@@ -32,7 +32,8 @@ async function upstream(path:string,method:string,key:string,body?:unknown,beare
     "Document was removed":"حُذف هذا المستند من سجل الفرع.",
     "Restore the archived document first":"استعد المستند من المحذوفات أولاً، ثم استعد هذا العنصر.",
     "Trash item is no longer available":"لم يعد العنصر في المحذوفات. قد يكون استعيد أو انتهت مهلة الاستعادة.",
-    "Trash item changed":"تغيّرت حالة العنصر. افتح المحذوفات مجدداً."
+    "Trash item changed":"تغيّرت حالة العنصر. افتح المحذوفات مجدداً.",
+    "The archived revision changed. Reopen it before confirming the print":"تغيّرت نسخة العقد. افتح النسخة الحالية من الأرشيف قبل تأكيد الطباعة."
    };
    if(Object.hasOwn(messages,data?.message))throw new Failure(409,messages[data.message]);
   }
@@ -327,15 +328,26 @@ Deno.serve(async(req)=>{
    await upstream("/auth/v1/admin/users/"+encodeURIComponent(target),"PUT",service,{password:password(p.password)});
    return reply(200,true);
   }
-  if(["list","read","draft","remove","remove_issued","issue"].includes(action)){
+  if(["list","read","draft","remove","remove_issued","issue","confirm_archive_print"].includes(action)){
    let body=p;
    if(action==="issue"){
     if(!p.config || typeof p.config!=="object"||!p.data)throw new Failure(400,"بيانات الإصدار ناقصة.");
     try{
-     body={...p,finance:null,...projection(p.data),issuedFormData:p.data.standaloneBook?undefined:formFields(p.data,false)};
+     const book=!!p.data.standaloneBook||p.data.standaloneBook===0;
+     body={...p,finance:null,...projection(p.data),issuedFormData:book?undefined:formFields(p.data,false)};
     }catch(e){throw new Failure(400,e instanceof Error?e.message:"راجع بيانات المستند.");}
    }
-   return reply(200,await archive(user.id,action,body));
+   if(action==="confirm_archive_print"){
+    const {company,record,revision}=p;
+    if(!company||!record||!revision)throw new Failure(400,"اختر العقد المؤرشف المطلوب.");
+    const page=await rpc("workspace_documents",{actor:user.id,p:{company,record,revision,kind:"printed",mode:"entry"}});
+    const entry=page?.rows?.[0];
+    if(!entry||entry.company!==company||entry.revision!==revision)throw new Failure(403,"المستند غير متاح ضمن صلاحياتك.");
+    body={company,record,revision,issuedFormData:formFields(entry.data,false)};
+   }
+   const result=await archive(user.id,action,body);
+   if(result?.formPublishedNow===true)queuePush();
+   return reply(200,result);
   }
   if(action==="file"){
    if(!["generated_pdf","signed_pdf"].includes(p.purpose))throw new Failure(400,"نوع ملف غير صالح.");

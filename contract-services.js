@@ -854,20 +854,25 @@ class ContractServices {
   beforePrint() {
     if (this.home || !d.number) return;
     if(!BranchNumbers.printing)this.refreshPrintClock();
-    if (!seed.offline) this.printCandidate = this.issueSnapshot();
+    if (!seed.offline) this.printCandidate = this.issueSnapshot(true);
   }
-  issueSnapshot(){
+  issueSnapshot(confirmedPrint=false){
     const papers=new Map([...$("pages").querySelectorAll(".paper[data-page]")].map(el=>[Number(el.dataset.page),el]));
     const selected=(App.displayPages||[]).filter(page=>Schedule.enabled(page.id));
     const snapshot=page=>({id:page.id,name:page.name,values:papers.get(page.id)?.transferValues});
     const transfers=selected.filter(page=>DocumentQR.mandatory(page));
     const bookPages=d.standaloneBook&&transfers.length?selected.map(snapshot):undefined;
-    return {data:SmartTables.snapshot(d),ownershipPages:bookPages?transfers.map(({id,name})=>({id,name})):transfers.map(snapshot),bookPages};
+    return {data:SmartTables.snapshot(d),ownershipPages:bookPages?transfers.map(({id,name})=>({id,name})):transfers.map(snapshot),bookPages,confirmedPrint};
   }
   afterPrint() {
     if (seed.offline) { this.printCandidate = null; return; }
-    if (this.printCandidate && !$("printResultDialog").open)
-      $("printResultDialog").showModal();
+    const candidate=this.printCandidate;
+    if(!candidate)return;
+    const dialog=$("printResultDialog");
+    dialog.querySelector("p").textContent=Cloud.enabled&&(candidate.archiveJobs||candidate.confirmedPrint&&!PrintPlan.isBook(candidate.data))
+      ?"عند التأكيد تُحفظ بيانات العقد وتظهر فورمته في الفرومات المنشورة. تحتفظ الفورمة المنشورة باعتمادها."
+      :"عند التأكيد تُحفظ بيانات المستند في الأرشيف. يمكنك رفع النسخة الموقّعة بعد التوقيع.";
+    if(!dialog.open)dialog.showModal();
   }
   refreshPrintClock() {
     const printed = this.library.entries.find(e => e.kind === "printed" && e.data.recordId === d.recordId);
@@ -894,13 +899,16 @@ class ContractServices {
     if (!this.printCandidate) return;
     const candidate = this.printCandidate;
     this.printCandidate = null;
-    try{await Activity.blocking("جارٍ حفظ المستند في الأرشيف",()=>this.savePrinted(candidate));}
+    try{
+      await Activity.blocking("جارٍ تأكيد الطباعة",()=>candidate.archiveJobs?ArchiveOutput.confirmJobs(candidate.archiveJobs):this.savePrinted(candidate));
+      if($("printResultDialog").open)$("printResultDialog").close();
+    }
     catch(error){this.printCandidate=candidate;await Feedback.error(error);}
   }
   async savePrinted(candidate){
     await this.flush();
     if(Cloud.enabled){
-      const data=candidate.data, result=await Cloud.issue(data,candidate.ownershipPages,candidate.bookPages);
+      const data=candidate.data, result=await Cloud.issue(data,candidate.ownershipPages,candidate.bookPages,{confirmedPrint:candidate.confirmedPrint});
       const previous=this.library.entries.find(e=>e.kind==="printed"&&e.data.recordId===data.recordId);
       const same=!!previous&&previous.cloudRevision===result.revision;
       const {rewriteRevision,...issued}=data;
@@ -914,9 +922,9 @@ class ContractServices {
         this.cleanDraft={id:d.recordId,signature:this.fingerprint(d)};
       }
       SalesForms.registerCache?.clear();Workbench.draftCache=null;
-      $("saveStatus").textContent=rewriteRevision?"تم استبدال المستند بنفس العدد وحفظ الإصدار السابق.":result.formSaved
-        ?"حُفظ العقد في الأرشيف. يمكنك نشر الفورمة من مسودات الاستمارات."
-        :"حُفظت بيانات المستند في أرشيف الفرع.";
+      if(candidate.confirmedPrint)SalesForms.editorPublication=null;
+      const status=rewriteRevision?"تم استبدال المستند بنفس العدد وحفظ الإصدار السابق.":"حُفظت بيانات المستند في أرشيف الفرع.";
+      $("saveStatus").textContent=[status,this.publicationStatus(result)].filter(Boolean).join(" ");
       this.archivePanel();
       return;
     }
@@ -949,6 +957,12 @@ class ContractServices {
     $("printResultDialog").close();
     $("saveStatus").textContent = "حُفظ العقد ضمن العقود المطبوعة";
     this.archivePanel();
+  }
+  publicationStatus(result){
+    if(result.formPublishedNow)return "نُشرت الفورمة في الفرومات المنشورة.";
+    if(result.formPublished)return "الفورمة موجودة في الفرومات المنشورة.";
+    if(result.formPublicationHeld)return "احتفظت الفورمة بحالة المراجعة أو الحذف السابقة.";
+    return result.formSaved?"حُفظت الفورمة كمسودة.":"";
   }
   copyNodes(cut=false,clipboard=null){
     if(App.mode!=="design"||!App.selection.size)return;

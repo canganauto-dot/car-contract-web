@@ -1095,6 +1095,20 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   console.log("PASS shared entry labels, font and ink in sales and contract forms");
   console.log("PASS direct creation, archive sections, payment slots and required field validation");
   await copyCurrent("");
+  // The built-in print dialog confirms a contract separately from printing the form alone.
+  const directRecord=await page.evaluate(()=>d.recordId);
+  const submitted=[];
+  const captureIssue=req=>{if(req.method()==="POST"&&req.url().includes("/functions/v1/contract-access")){
+    const p=req.postDataJSON();if(p.action==="issue"&&p.record===directRecord)submitted.push(p);
+  }};
+  page.on("request",captureIssue);
+  const returnFromPrinter=()=>page.evaluate(()=>{Services.beforePrint();Services.afterPrint();});
+  await returnFromPrinter();await page.locator("#cancelPrinted").click();assert.equal(submitted.length,0);
+  await returnFromPrinter();await page.locator("#confirmPrinted").click();await page.locator("#printResultDialog").waitFor({state:"hidden"});
+  assert.equal(submitted.length,1);assert.equal(submitted[0].confirmedPrint,true);assert.equal(submitted[0].data.buyer,await page.evaluate(()=>d.buyer));
+  assert.equal(await page.evaluate(()=>Services.issueSnapshot().confirmedPrint),false);
+  page.off("request",captureIssue);
+  console.log("PASS only confirming the contract print requests publication of its form");
 
   await ctx.grantPermissions(["notifications"],{origin:new URL(server.url).origin});
   let sendAlert=false,readThrough=0,alertReads=0,alertHead=9001;

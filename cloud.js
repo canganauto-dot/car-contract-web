@@ -161,7 +161,7 @@ const Cloud = {
     const token=authenticated?this.tokens?.access_token:undefined;
     const body=JSON.stringify({...data,company:data.company || this.company?.id,action});
     if(token&&(action==="list"||action==="forms_list"||action==="document_page"))return this.sharedList(body,token,signal);
-    const changes=/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|repeat_create|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|update|move_contract|qr_change|logout)$/.test(action);
+    const changes=/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|repeat_create|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|confirm_archive_print|update|move_contract|qr_change|logout)$/.test(action);
     if(changes)this.pendingLists.clear();
     const result=await this.send(body,token,authenticated,signal);
     if(changes){this.pendingLists.clear();SalesForms.registerCache?.clear();Workbench.draftCache=null;}
@@ -510,15 +510,16 @@ const Cloud = {
   fileDataURL(file){
     return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(file);});
   },
-  async issue(data,ownershipPages,bookPages){
-    const {fixed,...settings}=cfg,scope=JSON.stringify([this.account.userId,data.companyId,data.numberBranch]);
+  async issue(data,ownershipPages,bookPages,{confirmedPrint=false,settings:printSettings=cfg,version}={}){
+    const {fixed,...settings}=printSettings,scope=JSON.stringify([this.account.userId,data.companyId,data.numberBranch]);
+    const intent={...(confirmedPrint&&!PrintPlan.isBook(data)?{confirmedPrint:true}:{}),...(version!=null?{version}:{})};
     const signature=await PagesTemplates.hash(new TextEncoder().encode(JSON.stringify(settings)));
     const config={fixed,issuedOwnershipPages:ownershipPages||[],...(bookPages?{issuedBookPages:bookPages}:{})};
     const last=this.issuedLayout;
     let receipt;
     if(last?.scope===scope&&last.signature===signature)
-      receipt=await this.write("issue",data,{config,layoutFrom:last.revision});
-    if(!receipt||receipt.needsLayout)receipt=await this.write("issue",data,{config:{...settings,...config}});
+      receipt=await this.write("issue",data,{...intent,config,layoutFrom:last.revision});
+    if(!receipt||receipt.needsLayout)receipt=await this.write("issue",data,{...intent,config:{...settings,...config}});
     if(receipt.revision&&receipt.layoutShared)this.issuedLayout={scope,signature,revision:receipt.revision};
     return receipt;
   },
