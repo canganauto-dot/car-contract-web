@@ -60,10 +60,7 @@ const ContractFiles = {
   async save(data = d) {
     if (data === d) commitDocumentInput();
     App.commitText();
-    try{await Services.flush();}
-    catch(error){
-      if(Services.draftConflict?.error!==error || Services.draftConflict.record!==data.recordId)throw error;
-    }
+    // Export the open editor snapshot even while its cloud save is pending.
     download(this.name(data, "json"), this.pack(data), "application/json");
   },
   async load(file) {

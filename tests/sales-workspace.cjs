@@ -1326,6 +1326,21 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   assert.deepEqual(conflictAttempts,["form_save","draft"]);
   await page.waitForFunction(()=>document.getElementById("saveStatus").textContent.includes("تعديلاتك"));
   console.log("PASS a stale contract edit is retained and exported without a second write");
+  await page.evaluate(()=>{
+    // A pending server save must never prevent a local export of the open editor.
+    Services.flush=async()=>{throw Object.assign(Error("Service unavailable"),{status:503});};
+    d.buyer="Unsaved offline export";
+    Services.pendingData=clone(d);
+  });
+  const [localDownload]=await Promise.all([
+    page.waitForEvent("download"),
+    page.evaluate(()=>document.getElementById("exportShortcut").onclick()),
+  ]);
+  const localExport=JSON.parse(fs.readFileSync(await localDownload.path(),"utf8"));
+  assert.equal(localExport.data.buyer,"Unsaved offline export");
+  assert.equal(localExport.data.recordId,staleContract);
+  assert.equal(await page.evaluate(()=>Services.pendingData?.buyer),"Unsaved offline export");
+  console.log("PASS local JSON export retains pending edits when the service is unavailable");
   assert.deepEqual(errors,[]);console.log("PASS sales autosave, publication, remembered login, combined PDF and read-only finance view");
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

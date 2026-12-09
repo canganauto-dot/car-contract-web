@@ -18,6 +18,10 @@ BEGIN
   ELSE ASSERT digest1=(SELECT print_layout_digest FROM app.revisions WHERE id=rev); END IF;
   got:=public.contract_archive(clerk,'read',jsonb_build_object('company','bakheet','record',doc,'revision',rev));
   ASSERT got->'config'=config;
+  -- An idempotent issue can return the old revision even if the caller sent a new layout.
+  got:=public.contract_archive(clerk,'issue',jsonb_build_object('company','bakheet','record',doc,'version',0,'data',data,
+    'config',config||'{"design":{"pages":[]}}'::jsonb));
+  ASSERT got->>'revision'=rev::text AND got->'layoutShared'='false';
   ASSERT NOT EXISTS(SELECT FROM app.documents WHERE revision_id=rev);
  END LOOP;
  ASSERT NOT has_table_privilege('authenticated','contract_private.print_layouts','SELECT');
