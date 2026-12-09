@@ -68,7 +68,15 @@ async function pinchAndPan(page,dialog,sheet){
     await page.getByRole("navigation",{name:"قسم الأرشيف"}).getByRole("button",{name:"نقل ملكية",exact:true}).click();
    }
    const open=page.locator("#salesWorkspace").getByRole("button",{name,exact:true}),dlg=page.locator("#archiveViewer"),papers=dlg.locator("#archiveViewBody > .paper");
-   await open.click();await papers.nth(1).waitFor({timeout:15000});
+   const transfer=open.locator("xpath=ancestor::tr"),cell=transfer.locator("td").nth(department==="agent"?1:3);
+   if(department==="contracts"){
+     const upload=await transfer.locator(".register-upload").boundingBox(),more=await transfer.locator(".row-more").boundingBox();
+     assert(upload&&more&&Math.abs(more.height-upload.height)<1&&Math.abs(more.y-upload.y)<1,"transfer actions share one height and baseline");
+     await transfer.getByRole("checkbox").check();
+     assert(!await dlg.isVisible());await transfer.getByRole("checkbox").uncheck();
+   }
+   if(mobile)await cell.tap();else await cell.click();
+   await papers.nth(1).waitFor({timeout:15000});
    assert.deepEqual(await papers.evaluateAll(rows=>rows.map(r=>r.dataset.page)),["12001","100000001"]);
    assert.equal(await papers.first().locator("[data-issued]").count(),0);assert.equal(await papers.last().locator("[data-issued]").getAttribute("data-issued"),qr);
    if(department==="agent"){assert(await dlg.locator("#viewPrint").isHidden());assert(await dlg.locator("#viewSave").isHidden());}
@@ -80,7 +88,8 @@ async function pinchAndPan(page,dialog,sheet){
     await pinchAndPan(page,dlg,papers.first());
    }
    const before=await dlg.boundingBox();
-   await dlg.locator("#viewClose").click();signed=true;await open.click();
+   await dlg.locator("#viewClose").click();await dlg.waitFor({state:"hidden"});signed=true;
+   await open.press("Enter");
    if(mobile){
     const scans=dlg.locator(".archive-scan");await scans.first().locator("canvas").waitFor();
     await checkPhoneLayout(page,dlg,scans.first());
@@ -104,7 +113,8 @@ async function pinchAndPan(page,dialog,sheet){
     await page.setViewportSize({width:320,height:740});signed=false;
     const tabs=page.getByRole("navigation",{name:"قسم الأرشيف"});
     await tabs.getByRole("button",{name:"عقود",exact:true}).click();
-    await page.locator("#salesWorkspace").getByRole("button",{name:contract.buyer,exact:true}).click();
+    const archived=page.locator("#salesWorkspace").getByRole("row").filter({has:page.getByRole("button",{name:contract.buyer,exact:true})});
+    await archived.locator("td").nth(5).tap();
     await papers.first().waitFor();await checkPhoneLayout(page,dlg,papers.first());
     assert((await dlg.locator("#viewTitle").innerText()).includes(contract.buyer));
     await dlg.locator("#viewClose").click();

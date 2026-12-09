@@ -735,6 +735,10 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await assertUploadState(true);
   const uploadBox=await signedButton.boundingBox();
   assert(uploadBox.height>=44&&uploadBox.width>=44,JSON.stringify(uploadBox));
+  const moreBox=await signedRow.locator(".row-more").boundingBox();
+  assert(Math.abs(moreBox.y-uploadBox.y)<1&&Math.abs(moreBox.height-uploadBox.height)<1,"matching mobile action heights");
+  await signedRow.getByRole("checkbox").check();
+  assert(!await viewer.isVisible());await signedRow.getByRole("checkbox").uncheck();
   assert.equal(await signedRow.locator(".register-action-list").count(),0);
   const moreButton=signedRow.getByRole("button",{name:"إجراءات عقد تجريبي مطبوع"});
   await moreButton.click();
@@ -748,7 +752,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     await page.setViewportSize({width,height:900});
     const positions=await signedRow.locator(".register-row-actions").evaluate(actions=>{
       const cell=actions.parentElement.getBoundingClientRect(),buttons=[...actions.children].map(b=>b.getBoundingClientRect());
-      return buttons.length===2&&buttons.every(b=>b.left>=cell.left&&b.right<=cell.right&&Math.abs(b.y-buttons[0].y)<1);
+      return buttons.length===2&&buttons.every(b=>b.left>=cell.left&&b.right<=cell.right&&Math.abs(b.y-buttons[0].y)<1&&Math.abs(b.height-buttons[0].height)<1);
     });
     assert(positions,"all desktop actions fit one row at "+width);
   }
@@ -756,7 +760,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   assert.equal(await page.locator("#signedDialog").isVisible(),false);
   await page.setViewportSize(previousSize);
   const reading=page.waitForRequest(req=>req.method()==="POST"&&req.postDataJSON()?.action==="read");
-  await archiveRow.click();await reading;await viewer.getByText("جارٍ فتح المستند").waitFor();
+  await signedRow.locator("td").nth(4).click();await reading;await viewer.getByText("جارٍ فتح المستند").waitFor();
   assert(await page.locator("#viewPrint").isDisabled());await page.locator("#viewClose").click();releasePreview();
   failRead=true;await archiveRow.click();await viewer.getByRole("button",{name:"إعادة المحاولة"}).click();
   await viewer.locator("iframe").waitFor();assert(await page.locator("#viewPrint").isEnabled());

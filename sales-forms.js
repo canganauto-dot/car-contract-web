@@ -284,6 +284,7 @@ const SalesForms = {
     for(const key of ["query","period","from","to","custom"])if(typeof position?.[key]==="string")state[key]=position[key];
     query.value=state.query=position?.search??state.query;
     const list=this.el("div"),status=this.el("output");
+    Archive.enableRowOpen(list);
     const {period,pick,range}=this.periodControls(state,()=>load());
     head.append(query,period,pick);section.append(head,range,status,list);
     let rows=[];this.agentRows=rows;const draw=()=>{list.replaceChildren();
@@ -291,7 +292,8 @@ const SalesForms = {
       const titles=table.createTHead().insertRow();for(const t of ["الزبون / المركبة","الفرع","التاريخ","الحالة"])titles.append(this.el("th",t));
       const body=table.createTBody();for(const r of rows){
         const tr=body.insertRow(),name=r.fields?.find(f=>f.key==="buyer")?.value||r.fields?.[0]?.value||"نقل ملكية";
-        tr.insertCell().append(this.button(name,()=>this.openOwnership(r)));tr.insertCell().textContent=r.branch;tr.insertCell().textContent=this.time(r.issued_at);tr.insertCell().textContent=r.paper_only?"دون باركود":r.approved?"معتمد":"غير معتمد";
+        const open=this.button(name,()=>this.openOwnership(r));open.className="forms-name archive-open";
+        tr.insertCell().append(open);tr.insertCell().textContent=r.branch;tr.insertCell().textContent=this.time(r.issued_at);tr.insertCell().textContent=r.paper_only?"دون باركود":r.approved?"معتمد":"غير معتمد";
       }if(body.rows.length)list.append(table);else list.append(this.el("p","لا توجد كتب نقل ملكية مطابقة."));};
     let controller,searchTimer,updated=0;
     const load=async()=>{
@@ -683,6 +685,7 @@ const SalesForms = {
     }
     this.selected.clear();
     const register=this.el("div"),list=this.el("div");register.className="forms-register";list.className="forms-lists";
+    if(tab==="archive")Archive.enableRowOpen(list);
     if(forms&&!Cloud.readOnlyForms){
       const tabs=[["published","الاستمارات المنشورة"],["drafts","مسوداتي"]];
       if(this.managesBranches)tabs.push(["history","سجل التغييرات"]);
@@ -753,6 +756,7 @@ const SalesForms = {
         const cell=(i,value)=>{const td=row.insertCell();td.dataset.label=columns[i];if(value!=null){td.textContent=value;td.title=String(value);}return td;};
         const ck=this.el("input");ck.type="checkbox";ck.checked=this.selected.has(r.id);ck.ariaLabel="تحديد "+r.buyer;ck.onchange=()=>{ck.checked?this.selected.add(r.id):this.selected.delete(r.id);sync();};cell(0).append(...(r.history_only?[]:[ck]),this.el("small",String(idx+1)));
         const open=this.button(r.buyer||(forms?"استمارة جديدة":"مستند"),()=>{if(forms)return r.history_only?this.history(r):this.view(r);if(r.ownership)return this.openOwnership(r.ownership,r.source);return this.openRegisterDocument(r.entry,drafts);});open.className="forms-name";
+        if(tab==="archive")open.classList.add("archive-open");
         if(r.entry?.foreignDraft||forms&&!r.published&&r.mine===false)open.disabled=true;
         cell(1).append(open);
         if(!forms){

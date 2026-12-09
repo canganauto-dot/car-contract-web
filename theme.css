@@ -181,11 +181,15 @@
   [data-palette] .app-ui button:is(.primary, .active, [aria-selected="true"], [aria-pressed="true"]):not(.paper *, .palette-swatch),
   [data-palette] .app-ui .page-item.active button {
     background: var(--ui-accent) !important;
-    border-color: var(--ui-accent) !important;
+    border: 0;
     color: var(--ui-accent-ink) !important;
   }
 
   [data-palette] #pageRail .page-item.active button small {color: inherit}
+  .openable-records tr:has(.archive-open:enabled) {cursor:pointer}
+  @media (hover:hover) {
+    .openable-records tr:has(.archive-open:enabled):hover .archive-open {text-decoration:underline;text-underline-offset:.16em}
+  }
   .signed-copy-action svg {color:var(--ui-danger);stroke-width:2}
   .signed-copy-action[data-signed=true] svg {color:var(--ui-positive);stroke-width:2.5}
   [data-palette] #pageRail .page-thumb {
@@ -195,7 +199,7 @@
   }
 
   [data-palette] #editorPanel :is([data-format], [data-align], .nine-align button):is(.active,[aria-pressed="true"]) {
-    box-shadow: inset 0 0 0 1px var(--ui-focus) !important;
+    background:var(--ui-accent);color:var(--ui-accent-ink);box-shadow:none;
   }
 
   [data-palette] #editorPanel :is([data-format], [data-align]) .ui-icon,
@@ -224,7 +228,8 @@
     outline-color: var(--ui-focus);
   }
 
-  [data-palette] #workbench .work-tile button:not(:hover,:focus-visible) {background: transparent}
+  [data-palette] #workbench .work-name:not(:hover,:focus-visible) {background:transparent}
+  [data-palette] #workbench .work-actions button {border:0;background:var(--ui-button)}
   [data-palette] :is(#tokenSuggestions, .preview-controls, .fill-layout-panel, dialog.app-ui) {box-shadow: var(--ui-shadow)}
   [data-palette] :is(.app-ui .mini, .app-ui .hint, .app-ui .archive-empty, .app-ui .muted, #formulaMessage) {color: var(--ui-muted)}
   [data-palette] :is(#settingsContent, #editorPanel, .studio-dialog, .fill-layout-panel) section {border-color: var(--ui-border)}
@@ -269,15 +274,14 @@
     grid-template-columns:repeat(auto-fit,minmax(min(100%,7.2rem),1fr));
     max-inline-size:40rem;gap:6px;
   }
-  .theme-tile {display:block;position:relative;min-width:0;padding:2px;border:2px solid transparent;border-radius:10px;cursor:pointer}
-  .theme-tile:hover {border-color:var(--ui-control-edge)}
-  .theme-tile:has(:checked) {border-color:var(--ui-focus)}
+  .theme-tile {display:block;position:relative;min-width:0;padding:3px;border:0;border-radius:10px;cursor:pointer}
+  .theme-tile:hover,.theme-tile:has(:checked) {background:var(--ui-button-fill)}
   .theme-tile:has(:focus-visible) {outline:2px dashed var(--ui-focus);outline-offset:2px}
   .theme-tile input {position:absolute;inline-size:1px;block-size:1px;opacity:0;clip-path:inset(50%)}
   .theme-tile-face {
     position:relative;display:flex;align-items:center;min-block-size:2.9em;box-sizing:border-box;
-    padding:.45em 1.95em .2em .45em;overflow:hidden;border:1px solid var(--ui-control-edge);
-    border-radius:6px;background:var(--tile-surface);color:var(--tile-ink);font-weight:700;
+    padding:.45em 1.95em .2em .45em;overflow:hidden;border:0;
+    border-radius:6px;background:color-mix(in srgb,var(--tile-accent) 10%,var(--tile-surface));color:var(--tile-ink);font-weight:700;
   }
   .theme-tile-face::before {
     content:"";position:absolute;inset:0 0 auto;height:.32em;
@@ -300,7 +304,7 @@
 
   [data-palette] :where(.app-ui,#toolbar,#workbench,#homeScreen,#settingsDrawer,#editorPanel,dialog,.preview-controls,.fill-layout-panel)
     :where(button):not(:where(.paper *,.sales-paper *,.qr-view *,.capture-studio *,.palette-swatch,#boxColorPalette *)) {
-    border:1px solid var(--ui-control-edge);background:var(--ui-button) var(--ui-zone);color:var(--ui-ink);
+    border:0;background:var(--ui-button);color:var(--ui-ink);
   }
   [data-palette] :where(#settingsDrawer,#editorPanel,.fill-layout-panel)
     :where(input:not([type=checkbox],[type=radio],[type=range],[type=color]),select,textarea) {

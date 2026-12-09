@@ -9,6 +9,11 @@ const id = "00000000-0000-4000-8000-000000000026";
 const account = {userId:"theme-fixture",name:"مدير الاختبار",formsWorkspace:true,companies:[
   {id:"bakheet",name:"لؤلؤة البخيت",role:"administrator",department:"contracts",sharedBrand:true,branches:[{id:"b",name:"الدورة"}],branchRoles:{}}
 ]};
+const issuedAt=new Date().toISOString();
+const records=[false,true].map((signed,i)=>({
+  record:"theme-"+i,revision:"rev-"+i,version:1,signed,issuedAt,changed:issuedAt,
+  printed:{companyId:"bakheet",numberBranch:"الدورة",recordId:"theme-"+i,contractType:"cash",number:String(i+1),buyer:"زبون تجريبي "+(i+1)}
+}));
 const documentInfo = {approved:true,brand:{code:"bakheet",name:"لؤلؤة البخيت"},fields:[
   ["number","العدد","26"],["buyer","المشتري","زبون تجريبي"],["car","المركبة","سيارة تجريبية"],
   ["plate","رقم اللوحة","11 A 12345"],["vin","الشاصي","TESTVIN12345678901"],["organizer","المنظّم","موظف الاختبار"]
@@ -37,6 +42,12 @@ function measure(checks) {
     if(!el)throw Error("Missing "+selector);
     const style=getComputedStyle(el);
     if(property==="borderTopColor"&&(style.borderTopStyle==="none"||parseFloat(style.borderTopWidth)<1))throw Error("Missing edge: "+selector);
+    if(property==="backgroundColor"){
+      for(const side of ["Top","Right","Bottom","Left"]){
+        if(parseFloat(style["border"+side+"Width"]) && style["border"+side+"Color"]!=="rgba(0, 0, 0, 0)")
+          throw Error("Unexpected button border: "+selector);
+      }
+    }
     const fore=style[property],back=background(surface?document.querySelector(surface):el);
     const a=luminance(fore),b=luminance(back);
     return {selector,property,fore,back,ratio:(Math.max(a,b)+0.05)/(Math.min(a,b)+0.05)};
@@ -46,12 +57,13 @@ function measure(checks) {
 (async()=>{
   const server=await serve(path.resolve(__dirname,"../dist"),{staticHost:true});
   const browser=await chromium.launch(process.env.TEST_BROWSER_CHANNEL?{channel:process.env.TEST_BROWSER_CHANNEL}:{});
-  const min={text:Infinity,boundary:Infinity};
+  const min={text:Infinity,control:Infinity,fill:Infinity};
   function verify(palette,values) {
     for(const {selector,property,fore,back,ratio} of values){
-      const boundary=property==="borderTopColor"||property==="outlineColor";
-      assert(ratio >= (boundary?3:4.5),palette+" "+selector+" "+property+" "+fore+" on "+back+" = "+ratio.toFixed(2));
-      const group=boundary?"boundary":"text";min[group]=Math.min(min[group],ratio);
+      const group=property==="backgroundColor"?"fill":property==="color"?"text":"control";
+      const minimum={fill:1.25,text:4.5,control:3};
+      assert(ratio >= minimum[group],palette+" "+selector+" "+property+" "+fore+" on "+back+" = "+ratio.toFixed(2));
+      min[group]=Math.min(min[group],ratio);
     }
   }
   try{
@@ -60,7 +72,7 @@ function measure(checks) {
       const {action}=route.request().postDataJSON();
       const fixtures={login:{access_token:"fixture",refresh_token:"fixture",expires_at:Date.now()/1000+3600,account},
         session:account,layout_revision:"0",layouts:{revision:"0",layouts:{}},diagnostic_report:true,diagnostic_list:[],paper_fields:{},
-        list:[],agent_directory:[],alerts:[],form_sellers:[],forms_list:[],qr_read:documentInfo,qr_verify:documentInfo};
+        list:records,agent_directory:[],alerts:[],form_sellers:[],forms_list:[],qr_read:documentInfo,qr_verify:documentInfo};
       return route.fulfill({json:fixtures[action]??[]});
     });
     const app=await ctx.newPage();
@@ -72,13 +84,27 @@ function measure(checks) {
     assert.equal(ids.length,16);
     for(const saved of ["pure-black","rose","silver","black-gold"])assert(ids.includes(saved));
     const setTheme=key=>app.evaluate(id=>UIPreferences.set("theme",id),key);
+    await app.locator(".document-register .register-upload").first().waitFor();
     const archiveChecks=[
       ["#workspaceHeader h1"],["#workspaceHeader .workspace-navigation button[aria-current=true]"],
       ["#workspaceHeader .workspace-menu summary"],["#salesWorkspace .register-search input"],
-      ["#workspaceHeader .workspace-menu summary","borderTopColor","#workspaceHeader"],
+      ["#workspaceHeader .workspace-menu summary","backgroundColor","#workspaceHeader"],
+      ["#salesWorkspace button[aria-controls=registerFilters]","backgroundColor","#salesWorkspace .forms-actions"],
+      [".document-register .row-more","backgroundColor",".forms-register"],
+      [".document-register .register-upload","backgroundColor",".forms-register"],
+      [".document-register [data-signed=false] svg","stroke"],
+      [".document-register [data-signed=true] svg","stroke"],
       ["#salesWorkspace .register-search input","borderTopColor","#salesWorkspace .forms-actions"]
     ];
-    for(const key of ids){await setTheme(key);verify(key,await app.evaluate(measure,archiveChecks));}
+    const output=process.env.THEME_SCREENSHOTS;
+    if(output)fs.mkdirSync(output,{recursive:true});
+    for(const key of ids){
+      await setTheme(key);verify(key,await app.evaluate(measure,archiveChecks));
+      if(output&&(key==="silver"||key==="black-gold")){
+        await app.setViewportSize(key==="silver"?{width:390,height:800}:{width:1280,height:820});
+        await app.screenshot({path:path.join(output,"archive-"+key+".png")});
+      }
+    }
     await app.getByRole("button",{name:"الأدوات والإعدادات"}).click();
     const panel=app.locator("#settingsDrawer .settings-option").filter({has:app.getByText("المظهر",{exact:true})}).first();
     if(!await panel.evaluate(el=>el.open))await panel.locator("summary").first().click();
@@ -108,13 +134,12 @@ function measure(checks) {
       assert.deepEqual(staff,external,key+" public/staff colors");
       verify(key,staff);
       verify(key,await app.evaluate(measure,[
-        [".qr-result [data-next]"],[".reader-window .shell-back","borderTopColor",".reader-window header"]
+        [".qr-result [data-next]"],[".qr-result [data-next]","backgroundColor",".qr-result-content"],
+        [".reader-window .shell-back","backgroundColor",".reader-window header"]
       ]));
       assert.equal(await publicPage.locator("meta[name=theme-color]").getAttribute("content"),
         await app.locator("meta[name=theme-color]").getAttribute("content"));
     }
-    const output=process.env.THEME_SCREENSHOTS;
-    if(output)fs.mkdirSync(output,{recursive:true});
     for(const [key,width,height] of [["silver",390,800],["black-gold",1280,820],["rose",320,640]]){
       await setTheme(key);await app.setViewportSize({width,height});
       const geometry=await reader.evaluate(el=>{
@@ -134,7 +159,7 @@ function measure(checks) {
     }
     await publicPage.emulateMedia({colorScheme:"light"});
     assert.equal(await publicPage.locator("html").getAttribute("data-palette"),ids.at(-1));
-    console.log("PASS "+ids.length+" themes, staff/public QR, picker, archive controls, mobile/desktop. Minimum text "+min.text.toFixed(2)+":1; control edges "+min.boundary.toFixed(2)+":1.");
+    console.log("PASS "+ids.length+" themes on mobile and desktop. Minimum text "+min.text.toFixed(2)+":1, button fill "+min.fill.toFixed(2)+":1, controls "+min.control.toFixed(2)+":1.");
     await ctx.close();
   }finally{await browser.close();await server.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

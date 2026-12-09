@@ -4,8 +4,9 @@
     --ui-divider: color-mix(in srgb, var(--ui-ink) 23%, var(--ui-surface));
     --ui-control-edge: color-mix(in srgb, var(--ui-ink) 64%, var(--ui-surface));
     --ui-focus: var(--ui-accent);
-    --ui-hover: color-mix(in srgb, var(--ui-accent) 12%, var(--ui-zone));
-    --ui-button: linear-gradient(150deg, var(--ui-surface), color-mix(in srgb,var(--ui-zone) 60%,var(--ui-surface)) 52%, var(--ui-zone));
+    --ui-button-fill: color-mix(in srgb, var(--ui-accent) 14%, var(--ui-zone));
+    --ui-button: linear-gradient(150deg, color-mix(in srgb,var(--ui-button-fill) 95%,var(--ui-surface)), var(--ui-button-fill) 52%, color-mix(in srgb,var(--ui-button-fill) 95%,var(--ui-accent))) var(--ui-button-fill);
+    --ui-hover: color-mix(in srgb, var(--ui-accent) 25%, var(--ui-zone));
     --ui-positive: #155737;
     --ui-danger: #942d43;
   }

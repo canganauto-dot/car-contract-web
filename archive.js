@@ -66,6 +66,22 @@ const Archive = {
     if(showText){const caption=document.createElement("span");caption.textContent=action;button.append(caption);}
     return button;
   },
+  enableRowOpen(container) {
+    container.classList.add("openable-records");
+    container.addEventListener("click", event => {
+      if (event.defaultPrevented || event.button !== 0 ||
+          event.target.closest("button, a, input, label, select, textarea, summary, [role=button], .register-action-list")) return;
+      const row = event.target.closest("tbody tr");
+      if (!row || !container.contains(row)) return;
+      const selection = window.getSelection();
+      if (selection && !selection.isCollapsed && selection.containsNode(row, true)) return;
+      const open = row.querySelector("button.archive-open:enabled");
+      if (open) {
+        open.focus({preventScroll:true});
+        open.click();
+      }
+    });
+  },
   init() {
     for (const el of document.querySelectorAll("[data-archive-icon]"))
       el.innerHTML = this.icon(el.dataset.archiveIcon);
@@ -315,12 +331,12 @@ const Archive = {
       table.body.onchange = ({ target }) => {
         if (target.matches(".tickcol input")) this.selectRows([target.closest("tr").entry], target.checked);
       };
+      this.enableRowOpen(table.body);
       table.body.onclick = ({ target }) => {
         const row = target.closest("tr");
         if (!row) return;
         if (target.closest(".upload-signed")) ContractFiles.open(row.entry);
         else if (target.closest(".archive-open")) this.run([row.entry], "view");
-        else if (!target.closest("button,.tickcol,.remove-draft")) row.querySelector(".archive-open").click();
       };
       this.tables.set(kind, table);
     }
