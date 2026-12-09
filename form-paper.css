@@ -66,8 +66,13 @@ form-paper-viewer>nav{display:flex;flex:none;gap:4px;align-items:center;justify-
 .workspace-menu>div{position:absolute;inset-block-start:100%;inset-inline-end:0;min-width:13em;padding:5px;background:var(--ui-surface,#fff);color:var(--ui-ink,#173046);border:1px solid #899aa5;box-shadow:0 6px 22px #0002;border-radius:8px}
 .workspace-menu>div button{display:flex!important;justify-content:flex-start!important;align-items:center;gap:8px;width:100%!important;height:auto!important;padding:.4em .65em!important;text-align:start;white-space:nowrap}
 .workspace-menu button svg,.document-create svg{width:18px;height:18px}
-.reader-window{width:min(38rem,96vw);height:min(48rem,90dvh);padding:.5rem;border:0;border-radius:12px}
-.reader-window iframe{display:block;width:100%;height:calc(100% - 40px);border:0}
+body>dialog.reader-window[open]{position:fixed;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr);box-sizing:border-box;zoom:1;width:100%;height:100%;max-inline-size:none;max-block-size:none;margin:0;padding:0;border:0;border-radius:0;overflow:hidden;background:var(--ui-canvas,#edf2f5);color:var(--ui-ink,#192d3b)}
+.reader-window>#workspaceHeader{position:static;display:flex;align-items:center;width:100%;box-sizing:border-box;margin:0;padding:5px max(10px,env(safe-area-inset-right)) 5px max(10px,env(safe-area-inset-left));background:var(--ui-surface,#fff);border-bottom:1px solid var(--ui-border,#c4d0d8)}
+.reader-window #workspaceHeader :is(.shell-commands,.workspace-navigation,.shell-utilities,.shell-save){display:none!important}
+.reader-window #workspaceHeader h1{margin:0;font:700 calc(20px * var(--ui-scale,1))/1.18 Alyamama,sans-serif;white-space:nowrap}
+.reader-window #workspaceHeader .shell-identity{--shell-hit:40px;flex:auto}
+.reader-window #workspaceHeader .shell-back{display:grid;place-items:center;inline-size:40px;block-size:40px;padding:0;cursor:pointer}
+.reader-window #workspaceHeader .shell-back svg{inline-size:19px;block-size:19px}
 body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important}
 #canvas .preview-controls{display:flex;align-items:center;align-content:center;flex-wrap:wrap;gap:4px 6px;justify-content:flex-start;height:auto;max-width:100%;box-sizing:border-box;padding:5px 7px;container:preview-tools / inline-size}
 .preview-controls .page-control,#themeToggle[hidden],#offlineEdition[hidden]{display:none!important}

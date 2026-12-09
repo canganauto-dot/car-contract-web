@@ -14,10 +14,7 @@ const SalesForms = {
     b.insertAdjacentHTML("afterbegin",Archive.icon(icon));return b;
   },
   readerButton(){
-    return this.tool("قارئ الباركود","scan",async()=>{
-      await this.flush();WorkspaceShell.reader();
-
-    });
+    return this.tool("قارئ الباركود","scan",()=>WorkspaceShell.reader());
   },
   select(label,values,value){
     const s=this.el("select");s.ariaLabel=label;

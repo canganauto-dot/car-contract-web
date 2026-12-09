@@ -119,16 +119,22 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
    await route.fulfill({json:data});
   };
   await ctx.addInitScript(id=>{
-    if(!location.pathname.endsWith("/reader/index.html"))return;
+    const standalone=location.pathname.endsWith("/reader/index.html");
     window.cameraOpens=0;
-    navigator.mediaDevices.getUserMedia=async()=>{
-      window.cameraOpens++;if(window.parent===window)throw new DOMException("denied","NotAllowedError");
-      const c=document.createElement("canvas");c.width=c.height=360;
-      const code=parent.qrcode(0,"M");code.addData(id);code.make();
-      const n=code.getModuleCount(),step=Math.floor(360/(n+8)),g=c.getContext("2d");
-      const paint=()=>{g.fillStyle="#fff";g.fillRect(0,0,360,360);g.fillStyle="#000";
-        for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(code.isDark(y,x))g.fillRect((x+4)*step,(y+4)*step,step,step);};
-      paint();window.qrPicture=c.toDataURL("image/png");const stream=c.captureStream(10);setTimeout(paint,80);return stream;
+    const original=navigator.mediaDevices?.getUserMedia.bind(navigator.mediaDevices);
+    if(!original)return;
+    navigator.mediaDevices.getUserMedia=async constraints=>{
+      if(!standalone&&!document.querySelector(".reader-window[open]"))return original(constraints);
+      window.cameraOpens++;
+      if(standalone)throw new DOMException("denied","NotAllowedError");
+      const c=document.createElement("canvas");c.width=c.height=640;
+      const code=window.qrcode(0,"M");code.addData(id);code.make();
+      const n=code.getModuleCount(),step=5,g=c.getContext("2d"),offset=Math.floor((640-n*step)/2);
+      const blank=()=>{g.fillStyle="#fff";g.fillRect(0,0,640,640);};
+      window.paintReaderCode=()=>{blank();g.fillStyle="#000";
+        for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(code.isDark(y,x))g.fillRect(offset+x*step,offset+y*step,step,step);};
+      window.paintReaderCode();window.qrPicture=c.toDataURL("image/png");blank();
+      const stream=c.captureStream(20);window.readerTrack=stream.getVideoTracks()[0];setTimeout(blank,80);return stream;
     };
   },ownership.id);
   await ctx.route("**/functions/v1/contract-access",contractAccess);
@@ -906,13 +912,36 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   console.log("PASS ownership uses archive columns, search and in-row approval");
   await panel.locator(".workspace-menu summary").click();
   await panel.getByRole("button",{name:"ماسح الباركود"}).click();
-  const reader=page.frameLocator(".reader-window iframe");
+  const reader=page.locator(".reader-window[open]"),camera=reader.locator(".qr-camera");
+  await camera.locator("video[data-playing]").waitFor();
+  assert.equal(await reader.locator("iframe").count(),0);
+  assert.equal(await camera.getByRole("button").count(),1);
+  const originalSize=page.viewportSize();
+  for(const size of [originalSize,{width:390,height:800}]){
+    await page.setViewportSize(size);
+    const geometry=await camera.evaluate(el=>{
+      const v=el.querySelector("video"),frame=el.getBoundingClientRect(),video=v.getBoundingClientRect();
+      return [getComputedStyle(v).objectFit,getComputedStyle(v).visibility,Math.round(video.width-frame.width),
+        Math.round(video.height-frame.height),Math.round(frame.width-innerWidth),Math.round(frame.bottom-innerHeight)];
+    });
+    assert.deepEqual(geometry,["cover","visible",0,0,0,0]);
+    const pixels=(await camera.screenshot()).toString("base64");
+    assert(await page.evaluate(async png=>{
+      const img=new Image();img.src="data:image/png;base64,"+png;await img.decode();
+      const canvas=document.createElement("canvas");canvas.width=canvas.height=50;
+      const ctx=canvas.getContext("2d");ctx.drawImage(img,0,0,50,50);
+      return [[1,1],[48,1],[48,48]].every(([x,y])=>ctx.getImageData(x,y,1,1).data[0]>230);
+    },pixels),"the live feed reaches the corners without black bars");
+  }
+  await page.setViewportSize(originalSize);
+  await page.evaluate(()=>window.paintReaderCode());
   await reader.getByRole("heading",{name:"مرفوض",exact:true}).waitFor();
-  assert.equal(await reader.locator("body").evaluate(()=>window.cameraOpens),1);
-  const picture=await reader.locator("body").evaluate(()=>window.qrPicture.split(",")[1]);
+  assert.equal(await page.evaluate(()=>window.cameraOpens),1);
+  assert.equal(await page.evaluate(()=>window.readerTrack.readyState),"ended");
+  const picture=await page.evaluate(()=>window.qrPicture.split(",")[1]);
   const standalone=await ctx.newPage();
   await standalone.goto(server.url+"reader/index.html");
-  await standalone.getByText(/تعذّر بدء المسح/).waitFor();
+  await standalone.getByText(/اسمح باستخدام الكاميرا/).waitFor();
   assert(await standalone.getByRole("button",{name:"قراءة صورة من الجهاز"}).isVisible());
   await standalone.locator("#qrImage").setInputFiles({name:"code.png",mimeType:"image/png",buffer:Buffer.from(picture,"base64")});
   await standalone.getByRole("heading",{name:"مرفوض",exact:true}).waitFor();
@@ -930,22 +959,29 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   assert((await logoPath(reader)).endsWith("/"+brandAssets.bakheet));
   assert.equal(await logoPath(reader),await logoPath(publicPage));
   ownership.brand={code:"imad",name:"عماد الأرض"};
-  const style=el=>[getComputedStyle(el).color,getComputedStyle(el).fontWeight,getComputedStyle(el).fontFamily];
+  const style=el=>{const css=getComputedStyle(el),[r,g]=css.color.match(/\d+/g).map(Number);return [r>g,css.fontWeight,css.fontFamily];};
   assert.deepEqual(await reader.locator("#verdict").evaluate(style),await publicState.evaluate(style));
   assert.equal(await publicPage.locator("#details dd").count(),0);
   const cases=await page.evaluate(()=>{
     return [["نقل ملكية تجار",18003,""],["نقل ملكية من زبون لآخر",12001,"زبون جديد"],["كتاب نقل الملكية",0,"مشتري عادي"]].map(([name,id,buyer])=>{
-      const el=document.createElement("div"),node={qrFields:["buyer","vin","model","color"]};
-      DocumentQR.draw(el,node,id,{externalBuyer:"الطرف السابق",buyer,vin:"TESTVIN",model:"2026",color:"أبيض"},false,{id,name});
+      const el=document.createElement("div"),node={qrFields:["buyer","vin","model","color","number","plate","cashTransferNote","organizer"]};
+      DocumentQR.draw(el,node,id,{externalBuyer:"الطرف السابق",buyer,vin:"TESTVIN12345678901",model:"2026",color:"أبيض",
+        number:"71",plate:"11 A12345",cashTransferNote:id===12001?"تُراجع الوكالة":"",organizer:"منظّم تجريبي"},false,{id,name});
       return JSON.parse(el.dataset.qrPayload).fields;
     });
   });
-  assert.deepEqual(cases.map(fs=>fs.map(f=>f.label)),[["التاجر","المشتري","الشاصي"],["المشتري القديم","الزبون الجديد","الشاصي"],["المشتري","الشاصي"]].map(xs=>[...xs,"الموديل","اللون"]));
+  assert.deepEqual(cases.map(fs=>fs.slice(0,3).map(f=>f.label)),[["التاجر","المشتري","الشاصي"],["المشتري القديم","الزبون الجديد","الشاصي"],["المشتري","الشاصي","الموديل"]]);
   const originalFields=ownership.fields;ownership.approved=true;
   for(const [i,fields] of cases.entries()){
     ownership.fields=fields;await publicPage.reload();await publicPage.getByRole("heading",{name:"معتمد",exact:true}).waitFor();
-    const expected=[["الطرف السابق","فارغ","TESTVIN"],["الطرف السابق","زبون جديد","TESTVIN"],["مشتري عادي","TESTVIN"]][i];
-    assert.deepEqual(await publicPage.locator("#details dd").allTextContents(),[...expected,"2026","أبيض"]);
+    const parties=[["فارغ","الطرف السابق"],["زبون جديد","الطرف السابق"],["مشتري عادي"]][i];
+    assert.deepEqual(await publicPage.locator("#details dd").allTextContents(),["71",...parties,"11 A12345","TESTVIN12345678901","2026","أبيض",i===1?"تُراجع الوكالة":"-","منظّم تجريبي"]);
+    const grid=await publicPage.locator("#details").evaluate(el=>{
+      const [number,buyer]=[...el.children].map(child=>child.getBoundingClientRect());
+      const [red,green]=getComputedStyle(el.querySelector('[data-field="note"] dd')).color.match(/\d+/g).map(Number);
+      return number.top===buyer.top&&number.left>buyer.left&&red>green;
+    });
+    assert(grid,"number and buyer share the RTL row, and the transfer note is red");
   }
   assert((await logoPath(publicPage)).endsWith("/"+brandAssets.imad));
   ownership.brand={code:"added",name:"شركة اختبار",logo:brandAssets.bakheet};

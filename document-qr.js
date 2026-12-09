@@ -1,7 +1,7 @@
 /* Public QR snapshots are issued by the server. A scan URL contains only its UUID. */
 const DocumentQR={
   uuid:/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
-  labels:{buyer:"المشتري",vin:"الشاصي",number:"العدد",date:"التاريخ",car:"المركبة",plate:"اللوحة",model:"الموديل",color:"اللون",shortCompany:"الشركة",manager:"المدير المفوض",organizer:"المنظّم"},
+  labels:{buyer:"المشتري",vin:"الشاصي",number:"العدد",date:"التاريخ",car:"المركبة",plate:"اللوحة",model:"الموديل",color:"اللون",shortCompany:"الشركة",manager:"المدير المفوض",organizer:"المنظّم",transferAddressee:"الوكيل المخاطب",cashTransferNote:"ملاحظة نقل الملكية"},
   clean(source){
     const result={};
     for(const [key,v] of Object.entries(source||{})){
@@ -37,7 +37,8 @@ const DocumentQR={
     return key!=null && key!=="" && key!==false && this.mandatory({id:Number(key),name:data.bookTitle});
   },
   selection(page,node){
-    return [page?.qrFields,node?.qrFields].find(Array.isArray)??["buyer","vin"];
+    return [page?.qrFields,node?.qrFields].find(Array.isArray)??(page&&this.mandatory(page)
+      ?["number","buyer","car","plate","vin","cashTransferNote","organizer"]:["buyer","vin"]);
   },
   make(page){
     const n={id:"verification-"+page.id,type:"image",name:"رمز التحقق",binding:"documentQR",w:30,h:30,x:12,y:101,z:50,fit:"contain",lockAspect:true,qrFields:[...this.selection(page)]};
@@ -123,8 +124,7 @@ const DocumentQR={
         payload.transferBook=String(d.standaloneBook);
         payload.vehicleVin=String(d.vin||"").trim().toUpperCase();
       }
-      const titles={...labels,transferAddressee:"الوكيل المخاطب",cashTransferNote:"ملاحظة نقل الملكية"};
-      payload.letter=Object.entries(titles).filter(([key])=>!keys.includes(key)).map(([key,label])=>({key,label,value:String(values[key]??"").replace(/[\u2066-\u2069]/g,"").slice(0,2000)}));
+      payload.letter=Object.entries(labels).filter(([key])=>!keys.includes(key)).map(([key,label])=>({key,label,value:String(values[key]??"").replace(/[\u2066-\u2069]/g,"").slice(0,2000)}));
     }
     el.dataset.qrPayload=JSON.stringify(payload);el.dataset.qrPage=pageId;
     const code=d.verificationCodes?.[pageId];if(code&&(frozen||code.signature===el.dataset.qrPayload)){this.mark(el,code);return;}
@@ -156,10 +156,16 @@ const DocumentQR={
       (data.verificationCodes||={})[id]=code;this.mark(el,code);
     }
   },
-  publicMatch(a,b){
-    return a.record===b.record && a.company===b.company && a.branch===b.branch && a.sheet===b.sheet &&
-      a.fields.length===b.fields.length && a.fields.every((f,i)=>
-        ["key","label","value"].every(k=>f[k]===b.fields[i][k]));
+  matchesHistoricalPrint(issued,element){
+    const current=JSON.parse(element.dataset.qrPayload);
+    if(["record","company","branch","sheet"].some(key=>issued[key]!==current[key]))return false;
+    // The server verified the original public receipt. Match its selected fields,
+    // even when the current template selects a different set. The workstation
+    // organizer and the reserved offline number can change during import.
+    const alternatives=element.dataset.previousQrFields?JSON.parse(element.dataset.previousQrFields):[];
+    const values=[...current.fields,...(current.letter||[]),...alternatives];
+    return issued.fields.every(field=>values.some(now=>now.key===field.key&&now.label===field.label&&
+      (now.value===field.value||field.key==="organizer"||field.key==="number")));
   },
   async registerPending(data,config,notice=message=>Feedback.notice(message)){
     const savedCodes=Object.values(data.verificationCodes||{});
@@ -176,17 +182,12 @@ const DocumentQR={
       if(registered.privateUnverified){
         warn=true;
         rendered??=ArchiveOutput.papers({kind:"draft",data,config},false);
-        const match=[...rendered.querySelectorAll("[data-qr-payload]")].find(el=>{
-          const current=JSON.parse(el.dataset.qrPayload);
-          return this.publicMatch(p,current)||(el.dataset.previousQrFields&&this.publicMatch(p,{...current,fields:JSON.parse(el.dataset.previousQrFields)}));
-        });
+        const match=[...rendered.querySelectorAll("[data-qr-payload]")].find(el=>this.matchesHistoricalPrint(p,el));
         if(!match)throw Error("الحقول العامة للمستند لا تطابق السجل التاريخي للرمز المطبوع.");
         const previous=data.verificationCodes[match.dataset.qrPage];
         if(previous && previous.id!==code.id)throw Error("رمز المستند لا يطابق الرمز التاريخي المطبوع.");
         // Reuse this UUID for the imported print. Future edits still invalidate its signature.
-        const current=JSON.parse(match.dataset.qrPayload);
-        const signature=this.publicMatch(p,current)?match.dataset.qrPayload:code.signature;
-        data.verificationCodes[match.dataset.qrPage]={id:code.id,signature,registeredSignature,local,appOnly:registered.appOnly===true,pending:false,privateUnverified:true};
+        data.verificationCodes[match.dataset.qrPage]={id:code.id,signature:match.dataset.qrPayload,registeredSignature,local,appOnly:registered.appOnly===true,pending:false,privateUnverified:true};
       }
       for(const saved of savedCodes)if(saved.id===code.id){
         saved.pending=false;

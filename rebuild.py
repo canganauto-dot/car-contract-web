@@ -100,7 +100,7 @@ def build(output):
     body = '\n'.join(line.lstrip() if line.lstrip().startswith('<') else line for line in body.split('\n'))
     shell = '\n'.join(line.lstrip() for line in head.split('\n')) + end_head + body
     files = {'index.html': shell.encode('utf-8'),
-             'assets/css/theme.css': (read('theme.css') + '\n' + read('form-paper.css') + ('\n' + read('sales-forms.css') if os.environ.get('CONTRACT_HOSTED') == '1' else '') + '\n' + read('camera.css')).encode('utf-8')}
+             'assets/css/theme.css': (read('theme.css') + '\n' + read('form-paper.css') + ('\n' + read('sales-forms.css') + '\n' + read('reader/reader.css') if os.environ.get('CONTRACT_HOSTED') == '1' else '') + '\n' + read('camera.css')).encode('utf-8')}
     font = base64.b64encode((SOURCE / 'vendor' / 'Alyamama.ttf').read_bytes()).decode('ascii')
     rules = ('/*' + read('vendor/Alyamama-OFL.txt') + '*/\n'
              '@font-face{font-family:"Alyamama";font-style:normal;font-weight:300 900;'
@@ -114,6 +114,8 @@ def build(output):
     }).encode('utf-8')
     for name in ['contract-math.js'] + SCRIPTS:
         files['assets/js/' + name] = read(name).encode('utf-8')
+    if os.environ.get('CONTRACT_HOSTED') == '1':
+        files['assets/js/workspace-shell.js'] = read('reader/reader.js').encode('utf-8') + b'\n' + files['assets/js/workspace-shell.js']
     files['assets/js/app.js'] = read('workspace-position.js').encode('utf-8') + b'\n' + files['assets/js/app.js']
     files['assets/js/document-qr.js'] = b'/*' + (SOURCE/'vendor/qrcode-generator-LICENSE').read_bytes() + b'*/\n' + (SOURCE/'vendor/qrcode-generator.js').read_bytes() + b'\n' + files['assets/js/document-qr.js']
     # A newly opened page must load matching code and styles, including on a static host.
@@ -137,7 +139,7 @@ def build(output):
             files['reader/'+name] = (SOURCE/'reader'/name).read_bytes()
         logos = {c['id']: c.get('imageValues', {}).get('headerLogo', assets['logos'].get(c['id'], ''))
                  for c in seed['config']['companies']}
-        files['reader/reader.js'] = ('const defaultBrandLogos=' + json.dumps(logos) + ';\n' + read('reader/reader.js')).encode('utf-8')
+        files['reader/reader.js'] = ('const defaultBrandLogos=' + json.dumps(logos) + ';\n' + read('reader/reader.js') + '\n' + read('reader/standalone.js')).encode('utf-8')
         reader = read('reader/index.html').replace('<!--PUBLIC-API-->', CLOUD_META)
         for name in ('reader.js','reader.css'):
             version = hashlib.sha256(files['reader/'+name]).hexdigest()[:12]

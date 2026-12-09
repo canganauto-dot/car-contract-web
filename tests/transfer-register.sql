@@ -130,11 +130,27 @@ BEGIN
  label:=public.contract_number(clerk,jsonb_build_object('record',key,'company',company,'branch',branch,'mode','claim'))->>'number';
  req:=jsonb_build_object('record',key,'company',company,'branch',branch,'sheet','book:0/0','transferBook','0','vehicleVin','VIN12345','appOnly',true,
   'letter','[]'::jsonb,'fields','[{"key":"buyer","label":"المشتري","value":"الأول"},{"key":"vin","label":"الشاصي","value":"VIN12345"}]'::jsonb);
+ req:=req||jsonb_build_object('letter',jsonb_build_array(
+  jsonb_build_object('key','number','label','العدد','value',label),
+  jsonb_build_object('key','plate','label','اللوحة','value','11 A123'),
+  jsonb_build_object('key','cashTransferNote','label','الملاحظة','value','ملاحظة الطباعة'),
+  jsonb_build_object('key','organizer','label','المنظّم','value','منظم تجريبي'),
+  jsonb_build_object('key','other','label','بيان آخر','value','خاص')));
  stamp:=public.document_qr(clerk,'issue',req); code:=(stamp->>'id')::uuid; readq:=jsonb_build_object('id',code);
  ASSERT stamp->>'appOnly'='true';
  ASSERT public.document_qr(NULL,'verify',readq)='{"locked":true}';
  ASSERT public.document_qr(outsider,'verify_staff',readq) IS NULL;
  ASSERT public.document_qr(clerk,'verify_staff',readq)#>>'{fields,0,value}'='الأول';
+ result:=public.document_qr(clerk,'verify_staff',readq);
+ ASSERT jsonb_array_length(result->'staffFields')=4 AND result#>>'{staffFields,0,value}'=label;
+ ASSERT result#>>'{staffFields,1,value}'='11 A123' AND result#>>'{staffFields,3,value}'='منظم تجريبي';
+ UPDATE public.ownership_qr SET app_only=false,hidden_keys=ARRAY['organizer'] WHERE id=code;
+ ASSERT NOT public.document_qr(NULL,'verify',readq)?'staffFields';
+ ASSERT NOT public.document_qr(outsider,'verify_staff',readq)?'staffFields';
+ ASSERT NOT (public.document_qr(clerk,'verify_staff',readq)->'staffFields' @> '[{"key":"organizer"}]');
+ UPDATE public.ownership_qr SET approved=false WHERE id=code;
+ ASSERT NOT public.document_qr(clerk,'verify_staff',readq)?'staffFields';
+ UPDATE public.ownership_qr SET approved=true,app_only=true,hidden_keys='{}' WHERE id=code;
  PERFORM public.workspace_tools(clerk,'ownership_scan_publish',readq||jsonb_build_object('company',company,'request',gen_random_uuid(),'hash',repeat('f',64),'size',120));
  data:=jsonb_build_object('recordId',key,'number',label,'numberBranch',branch,'companyId',company,'contractType','cash','buyer','الأول',
   'vin','VIN12345','standaloneBook','0','bookTitle','نقل ملكية','contractDate','2026-12-06','verificationCodes',jsonb_build_object('0',stamp));

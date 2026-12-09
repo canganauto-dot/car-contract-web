@@ -1,22 +1,38 @@
-// Persistent shell. Menus move with the active register; only the scanner is framed.
+// Navigation shared by the register, editor and document reader.
 const WorkspaceShell={
   reader(){
-    const dlg=document.createElement("dialog"),frame=document.createElement("iframe");
-    dlg.className="reader-window";dlg.ariaLabel="قارئ الباركود";frame.title=dlg.ariaLabel;frame.allow="camera";frame.src="./reader/index.html";
-    const close=document.createElement("button");close.textContent="عودة";close.onclick=()=>dlg.close();
-    const receive=async e=>{
-      if(e.origin!==location.origin||e.source!==frame.contentWindow)return;
-      if(e.data?.type==="verify-document-code"&&DocumentQR.uuid.test(e.data.id)){
-        const {id,request}=e.data;let info,status=200;
-        try{info=await Cloud.call("qr_read",{id});}
-        catch(error){status=error.status||503;}
-        if(dlg.open)frame.contentWindow?.postMessage({type:"document-code-result",request,id,status,info},location.origin);
-        return;
-      }
-      if(e.data?.type==="close-document-reader"){dlg.close();return;}
+    const header=SalesForms.bar;
+    if(this.readerDialog?.open||!header?.isConnected)return;
+    const dialog=document.createElement("dialog"),stage=document.createElement("main");
+    dialog.className="reader-window";dialog.dir="rtl";dialog.ariaLabel="قارئ الباركود";
+    const marker=document.createComment("workspace header"),opener=document.activeElement;
+    const oldBack=header.querySelector(".shell-back"),oldTitle=header.querySelector("h1");
+    const back=document.createElement("button"),title=document.createElement("h1");
+    back.type="button";back.className="shell-back";back.autofocus=true;
+    Archive.labelButton(back,"back","العودة للعقود");title.textContent="قارئ الباركود";
+    header.before(marker);oldBack.replaceWith(back);oldTitle.replaceWith(title);
+    dialog.append(header,stage);document.body.append(dialog);
+    this.readerDialog=dialog;
+    const navigateBack=()=>{if(dialog.open&&!history.state?.contractReader)dialog.close();};
+    let release;
+    dialog.onclose=()=>{
+      release?.();window.removeEventListener("popstate",navigateBack);
+      back.replaceWith(oldBack);title.replaceWith(oldTitle);marker.replaceWith(header);
+      dialog.remove();this.readerDialog=null;
+      if(history.state?.contractReader)history.back();
+      const focus=opener?.closest("details:not([open])")?.querySelector("summary")||opener;
+      if(focus?.isConnected)focus.focus({preventScroll:true});
     };
-    window.addEventListener("message",receive);dlg.onclose=()=>{window.removeEventListener("message",receive);dlg.remove();};
-    dlg.append(close,frame);document.body.append(dlg);dlg.showModal();close.focus();
+    back.onclick=()=>dialog.close();window.addEventListener("popstate",navigateBack);
+    if(!history.state?.contractReader)history.pushState({...history.state,contractReader:true},"");
+    dialog.showModal();
+    try{
+      release=ContractReader.mount(stage,{
+        base:new URL("./",document.baseURI),
+        verify:(id,signal)=>Cloud.request("qr_read",{id},true,signal),
+        brandLogo:code=>seed.config.companies.find(c=>c.id===code)?.imageValues?.headerLogo||ContractAssets.logos?.[code]
+      });
+    }catch(error){dialog.close();throw error;}
   },
   async trash(){
     const dlg=document.createElement("dialog");

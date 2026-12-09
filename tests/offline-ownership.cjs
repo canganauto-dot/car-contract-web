@@ -326,7 +326,7 @@ async function main() {
     assert.equal(claim.status,200);
     const {number}=await claim.json();
     const contract={recordId:record,companyId:company,numberBranch:branch,number,contractType:"cash",
-      contractDate:"2026-12-03",buyer:"Edge issuance form fixture",total:"500",cashReceived:"500",
+      contractDate:"2026-12-03",buyer:"Edge issuance form fixture",total:"500",cashReceived:"500",formSellerId:await user("sales"),
       customerPhoto:"data:image/png;base64,AA==",verificationCodes:{"6":{id:"private-print-metadata"}}};
     const issued=await send("issue",{record,company,data:contract,version:0,config:{}},"admin");
     const issue=await issued.json();
@@ -399,9 +399,10 @@ async function main() {
     );
     assert.equal(privateFields.model, "2025");
     assert.equal(privateFields.color, "أبيض");
-    assert.equal(privateFields.organizer, "اختبار تجريبي");
-    assert.equal(privateFields.number, exportedData.number);
-    assert.match(privateFields.number, /-F$/);
+    const issuedFields={...privateFields,...Object.fromEntries(payload.fields.map(({key,value})=>[key,value]))};
+    assert.equal(issuedFields.organizer, "اختبار تجريبي");
+    assert.equal(issuedFields.number, exportedData.number);
+    assert.match(issuedFields.number, /-F$/);
     assert.equal(
       (await send("qr_issue", { ...payload, reserved: id }, "outside")).status,
       403,
@@ -434,6 +435,8 @@ async function main() {
       assert.equal((await send("qr_read",{id},"outside")).status,404);
       const staff=await send("qr_read",{id},"admin");assert.equal(staff.status,200);
       const scanned=await staff.json();assert.equal(scanned.approved,true);assert.deepEqual(scanned.fields,payload.fields);
+      const readFields=Object.fromEntries([...scanned.fields,...scanned.staffFields].map(f=>[f.key,f.value]));
+      for(const key of ["number","buyer","plate","vin","cashTransferNote","organizer"])assert.equal(readFields[key],issuedFields[key]);
       console.log("PASS locked QR decoded from printed PDF, imported with its original ID, verified inside its branch and withheld from other readers");
       return;
     }
@@ -480,12 +483,12 @@ async function main() {
     );
     assert.deepEqual(await (await verify()).json(), review);
     if (scanner) {
-      await publicResult.locator("#retry").click();
+      await publicResult.getByRole("button",{name:"إعادة التحقق"}).click();
       await publicResult.getByRole("heading",{name:"معتمد",exact:true}).waitFor();
-      assert.deepEqual(
-        await publicResult.locator("#details dd").allTextContents(),
-        review.fields.map((f) => f.value),
-      );
+      for(const {key,value} of review.fields){
+        const row=key==="cashTransferNote"?"note":key;
+        assert.equal(await publicResult.locator('[data-field="'+row+'"] dd').textContent(),value||(key==="buyer"?"فارغ":"-"));
+      }
       await scanner.screenshot({ path: path.join(out, "verified.png") });
       console.log(
         "PASS original printed URL opens the public verifier UI and shows the registered fields",
