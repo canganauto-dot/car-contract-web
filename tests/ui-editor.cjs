@@ -53,9 +53,8 @@ fs.mkdirSync(output, { recursive: true });
       const panel = page.locator("#appearanceSettings");
       const tiles = panel.locator(".theme-tile");
       assert.deepEqual(await tiles.allTextContents(), [
-        "Pure White", "Pure Black", "Silver", "Midnight", "Forest", "Plum",
-        "Cloud", "Sand", "Graphite", "Deep Ocean", "Ember", "Aurora",
-        "Porcelain", "Neon Ink", "Rose",
+        "أسود", "فضي", "وردي", "أسود وذهبي", "أبيض", "كحلي", "أخضر ملكي", "برقوقي",
+        "أزرق خزفي", "رملي", "غرافيت", "بترولي", "نحاسي", "زيتوني", "عاجي", "عنابي",
       ]);
       assert.equal(await panel.locator('input[type="range"]').count(), 1);
       const colors = [], tabs = [];
@@ -93,19 +92,20 @@ fs.mkdirSync(output, { recursive: true });
         for (const {selector, ratio} of contrast) assert(ratio >= 4.5, id + " " + selector + " contrast " + ratio);
         assert.deepEqual(await snapshot(), before, id);
       }
-      assert.equal(new Set(colors).size, 14); // Cloud and Pure White share white keys.
+      assert.equal(new Set(colors).size, await tiles.count());
       assert(new Set(tabs).size > 1);
       const measure=()=>page.locator("#appearanceSettings .theme-tile").first().evaluate(el=>el.getBoundingClientRect().height);
       const normalHeight=await measure();
       await panel.getByRole("slider",{name:"حجم الواجهة"}).fill("120");
+      await page.waitForFunction(() => Number(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) === 1.2);
       assert.ok(Math.abs((await measure())/normalHeight-1.2)<.06);
       assert.equal(await panel.locator("output").innerText(),"120%");
       assert.deepEqual(await snapshot(), before);
       assert.equal(await page.locator("#buyer").evaluate(el => getComputedStyle(el).fontWeight), "700");
-      await page.getByText("Plum", {exact:true}).click();
+      await page.getByText("برقوقي", {exact:true}).click();
       await page.keyboard.press("ArrowLeft");
-      assert.equal(await panel.locator('input[name="ui-theme"]:checked').count(), 1);
-      const selected = await panel.locator('input[name="ui-theme"]:checked').inputValue();
+      assert.equal(await panel.locator('.theme-tile input:checked').count(), 1);
+      const selected = await panel.locator('.theme-tile input:checked').inputValue();
       assert.notEqual(selected, "plum");
       await page.locator("#closeSettings").click();
       await page.reload();
@@ -176,7 +176,7 @@ fs.mkdirSync(output, { recursive: true });
         await drafts.getByRole("button",{name:"إلغاء"}).click();
         await offline.evaluate(async()=>{
           for(const [id,buyer,book] of [["offline-one","مثال أول",""],["offline-two","مثال ثان","0"]]){
-            Services.library.entries.push({kind:"draft",id:"draft:"+id,updatedAt:book?2:1,data:{...fresh(),recordId:id,buyer,number:id,numberBranch:"الدورة",standaloneBook:book}});
+            Services.library.entries.push({kind:"draft",id:"draft:"+id,updatedAt:Date.now()+(book?1:0),data:{...fresh(),recordId:id,buyer,number:id,numberBranch:"الدورة",standaloneBook:book}});
           }
           await Services.persistLibrary();
         });

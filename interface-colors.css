@@ -1,0 +1,16 @@
+/* Color roles shared by the application and standalone reader. */
+@media screen {
+  :root {
+    --ui-divider: color-mix(in srgb, var(--ui-ink) 23%, var(--ui-surface));
+    --ui-control-edge: color-mix(in srgb, var(--ui-ink) 64%, var(--ui-surface));
+    --ui-focus: var(--ui-accent);
+    --ui-hover: color-mix(in srgb, var(--ui-accent) 12%, var(--ui-zone));
+    --ui-button: linear-gradient(150deg, var(--ui-surface), color-mix(in srgb,var(--ui-zone) 60%,var(--ui-surface)) 52%, var(--ui-zone));
+    --ui-positive: #155737;
+    --ui-danger: #942d43;
+  }
+  :root[data-theme="dark"] {
+    --ui-positive: #8edbb1;
+    --ui-danger: #ffabb6;
+  }
+}

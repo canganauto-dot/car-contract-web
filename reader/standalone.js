@@ -2,13 +2,17 @@
 (() => {
   const root=document.querySelector("main"), base=new URL("../",location.href);
   const id=new URLSearchParams(location.search).get("id");
-  const applyScale=()=>{
-    try {
-      const ui=JSON.parse(localStorage.getItem("contract-ui-v1"));
-      if(ui?.version===3&&Number.isFinite(ui.scale))root.style.setProperty("--ui-scale",Math.max(80,Math.min(130,ui.scale))/100);
-    }catch{}
-  };
-  applyScale();window.addEventListener("storage",e=>{if(e.key==="contract-ui-v1")applyScale();});
+  const system=matchMedia("(prefers-color-scheme: dark)");
+  function applyAppearance(){
+    let saved;
+    try{saved=JSON.parse(localStorage.getItem("contract-ui-v1"));}catch{}
+    InterfaceTheme.apply(InterfaceTheme.resolve(saved?.theme,system.matches?"pure-black":"silver"));
+    const scale=saved?.version===3&&Number.isFinite(saved.scale)?saved.scale:100;
+    root.style.setProperty("--ui-scale",Math.max(80,Math.min(130,scale))/100);
+  }
+  applyAppearance();
+  window.addEventListener("storage",e=>{if(!e.key||e.key==="contract-ui-v1")applyAppearance();});
+  system.addEventListener("change",applyAppearance);
   ContractReader.mount(root,{
     base,initialId:id,brandLogo:code=>Object.hasOwn(defaultBrandLogos,code)?defaultBrandLogos[code]:"",
     onCode:code=>history.replaceState(null,"","?id="+encodeURIComponent(code)),

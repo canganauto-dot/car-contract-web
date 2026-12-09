@@ -1,38 +1,10 @@
 const UIPreferences = {
   key: "contract-ui-v1",
   defaults: {version:3, theme:"cloud", scale:100},
-  // Soul Keyboard presets, in the same display order.
-  themes: {
-    "pure-white": ["Pure White", "light", "#ffffff", "#ffffff", "#202124", "#62666b", "#d5dae0", "#eceef1"],
-    "pure-black": ["Pure Black", "dark", "#000000", "#17191c", "#f4f5f7", "#b1b5bb", "#5b6169", "#171a1f"],
-    silver: ["Silver", "light", "#bfc4cb", "#e2e5e9", "#24282d", "#565d65", "#8e99a5", "#c3c8cf"],
-    midnight: ["Midnight", "dark", "#101b2d", "#243a56", "#eef5ff", "#a1b8d7", "#91c4ff", "#315b8a"],
-    forest: ["Forest", "dark", "#13251e", "#2b493b", "#ecf7ef", "#a6c7b1", "#94d8aa", "#387653"],
-    plum: ["Plum", "dark", "#281d32", "#493451", "#faedff", "#cfb1dc", "#ddb5f3", "#805790"],
-    cloud: ["Cloud", "light", "#e9eff7", "#ffffff", "#182b45", "#516683", "#598bcb", "#b2c7e5"],
-    sand: ["Sand", "light", "#f2ebdd", "#fff9ec", "#403527", "#7e6a50", "#ae7c43", "#d8bd91"],
-    graphite: ["Graphite", "dark", "#111214", "#292b2f", "#f1f2f4", "#a5abb5", "#9faaba", "#252a32"],
-    "deep-ocean": ["Deep Ocean", "dark", "#081a21", "#16343d", "#e3f5fa", "#95b9c5", "#67c8df", "#174653"],
-    ember: ["Ember", "dark", "#211513", "#3c2824", "#fbece5", "#c9a89a", "#e7ac8c", "#57352b"],
-    aurora: ["Aurora", "dark", "#101b28", "#304a56", "#ecfff8", "#9cd8cc", "#66e5bc", "#355381"],
-    porcelain: ["Porcelain", "light", "#f2f0ea", "#fffefa", "#303f49", "#758691", "#adc8d8", "#d3ddd8"],
-    "neon-ink": ["Neon Ink", "dark", "#12101d", "#29223d", "#f6f1ff", "#bea5ea", "#d4ee6a", "#54356f"],
-    rose: ["Rose", "light", "#f5e9ef", "#fff7fb", "#492a3b", "#876375", "#b76b94", "#dcaac4"],
-  },
-  previousThemes: {
-    light:"cloud", "light-olive":"porcelain", "light-sand":"sand",
-    dark:"midnight", "dark-teal":"deep-ocean", "dark-plum":"plum",
-  },
-  luminance(hex) {
-    const rgb = hex.slice(1).match(/../g).map(pair => parseInt(pair, 16) / 255)
-      .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
-    return rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
-  },
+  themes: InterfaceTheme.palettes,
+  luminance: InterfaceTheme.luminance,
   validate(raw, fallback = this.defaults) {
-    let theme = raw?.theme;
-    if (theme === "system") theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-    if (Object.hasOwn(this.previousThemes, theme)) theme = this.previousThemes[theme];
-    if (!Object.hasOwn(this.themes, theme)) theme = fallback.theme;
+    const theme=InterfaceTheme.resolve(raw?.theme,fallback.theme);
     let scale=raw?.scale;
     if(raw?.version!==3){
       let size=raw?.fontSize;
@@ -61,15 +33,11 @@ const UIPreferences = {
       controls.querySelector("[data-smaller]").disabled=value.scale<=80;
       controls.querySelector("[data-larger]").disabled=value.scale>=130;
     }
-    if (root.dataset.palette === value.theme) return;
-    const [, mode, background, key, text, secondary, pressed, zone] = this.themes[value.theme];
-    root.dataset.palette = value.theme;
-    root.dataset.theme = mode;
-    const contrastInk = this.luminance(pressed) > 0.179 ? "#000000" : "#ffffff";
-    for (const [name, color] of Object.entries({
-      surface:key, canvas:background, ink:text, secondary,
-      accent:pressed, "accent-ink":contrastInk, zone,
-    })) root.style.setProperty("--ui-" + name, color);
+    if(root.dataset.palette===value.theme)return;
+    InterfaceTheme.apply(value.theme);
+    for(const choice of document.querySelectorAll(".theme-tile input")){
+      choice.checked=choice.value===value.theme;
+    }
   },
   set(key, value, persist=true) {
     if(key==="scale")document.documentElement.toggleAttribute("data-animate-scale",persist);
@@ -99,29 +67,27 @@ const UIPreferences = {
     const grid = document.createElement("div");
     grid.className = "ui-settings-grid";
     const picker = document.createElement("fieldset");
-    picker.id = "ui-theme";
+    const groupId = "ui-theme-"+(++this.controlId);
     picker.className = "theme-picker";
     const legend = document.createElement("legend");
     legend.textContent = "الثيم";
     const tiles = document.createElement("div");
     tiles.className = "theme-tiles";
-    for (const [id, [name, , background, key, text, , , zone]] of Object.entries(this.themes)) {
+    for (const [id, palette] of Object.entries(this.themes)) {
       const tile = document.createElement("label");
       tile.className = "theme-tile";
-      for (const [role, color] of Object.entries({background, key, ink:text, zone}))
-        tile.style.setProperty("--tile-" + role, color);
+      for (const role of ["canvas","surface","ink","accent","zone"])
+        tile.style.setProperty("--tile-"+role,palette[role]);
       const choice = document.createElement("input");
       choice.type = "radio";
-      choice.name = "ui-theme";
+      choice.name = groupId;
       choice.value = id;
       choice.checked = this.value.theme === id;
       choice.onchange = () => this.set("theme", choice.value);
       const face = document.createElement("span");
       face.className = "theme-tile-face";
       const title = document.createElement("span");
-      title.lang = "en";
-      title.dir = "ltr";
-      title.textContent = name;
+      title.textContent = palette.name;
       face.append(title);
       tile.append(choice, face);
       tiles.append(tile);
