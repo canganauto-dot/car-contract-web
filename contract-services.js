@@ -760,6 +760,7 @@ class ContractServices {
   }
   startContract(){return Cloud.formsReady?SalesForms.chooseContract():this.createContract();}
   async createContract(bookId, copyCurrent=false, salesForm=false, formBrand) {
+    await Promise.all([SharedDefaults.ready(),DocumentInk.ready()]);
     commitDocumentInput();
     if(copyCurrent){
       if(this.home || App.mode!=="fill" || Cloud.restricted)throw Error("افتح المستند المطلوب نسخه أولاً.");
@@ -817,6 +818,8 @@ class ContractServices {
     return d===next;
   }
   async openEntry(entry, current=()=>true, empty=false) {
+    if(!current())return false;
+    await Promise.all([SharedDefaults.ready(),DocumentInk.ready()]);
     if(!current())return false;
     commitDocumentInput();
     if (App.mode === "design") App.leave();

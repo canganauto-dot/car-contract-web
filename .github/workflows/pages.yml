@@ -37,6 +37,7 @@ jobs:
           npx --no-install playwright install --with-deps chromium
           node tests/linked-sheets.cjs
           node tests/template-picker.cjs
+          node tests/weak-connection.cjs
           node tests/theme-contrast.cjs
           TEST_BROWSER_CHANNEL=chromium node tests/editor-controls.cjs
           node tests/print-feedback.cjs

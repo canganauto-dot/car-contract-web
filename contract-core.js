@@ -914,6 +914,7 @@ function bindEvents() {
       const v = JSON.parse(await file.text());
       if (![3, 4].includes(v.schemaVersion)) throw Error("إصدار ملف غير معروف");
       if (!(await Feedback.ask("استبدال بيانات العقد الحالي؟"))) return;
+      await Promise.all([SharedDefaults.ready(),DocumentInk.ready()]);
       Services.saveCurrent(d);
       await Services.flush();
       if (App.mode === "design") App.leave();

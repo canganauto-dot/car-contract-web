@@ -8,7 +8,7 @@
       // This fallback also works when the main application script never arrives.
       addEventListener("error",function(event){
         var script=event.target;
-        if(script.tagName!=="SCRIPT"||!script.defer||!document.documentElement.hasAttribute("data-starting"))return;
+        if(script.tagName!=="SCRIPT"||!script.defer||window.contractBootMissing||!document.documentElement.hasAttribute("data-starting"))return;
         window.contractBootMissing=true;
         function retryScreen(){
           var host=document.getElementById("startupThread");
@@ -16,6 +16,7 @@
           var form=document.createElement("form"),message=document.createElement("p"),retry=document.createElement("button");
           message.textContent=navigator.onLine===false?"الاتصال بالإنترنت مقطوع. اتصل بالشبكة ثم أعد المحاولة.":"لم يكتمل تنزيل ملفات التطبيق. تحقق من الاتصال ثم أعد المحاولة.";
           retry.textContent="إعادة المحاولة";form.onsubmit=function(e){e.preventDefault();location.reload();};
+          addEventListener("online",function(){location.reload();},{once:true});
           host.classList.add("cloud-signin");form.append(message,retry);host.replaceChildren(form);document.body.inert=false;
           try{sessionStorage.setItem("contract-startup-interrupted",navigator.onLine===false?"offline":"network");}catch{}
         }
@@ -40,6 +41,7 @@
       #startupThread.cloud-signin button{position:static;transform:none;padding:8px;background:#20545b;color:#fff;border:0;border-radius:6px;font:inherit;cursor:pointer}
       #startupThread.cloud-signin button[type=button]{background:#e7eff0;color:#244650}
       #startupThread.cloud-signin output:empty{display:none}
+      #startupThread.cloud-signin > .wait-dots{display:none}
       #startupThread{place-items:center}
       html[data-starting] body > #startupThread{display:grid!important}
       #startupThread button{pointer-events:auto}
@@ -59,6 +61,7 @@
     <div id="startupThread" role="status" aria-label="جارٍ استرجاع البيانات والتفضيلات">
       <span class="wait-dots" aria-hidden="true"><i></i><i></i><i></i></span>
     </div>
+    <!--LOGIN-->
     <div id="taskProgress" role="status" aria-label="جارٍ تنفيذ الطلب"><span class="wait-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
     <header id="toolbar">
       <nav class="bar-group" aria-label="التنقل">

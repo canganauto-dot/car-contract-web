@@ -63,10 +63,7 @@ const OwnershipOutput={
         if(!agent)entry.signedFile=await Cloud.fileDataURL(blob);
         signal.throwIfAborted();await ArchiveOutput.displayPDF(blob,signal,agent);
       }else{
-        if(!DocumentInk.k){
-          this.ink??=Promise.all([WebResources.loadDocumentFont(),DocumentInk.init()]).catch(e=>{this.ink=null;throw e;});
-          await this.ink;signal.throwIfAborted();
-        }
+        await DocumentInk.ready();signal.throwIfAborted();
         body.append(this.papers(packet));
         new ArchiveViewport(body,signal);
       }

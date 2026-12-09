@@ -25,8 +25,15 @@ function faceFixtures(root, keepApproved) {
   const js = Buffer.from("const ContractSeed=" + JSON.stringify(seed) + ";\n" + text.slice(marker));
   const manifestPath = path.join(root, ".web-build.json");
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-  manifest.sha256["assets/js/seed.js"] = createHash("sha256").update(js).digest("hex");
-  return new Map([[file, js], [manifestPath, Buffer.from(JSON.stringify(manifest))]]);
+  const key="assets/js/seed.js",before=manifest.sha256[key],after=createHash("sha256").update(js).digest("hex");
+  manifest.sha256[key]=after;
+  const hex64=hex=>Buffer.from(hex,"hex").toString("base64");
+  const entry=path.join(root,"index.html"),descriptor=path.join(root,"assets/template-sync.json");
+  const html=fs.readFileSync(entry,"utf8").replace(before,after).replace(hex64(before),hex64(after))
+    .replace(key+"?v="+before.slice(0,12),key+"?v="+after.slice(0,12));
+  const sync={...JSON.parse(fs.readFileSync(descriptor,"utf8")),build:after};
+  return new Map([[file, js],[entry,Buffer.from(html)],[descriptor,Buffer.from(JSON.stringify(sync))],
+    [manifestPath, Buffer.from(JSON.stringify(manifest))]]);
 }
 
 module.exports = async function serve(root, { sampleFaces = false, staticHost = false } = {}) {

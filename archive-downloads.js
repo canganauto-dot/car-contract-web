@@ -15,7 +15,8 @@ const ArchiveDownloads = {
     }
     if(saved)return {entry,image:saved,count:1};
     const seen=new Set();
-    const papers=[...ArchiveOutput.papers(entry,false,true,"simplex").children].filter(p=>{
+    const rendered=await ArchiveOutput.readyPapers(entry,false,true,"simplex");
+    const papers=[...rendered.children].filter(p=>{
       const key=p.dataset.page;if(p.dataset.blank||seen.has(key))return false;
       seen.add(key);return true;
     });

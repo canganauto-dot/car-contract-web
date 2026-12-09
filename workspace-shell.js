@@ -165,7 +165,8 @@ const WorkspaceShell={
       return Activity.transition("settings","جارٍ الرجوع",exit).finally(()=>{this.leavingSettings=false;});
     };
   },
-  chooseDesign(fill=false){
+  async chooseDesign(fill=false){
+    if(SharedDefaults.initialHost)await SharedDefaults.ready();
     if(seed.offline||Cloud.restricted||this.designPicker||this.launchingEditor)return;
     const dialog=document.createElement("dialog"),form=document.createElement("form");
     dialog.className="template-dialog";dialog.dir="rtl";dialog.setAttribute("aria-labelledby","designTargetTitle");
@@ -205,7 +206,9 @@ const WorkspaceShell={
     this.launchingEditor=true;
     try{
       const [kind,id]=scope.split(":");
+      if(SharedDefaults.initialHost)await SharedDefaults.ready();
       if(fill&&kind==="contract"){this.editPaper(scope);return;}
+      await DocumentInk.ready();
       await Services.flush();
       const returnTab=this.previewContext?.tab||SalesForms.settingsReturn;
       if(App.mode==="design")App.leave();

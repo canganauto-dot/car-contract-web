@@ -31,20 +31,25 @@ const PagesTemplates = {
     return {build,endpoint:Cloud.enabled ? Cloud.endpoint : endpoint};
   },
   async read(previous) {
-    const {build,endpoint}=await this.descriptor();
+    const initial=Cloud.enabled&&!this.build&&document.querySelector('meta[name="contract-seed-build"]')?.content;
+    const {build,endpoint}=initial?{build:initial,endpoint:Cloud.endpoint}:await this.descriptor();
     if(this.build!==build){
-      const url="assets/js/seed.js?v="+build.slice(0,12);
-      const cached=await this.request(url,{mode:"same-origin",cache:"only-if-cached"}).catch(()=>null);
-      let bytes=cached?.ok ? await cached.arrayBuffer() : null;
-      if(!bytes || await this.hash(bytes)!==build){
-        const response=await this.request("assets/js/seed.js?v="+build);
-        if(!response.ok)throw Error("تعذرت قراءة التصاميم المنشورة.");
-        bytes=await response.arrayBuffer();
-        if(await this.hash(bytes)!==build)throw Error("تحديث ملفات القوالب جارٍ. ستُعاد المحاولة تلقائياً.");
+      if(document.querySelector('meta[name="contract-seed-build"]')?.content===build){
+        this.base=seed.config;
+      }else{
+        const url="assets/js/seed.js?v="+build.slice(0,12);
+        const cached=await this.request(url,{mode:"same-origin",cache:"only-if-cached"}).catch(()=>null);
+        let bytes=cached?.ok ? await cached.arrayBuffer() : null;
+        if(!bytes || await this.hash(bytes)!==build){
+          const response=await this.request("assets/js/seed.js?v="+build);
+          if(!response.ok)throw Error("تعذرت قراءة التصاميم المنشورة.");
+          bytes=await response.arrayBuffer();
+          if(await this.hash(bytes)!==build)throw Error("تحديث ملفات القوالب جارٍ. ستُعاد المحاولة تلقائياً.");
+        }
+        const script=new TextDecoder().decode(bytes), start="const ContractSeed=", end=script.indexOf(";\nconst ContractAssets=");
+        if(!script.startsWith(start) || end<0)throw Error("ملف القوالب غير صالح.");
+        this.base=JSON.parse(script.slice(start.length,end)).config;
       }
-      const script=new TextDecoder().decode(bytes), start="const ContractSeed=", end=script.indexOf(";\nconst ContractAssets=");
-      if(!script.startsWith(start) || end<0)throw Error("ملف القوالب غير صالح.");
-      this.base=JSON.parse(script.slice(start.length,end)).config;
       this.build=build;
       this.hashes=new Map();
     }

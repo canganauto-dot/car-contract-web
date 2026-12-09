@@ -181,7 +181,7 @@ const DocumentQR={
       const registered=await Cloud.call("qr_issue",{...p,reserved:code.id,acceptPublicOnly:true,historicalOnly:savedCodes.some(saved=>saved.id===code.id&&saved.privateUnverified)});if(registered.id!==code.id||p.appOnly&&registered.appOnly!==true)throw Error("تعذّر تسجيل الرمز المطبوع.");
       if(registered.privateUnverified){
         warn=true;
-        rendered??=ArchiveOutput.papers({kind:"draft",data,config},false);
+        rendered??=await ArchiveOutput.readyPapers({kind:"draft",data,config},false);
         const match=[...rendered.querySelectorAll("[data-qr-payload]")].find(el=>this.matchesHistoricalPrint(p,el));
         if(!match)throw Error("الحقول العامة للمستند لا تطابق السجل التاريخي للرمز المطبوع.");
         const previous=data.verificationCodes[match.dataset.qrPage];

@@ -444,7 +444,8 @@ const Workbench = {
     cancel.onclick=()=>{dialog.close();trigger?.focus();};
     update();load();
   },
-  choose() {
+  async choose() {
+    if(SharedDefaults.initialHost)await SharedDefaults.ready();
     const books=[{id:4,name:"تخويل قيادة"},{id:0,name:"نقل ملكية"},...(cfg.letterTemplates||[])];
     this.picker("إضافة كتاب",books.filter(t=>t.id!==0||Cloud.canTransfer(d.companyId)).map(t=>[t.name,async()=>{
       return SalesForms.launchDocument("جارٍ إعداد الكتاب",()=>this.start(t.id));

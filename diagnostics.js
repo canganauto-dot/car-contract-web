@@ -21,12 +21,6 @@ const Diagnostics={
     const error=Object.assign(Error(message),{diagnostic:category,status:e?.status,reported:true});
     this.record(stage,category);return error;
   },
-  async load(stage,ready){
-    let timer;
-    try{
-      return await Promise.race([ready,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new DOMException("deadline","TimeoutError")),75000);})]);
-    }catch(e){throw this.failure(e,stage);}finally{clearTimeout(timer);}
-  },
   pendingKey(){return "contract-diagnostics:"+(Cloud.account?.userId||Cloud.tokens?.userId||"startup");},
   queue(key){try{return JSON.parse(sessionStorage.getItem(key)||"[]");}catch{return [];}},
   store(key,items){try{sessionStorage.setItem(key,JSON.stringify(items));}catch{}},

@@ -1,0 +1,113 @@
+// Exercise the real hosted build and service worker. Only the staff API is a fixture.
+const assert=require("node:assert/strict"),http=require("node:http"),path=require("node:path");
+const {gzipSync}=require("node:zlib"),{chromium}=require("playwright"),serve=require("./server.cjs");
+const gate=()=>{let open;const wait=new Promise(resolve=>{open=resolve;});return {wait,open};};
+
+(async()=>{
+  const upstream=await serve(path.resolve(process.env.CONTRACT_TEST_BUILD||"dist"),{staticHost:true});
+  const scripts=gate(),layouts=gate(),navigation=gate();
+  const calls=[],assets=[],errors=[];
+  let holdNavigation=false,navigationHeld=false,sessionStatus=200,failEngine=false,dropFirstTheme=true;
+  const account={userId:"dummy",name:"موظف الاختبار",formsWorkspace:true,documentPages:true,
+    companies:[{id:"bakheet",name:"شركة تجريبية",role:"administrator",department:"contracts",branches:[{id:"b",name:"الدورة"}]}]};
+  const host=http.createServer(async(req,res)=>{
+    try{
+      const loc=new URL(req.url,"http://localhost");
+      if(loc.pathname==="/staff"){
+        const chunks=[];for await(const chunk of req)chunks.push(chunk);
+        const p=JSON.parse(Buffer.concat(chunks));calls.push(p.action);
+        const send=(status,data)=>res.writeHead(status,{"Content-Type":"application/json","Cache-Control":"no-store"}).end(JSON.stringify(data));
+        if(p.action==="session"&&sessionStatus!==200)return send(sessionStatus,{});
+        if(p.action==="layouts")await layouts.wait;
+        const answers={login:{account,access_token:"fixture",refresh_token:"fixture",expires_at:Date.now()/1000+3600},
+          session:account,layouts:{revision:"1",layouts:{}},layout_revision:"1",agent_directory:[],form_sellers:[],alerts:[],
+          document_page:{rows:[],more:false,scope:"test"},forms_list:[],draft:{version:1},number:{number:"1"},diagnostic_report:true};
+        return Object.hasOwn(answers,p.action)?send(200,answers[p.action]):send(400,{});
+      }
+      const entry=["/","/index.html"].includes(loc.pathname),style=loc.pathname.startsWith("/assets/css/");
+      assets.push(loc.pathname);
+      if(entry&&holdNavigation){navigationHeld=true;await navigation.wait;}
+      if(style||loc.pathname==="/assets/js/workspace.js")await scripts.wait;
+      if(loc.pathname.endsWith("/theme.css")&&dropFirstTheme){
+        dropFirstTheme=false;return res.writeHead(503,{"Cache-Control":"no-store"}).end();
+      }
+      if(failEngine&&loc.pathname.endsWith(".wasm"))return res.writeHead(503,{"Cache-Control":"no-store"}).end();
+      const from=await fetch(new URL(loc.pathname+loc.search,upstream.url));
+      let body=Buffer.from(await from.arrayBuffer());
+      if(entry)body=Buffer.from(body.toString().replace(/(<meta name="contract-cloud" content=")[^"]+/, '$1/staff'));
+      const headers={"Content-Type":from.headers.get("content-type")||"text/plain",
+        "Cache-Control":entry?"no-cache":"public, max-age=600"};
+      if(body.length>1024){body=gzipSync(body);headers["Content-Encoding"]="gzip";}
+      res.writeHead(from.status,headers).end(body);
+    }catch(error){res.destroy(error);}
+  });
+  await new Promise(resolve=>host.listen(0,"127.0.0.1",resolve));
+  const url="http://127.0.0.1:"+host.address().port+"/";
+  const browser=await chromium.launch({channel:process.env.TEST_BROWSER_CHANNEL,
+    args:["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost"]});
+  try{
+    const ctx=await browser.newContext({viewport:{width:390,height:844}});
+    const page=await ctx.newPage();page.setDefaultTimeout(15000);page.on("pageerror",e=>errors.push(e.message));
+    const cdp=await ctx.newCDPSession(page);
+    await cdp.send("Network.enable");
+    await cdp.send("Network.emulateNetworkConditions",{offline:false,latency:350,downloadThroughput:50*1024,uploadThroughput:16*1024});
+    await page.goto(url,{waitUntil:"commit"});
+    const login=page.locator("#startupThread form");
+    await login.locator("[name=username]").fill("dummy");
+    await login.locator("[name=password]").fill("fixture");
+    await login.locator("[name=remember]").check();
+    await login.getByRole("button",{name:"تسجيل الدخول",exact:true}).click();
+    assert.equal(await login.getAttribute("data-pending"),"login");
+    assert.deepEqual(calls,[]);
+    scripts.open();
+    const ready=()=>page.waitForFunction(()=>typeof startReady!=="undefined"&&startReady&&SalesForms.listing,null,{timeout:60000});
+    await ready();
+    assert.equal(calls.filter(x=>x==="login").length,1);
+    assert.equal(assets.filter(x=>x.endsWith(".wasm")).length,0);
+    assert.equal(assets.filter(x=>x.endsWith("/seed.js")).length,1);
+    assert.equal(assets.filter(x=>x.endsWith("/theme.css")).length,2);
+    assert(await page.evaluate(()=>document.getElementById("workspaceTheme").sheet.cssRules.length>0));
+    assert.equal(await page.locator("script[defer][src]").count(),5);
+    console.log("PASS cold sign-in accepts input before scripts and styles; archive opens on throttled 400 Kbit/s with templates held and no renderer");
+    layouts.open();
+    await page.waitForFunction(()=>!SharedDefaults.initialHost);
+    await cdp.send("Network.emulateNetworkConditions",{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
+    await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+    holdNavigation=true;sessionStatus=503;
+    await page.reload({waitUntil:"commit",timeout:12000});
+    assert(navigationHeld,"the server received the stalled navigation");
+    await page.getByRole("button",{name:"إعادة الاتصال"}).waitFor();
+    assert.equal(await page.locator("#salesWorkspace").count(),0);
+    assert.equal(await page.locator("#startupThread [name=password]").count(),0);
+    const viewCount=assets.filter(x=>x==="/").length;
+    sessionStatus=200;holdNavigation=false;navigation.open();
+    await page.getByRole("button",{name:"إعادة الاتصال"}).click();
+    await ready();
+    assert.equal(assets.filter(x=>x==="/").length,viewCount);
+    assert.equal(calls.filter(x=>x==="login").length,1);
+    console.log("PASS warm shell opens during a stalled navigation; saved session retries in place and private register waits for verification");
+    failEngine=true;
+    const failed=await page.evaluate(async()=>{try{await Services.createContract(4);return "";}catch(e){return e.diagnostic;}});
+    assert.equal(failed,"server");assert(!calls.includes("number"));
+    failEngine=false;
+    await page.evaluate(()=>Services.createContract(4));
+    assert(await page.locator("#pages .document-ink").count()>0);
+    assert.equal(assets.filter(x=>x.endsWith(".wasm")).length,2);
+    assert.deepEqual(errors,[]);
+    console.log("PASS document download can fail and retry without reloading or reserving an extra number; restored renderer paints the letter");
+    sessionStatus=401;
+    await page.reload({waitUntil:"commit"});
+    await login.locator("[name=username]").waitFor();
+    assert.equal(await page.evaluate(()=>localStorage.getItem("contract-auth")),null);
+    assert.equal(await page.locator("#salesWorkspace").count(),0);
+    const cached=await page.evaluate(async()=>{
+      const cache=(await caches.keys()).find(name=>name.startsWith("contracts-shell:"));
+      return (await (await caches.open(cache)).keys()).map(req=>new URL(req.url).pathname);
+    });
+    assert.deepEqual(cached,["/index.html"]);
+    console.log("PASS a revoked session returns to sign-in; only the public HTML is in service-worker storage");
+  }finally{
+    scripts.open();layouts.open();navigation.open();
+    await browser.close();host.closeAllConnections();await new Promise(resolve=>host.close(resolve));await upstream.close();
+  }
+})().catch(error=>{console.error(error);process.exitCode=1;});

@@ -36,7 +36,8 @@ const BlankModel={
       return results;
     }finally{d=prior.data;ctx=prior.values;SmartTables.parents=prior.parents;Schedule.entries=prior.entries;Services.formulaErrors=prior.errors;}
   },
-  open(){
+  async open(){
+    if(SharedDefaults.initialHost)await SharedDefaults.ready();
     const dlg=document.createElement("dialog");dlg.className="template-dialog blank-model";dlg.dir="rtl";dlg.ariaLabel="طباعة نموذج فارغ";
     dlg.innerHTML='<h3>طباعة نموذج فارغ</h3><label>القالب<select name="scope"><option disabled selected value="">اختر العقد أو الكتاب</option></select></label><label>الشركة<select name="company"></select></label><div class="blank-pages"><label><input type="checkbox" name="all"> تحديد الكل</label><div class="blank-options"></div></div><footer><button name="print" disabled>طباعة المحدد</button><button name="close">إغلاق</button></footer>';
     const get=name=>dlg.querySelector('[name="'+name+'"]'),scope=get("scope"),company=get("company"),all=get("all"),print=get("print"),list=dlg.querySelector(".blank-options");
@@ -46,14 +47,17 @@ const BlankModel={
     let sheets=[],frame;
     const checks=()=>[...list.querySelectorAll("input")];
     const state=()=>{const items=checks(),count=items.filter(x=>x.checked).length;all.checked=count>0&&count===items.length;all.indeterminate=!!count&&!all.checked;all.disabled=!items.length;print.disabled=!count;};
-    const render=()=>{list.replaceChildren();sheets=[];state();if(!scope.value)return;
-      try{sheets=this.sheets(scope.value,company.value);
+    let selection=0;
+    const render=async()=>{const ticket=++selection;list.replaceChildren();sheets=[];state();if(!scope.value)return;
+      list.append(Activity.indicator("جارٍ تجهيز صفحات النموذج"));
+      try{await DocumentInk.ready();if(ticket!==selection||!dlg.open)return;
+        list.replaceChildren();sheets=this.sheets(scope.value,company.value);
         for(const [i,s] of sheets.entries()){
           const label=document.createElement("label"),check=document.createElement("input"),thumb=document.createElement("span"),caption=document.createElement("span");
           check.type="checkbox";check.checked=true;check.onchange=state;thumb.className="blank-thumb";thumb.setAttribute("aria-hidden","true");thumb.append(s.paper.cloneNode(true));caption.textContent=(i+1)+" · "+s.name;
           label.append(check,thumb,caption);list.append(label);
         }state();
-      }catch(e){Feedback.notice(Diagnostics.failure(e,"print").message);}
+      }catch(e){if(ticket===selection&&dlg.open){list.replaceChildren();Feedback.notice(Diagnostics.failure(e,"print").message);}}
     };
     scope.onchange=company.onchange=render;all.onchange=()=>{for(const x of checks())x.checked=all.checked;state();};
     print.onclick=async()=>{print.disabled=true;try{

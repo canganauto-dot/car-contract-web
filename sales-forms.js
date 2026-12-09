@@ -155,6 +155,7 @@ const SalesForms = {
   async settings(tab){
     if(!$("settingsDrawer").hidden)return;
     return Activity.transition("settings","جارٍ فتح الإعدادات",async()=>{
+      await SharedDefaults.ready();
       if(!this.panel.hidden)await this.leave(false);
       this.settingsReturn=tab;
       Workspace.open();
@@ -1081,7 +1082,7 @@ const SalesForms = {
     return Activity.transition("workspace","جارٍ إعداد الاستمارة",async()=>{
       const userId=Cloud.account.userId;
       try{
-        const [session]=await Promise.all([Cloud.request("session",{},true,signal),this.finishDraft()]);
+        const [session]=await Promise.all([Cloud.request("session",{},true,signal),this.finishDraft(),SharedDefaults.ready(),WebResources.loadDocumentFont()]);
         if(signal.aborted||userId!==Cloud.account?.userId||session.userId!==userId)return;
         Cloud.setAccount(session);
         this.newForm();
@@ -1124,7 +1125,7 @@ const SalesForms = {
       await this.flush();
       if(this.listTicket!==ticket||this.panel.hidden)return;
       try{
-        const f=await Cloud.call("form_read",{id:row.id,company:row.company},true,ticket);
+        const [f]=await Promise.all([Cloud.call("form_read",{id:row.id,company:row.company},true,ticket),SharedDefaults.ready(),WebResources.loadDocumentFont()]);
         if(this.listTicket!==ticket||this.panel.hidden)return;
         await this.finishDraft();
         if(this.listTicket!==ticket||this.panel.hidden)return;
@@ -1140,6 +1141,7 @@ const SalesForms = {
   keep(f){try{sessionStorage.setItem(this.recoveryKey,JSON.stringify({id:f.id,branch:f.branch,savedBranch:f.savedBranch,company:f.company,first_release:f.first_release,linked:f.linked,version:f.version,data:f.data,photoData:f.photoData}));}catch{}},
   recovered(){try{return JSON.parse(sessionStorage.getItem(this.recoveryKey));}catch{return null;}},
   async restore(saved){
+    await Promise.all([SharedDefaults.ready(),WebResources.loadDocumentFont()]);
     let row=this.rows.find(r=>r.id===saved.id);
     if(saved.version){
       try{

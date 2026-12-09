@@ -1,6 +1,10 @@
 const ArchiveOutput = {
   entry: null,
   file: null,
+  async readyPapers(...args){
+    await DocumentInk.ready();
+    return this.papers(...args);
+  },
   // Document rendering uses the archived company and template for this entry.
   // Restore the live form before yielding to any input, storage or image event.
   papers(entry, face, printing = false, mode = PrintPlan.mode(), captureDraft) {
@@ -157,7 +161,10 @@ const ArchiveOutput = {
         toggle.ariaLabel=toggle.title=toggle.querySelector("span").textContent=form?(signed?"عرض النسخة الموقّعة":"عرض العقد"):"عرض الفورمة";
         if(file&&!form)await this.displayPDF(file,view.signal);
         else{
-          body.replaceChildren(form?this.formPages(entry):this.papers(entry,false));
+          if(form)await WebResources.loadDocumentFont();
+          const pages=form?this.formPages(entry):await this.readyPapers(entry,false);
+          if(!current()||view.signal.aborted)return;
+          body.replaceChildren(pages);
           new ArchiveViewport(body,view.signal);
         }
       };
@@ -324,7 +331,8 @@ const ArchiveOutput = {
         if (signed) await this.appendSigned(pdf, signed, face);
         else if (entry.snapshot?.pdf) await this.appendSigned(pdf, entry.snapshot.pdf, face, entry.snapshot.facePages);
         else {
-          const papers = Array.from(this.papers(entry, face, true, mode).children);
+          const pages = await this.readyPapers(entry, face, true, mode);
+          const papers = Array.from(pages.children);
           if(entry.kind==="draft")await DocumentQR.issue(papers.flatMap(p=>[...p.querySelectorAll("[data-qr-payload]")]),entry.data);
           const images = new Map();
           for (const paper of papers) {
@@ -454,6 +462,7 @@ const ArchiveOutput = {
   },
   async printSheets(rows, face, signal, notice) {
     await this.verifyDrafts(rows,true);
+    await WebResources.stylesheet("contractFontStyles");
     if(signal?.aborted)return;
     const mode = PrintPlan.mode();
     const frame = document.createElement("iframe");
@@ -484,7 +493,8 @@ const ArchiveOutput = {
       else if (entry.snapshot?.pdf) await this.signedSheets(doc, entry.snapshot.pdf, face, entry.snapshot.facePages);
       else{
         let draft;
-        const sheets=this.papers(entry,face,true,mode,contract&&entry.kind==="draft"?snapshot=>{draft=snapshot;}:undefined);
+        const sheets=await this.readyPapers(entry,face,true,mode,contract&&entry.kind==="draft"?snapshot=>{draft=snapshot;}:undefined);
+        if(signal?.aborted)return;
         if(entry.kind==="draft"){
           await DocumentQR.issue([...sheets.querySelectorAll("[data-qr-payload]")],entry.data);
           if(draft){

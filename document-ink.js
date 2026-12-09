@@ -45,16 +45,31 @@ const DocumentInk = {
       if(performance.now()>=until)break;
     }
   },
-  async init() {
+  ready(){
+    if(!this.loading){
+      this.loading=Promise.all([
+        WebResources.loadDocumentFont().catch(e=>{throw Diagnostics.failure(e,"font");}),
+        this.init().catch(e=>{throw Diagnostics.failure(e,"renderer");})
+      ]).catch(error=>{this.loading=null;throw error;});
+    }
+    return this.loading;
+  },
+  init(){
+    if(!this.engine)this.engine=this.loadEngine().catch(error=>{this.engine=null;throw error;});
+    return this.engine;
+  },
+  async loadEngine() {
     const prefix="assets/vendor/canvaskit.";
     const binary=seed.offline && globalThis.contractPack?.[prefix+"wasm"];
     if(seed.offline && (!binary || !globalThis.contractPack?.[prefix+"js"]))throw Error("ملف النسخة غير المتصلة ينقصه محرّك الرسم. نزّل نسخة HTML جديدة من زر التنزيل في الموقع.");
-    await new Promise((resolve,reject)=>{
+    const version=document.querySelector('meta[name="contract-renderer"]')?.content;
+    const url=ext=>WebResources.url(prefix+ext)+(version&&!seed.offline?"?v="+version:"");
+    const scriptReady=typeof CanvasKitInit==="function"?null:new Promise((resolve,reject)=>{
       const script=document.createElement("script");
-      script.src=WebResources.url(prefix+"js");script.onload=resolve;script.onerror=()=>reject(seed.offline?Error("ملف النسخة المحلية ينقصه مكوّن الرسم. نزّل نسخة جديدة."):Object.assign(Error("تعذّر تنزيل مكوّن العرض."),{diagnostic:"network"}));
+      script.src=url("js");script.onload=resolve;script.onerror=()=>{script.remove();reject(seed.offline?Error("ملف النسخة المحلية ينقصه مكوّن الرسم. نزّل نسخة جديدة."):Object.assign(Error("تعذّر تنزيل مكوّن العرض."),{diagnostic:"network"}));};
       document.head.append(script);
     });
-    const options={locateFile:()=>WebResources.url(prefix+"wasm")};
+    const options={locateFile:()=>url("wasm")};
     if(binary){
       const encoded=binary.slice(binary.indexOf(",")+1);
       if(Uint8Array.fromBase64)options.wasmBinary=Uint8Array.fromBase64(encoded);
@@ -63,8 +78,13 @@ const DocumentInk = {
         for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
         options.wasmBinary=bytes;
       }
+    }else{
+      const [,bytes]=await Promise.all([scriptReady,WebResources.rendererBytes(url("wasm"),!!version)]);
+      options.wasmBinary=bytes;
     }
+    await scriptReady;
     const k=await CanvasKitInit(options);
+    await WebResources.stylesheet("contractFontStyles");
     const face=Array.from($("contractFontStyles").sheet.cssRules).find(rule=>rule.style?.getPropertyValue("src"));
     const encoded=face.style.getPropertyValue("src").match(/base64,([\w+/=]+)/)[1];
     this.fonts=k.TypefaceFontProvider.Make();

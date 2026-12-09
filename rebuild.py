@@ -74,7 +74,16 @@ def build(output):
         if not stamp.read_bytes().startswith(bytes.fromhex('89504e470d0a1a0a')):
             raise ValueError('rejected.png must be a PNG image.')
         assets['rejectStamp'] = 'assets/media/rejected.png'
+    hosted = os.environ.get('CONTRACT_HOSTED') == '1'
     scripts = ['seed.js', 'contract-math.js'] + SCRIPTS
+    bundles = {}
+    if hosted:
+        # Keep the seed individually replaceable for offline exports. Preserve the
+        # strict scripts as separate classic scripts and the original execution order.
+        boundary = SCRIPTS.index('app-state.js')
+        bundles = {'workspace-tools.js': SCRIPTS[:boundary],
+                   'workspace.js': SCRIPTS[boundary + 1:]}
+        scripts = ['seed.js', 'contract-math.js', 'workspace-tools.js', 'app-state.js', 'workspace.js']
     inline_css = '\n'.join(line.lstrip() for name in STYLES for line in read(name).splitlines()).replace(';\n}', ';}')
     fragments = {
         '<!--CARDS-->': read('form-shell.html'),
@@ -82,12 +91,18 @@ def build(output):
         '<!--SETTINGS-->': read('settings-shell.html'),
         '<!--MENU-->': read('menu-shell.html'),
         '<!--FEATURES-->': read('features.html'),
-        '<!--STYLES-->': '<link id="contractFontStyles" rel="stylesheet" href="assets/css/contract-font.css">\n<style id="documentStyles">\n' + inline_css + '\n</style>\n<link rel="stylesheet" href="assets/css/theme.css">',
+        '<!--LOGIN-->': read('login-form.html') if hosted else '',
+        '<!--STYLES-->': '<link id="contractFontStyles" rel="stylesheet" href="assets/css/contract-font.css">\n<style id="documentStyles">\n' + inline_css + '\n</style>\n<link id="workspaceTheme" rel="stylesheet" href="assets/css/theme.css">',
         '<!--SCRIPTS-->': '\n'.join(f'<script defer src="assets/js/{name}"></script>' for name in scripts),
     }
     shell = read('editor-shell.html')
-    if os.environ.get('CONTRACT_HOSTED') == '1':
+    fragments['<!--STYLES-->'] = fragments['<!--STYLES-->'].replace(
+        'rel="stylesheet"', '''rel="stylesheet" onerror="this.dataset.failed=''"''')
+    if hosted:
         shell = shell.replace('<head>', '<head>\n    ' + CLOUD_META)
+        # The inline sign-in screen can paint while the workspace styles download.
+        fragments['<!--STYLES-->'] = fragments['<!--STYLES-->'].replace(
+            'rel="stylesheet"', '''rel="stylesheet" media="print" onload="this.media='all'"''')
     if os.environ.get('CONTRACT_STAFF_API') == '1':
         shell = shell.replace('<head>', '<head>\n    <meta name="contract-staff-api" content="enabled">')
     for marker_text, content in fragments.items():
@@ -120,6 +135,14 @@ def build(output):
         files['assets/js/workspace-shell.js'] = read('reader/reader.js').encode('utf-8') + b'\n' + files['assets/js/workspace-shell.js']
     files['assets/js/app.js'] = read('workspace-position.js').encode('utf-8') + b'\n' + files['assets/js/app.js']
     files['assets/js/document-qr.js'] = b'/*' + (SOURCE/'vendor/qrcode-generator-LICENSE').read_bytes() + b'*/\n' + (SOURCE/'vendor/qrcode-generator.js').read_bytes() + b'\n' + files['assets/js/document-qr.js']
+    for name, members in bundles.items():
+        files['assets/js/'+name] = b'\n;\n'.join(files['assets/js/'+part] for part in members)
+    if hosted:
+        seed_digest = hashlib.sha256(files['assets/js/seed.js'])
+        shell = shell.replace('</head>', '<meta name="contract-seed-build" content="' +
+                              seed_digest.hexdigest() + '"></head>')
+        shell = shell.replace('defer src="assets/js/seed.js"', 'defer integrity="sha256-' +
+                              base64.b64encode(seed_digest.digest()).decode() + '" src="assets/js/seed.js"')
     # A newly opened page must load matching code and styles, including on a static host.
     for name, content in files.items():
         if name.startswith(('assets/js/', 'assets/css/')):
@@ -131,6 +154,9 @@ def build(output):
     skia = SOURCE / 'node_modules' / 'canvaskit-wasm'
     for name in ['canvaskit.js','canvaskit.wasm']:
         files['assets/vendor/'+name] = (skia / 'bin' / name).read_bytes()
+    if hosted:
+        renderer_hash = hashlib.sha256(files['assets/vendor/canvaskit.js'] + files['assets/vendor/canvaskit.wasm']).hexdigest()[:12]
+        files['index.html'] = files['index.html'].replace(b'</head>', f'<meta name="contract-renderer" content="{renderer_hash}"></head>'.encode())
     files['assets/vendor/canvaskit-LICENSE'] = (skia / 'LICENSE').read_bytes()
     if 'rejectStamp' in assets:
         files[assets['rejectStamp']] = stamp.read_bytes()
@@ -150,6 +176,8 @@ def build(output):
         for name in ['manifest.webmanifest','sw.js','icon-192.png','icon-512.png']:
             files[name] = (SOURCE / 'pwa' / name).read_bytes()
         files['index.html'] = files['index.html'].replace(b'</head>', b'<link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon-192.png"><meta name="theme-color" content="#193b49"></head>')
+        release = hashlib.sha256(files['index.html']).hexdigest()[:16].encode()
+        files['sw.js'] = files['sw.js'].replace(b'__CONTRACT_SHELL_RELEASE__',release)
     for image in sorted((SOURCE / 'assets' / 'media').iterdir()):
         files['assets/media/' + image.name] = image.read_bytes()
     for name in set(previous) | files.keys():

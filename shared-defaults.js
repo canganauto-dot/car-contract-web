@@ -27,12 +27,18 @@ const SharedDefaults = {
     const bundled=seed.config;
     const http=location.protocol==="http:" || location.protocol==="https:";
     if(!http)return normalizeConfig(clone(saved || bundled));
-    const probe=http && await fetch("assets/js/seed.js",{method:"HEAD",cache:"no-store"}).catch(()=>null);
+    const probe=!Cloud.enabled && await fetch("assets/js/seed.js",{method:"HEAD",cache:"no-store"}).catch(()=>null);
     this.pages=probe?.headers?.get("X-Contract-Defaults")!=="1";
     this.enabled=!!http;
     let base;
-    try{base=await this.read();await this.recoverLocalDesign(saved,base);}
-    catch(error){this.unavailable=true;base=saved || bundled;console.warn(error.message);}
+    if(Cloud.formsReady){
+      // The authenticated register uses its own API. Only template consumers
+      // need to wait for the company's latest published designs.
+      this.initialHost=true;this.unavailable=true;base=saved||bundled;
+    }else{
+      try{base=await this.read();await this.recoverLocalDesign(saved,base);}
+      catch(error){this.unavailable=true;base=saved || bundled;console.warn(error.message);}
+    }
     const current=this.accept(base,saved);
     const check=()=>this.refresh().catch(error=>console.warn("Shared templates:",error.message));
     Cloud.watchRefresh("templates",check);
@@ -87,28 +93,38 @@ const SharedDefaults = {
       App.mode==="design" || App.printing || FillLayout.panel || !$("settingsDrawer").hidden ||
       document.querySelector("dialog[open]");
   },
+  ready(){
+    if(!this.initialHost)return;
+    if(!this.firstRead)this.firstRead=this.read().then(base=>this.install(base))
+      .catch(error=>console.warn("Shared templates:",error.message))
+      .finally(()=>{this.initialHost=false;this.firstRead=null;});
+    return this.firstRead;
+  },
   async refresh() {
     if(!this.enabled || this.reading || this.busy())return;
+    if(this.initialHost)return this.ready();
     this.reading=true;
     try{
       const previous=this.revision;
       const base=await this.read(this.unavailable ? undefined : previous);
       if(!base || this.revision!==previous || this.busy() || !this.unavailable && base.sharedRevision===previous)return;
-      if(this.unavailable)await this.recoverLocalDesign(cfg,base);
-      this.unavailable=false;
-      cfg=this.accept(base,cfg);
-      App.draft=null;
-      App.scene=null;
-      const focused=document.activeElement, id=focused?.id;
-      const date=focused?.matches(".date-text") && focused.parentElement.querySelector("[type=date]")?.id;
-      $("printSides").value=cfg.printSides;
-      buildInputs();render();Archive.refresh();
-      if(focused && !focused.isConnected){
-        const next=date ? $(date)?.parentElement.querySelector(".date-text") : id && $(id);
-        next?.focus?.({preventScroll:true});
-      }
-      await putDB("config",cfg);
+      await this.install(base);
     }finally{this.reading=false;}
+  },
+  async install(base){
+    if(this.unavailable)await this.recoverLocalDesign(cfg,base);
+    this.unavailable=false;
+    cfg=this.accept(base,cfg);
+    App.draft=null;App.scene=null;
+    const focused=document.activeElement,id=focused?.id;
+    const date=focused?.matches(".date-text") && focused.parentElement.querySelector("[type=date]")?.id;
+    $("printSides").value=cfg.printSides;
+    buildInputs();render();Archive.refresh();
+    if(focused && !focused.isConnected){
+      const next=date ? $(date)?.parentElement.querySelector(".date-text") : id && $(id);
+      next?.focus?.({preventScroll:true});
+    }
+    await putDB("config",cfg);
   },
   requirePublisher() {
     if(this.unavailable || !this.enabled || !this.revision)throw Error("تعذّر الاتصال بخدمة اعتماد التصاميم. مسودة تعديلك محفوظة في هذا المتصفح.");

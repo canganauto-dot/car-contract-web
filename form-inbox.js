@@ -4,7 +4,7 @@ const FormInbox={
   async init(ui){
     this.ui=ui;
     if("serviceWorker" in navigator){
-      this.registration=navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"}).catch(()=>null);
+      this.registration=window.contractWorker||navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"}).catch(()=>null);
       const prior=localStorage.getItem("form-device-owner");
       if(prior&&!localStorage.getItem(this.preference(prior)))localStorage.setItem(this.preference(prior),"on");
       if(prior&&prior!==Cloud.account.userId){const reg=await this.registration;const sub=await reg?.pushManager?.getSubscription();if(sub)await sub.unsubscribe();localStorage.removeItem("form-device-owner");}

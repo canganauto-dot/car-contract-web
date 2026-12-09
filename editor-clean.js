@@ -112,6 +112,7 @@ class ContractEditor extends DocumentSceneRenderer {
   async enter() {
     if (seed.offline) return;
     if (this.mode === "design") return;
+    await DocumentInk.ready();
     Services.home = false;
     document.body.classList.remove("home-mode");
     $("homeScreen").hidden = true;
@@ -235,7 +236,7 @@ class ContractEditor extends DocumentSceneRenderer {
     this.persist();
   }
   render({persist = true} = {}) {
-    if (!d) return;
+    if (!d || (Cloud.formsReady && Services.home && this.mode==="fill" && !this.printing)) return;
     if (!this.scene) {
       this.scene = ContractTemplates.scoped(cfg.design || migrateLegacy(cfg));
     } else if (this.mode === "fill" && cfg.design)

@@ -1,0 +1,33 @@
+<template id="staffLogin">
+  <form method="post">
+    <h1>منظومة عقود السيارات</h1>
+    <label>اسم المستخدم<input name="username" dir="ltr" autocomplete="username" required></label>
+    <label>كلمة المرور<input name="password" type="password" autocomplete="current-password" required></label>
+    <label><span><input name="remember" type="checkbox"> تذكّر دخولي على هذا الجهاز</span></label>
+    <button type="submit">تسجيل الدخول</button><output role="status"></output>
+    <button type="button">طلب حساب موظف</button>
+  </form>
+</template>
+<script data-hosted-entry>
+(() => {
+  if (!document.querySelector('meta[name="contract-cloud"]') || !/^https?:$/.test(location.protocol)) return;
+  if ("serviceWorker" in navigator)
+    window.contractWorker = navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"}).catch(()=>null);
+  const query = new URLSearchParams(location.search);
+  if (query.has("verify") || query.has("offline-upload")) return;
+  try { if (sessionStorage.getItem("contract-auth") || localStorage.getItem("contract-auth")) return; } catch { return; }
+  const host = document.getElementById("startupThread");
+  const form = document.getElementById("staffLogin").content.firstElementChild.cloneNode(true);
+  const request = form.querySelector('button[type="button"]');
+  function queue(action) {
+    form.dataset.pending = action;
+    form.querySelector("output").textContent = "جارٍ تحميل ملفات الموقع…";
+    for (const button of form.querySelectorAll("button")) button.disabled = true;
+  }
+  form.onsubmit = event => { event.preventDefault(); queue("login"); };
+  request.onclick = () => queue("request");
+  host.classList.add("cloud-signin");
+  host.append(form);
+  document.body.inert = false;
+})();
+</script>

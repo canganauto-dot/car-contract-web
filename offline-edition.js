@@ -54,7 +54,7 @@ const OfflineEdition = {
       style.textContent = await (await this.resource(link.getAttribute("href"))).text();
       link.replaceWith(style);
     }));
-    for(const link of page.querySelectorAll('link[rel="manifest"],link[rel="apple-touch-icon"]'))link.remove();
+    for(const link of page.querySelectorAll('link[rel="manifest"],link[rel="apple-touch-icon"],script[data-hosted-entry]'))link.remove();
     const scripts = [...page.querySelectorAll("script[src]")];
     const contents = await Promise.all(scripts.map(async script => {
       const path = script.getAttribute("src");
@@ -103,6 +103,7 @@ const OfflineEdition = {
     scripts.forEach((script,i)=>{
       script.removeAttribute("src");
       script.removeAttribute("defer");
+      script.removeAttribute("integrity");
       // Keep stock paths short in saved data. Inline paths inside custom markup
       // still need their actual image because the browser resolves that markup.
       const code=contents[i].replace(/assets\/media\/[a-f0-9]{64}\.(?:png|jpg|webp)/g,(path,at,source)=>{

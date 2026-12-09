@@ -8,7 +8,9 @@ const serve = require("./server.cjs");
   const browser = await chromium.launch(process.env.TEST_BROWSER_CHANNEL ? {channel:process.env.TEST_BROWSER_CHANNEL} : {});
   try {
     const page = await browser.newPage();
-    // Hold startup so the real shell can be printed while its indicator is visible.
+    // A returning employee sees progress while the saved session is checked.
+    // Hold the assets to print that state without authenticating.
+    await page.addInitScript(()=>sessionStorage.setItem("contract-auth","{}"));
     let release;
     const held=new Promise(resolve=>{release=resolve;});
     await page.route("**/assets/js/**", async route=>{await held;await route.abort();});

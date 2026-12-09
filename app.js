@@ -53,6 +53,7 @@ function render({persist = true} = {}) {
     }catch(error){OfflineTransfer.screen(error.message,true);return;}
   }
   await Cloud.gate();
+  if(Cloud.enabled)await WebResources.stylesheet("workspaceTheme");
   try{const previous=sessionStorage.getItem("contract-startup-interrupted");if(previous){Diagnostics.record("startup",previous);sessionStorage.removeItem("contract-startup-interrupted");}}catch{}
   WorkspacePosition.init();
   if(Cloud.enabled && Cloud.restricted){
@@ -84,12 +85,7 @@ function render({persist = true} = {}) {
       }
     }
     if (!cfg.setupComplete) Object.assign(cfg.fixed,{organizer:"",staffTitle:"",prefix:"",branch:""});
-    if(Cloud.enabled){
-      Cloud.prepare(cfg);
-      if(Cloud.formsReady)Cloud.loadDirectory().then(()=>{
-        if(startReady&&App.mode==="fill"&&!Services.home)render();
-      }).catch(e=>console.warn(e.message));
-    }
+    if(Cloud.enabled)Cloud.prepare(cfg);
     d = normalizeData(await getDB("draft"));
     try{await putDB("config",cfg);}
     catch(e){if(!Cloud.enabled)throw e;sessionStore=new Map([["config",cfg]]);console.warn("Browser cache is not writable",e.name);}
@@ -108,10 +104,7 @@ function render({persist = true} = {}) {
     cfg.printSides = $("printSides").value;
     scheduleConfig();
   };
-  await Promise.all([
-    Diagnostics.load("font",WebResources.loadDocumentFont()),
-    Diagnostics.load("renderer",DocumentInk.init())
-  ]);
+  if(!Cloud.formsReady)await DocumentInk.ready();
   buildInputs();
   await App.init();
   BranchNumbers.migration=BranchNumbers.registerExisting();
@@ -130,6 +123,9 @@ function render({persist = true} = {}) {
   document.documentElement.removeAttribute("data-starting");
   document.body.inert = false;
   startReady = true;
+  if(Cloud.formsReady)SharedDefaults.ready().then(()=>Cloud.loadDirectory()).then(()=>{
+    if(App.mode==="fill"&&!Services.home)render();
+  }).catch(e=>console.warn(e.message));
   if(incoming){await OfflineTransfer.finish(incoming);return;}
   if(Cloud.enabled)OfflineTransfer.listen();
   await WorkspacePosition.resume();

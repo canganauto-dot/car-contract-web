@@ -336,19 +336,29 @@ const Cloud = {
     if(!this.enabled)return;
     this.remember=!sessionStorage.getItem("contract-auth") && !!localStorage.getItem("contract-auth");
     window.addEventListener("storage",event=>{if(this.remember && event.key==="contract-auth" && (!event.newValue || JSON.parse(event.newValue).userId!==this.tokens?.userId))location.reload();});
-    try{this.tokens=JSON.parse((this.remember?localStorage:sessionStorage).getItem("contract-auth")||"null");
-      if(this.tokens){
+    try{this.tokens=JSON.parse((this.remember?localStorage:sessionStorage).getItem("contract-auth")||"null");}catch{this.tokens=null;}
+    let firstAttempt=true;
+    while(this.tokens){
+      try{
         const refreshed=this.tokens.expires_at*1000<Date.now()+60000 && await this.renew();
         if(!refreshed)this.setAccount(await this.call("session"));
         if(this.company)return;
+        break;
+      }catch(error){
+        if(!this.tokens||[400,401,403].includes(error.status))break;
+        if(!["offline","network","server","timeout","response"].includes(error.diagnostic))throw error;
+        if(!await this.retrySession(error,firstAttempt))break;
+        firstAttempt=false;
       }
-    }catch(error){if(this.tokens && ![400,401,403].includes(error.status))throw error;}
+    }
     this.clearLogin();
-    const host=$("startupThread"),old=[...host.childNodes];
+    const host=$("startupThread"),early=host.querySelector("form"),old=[...host.childNodes].filter(node=>node!==early);
     document.body.inert=false;host.classList.add("cloud-signin");
-    const form=document.createElement("form");
-    form.innerHTML='<h1>منظومة عقود السيارات</h1><label>اسم المستخدم<input name="username" dir="ltr" autocomplete="username" required></label><label>كلمة المرور<input name="password" type="password" autocomplete="current-password" required></label><label><span><input name="remember" type="checkbox"> تذكّر دخولي على هذا الجهاز</span></label><button>تسجيل الدخول</button><output role="status"></output>';
-    const request=document.createElement("button");request.type="button";request.textContent="طلب حساب موظف";form.append(request);
+    const form=early||$("staffLogin").content.firstElementChild.cloneNode(true);
+    const request=form.querySelector('button[type="button"]'),pending=form.dataset.pending;
+    delete form.dataset.pending;
+    for(const button of form.querySelectorAll("button"))button.disabled=false;
+    form.querySelector("output").textContent="";
     request.onclick=()=>{
       const apply=document.createElement("form");apply.innerHTML='<h1>طلب حساب موظف</h1><label>الاسم الكامل<input name="name" required maxlength="120"></label><label>اسم المستخدم<input name="username" dir="ltr" required maxlength="40"></label><input type="hidden" name="company" value="bakheet"><button>إرسال للمدير</button><button type="button">العودة للدخول</button><output role="status"></output>';
       apply.querySelector('[type="button"]').onclick=()=>host.replaceChildren(form);
@@ -357,8 +367,9 @@ const Cloud = {
         catch(e){apply.querySelector("output").textContent=e.message;}finally{submit.disabled=false;}};
       host.replaceChildren(apply);apply.elements.name.focus();
     };
-    host.replaceChildren(form);form.elements.username.focus();
-    await new Promise(resolve=>{form.onsubmit=async e=>{e.preventDefault();const button=form.querySelector("button");button.disabled=true;button.setAttribute("aria-busy","true");const dots=document.querySelector("#taskProgress .wait-dots").cloneNode(true);button.append(dots);
+    if(!early)host.replaceChildren(form);
+    if(!form.contains(document.activeElement)&&!pending)form.elements.username.focus();
+    await new Promise(resolve=>{form.onsubmit=async e=>{e.preventDefault();const button=form.querySelector("button");if(button.disabled)return;request.disabled=button.disabled=true;button.setAttribute("aria-busy","true");const dots=document.querySelector("#taskProgress .wait-dots").cloneNode(true);button.append(dots);
       try{
         this.remember=form.elements.remember.checked;
         const username=form.elements.username.value,current=form.elements.password.value;
@@ -373,9 +384,28 @@ const Cloud = {
         this.accept(session);form.elements.password.value="";resolve();
       }
       catch(error){form.querySelector("output").textContent=error.message;form.elements.password.select();}
-      finally{dots.remove();button.disabled=false;button.removeAttribute("aria-busy");}
-    };});
+      finally{dots.remove();request.disabled=button.disabled=false;button.removeAttribute("aria-busy");}
+    };
+      if(pending==="login")form.requestSubmit();else if(pending==="request")request.click();
+    });
     document.body.inert=true;host.classList.remove("cloud-signin");host.replaceChildren(...old);
+  },
+  retrySession(error,automatic){
+    const host=$("startupThread"),old=[...host.childNodes],form=document.createElement("form");
+    const note=document.createElement("p"),retry=document.createElement("button"),login=document.createElement("button");
+    note.textContent=error.message;retry.textContent="إعادة الاتصال";login.type="button";login.textContent="الدخول بحساب آخر";
+    form.append(note,retry,login);host.classList.add("cloud-signin");host.replaceChildren(form);document.body.inert=false;
+    return new Promise(resolve=>{
+      let timer;
+      const finish=again=>{
+        clearTimeout(timer);window.removeEventListener("online",online);
+        host.classList.remove("cloud-signin");host.replaceChildren(...old);document.body.inert=true;resolve(again);
+      };
+      const online=()=>finish(true);
+      form.onsubmit=e=>{e.preventDefault();finish(true);};login.onclick=()=>finish(false);
+      window.addEventListener("online",online,{once:true});
+      if(automatic&&navigator.onLine!==false)timer=setTimeout(online,1800);
+    });
   },
   async logout(){document.activeElement?.blur();if(SalesForms.active)await SalesForms.flush();else if(!this.restricted && !Services.home)await Services.flush();try{await FormInbox.detach().catch(()=>{});await this.call("logout");}finally{this.clearLogin();sessionStorage.removeItem("contract-company");location.reload();}},
   async switchCompany(id){
