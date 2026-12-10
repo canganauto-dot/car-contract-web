@@ -77,6 +77,7 @@ function fresh() {
     depositAuto: true,
     companyId: cfg.companies[0].id,
     initialCompanyId: "",
+    printCompanyId: "",
     plateCompanyMode: "auto",
     plateRegionOverride: "",
     oldPlateRegionOverride: "",
@@ -280,6 +281,7 @@ function splitBills(n) {
   const b = Math.floor(n / 2);
   return [b, n - b, b, n - b];
 }
+function printedCompany(data) { return data.printCompanyId || data.companyId; }
 function co() {
   if (d.standaloneBook && d.bookNoCompany)
     return {
@@ -291,5 +293,5 @@ function co() {
       phone: "",
       imageValues: {},
     };
-  return cfg.companies.find((x) => x.id === d.companyId) || cfg.companies[0];
+  return cfg.companies.find((x) => x.id === printedCompany(d)) || cfg.companies[0];
 }

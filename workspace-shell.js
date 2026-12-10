@@ -19,6 +19,7 @@ const WorkspaceShell={
       release?.();window.removeEventListener("popstate",navigateBack);
       back.replaceWith(oldBack);title.replaceWith(oldTitle);marker.replaceWith(header);
       dialog.remove();this.readerDialog=null;
+      if(Cloud.agent)SalesForms.resetAgentBranch?.();
       if(history.state?.contractReader)history.back();
       const focus=opener?.closest("details:not([open])")?.querySelector("summary")||opener;
       if(focus?.isConnected)focus.focus({preventScroll:true});

@@ -112,7 +112,7 @@ BEGIN
   BEGIN PERFORM public.workspace_tools(agent,'ownership_file',q||jsonb_build_object('revision',gen_random_uuid()));RAISE EXCEPTION 'stale revision download';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
   BEGIN PERFORM public.workspace_tools(agent,'ownership_open',q||'{"company":"imad"}');RAISE EXCEPTION 'wrong company';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
   SELECT unit_id INTO id FROM contract_private.transfer_units WHERE record='transfer-foreign' LIMIT 1;
-  BEGIN PERFORM public.workspace_tools(agent,'ownership_open',q||jsonb_build_object('id',id));RAISE EXCEPTION 'unassigned branch';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+  ASSERT public.workspace_tools(agent,'ownership_open',q||jsonb_build_object('id',id))->>'id'=id::text;
   ASSERT NOT has_table_privilege('authenticated','contract_private.transfer_register','SELECT');
  END;
 END $test$;

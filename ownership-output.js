@@ -3,7 +3,7 @@ const OwnershipOutput={
   papers(packet){
     const previous={cfg,d,ctx,parents:SmartTables.parents};
     try{
-      const brand=cfg.companies.find(c=>c.id===packet.company)||{},snapshot=Object.fromEntries(Object.entries(packet.brand||{}).filter(([,v])=>v!=null));
+      const brand=cfg.companies.find(c=>c.id===(packet.brand?.id||packet.company))||{},snapshot=Object.fromEntries(Object.entries(packet.brand||{}).filter(([,v])=>v!=null));
       cfg={...cfg,companies:[{...brand,...snapshot,id:packet.company}]};d=fresh();
       const fields=Object.fromEntries((packet.fields||[]).map(f=>[f.key,f.value]));
       Object.assign(d,{standaloneBook:String(packet.pages[0].id),number:packet.number||fields.number||"",numberBranch:packet.branch,contractDate:packet.date||"",companyId:packet.company});
@@ -49,7 +49,7 @@ const OwnershipOutput={
     dlg.dataset.ownershipId=row.id;
     if(agent){
       dlg.dataset.readOnly="true";$("viewClose").innerHTML=Archive.icon("close");$("viewClose").onclick=()=>dlg.close();
-      dlg.onclose=()=>{if(!dlg.open)ArchiveOutput.clearViewer();};
+      dlg.onclose=()=>{if(!dlg.open){ArchiveOutput.clearViewer();SalesForms.resetAgentBranch?.();}};
     }
     const request=ArchiveOutput.previewRequest=new AbortController(),{signal}=request;
     const busy=Activity.indicator("جارٍ فتح نقل الملكية");body.replaceChildren(busy);

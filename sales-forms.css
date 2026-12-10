@@ -296,6 +296,8 @@
 }
 @media print {#workspaceHeader{display:none!important}}
 
+#salesWorkspace .agent-ownership-meta{display:block;color:var(--ui-muted);margin-block-start:2px}
+
 @media screen{
   #workspaceHeader .shell-back:disabled{opacity:.4;cursor:default}
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-menu>div button[hidden],body.hosted-workspaces #toolbar>.bar-files{display:none!important}

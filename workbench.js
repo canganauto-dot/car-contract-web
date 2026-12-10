@@ -318,7 +318,7 @@ const Workbench = {
     const v=entry.data,book=v.standaloneBook;
     const kind=v.offlineSalesForm?"استمارة مبيعات":book!=null && book!==false && book!==""?(cfg.letterTemplates?.find(t=>String(t.id)===String(book))?.name||({"0":"نقل ملكية","4":"تخويل قيادة"}[book])||"كتاب"):
       cfg.design.contractTemplates?.find(t=>t.id===v.templateId)?.name||Archive.types[v.contractType]||"عقد";
-    return {entry,kind,number:v.number,buyer:ContractFiles.customer(v),company:this.draftCompany(v.companyId),branch:v.numberBranch,when:entry.updatedAt};
+    return {entry,kind,number:v.number,buyer:ContractFiles.customer(v),company:this.draftCompany(printedCompany(v)),branch:v.numberBranch,when:entry.updatedAt};
   },
   draftForm(form){
     return {form,kind:"استمارة "+(SalesForms.types[form.kind]||""),number:form.number||form.id,
@@ -600,7 +600,7 @@ const Workbench = {
     const fieldValue = ({key,spec,dynamic}) => (key==="number" && d.numberUnconfirmed ? d.numberRequest :
       dynamic ? d.bookValues?.[key] ?? spec?.value : d[key]) ?? "";
     if (this.bookPanel === panel && this.bookSchema === schema) {
-      if($("bookCompany"))$("bookCompany").value = d.bookNoCompany ? "none" : d.companyId;
+      if($("bookCompany"))$("bookCompany").value = d.bookNoCompany ? "none" : printedCompany(d);
       for (const field of fields) {
         const input = $("bookInput-" + field.key);
         if (!input || document.activeElement === input) continue;
@@ -615,8 +615,8 @@ const Workbench = {
     company.id="bookCompany";
     company.add(new Option("بدون شركة", "none"));
     for (const c of cfg.companies) company.add(new Option(c.name, c.id));
-    company.value = d.bookNoCompany ? "none" : d.companyId;
-    company.onchange=()=>Services.selectCompany(company.value==="none"?d.companyId:company.value,company.value==="none");
+    company.value = d.bookNoCompany ? "none" : printedCompany(d);
+    company.onchange=()=>Services.selectCompany(company.value==="none"?printedCompany(d):company.value,company.value==="none");
     const title = document.createElement("h3");
     title.textContent = d.bookTitle;
     const companyLabel=document.createElement("label"), companyCaption=document.createElement("span");

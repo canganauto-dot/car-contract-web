@@ -628,10 +628,11 @@ const StaffConsole = {
     }
     branches.addEventListener("change", () => refreshDefaultBranch(defaultBranch.value));
     role.onchange = () => {
-      branches.hidden = role.value === "administrator";
+      branches.hidden = role.value === "administrator" || role.value === "employee"&&department.value==="agent";
       assignments.forEach((a) => a.update());
       refreshDefaultBranch(defaultBranch.value);
     };
+    department.addEventListener("change",role.onchange);
     role.onchange();
     if (member?.defaultFormBranch) refreshDefaultBranch(member.defaultFormBranch);
     const msg = staffElement("p");

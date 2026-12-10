@@ -69,7 +69,7 @@ async function confirmPassword(user:{id:string,email:string},current:unknown){
 // Forms move into the contract editor as business inputs only. Identity, numbering,
 // print state, templates and attachment paths are assigned separately by the server.
 function formFields(source:Record<string,unknown>,strictPhoto=true){
- const keys=("contractType contractDate buyer buyerPhone buyerId buyerIdDate buyerIdFrom buyerAddress district street house "+
+ const keys=("printCompanyId contractType contractDate buyer buyerPhone buyerId buyerIdDate buyerIdFrom buyerAddress district street house "+
  "guarantor guarantorId guarantorIdDate guarantorIdFrom guarantorAddress guarantorPhone guarantorDistrict guarantorStreet guarantorHouse "+
  "externalSeller externalSellerAddress externalSellerPhone externalSellerId externalBuyer externalBuyerAddress externalBuyerPhone externalBuyerId externalKeys externalPurchaseDate externalWaiverDate "+
  "oldCar oldVin oldModel oldColor oldMileage oldPlate cashSplit car brand color model plate mileage vin total deposit depositDate firstDate payment count intervalMonths phaseEnabled phaseCount phasePayment phaseSecondCount "+
@@ -308,7 +308,7 @@ Deno.serve(async(req)=>{
    return new Response(file.body,{headers:{...headers,"Content-Type":"application/pdf","Cache-Control":"private, no-store"}});
   }
   if(action==="document_page")return reply(200,await rpc("workspace_documents",{actor:user.id,p}));
-  if(["archive_edit_check","ownership_list","ownership_correct","ownership_remove","agent_directory","agent_directory_save","province_create","paper_fields","layout_revision"].includes(action))return reply(200,await workspace(action));
+  if(["archive_edit_check","ownership_branches","ownership_list","ownership_correct","ownership_remove","agent_directory","agent_directory_save","province_create","paper_fields","layout_revision"].includes(action))return reply(200,await workspace(action));
   // document_qr checks agent, company and branch permissions inside the transaction.
   if(action==="qr_read"){
     const result=await rpc("document_qr",{actor:user.id,action:"verify_staff",p:{id:p.id}});

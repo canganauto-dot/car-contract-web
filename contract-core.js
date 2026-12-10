@@ -392,7 +392,7 @@ function companyOptions() {
     $(id).replaceChildren();
     const options=Cloud.formsReady && id==="companySelect"?Cloud.brands.filter(c=>!["sales","finance","hr"].includes(c.department)):cfg.companies;
     for (const c of options) $(id).add(new Option(c.name, c.id));
-    $(id).value = d.companyId;
+    $(id).value = printedCompany(d);
   }
   fillCompany();
 }
@@ -1086,8 +1086,8 @@ async function prepareDocumentOutput(issueOnly){
     const selected=d;
     if(Services.changingCompany && !(await Services.changingCompany))return;
     if(d!==selected)return;
-    const record=selected.recordId, company=selected.companyId, noCompany=!!selected.bookNoCompany;
-    const current=()=>d===selected && d.recordId===record && d.companyId===company && !!d.bookNoCompany===noCompany && !Services.changingCompany;
+    const record=selected.recordId, company=printedCompany(selected), noCompany=!!selected.bookNoCompany;
+    const current=()=>d===selected && d.recordId===record && printedCompany(d)===company && !!d.bookNoCompany===noCompany && !Services.changingCompany;
     if(Cloud.formsReady&&!Cloud.restricted){
       try{await Cloud.loadDirectory();}catch(error){await Feedback.notice("تعذّر تحميل بيانات الوكالة. "+error.message);return;}
     }

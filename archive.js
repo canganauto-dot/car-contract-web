@@ -148,10 +148,12 @@ const Archive = {
       await Cloud.checkReplacement(original,!PrintPlan.isBook(original));
       const meta=await Cloud.call("read",{company:data.companyId,record:original.recordId,revision:original.rewriteRevision});
       if(meta.repeatFormId){
-        data.recordId=await Cloud.call("repeat_create",{id:meta.repeatFormId,company:data.companyId,record:original.recordId,revision:original.rewriteRevision,request:edit.request});
+        data.recordId=await Cloud.call("repeat_create",{id:meta.repeatFormId,company:data.companyId,printCompanyId:printedCompany(data),record:original.recordId,revision:original.rewriteRevision,request:edit.request});
         const reserved=await Cloud.getDocument(data.recordId,"draft");
         if(!reserved)throw Error("تعذّر فتح العدد الجديد.");
-        data.repeatFormId=meta.repeatFormId;data.number=reserved.data.number;version=reserved.cloudVersion;
+        Object.assign(data,{repeatFormId:meta.repeatFormId,number:reserved.data.number,companyId:reserved.data.companyId,
+          numberBranch:reserved.data.numberBranch,printCompanyId:reserved.data.printCompanyId});
+        version=reserved.cloudVersion;
       }else{
         data.recordId="contract-"+edit.request;data.number="";
         data.number=await BranchNumbers.send(data,"claim");
@@ -216,7 +218,7 @@ const Archive = {
   },
   matches(entry, f) {
     const data = entry.data;
-    if (f.company && f.company !== String(data.companyId)) return false;
+    if (f.company && f.company !== String(printedCompany(data))) return false;
     if (f.kind && f.kind !== this.type(entry) && f.kind !== data.templateId) return false;
     if (
       (f.fromDate && (!data.contractDate || data.contractDate < f.fromDate)) ||
@@ -255,7 +257,7 @@ const Archive = {
       previous = select.value;
     const companies = new Map(cfg.companies.map((c) => [String(c.id), c.name]));
     for (const e of entries) {
-      const id = String(e.data.companyId || "");
+      const id = String(printedCompany(e.data) || "");
       if (id && !companies.has(id))
         companies.set(
           id,

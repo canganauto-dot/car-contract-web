@@ -6,14 +6,15 @@ BEGIN
  SELECT id INTO STRICT b FROM app.branches WHERE company_id=c AND name='الدورة';
  SELECT id INTO STRICT other_b FROM app.branches WHERE company_id=c AND id<>b LIMIT 1;
  INSERT INTO auth.users(id,email) VALUES(agent,'ownership-agent@dummy.invalid');
- PERFORM public.contract_staff_assignment(boss,'create',a||jsonb_build_object('target',agent,'username','ownership.agent','name','وكيل تجريبي','department','agent','role','employee','active',true,'branchRoles',jsonb_build_object(b,'employee')));
+ PERFORM public.contract_staff_assignment(boss,'create',a||jsonb_build_object('target',agent,'username','ownership.agent','name','وكيل تجريبي','department','agent','role','employee','active',true,'branchRoles','{}'::jsonb));
  ASSERT (public.workspace_tools(agent,'agent_gate',a))::boolean;
  ASSERT public.contract_portal(agent,'session','{}')->'companies'->0->>'department'='agent';
  x:=public.document_qr(boss,'issue',a||jsonb_build_object('record','agent-local','branch','الدورة','sheet','contract:cash/0','fields',f,'letter','[{"key":"cashTransferNote","label":"ملاحظة","value":"خاص"}]'::jsonb));qr:=(x->>'id')::uuid;
  INSERT INTO public.ownership_qr(id,buyer,vin,company,issued_by,branch_id,record_key,sheet_key,details) VALUES(gen_random_uuid(),'','','bakheet',boss,other_b,'other-branch','book:0/0',f) RETURNING id INTO other_qr;
  x:=public.workspace_tools(agent,'ownership_list',a);
  ASSERT EXISTS(SELECT FROM jsonb_array_elements(x) r WHERE r->>'id'=qr::text AND r->>'editable'='false');
- ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(x) r WHERE r->>'id'=other_qr::text);
+ ASSERT public.workspace_tools(agent,'ownership_branches',a) ? (SELECT name FROM app.branches WHERE id=other_b);
+ ASSERT EXISTS(SELECT FROM jsonb_array_elements(x) r WHERE r->>'id'=other_qr::text AND r->>'can_change'='false');
  ASSERT jsonb_array_length(public.workspace_tools(agent,'ownership_list',a||'{"branch":"other","search":"absent"}'))=0;
  BEGIN PERFORM public.sales_forms(agent,'forms_list',a);RAISE EXCEPTION 'agent form read';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  BEGIN PERFORM public.contract_archive(agent,'list',a);RAISE EXCEPTION 'agent archive read';EXCEPTION WHEN insufficient_privilege THEN NULL;END;

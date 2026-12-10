@@ -84,7 +84,9 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
    }
    else if(["qr_verify","qr_read"].includes(p.action))data={approved:ownership.approved,brand:ownership.brand||{code:"bakheet",name:"لؤلؤة البخيت"},fields:ownership.approved?ownership.fields:[]};
    else if(p.action==="qr_issue"){qrRequests.push([p.record,p.company]);data={id:ownership.id,approved:true,revision:1,appOnly:!!p.appOnly};}
-   else if(p.action==="ownership_list")data=[ownership];
+   else if(p.action==="ownership_branches")data=["الدورة","النجف"];
+   else if(p.action==="ownership_list")data=(dept==="agent"?[ownership,{...ownership,id:"test-other-branch",branch:"النجف",title:"نقل ملكية تجار"}]:[ownership])
+     .filter(item=>!p.branch||item.branch===p.branch);
    else if(p.action==="qr_change"){assert.equal(p.revision,ownership.revision);ownership.approved=p.approved;ownership.revision++;data=ownership;}
    else if(p.action==="list")data=contractDraft?[archived,{...contractDraft,company:contractDraft.draft.companyId}]:[archived];
    else if(p.action==="read"){
@@ -96,18 +98,6 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
      ];
    }
    else if(p.action==="file"){assert.equal(p.purpose,"signed_pdf");return route.fulfill({contentType:"application/pdf",body:storedPdf});}
-   else if(p.action==="move_contract"){
-     assert(p.changeId);
-     if(clerk){
-       const copied=issuedLetters.has(p.record),record=copied?"copy-"+p.changeId:p.record;
-       const number=copied?"B-913":p.data.number;numbers.set(record,number);
-       data={record,company:p.destination,branch:p.data.numberBranch,number,version:copied?1:p.version+1,copied,offlineNumber:false};
-     }else{
-       assert.equal(p.record,contractDraft.record);assert.equal(p.version,contractDraft.version);
-       contractDraft.draft={...p.data,companyId:p.destination};contractDraft.version++;
-       data={record:p.record,company:p.destination,branch:p.data.numberBranch,number:p.data.number,version:contractDraft.version,copied:false,offlineNumber:false};
-     }
-   }
    else if(p.action==="issue"){issuedLetters.set(p.record,p.data);data={version:p.version+1,revision:"issued-"+p.record,signed:false};}
    else if(p.action==="layouts")data={revision:"0",layouts:{}};
    else if(p.action==="draft")data={version:2};
@@ -391,7 +381,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
        await box("plate").fill("١١ B1234");assert.equal(await box("companyId").inputValue(),"bakheet");
        assert.equal(await box("plateRegionOverride").inputValue(),"baghdad");
        await box("companyId").selectOption("auto");
-       await page.waitForFunction(()=>SalesForms.active.data.companyId==="imad");
+       await page.waitForFunction(()=>printedCompany(SalesForms.active.data)==="imad");
        await box("plateRegionOverride").selectOption("");
      }
    }
@@ -907,7 +897,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   console.log("PASS converted contract retains the selected seller independently of its organizer");
   assert.equal(await page.locator("#buyer").inputValue(),"زبون أول");console.log("PASS supervisor approval and populated, editable contract");
   await page.locator('#contractPaper [data-key="companyId"]').selectOption("imad");
-  await page.waitForFunction(()=>typeof startReady!=="undefined" && startReady && d?.companyId==="imad" && d?.recordId==="fixture-contract");
+  await page.waitForFunction(()=>typeof startReady!=="undefined" && startReady && printedCompany(d)==="imad" && d.companyId==="bakheet" && d.recordId==="fixture-contract");
   assert.equal(await page.locator("#buyer").inputValue(),"زبون أول");
   console.log("PASS changing a contract draft to another authorized company");
   await page.getByRole("button",{name:"عقود",exact:true}).click();
@@ -1098,6 +1088,8 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
       await Services.flush();return d.recordId;
     });
     const toggle=page.locator("#documentActionsToggle");
+    assert.equal(await page.locator("#feedbackDialog[open]").count(),0,
+      await page.locator("#feedbackDialog").textContent());
     await toggle.click();
     assert(await page.locator("#documentActions #issueDocument").isVisible());
     assert.equal(await page.locator("#documentActions").getByRole("button",{name:"تكبير الاستمارة"}).count(),0);
@@ -1312,26 +1304,22 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await page.locator("#printShortcut").click();
   await page.waitForFunction(()=>window.printedId&&window.printedId===d.recordId);
   await page.locator("#bookCompany").selectOption("imad");
-  await page.waitForFunction(()=>!Services.changingCompany&&d.companyId==="imad");
+  await page.waitForFunction(()=>!Services.changingCompany&&printedCompany(d)==="imad");
   assert.deepEqual(await page.evaluate(()=>[d.recordId,d.number]),reservation);
   await page.evaluate(()=>prepareDocumentOutput(true));
-  assert.equal(issuedLetters.get(reservation[0])?.companyId,"imad");
+  assert.equal(issuedLetters.get(reservation[0])?.printCompanyId,"imad");
   await page.locator("#bookCompany").selectOption("bakheet");
-  await page.waitForFunction(old=>!Services.changingCompany&&d.companyId==="bakheet"&&d.recordId!==old,reservation[0]);
-  assert.equal(await page.evaluate(()=>Object.keys(d.verificationCodes).length),0);
+  await page.waitForFunction(()=>!Services.changingCompany&&printedCompany(d)==="bakheet");
+  assert.deepEqual(await page.evaluate(()=>[d.recordId,d.number]),reservation);
+  await page.evaluate(()=>{window.printedId=null;});
   await page.locator("#printShortcut").click();
   await page.waitForFunction(()=>window.printedId===d.recordId);
-  const copiedId=await page.evaluate(()=>d.recordId);
-  assert(qrRequests.some(([id,company])=>id===copiedId&&company==="bakheet"));
-  assert.equal(issuedLetters.get(reservation[0]).companyId,"imad");
   await page.locator("#bookCompany").selectOption("none");
   await page.waitForFunction(()=>!Services.changingCompany&&d.bookNoCompany);
-  await page.evaluate(()=>prepareDocumentOutput(true));
   await page.locator("#bookCompany").selectOption("bakheet");
-  await page.waitForFunction(id=>!Services.changingCompany&&!d.bookNoCompany&&d.recordId!==id,copiedId);
-  await page.locator("#printShortcut").click();
-  await page.waitForFunction(()=>window.printedId===d.recordId);
-  console.log("PASS clerk prints ownership for both companies and switches from an issued letter to a fresh numbered copy");
+  await page.waitForFunction(()=>!Services.changingCompany&&!d.bookNoCompany);
+  assert.deepEqual(await page.evaluate(()=>[d.recordId,d.number]),reservation);
+  console.log("PASS letterhead changes keep the reservation after issue");
   await copyCurrent("0");
   console.log("PASS contracts employee can open a linked issued contract, write from published forms and print the ownership letter");
   staleContract=await page.evaluate(async()=>{await Services.flush();return d.recordId;});
@@ -1367,5 +1355,27 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   assert.equal(await page.evaluate(()=>Services.pendingData?.buyer),"Unsaved offline export");
   console.log("PASS local JSON export retains pending edits when the service is unavailable");
   assert.deepEqual(errors,[]);console.log("PASS sales autosave, publication, remembered login, combined PDF and read-only finance view");
+  dept="agent";
+  const agentContext=await browser.newContext();
+  try{
+    await agentContext.route("**/functions/v1/contract-access",contractAccess);
+    const agentPage=await agentContext.newPage();
+    await agentPage.goto(server.url);
+    const auth=agentPage.locator("#startupThread form");
+    await auth.locator("[name=username]").fill("agent");
+    await auth.locator("[name=password]").fill("fixture");
+    await auth.locator("[name=remember]").check();
+    await auth.getByRole("button",{name:"تسجيل الدخول"}).click();
+    const agentPanel=agentPage.locator("#salesWorkspace"),agentBranch=agentPanel.getByLabel("تصفية حسب الفرع");
+    await agentPanel.getByText("نقل ملكية تجار · النجف",{exact:true}).waitFor();
+    assert.equal(await agentBranch.inputValue(),"");
+    await agentBranch.selectOption("النجف");
+    await agentPage.waitForFunction(()=>SalesForms.agentRows?.length===1&&SalesForms.agentRows[0].branch==="النجف");
+    await agentPage.reload();
+    await agentPanel.getByText("نقل ملكية · الدورة",{exact:true}).waitFor();
+    assert.equal(await agentBranch.inputValue(),"");
+    assert.equal(await agentPanel.locator("tbody tr").count(),2);
+  }finally{await agentContext.close();}
+  console.log("PASS agent branch filter starts and reloads with all branches");
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

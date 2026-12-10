@@ -18,7 +18,7 @@ const FormPaper = {
   },
   layout(f,{contract:documentEditor=false,phone=false,capture=false,editing=false}={}){
     const contract=documentEditor&&!f.data.offlineSalesForm;
-    const v=f.data,brands=Cloud.formsReady?Cloud.brands:cfg.companies,selected=v.companyId||f.company||brands[0]?.id;
+    const v=f.data,brands=Cloud.formsReady?Cloud.brands:cfg.companies,selected=printedCompany(v)||f.company||brands[0]?.id;
     const company=cfg.companies.find(c=>c.id===selected)||{id:selected,name:brands.find(c=>c.id===selected)?.name||""};
     const types=SalesForms.types,external=v.contractType==="external",exchange=v.contractType==="exchange",cash=v.contractType==="cash";
     const lists={companyId:brands.map(c=>[c.id,c.name]),contractType:Object.entries(types),branch:(brands.find(b=>b.id===selected)?.branches||[{name:cfg.fixed.branch}]).map(b=>[b.name,b.name]),
@@ -320,10 +320,10 @@ const FormPaper = {
   routeSalesCompany(form,viewer,capture){
     if(form.revising||form.first_release)return;
     const next=Plate.suggestedCompany(form.data);
-    if(!next||next===form.data.companyId)return;
+    if(!next||next===printedCompany(form.data))return;
     const brand=SalesForms.formBrands.find(b=>b.id===next);
     if(!brand?.branches?.some(b=>b.name===form.branch))return;
-    form.data.companyId=next;
+    form.data.printCompanyId=next===form.data.companyId?"":next;
     // Refresh the printed header under the controls while preserving the focused input.
     const phone=viewer.phone,width=phone?this.phoneWidth:this.width;
     const sheets=this.layout(form,{phone,capture,editing:true});
@@ -384,7 +384,7 @@ const FormPaper = {
           if(adapter)input.disabled=true;
           else SalesForms.configureBranch(input,f);
         }
-        if(s.key==="companyId"&&(f.revising||f.first_release||f.data.repeatFormId))input.disabled=true;
+        if(s.key==="companyId"&&(f.revising||f.first_release)&&!adapter)input.disabled=true;
         const wrap=document.createElement("label");
         wrap.className="paper-field";wrap.style.setProperty("--paper-ink",s.ink);wrap.style.setProperty("--paper-size",s.size/width*100+"cqw");wrap.append(input);page.append(wrap);
         Object.assign(wrap.style,{left:s.x/width*100+"%",top:s.y/height*100+"%",width:s.w/width*100+"%",height:s.h/height*100+"%"});
@@ -404,14 +404,15 @@ const FormPaper = {
             const choice=input.value;
             if(captured&&!["auto","pin"].includes(choice)&&
                 !Cloud.brands.some(b=>b.id===choice&&b.branches.some(branch=>branch.name===f.branch))){
-              input.value=f.data.companyId;
+              input.value=printedCompany(f.data);
               SalesForms.status.textContent="الفرع المحدد غير متاح لهذه الشركة.";
               return;
             }
             f.data.plateCompanyMode=choice==="auto"?"auto":"manual";
-            if(choice==="auto"||choice==="pin")input.value=f.data.companyId;
+            if(choice==="auto"||choice==="pin")input.value=printedCompany(f.data);
+            f.data.printCompanyId=input.value===f.data.companyId?"":input.value;
           }
-          SalesForms.set(f.data,s.key,s.type==="manual"?(input.checked?"1":"0"):s.type==="checkbox"?input.checked:input.value);
+          if(s.key!=="companyId")SalesForms.set(f.data,s.key,s.type==="manual"?(input.checked?"1":"0"):s.type==="checkbox"?input.checked:input.value);
           if(s.key==="firstDate")f.data.firstAuto=false;
           if(s.key==="depositDate")f.data.depositAuto=false;
           if(s.key.startsWith("cashPayments."))f.data.cashSplit=f.data.cashPayments.some(r=>amount(r?.amount)>0);
@@ -677,7 +678,7 @@ const ContractPaper={
       $("documentActions").append(this.options);panel.prepend(this.host);
     }
     this.host.hidden=false;this.options.hidden=false;
-    const key=[d.templateId,d.contractType,d.companyId,d.numberBranch||cfg.fixed.branch,!!d.phaseEnabled,d.exchangeManual,d.noWarranty,TransferLetter.applies(d),TransferLetter.paidInFull(d),d.externalSellerCompany,d.externalBuyerCompany].join("/");
+    const key=[d.templateId,d.contractType,printedCompany(d),d.numberBranch||cfg.fixed.branch,!!d.phaseEnabled,d.exchangeManual,d.noWarranty,TransferLetter.applies(d),TransferLetter.paidInFull(d),d.externalSellerCompany,d.externalBuyerCompany].join("/");
     if(!force&&this.data===d&&this.config===cfg&&this.key===key)return;
     this.data=d;this.config=cfg;this.key=key;
     const data=d,form={data,branch:d.numberBranch||cfg.fixed.branch,sellerDisplay:d.formSellerName};
@@ -694,7 +695,7 @@ const ContractPaper={
     while(Services.changingCompany)await Services.changingCompany;
     if(d!==data)return;
     const next=Plate.suggestedCompany(data);
-    if(!next||next===data.companyId||!Array.from($("companySelect").options).some(o=>o.value===next))return;
+    if(!next||next===printedCompany(data)||!Array.from($("companySelect").options).some(o=>o.value===next))return;
     if(Cloud.formsReady&&!Cloud.brands.some(c=>c.id===next&&c.branches.some(b=>b.name===(data.numberBranch||cfg.fixed.branch))))return;
     await Services.selectCompany(next,false,true);
   },
