@@ -155,7 +155,9 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await changeForm.locator("[name=repeat]").fill("حساب٢٠٢٦جديد");
   await changeForm.getByRole("button",{name:"حفظ ومتابعة"}).click();
   console.log("PASS required password screen before entering the workspace");
-  const panel=page.locator("#salesWorkspace");await panel.getByRole("button",{name:"إضافة استمارة"}).waitFor();
+  const panel=page.locator("#salesWorkspace");await panel.getByRole("button",{name:"+ فورمة"}).waitFor();
+  const createButtons=panel.locator("#workspaceHeader .shell-create");
+  assert.deepEqual(await createButtons.allTextContents(),["+ فورمة"],"sales can create forms only");
   await page.waitForFunction(()=>startReady&&!document.body.inert);
   assert.equal(await panel.locator(".shell-identity small").textContent(),"الدورة / موظف");
   assert.equal(await panel.getByRole("button",{name:"تعديل مسودة"}).count(),0);
@@ -307,7 +309,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     await mobile.evaluate(()=>SalesForms.flush());assert.equal(forms.get(ownDraft.id).data.formPhotos.length,2);
     assert.equal(Object.keys(photos.get(ownDraft.id)).length>=2,true);
     await sales.getByRole("button",{name:"رجوع",exact:true}).click();
-    await sales.getByRole("button",{name:"إضافة استمارة",exact:true}).click();
+    await sales.getByRole("button",{name:"+ فورمة",exact:true}).click();
     await sales.locator('[data-key="buyer"]').fill("اختبار النشر من الهاتف");
     const mobileId=await mobile.evaluate(()=>SalesForms.active.id);
     if(await mobile.evaluate(()=>SalesForms.needsSeller(SalesForms.active.data)))
@@ -328,7 +330,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     await auth.locator("[name=username]").fill(dept);await auth.locator("[name=password]").fill("fixture");
     await auth.getByRole("button",{name:"تسجيل الدخول"}).click();
     const sales=ipad.locator("#salesWorkspace");
-    await sales.getByRole("button",{name:"إضافة استمارة",exact:true}).click();
+    await sales.getByRole("button",{name:"+ فورمة",exact:true}).click();
     await sales.locator('[data-key="notes"]').focus();
     await ipad.evaluate(()=>{
       Object.defineProperty(visualViewport,"height",{value:420,configurable:true});
@@ -362,7 +364,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     console.log("PASS a stale sales edit is retained and can be saved explicitly as a new draft");
   }
   for(const buyer of ["زبون أول","زبون ثان"]){
-   await panel.getByRole("button",{name:"إضافة استمارة"}).click();
+   await panel.getByRole("button",{name:"+ فورمة"}).click();
    const company=panel.locator('[data-key="companyId"]');
    await company.waitFor();
    assert.equal(await page.getByRole("dialog",{name:"اختر شركة المركبة"}).count(),0);
@@ -492,7 +494,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   console.log("PASS sales corrects its own form while the assigned seller stays fixed and prints once beside the signature");
   await page.evaluate(()=>SalesForms.list());
   await panel.getByLabel("تحديد كل الاستمارات المعروضة").check();
-  const other=await ctx.newPage();await other.goto(server.url);await other.locator("#salesWorkspace").getByRole("button",{name:"إضافة استمارة"}).waitFor();await other.close();
+  const other=await ctx.newPage();await other.goto(server.url);await other.locator("#salesWorkspace").getByRole("button",{name:"+ فورمة"}).waitFor();await other.close();
   const ready=page.waitForEvent("download");await panel.getByRole("button",{name:"تنزيل PDF"}).click();const file=await ready;
   const pdf=await PDFDocument.load(fs.readFileSync(await file.path()));assert.ok(pdf.getPageCount()>=2);
   await panel.locator(".workspace-menu summary").click();await panel.getByRole("button",{name:"تسجيل الخروج",exact:true}).click();await page.locator("#startupThread form").waitFor();
@@ -567,7 +569,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   assert.equal(await panel.getByLabel("المشتري",{exact:true}).inputValue(),"زبون ثان");
   console.log("PASS slow form shows progress and a late response cannot replace the newer form");
   assert.equal(await panel.getByLabel("المشتري",{exact:true}).isDisabled(),true);
-  assert.equal(await panel.getByRole("button",{name:/^(?:نشر|إنشاء عقد|إضافة استمارة)$/}).count(),0);
+  assert.equal(await panel.getByRole("button",{name:/^(?:نشر|إنشاء عقد|\+ فورمة)$/}).count(),0);
   assert.equal(await page.evaluate(()=>localStorage.getItem("contract-auth")),null);
   await panel.getByRole("button",{name:"الفرومات",exact:true}).click();
   await panel.locator(".workspace-menu summary").click();await panel.getByRole("button",{name:"تسجيل الخروج",exact:true}).click();await page.locator("#startupThread form").waitFor();
@@ -583,7 +585,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await login(false);await panel.getByRole("heading",{name:"كشف المبيعات"}).waitFor();
   await panel.locator("tbody tr").first().waitFor();
   assert.equal(await panel.locator("tbody tr").count(),[...forms.values()].filter(f=>f.published).length);
-  assert.equal(await panel.getByRole("button",{name:/إضافة استمارة|مسوداتي|المسودات|الأرشيف/}).count(),0);
+  assert.equal(await panel.getByRole("button",{name:/\+ فورمة|مسوداتي|المسودات|الأرشيف/}).count(),0);
   const hrExport=async()=>{
     await panel.getByLabel("خيارات السجل").click();
     const download=page.waitForEvent("download");
@@ -640,6 +642,10 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   assert.equal(await panel.getByLabel("سجل الفرع").inputValue(),"");
   {
     const branchField=panel.locator('select[data-key="branch"]');
+    for(const tab of ["عقود","كتب","نقل ملكية","المسودات","الفرومات"]){
+      await panel.getByRole("button",{name:tab,exact:true}).click();
+      assert.deepEqual(await createButtons.allTextContents(),["+ عقد","+ كتاب","+ فورمة"],tab);
+    }
     const permissions=await page.evaluate(()=>{
       const branches=[{id:"1",name:"البياع"},{id:"2",name:"الدورة"},{id:"3",name:"الموصل"}];
       const manager={role:"employee",branches,branchRoles:{"2":"branch_manager","3":"branch_manager"},defaultFormBranch:"3"};
@@ -656,13 +662,32 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     });
     assert.deepEqual(permissions,["الموصل","الدورة",["الدورة","الموصل"],true,true]);
     const oldBranch=await page.evaluate(()=>{const previous=cfg.fixed.branch;cfg.fixed.branch="البياع";return previous;});
-    await panel.getByRole("button",{name:"الفرومات",exact:true}).click();
-    await panel.getByRole("button",{name:"إضافة استمارة",exact:true}).click();
+    const reservation=await page.evaluate(async()=>{
+      const sent=BranchNumbers.send,sample={companyId:"bakheet",recordId:"branch-test"};
+      try{
+        BranchNumbers.send=async data=>data.numberBranch;
+        await BranchNumbers.begin(sample);
+        return sample.numberBranch;
+      }finally{BranchNumbers.send=sent;}
+    });
+    assert.equal(reservation,"الدورة");
+    await panel.getByRole("button",{name:"كتب",exact:true}).click();
+    await panel.getByRole("button",{name:"+ فورمة",exact:true}).click();
     await branchField.waitFor();assert.equal(await branchField.inputValue(),"الدورة");
+    const companyField=panel.locator('select[data-key="companyId"]');
+    await companyField.selectOption("imad");
+    assert.equal(await branchField.inputValue(),"الدورة");
+    await companyField.selectOption("bakheet");
+    await branchField.evaluate(select=>{
+      select.value="البياع";
+      select.dispatchEvent(new Event("input",{bubbles:true}));
+      select.value="الدورة";
+    });
     await panel.locator('[data-key="buyer"]').fill("تجربة تغيير الفرع");
     await page.waitForFunction(()=>SalesForms.active?.version===1);
     assert(await branchField.isEnabled());
     const id=await page.evaluate(()=>SalesForms.active.id);
+    assert.equal(forms.get(id).branch,"الدورة");
     await branchField.selectOption("البياع");
     await page.waitForFunction(()=>SalesForms.active?.version===2);
     assert.equal(forms.get(id).branch,"البياع");
@@ -674,7 +699,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     assert.equal(forms.get(id).branch,"الدورة");
     await page.evaluate(()=>SalesForms.open("archive"));
     forms.delete(id);await page.evaluate(previous=>{cfg.fixed.branch=previous;},oldBranch);
-    console.log("PASS administrator starts in Dora and can move a saved form both ways; manager defaults and branch scopes");
+    console.log("PASS creation actions across registers, administrator defaults, confirmed form branch changes and manager scopes");
   }
   const attentionForms=[
     ["attention-pending","بانتظار مراجعة الاختبار",{}],
@@ -1249,7 +1274,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await panel.locator(".workspace-menu summary").click();await panel.getByRole("button",{name:"تسجيل الخروج",exact:true}).click();
   clerk=true;await login(false);
   await panel.getByRole("button",{name:"الفرومات",exact:true}).click();
-  await panel.getByRole("button",{name:"إضافة استمارة",exact:true}).click();
+  await panel.getByRole("button",{name:"+ فورمة",exact:true}).click();
   const clerkCompany=panel.locator('[data-key="companyId"]');
   await clerkCompany.waitFor();
   assert.equal(await clerkCompany.inputValue(),"bakheet");

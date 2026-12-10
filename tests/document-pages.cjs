@@ -129,7 +129,7 @@ async function run(browser, directory, paged, size, verify){
       assert.deepEqual(await archive.getByRole("button").allTextContents(),["عقود","كتب","نقل ملكية"]);
       assert.equal(await archive.getByRole("button",{name:"عقود",exact:true}).getAttribute("aria-current"),"true");
       assert.deepEqual(await scope.locator(":scope > button").allTextContents(),["المسودات","الفرومات"]);
-      assert.deepEqual(await bar.locator(".shell-commands .shell-create").allTextContents(),["+ عقد","+ كتاب"]);
+      assert.deepEqual(await bar.locator(".shell-commands .shell-create").allTextContents(),["+ عقد","+ كتاب","+ فورمة"]);
       assert.equal(await register.locator(".forms-register").getByRole("navigation",{name:"قسم الأرشيف"}).count(),0);
       const desktop=page.viewportSize();
       const initialScale=await page.evaluate(()=>UIPreferences.value.scale);

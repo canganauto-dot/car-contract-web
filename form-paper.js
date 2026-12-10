@@ -389,16 +389,29 @@ const FormPaper = {
         wrap.className="paper-field";wrap.style.setProperty("--paper-ink",s.ink);wrap.style.setProperty("--paper-size",s.size/width*100+"cqw");wrap.append(input);page.append(wrap);
         Object.assign(wrap.style,{left:s.x/width*100+"%",top:s.y/height*100+"%",width:s.w/width*100+"%",height:s.h/height*100+"%"});
         if(adapter)input.onchange=()=>adapter.commit(s,input);
+        else if(s.key==="branch")input.onchange=()=>{
+          if(SalesForms.active!==f||!page.isConnected||input.disabled||!input.value||input.value===f.branch)return;
+          f.branch=input.value;
+          delete f.data.formSellerId;delete f.data.formSellerName;delete f.sellerDisplay;
+          SalesForms.dirty();
+          Activity.transition("form-fields","جارٍ تحديث خانات الاستمارة",()=>{
+            if(SalesForms.active===f&&page.isConnected)SalesForms.edit();
+          }).catch(error=>SalesForms.status.textContent=error.message);
+        };
         else input.oninput=()=>{
           if(s.key==="formSellerId")f.data.formSellerName=f.sellerDisplay=input.value?input.selectedOptions[0].text:"";
           if(s.key==="companyId"){
             const choice=input.value;
+            if(captured&&!["auto","pin"].includes(choice)&&
+                !Cloud.brands.some(b=>b.id===choice&&b.branches.some(branch=>branch.name===f.branch))){
+              input.value=f.data.companyId;
+              SalesForms.status.textContent="الفرع المحدد غير متاح لهذه الشركة.";
+              return;
+            }
             f.data.plateCompanyMode=choice==="auto"?"auto":"manual";
             if(choice==="auto"||choice==="pin")input.value=f.data.companyId;
           }
-          if(s.key==="branch"){delete f.data.formSellerId;delete f.data.formSellerName;delete f.sellerDisplay;}
-          if(s.key==="branch")f.branch=input.value;
-          else SalesForms.set(f.data,s.key,s.type==="manual"?(input.checked?"1":"0"):s.type==="checkbox"?input.checked:input.value);
+          SalesForms.set(f.data,s.key,s.type==="manual"?(input.checked?"1":"0"):s.type==="checkbox"?input.checked:input.value);
           if(s.key==="firstDate")f.data.firstAuto=false;
           if(s.key==="depositDate")f.data.depositAuto=false;
           if(s.key.startsWith("cashPayments."))f.data.cashSplit=f.data.cashPayments.some(r=>amount(r?.amount)>0);
@@ -407,7 +420,7 @@ const FormPaper = {
           if(["plate","model","plateRegionOverride","companyId"].includes(s.key))
             FormPaper.routeSalesCompany(f,viewer,captured);
           SalesForms.dirty();
-          if(["companyId","contractType","phaseEnabled","exchangeManual","branch"].includes(s.key))
+          if(["companyId","contractType","phaseEnabled","exchangeManual"].includes(s.key))
             Activity.transition("form-fields","جارٍ تحديث خانات الاستمارة",()=>{
               if(SalesForms.active===f&&page.isConnected)SalesForms.edit();
             }).catch(error=>SalesForms.status.textContent=error.message);

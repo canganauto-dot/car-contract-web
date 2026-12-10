@@ -262,15 +262,20 @@ const SalesForms = {
   header(tab){
     this.shell(tab==="forms"?(Cloud.hr?"كشف المبيعات":this.choosingContract?"اختيار استمارة العقد":"الفرومات"):tab==="archive"?"أرشيف العقود والكتب":"مسودات العقود والكتب",tab);
     const commands=this.commands;
-    if(tab==="forms"&&!Cloud.readOnlyForms){
-      commands.append(this.tool("إضافة استمارة","add",()=>this.create(),true));
-      const saved=this.recovered();if(saved)commands.append(this.button("استعادة المسودة",()=>this.restore(saved)));
-    }
+    const createGroup=this.el("div");createGroup.className="shell-create-group";
     if(!Cloud.restricted){
       const create=this.button("+ عقد",()=>this.chooseContract()),book=this.button("+ كتاب",()=>Workbench.choose());
       create.className="sales-primary shell-create";book.className="shell-secondary shell-create";
-      commands.prepend(create,book);
+      createGroup.append(create,book);
     }
+    if(this.canCreateForm){
+      const form=this.button("+ فورمة",()=>this.create());
+      form.className=(Cloud.restricted?"sales-primary":"shell-secondary")+" shell-create";
+      createGroup.append(form);
+    }
+    if(createGroup.childElementCount)commands.append(createGroup);
+    const saved=this.canCreateForm&&this.recovered();
+    if(saved)commands.append(this.button("استعادة المسودة",()=>this.restore(saved)));
     if(this.managesBranches&&["archive","forms"].includes(tab)){
       const branches=[...new Set(Cloud.brands.flatMap(c=>c.branches.map(b=>b.name)))];
       const select=this.select("سجل الفرع",[["","كل الفروع"],...branches.map(b=>[b,b])],this.registerBranch||"");
@@ -946,6 +951,10 @@ const SalesForms = {
     });
   },
   get managesBranches(){return Cloud.brands.some(c=>c.role==="administrator"||Object.values(c.branchRoles||{}).includes("branch_manager"));},
+  get canCreateForm(){return !Cloud.agent&&!Cloud.readOnlyForms&&Cloud.brands.some(member=>this.canWriteForm(member));},
+  canWriteForm(member){
+    return !!member?.branches.length&&(member.role==="administrator"||["management","contracts","sales"].includes(member.department));
+  },
   historyLabels:{form_correct:"تصحيح",form_withdraw:"سحب",form_republish:"إعادة نشر",form_reject:"رفض",form_remove_published:"حذف",form_approve:"اعتماد"},
   async history(f){
     const dialog=this.el("dialog");dialog.className="form-history";dialog.dir="rtl";
@@ -1086,15 +1095,17 @@ const SalesForms = {
         const [session]=await Promise.all([Cloud.request("session",{},true,signal),this.finishDraft(),SharedDefaults.ready(),WebResources.loadDocumentFont()]);
         if(signal.aborted||userId!==Cloud.account?.userId||session.userId!==userId)return;
         Cloud.setAccount(session);
-        this.newForm();
+        const brands=this.formBrands.filter(member=>this.canWriteForm(member));
+        if(!this.canCreateForm)throw Error("حسابك لا يملك صلاحية إنشاء فورمة.");
+        this.newForm(crypto.randomUUID(),this.preferredBrand(brands));
       }catch(error){if(!signal.aborted)throw error;}
     });
   },
   defaultFormBranch(member){
     const branches=member?.branches||[];
-    if(member?.role==="administrator")return branches.find(b=>b.name==="الدورة")||branches[0];
+    if(member?.role==="administrator")return branches.find(b=>b.name.trim()==="الدورة")||branches[0];
     const managed=branches.filter(b=>member.branchRoles?.[b.id]==="branch_manager");
-    if(managed.length)return branches.find(b=>b.id===member.defaultFormBranch)||managed[0];
+    if(managed.length)return managed.find(b=>b.id===member.defaultFormBranch)||managed[0];
     return branches.find(b=>b.name===cfg.fixed.branch)||branches[0];
   },
   configureBranch(select,f){
@@ -1237,10 +1248,10 @@ const SalesForms = {
       if(manager)this.commands.append(this.tool("حذف المنشورة","trash",()=>this.reviewAction(f,"form_remove_published","حذف الاستمارة من المنشورات وحفظها في سجل المحذوفات؟")));
     }
     if(!readOnly&&!f.revising)submit=this.button("نشر",()=>Activity.blocking("جارٍ نشر الاستمارة",async()=>{
-      const data=this.publication(v);
-      await this.flush();
+      this.publication(v);
+      await this.finishDraft();
       if(!f.version){f.dirty=true;await this.flush();}
-      await Cloud.call("form_publish",{id:f.id,company:v.companyId,version:f.version,data});
+      await Cloud.call("form_publish",{id:f.id,company:f.company,version:f.version,data:this.publication(f.data)});
       this.active=null;this.formTab="published";await this.list();
     }));
     if(!f.revising)this.commands.append(this.tool("طباعة","print",()=>this.singleOutput(0)),this.tool("تنزيل PDF","download",()=>this.singleOutput(1)));
