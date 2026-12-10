@@ -77,7 +77,6 @@ function fresh() {
     depositAuto: true,
     companyId: cfg.companies[0].id,
     initialCompanyId: "",
-    printCompanyId: "",
     plateCompanyMode: "auto",
     plateRegionOverride: "",
     oldPlateRegionOverride: "",

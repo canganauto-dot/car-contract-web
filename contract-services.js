@@ -697,7 +697,8 @@ class ContractServices {
     if(!cfg.companies.some(company=>company.id===next))return false;
     if(Cloud.enabled&&next!==record.companyId&&!Cloud.brands.some(company=>company.id===next))return false;
     if(Cloud.enabled){
-      record.printCompanyId=next===record.companyId?"":next;
+      if(next===record.companyId)delete record.printCompanyId;
+      else record.printCompanyId=next;
     }else{
       record.companyId=next;
       delete record.printCompanyId;

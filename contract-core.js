@@ -621,6 +621,9 @@ function normalizeData(raw) {
     ];
   if (!cfg.companies.some((c) => c.id === result.companyId))
     result.companyId = cfg.companies[0].id;
+  if (typeof raw.printCompanyId==="string" && raw.printCompanyId!==result.companyId &&
+      cfg.companies.some(company=>company.id===raw.printCompanyId))
+    result.printCompanyId=raw.printCompanyId;
   result.customerPhoto = safeImage(result.customerPhoto);
   Object.assign(result, cashTerms(raw));
   return result;
