@@ -816,19 +816,19 @@ class ContractServices {
     if (!seed.offline) this.printCandidate = this.issueSnapshot(true);
   }
   issueSnapshot(confirmedPrint=false){
-    const papers=new Map([...$("pages").querySelectorAll(".paper[data-page]")].map(el=>[Number(el.dataset.page),el]));
     const selected=(App.displayPages||[]).filter(page=>Schedule.enabled(page.id));
-    const snapshot=page=>({id:page.id,name:page.name,values:papers.get(page.id)?.transferValues});
-    const transfers=selected.filter(page=>DocumentQR.mandatory(page));
-    const bookPages=d.standaloneBook&&transfers.length?selected.map(snapshot):undefined;
-    return {data:SmartTables.snapshot(d),ownershipPages:bookPages?transfers.map(({id,name})=>({id,name})):transfers.map(snapshot),bookPages,confirmedPrint};
+    return {data:SmartTables.snapshot(d),confirmedPrint,
+      ...ArchiveOutput.capturePages(d,selected,$("pages").querySelectorAll(".paper[data-page]"))};
   }
   afterPrint() {
     if (seed.offline) { this.printCandidate = null; return; }
     const candidate=this.printCandidate;
     if(!candidate)return;
     const dialog=$("printResultDialog");
-    dialog.querySelector("p").textContent=Cloud.enabled&&(candidate.archiveJobs||candidate.confirmedPrint&&!PrintPlan.isBook(candidate.data))
+    const publishesForm=candidate.archiveJobs
+      ?candidate.archiveJobs.some(job=>job.archive||!PrintPlan.isBook(job.draft.data))
+      :candidate.confirmedPrint&&!PrintPlan.isBook(candidate.data);
+    dialog.querySelector("p").textContent=Cloud.enabled&&publishesForm
       ?"عند التأكيد تُحفظ بيانات العقد وتظهر فورمته في الفرومات المنشورة. تحتفظ الفورمة المنشورة باعتمادها."
       :"عند التأكيد تُحفظ بيانات المستند في الأرشيف. يمكنك رفع النسخة الموقّعة بعد التوقيع.";
     if(!dialog.open)dialog.showModal();

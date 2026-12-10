@@ -5,6 +5,14 @@ const ArchiveOutput = {
     await DocumentInk.ready();
     return this.papers(...args);
   },
+  capturePages(data,pages,elements){
+    const sheets=new Map(Array.from(elements,element=>[Number(element.dataset.page),element]));
+    const selected=pages.filter(page=>sheets.has(page.id));
+    const snapshot=page=>({id:page.id,name:page.name,values:sheets.get(page.id).transferValues});
+    const transfers=selected.filter(page=>DocumentQR.mandatory(page));
+    const bookPages=PrintPlan.isBook(data)&&transfers.length?selected.map(snapshot):undefined;
+    return {ownershipPages:bookPages?transfers.map(({id,name})=>({id,name})):transfers.map(snapshot),bookPages};
+  },
   // Document rendering uses the archived company and template for this entry.
   // Restore the live form before yielding to any input, storage or image event.
   papers(entry, face, printing = false, mode = PrintPlan.mode(), captureDraft) {
@@ -58,10 +66,8 @@ const ArchiveOutput = {
       if (!papers.childElementCount)
         throw Error("لم تُحدّد صفحات للعقد " + d.number);
       if(captureDraft){
-        const sheets=new Map([...papers.children].map(el=>[Number(el.dataset.page),el]));
-        const ownershipPages=displayPages.filter(p=>sheets.has(p.id)&&DocumentQR.mandatory(p))
-          .map(p=>({id:p.id,name:p.name,values:sheets.get(p.id).transferValues}));
-        captureDraft({data:SmartTables.snapshot(d),settings:cfg,ownershipPages,version:entry.cloudVersion});
+        captureDraft({data:SmartTables.snapshot(d),settings:cfg,version:entry.cloudVersion,
+          ...this.capturePages(d,displayPages,papers.children)});
       }
       if (printing)
         papers.replaceChildren(
@@ -480,8 +486,9 @@ const ArchiveOutput = {
     const jobs=[];
     for (const entry of rows) {
       if(signal?.aborted)return;
-      const contract=Cloud.formsReady&&!Cloud.restricted&&!entry.transferPacket&&!PrintPlan.isBook(entry.data)&&!entry.id?.startsWith("revision:");
-      if(contract&&entry.kind==="printed"&&entry.cloudRevision)jobs.push({archive:{company:entry.data.companyId,record:entry.data.recordId,revision:entry.cloudRevision}});
+      const canArchive=Cloud.formsReady&&!Cloud.restricted&&!entry.transferPacket&&!entry.id?.startsWith("revision:");
+      if(canArchive&&entry.kind==="printed"&&!PrintPlan.isBook(entry.data)&&entry.cloudRevision)
+        jobs.push({archive:{company:entry.data.companyId,record:entry.data.recordId,revision:entry.cloudRevision}});
       if (mode === "duplex" && doc.body.children.length % 2) {
         const blank = doc.createElement("article");
         blank.className = "paper print-blank";
@@ -493,7 +500,7 @@ const ArchiveOutput = {
       else if (entry.snapshot?.pdf) await this.signedSheets(doc, entry.snapshot.pdf, face, entry.snapshot.facePages);
       else{
         let draft;
-        const sheets=await this.readyPapers(entry,face,true,mode,contract&&entry.kind==="draft"?snapshot=>{draft=snapshot;}:undefined);
+        const sheets=await this.readyPapers(entry,face,true,mode,canArchive&&entry.kind==="draft"?snapshot=>{draft=snapshot;}:undefined);
         if(signal?.aborted)return;
         if(entry.kind==="draft"){
           await DocumentQR.issue([...sheets.querySelectorAll("[data-qr-payload]")],entry.data);
@@ -533,7 +540,7 @@ const ArchiveOutput = {
     while(jobs.length){
       const job=jobs[0],draft=job.draft;
       const result=draft
-        ?await Cloud.issue(draft.data,draft.ownershipPages,undefined,{confirmedPrint:true,settings:draft.settings,version:draft.version,printRequest:job.printRequest})
+        ?await Cloud.issue(draft.data,draft.ownershipPages,draft.bookPages,{confirmedPrint:true,settings:draft.settings,version:draft.version,printRequest:job.printRequest})
         :await Cloud.call("confirm_archive_print",job.archive);
       if(draft)job.archive={company:draft.data.companyId,record:draft.data.recordId,revision:result.revision};
       delete job.draft;

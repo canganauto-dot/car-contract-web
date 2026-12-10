@@ -113,6 +113,7 @@ async function run(browser, ref) {
   const upstream = await fixture(trace);
   try {
     let cloud = fs.readFileSync("cloud.js");
+    let pagesTemplates = fs.readFileSync("pages-templates.js");
     let entry = path.resolve("supabase/functions/contract-access/index.ts");
     if (ref) {
       fs.mkdirSync("work", { recursive: true });
@@ -121,6 +122,7 @@ async function run(browser, ref) {
         fs.writeFileSync(path.join(dir, file), sourceAt(ref, "supabase/functions/contract-access/" + file));
       entry = path.join(dir, "index.ts");
       cloud = sourceAt(ref, "cloud.js");
+      pagesTemplates = sourceAt(ref, "pages-templates.js");
     }
     edge = await edgeFunction(upstream.url, pathToFileURL(entry).href);
     proxy = await listen(async (request, response) => {
@@ -151,10 +153,11 @@ async function run(browser, ref) {
     });
     site = await listen((request, response) => {
       if (request.url === "/cloud.js") return response.writeHead(200, { "Content-Type": "application/javascript" }).end(cloud);
+      if (request.url === "/pages-templates.js") return response.writeHead(200, { "Content-Type": "application/javascript" }).end(pagesTemplates);
       response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(
         '<meta name="contract-cloud" content="'+proxy.url+'"><div id="startupThread"></div>' +
         '<script>const Diagnostics={schedule(){},failure(e){return e}};const seed={};const clone=structuredClone;const SalesForms={},Workbench={},WorkspacePosition={forget(){}};</script>' +
-        '<script src="/cloud.js"></script>');
+        '<script src="/pages-templates.js"></script><script src="/cloud.js"></script>');
     });
     context = await browser.newContext();
     const page = await context.newPage();

@@ -191,6 +191,9 @@ async function run(browser, directory, paged, size, verify){
       const requested=page.waitForRequest(req=>req.method()==="POST"&&req.postDataJSON()?.cursor);
       await selection.selectOption("current");
       await requested;
+      await register.getByRole("button",{name:buyer(0),exact:true}).waitFor();
+      assert(await register.getByLabel("تحديد جميع نتائج الأرشيف").isDisabled());
+      assert.equal(await register.getByRole("button",{name:buyer(size-1),exact:true}).count(),0);
       await page.evaluate(()=>SalesForms.open("drafts"));
       await register.getByRole("button",{name:"مسودة عقد تجريبية",exact:true}).waitFor();
       release();

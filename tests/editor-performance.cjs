@@ -24,7 +24,7 @@ async function sample(browser,directory,verify,pdf){
       const p=route.request().postDataJSON();
       const fixed={login:{access_token:"dummy",refresh_token:"dummy",expires_at:Date.now()/1000+3600,account},
         session:account, layouts:{revision:"0",layouts:{}},layout_revision:"0",
-        agent_directory:[],alerts:[],forms_list:[],list:[],number:{number:"P-01"}};
+        agent_directory:[],alerts:[],forms_list:[],form_sellers:[],list:[],number:{number:"P-01"}};
       let data=fixed[p.action];
       if(p.action==="document_page"){
         const rows=p.mode==="entry"?[{type:"draft",record:stored.recordId,company:"bakheet",branch:"الدورة",

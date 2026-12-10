@@ -212,7 +212,7 @@ const SalesForms = {
 
         if(transfers)await this.loadOwnershipRows(ticket);
         else if(tab==="forms")await this.loadForms(ticket);
-        else await this.loadContracts(tab,useLoaded,ticket);
+        else await this.loadContracts(tab,useLoaded,ticket,!quiet);
         if(this.listTicket===ticket){
           this.listUpdated=Date.now();this.registerCache??=new Map();
           if(!Cloud.documentPages){
@@ -223,7 +223,7 @@ const SalesForms = {
       }catch(error){
         if(this.listTicket!==ticket)return;
         if([401,403].includes(error.status)){this.registerCache?.clear();Workbench.draftCache=null;this.selected.clear();this.content.replaceChildren();}
-        else if(!quiet&&!cached)this.content.replaceChildren();
+        else if(!quiet&&!cached&&!this.content.querySelector(":scope > .forms-register"))this.content.replaceChildren();
         this.status.replaceChildren(document.createTextNode(error.message),this.button("إعادة المحاولة",()=>this.open(tab)));
       }finally{if(this.listTicket===ticket){this.listing=true;if(FormInbox.openWhenReady){FormInbox.openWhenReady=false;FormInbox.open().catch(e=>this.status.textContent=e.message);}}}
     };
@@ -619,7 +619,7 @@ const SalesForms = {
     const d=entry.data;
     return {id:entry.id,entry,kind:d.standaloneBook!=null&&d.standaloneBook!==""&&d.standaloneBook!==false?"letter":d.contractType,buyer:ContractFiles.customer(d)||d.bookTitle||"مستند",vin:d.vin,car:d.car,total:d.total,branch:d.numberBranch,number:d.number,seller:d.formSellerName||entry.seller,when:entry.updatedAt,company:d.companyId};
   },
-  async loadContracts(tab,useLoaded,ticket){
+  async loadContracts(tab,useLoaded,ticket,showFirst){
     const drafts=tab==="drafts";
     if(!Cloud.documentPages){
       const library=useLoaded?Services.library:await Cloud.archive(ticket);
@@ -629,8 +629,19 @@ const SalesForms = {
     }
     const state=this.filterState(tab);
     const filters={mode:tab,collection:state.collection,branch:!drafts&&this.registerBranch||undefined,...this.registerDates(state)};
-    const rows=await this.collectPages(cursor=>Cloud.documentPage({...filters,size:100},cursor,ticket),ticket,row=>row.type+":"+row.record);
-    if(ticket===this.listTicket)this.register(tab,rows.map(row=>this.contractRow(Cloud.documentEntry(row,true))));
+    const display=rows=>rows.map(row=>this.contractRow(Cloud.documentEntry(row,true)));
+    let progress;
+    const rows=await this.collectPages(async cursor=>{
+      const page=await Cloud.documentPage({...filters,size:100},cursor,ticket);
+      if(!cursor&&page.next&&page.rows.length&&showFirst&&ticket===this.listTicket){
+        this.register(tab,display(page.rows),true);
+        progress=this.el("span","جارٍ تحميل بقية السجل…");
+        this.status.append(progress);
+      }
+      return page;
+    },ticket,row=>row.type+":"+row.record);
+    progress?.remove();
+    if(ticket===this.listTicket)this.register(tab,display(rows));
   },
   async collectPages(read,signal,keyOf=row=>row.id){
     const rows=[],ids=new Set(),seen=new Set();let cursor=null;
@@ -689,7 +700,7 @@ const SalesForms = {
     this.listUpdated=Date.now();this.rows=[...byId.values()];this.register("forms",this.rows);
   },
   filterState(key){this.filtersByTab??={};return this.filtersByTab[key]??={period:"current",query:""};},
-  register(tab,rows){
+  register(tab,rows,partial=false){
     this.displayedRows=rows;
     const forms=tab==="forms",drafts=tab==="drafts",state=this.filterState(tab),reload=()=>this.open(tab);
     const ownership=tab==="archive"&&state.collection==="ownership";
@@ -698,7 +709,7 @@ const SalesForms = {
     const view=JSON.stringify([tab,forms?this.formTab:state.collection||"contracts",this.registerBranch,!!this.choosingContract,Cloud.accessScope()]);
     const controlsKey=JSON.stringify([view,state.period,state.custom,state.from,state.to]);
     if(this.registerView?.key===controlsKey&&this.registerView.element.parentNode===this.content){
-      this.registerView.update(rows);
+      this.registerView.update(rows,partial);
       return;
     }
     this.selected.clear();
@@ -829,10 +840,11 @@ const SalesForms = {
         empty.append(this.el("strong",term?"لم نعثر على مستند مطابق":"لا توجد مستندات ضمن التحديد الحالي"));scroller.append(empty);
       }list.replaceChildren(scroller);sync();
     };
-    this.registerView={key:controlsKey,element:register,update:nextRows=>{
+    this.registerView={key:controlsKey,element:register,update:(nextRows,loading)=>{
+      all.disabled=loading;
       rows=nextRows;scopedRows=rows.filter(inScope);this.printSelection=printSelection;updateSellers(scopedRows);paint();
     }};
-    this.registerView.update(rows);
+    this.registerView.update(rows,partial);
   },
   async documentOutput(rows,action){
     if(action==="download"){
@@ -850,11 +862,18 @@ const SalesForms = {
     }
     if(!rows.some(r=>r.ownership)){
       const ticket=this.listTicket,entries=[];
-      for(const row of rows){
-        entries.push(await Cloud.hydrateDocument(row.entry,ticket));
-        if(ticket!==this.listTicket||ticket?.aborted)return;
-      }
-      return ArchiveOutput.fromArchive(entries,action);
+      return Activity.transition(Symbol(),"جارٍ تجهيز المستندات",async()=>{
+        try{
+          for(let from=0;from<rows.length;from+=4){
+            if(ticket!==this.listTicket||ticket?.aborted)return;
+            const batch=await Promise.all(rows.slice(from,from+4).map(row=>Cloud.hydrateDocument(row.entry,ticket)));
+            entries.push(...batch);
+          }
+          if(ticket===this.listTicket&&!ticket?.aborted)return ArchiveOutput.fromArchive(entries,action);
+        }catch(error){
+          if(ticket===this.listTicket&&!ticket?.aborted)throw error;
+        }
+      });
     }
     const ticket=this.listTicket;
     return Activity.transition(Symbol(),"جارٍ تجهيز نقل الملكية",async()=>{

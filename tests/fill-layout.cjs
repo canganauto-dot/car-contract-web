@@ -121,8 +121,18 @@ const serve = require("./server.cjs");
     assert.equal(await page.evaluate(()=>d.buyer),"اسم خاص لا يجوز طباعته");
     if(await page.locator("#settingsDrawer").isVisible())await page.locator("#closeSettings").click();
     const source=await page.evaluate(()=>({kind:"printed",id:"printed:"+d.recordId,data:clone(d),updatedAt:Date.now()}));
-    await page.evaluate(entry=>Archive.rewrite(entry,true),source);
+    await page.evaluate(async entry=>{
+      window.print=()=>{window.copyPrinted=d.recordId;};
+      Feedback.ask=async()=>true;
+      // The standalone local host has no verification service. QR issuance
+      // itself is covered by the hosted and offline ownership suites.
+      DocumentQR.issueSelected=async()=>{};
+      await Archive.rewrite(entry);
+    },source);
+    await page.locator("#printShortcut").click();
+    await page.getByRole("button",{name:"طباعة بعدد جديد",exact:true}).click();
     await page.waitForFunction(id=>d.recordId!==id,source.data.recordId);
+    await page.waitForFunction(()=>window.copyPrinted===d.recordId);
     const copy=await page.evaluate(()=>({number:d.number,buyer:d.buyer,book:d.standaloneBook}));
     assert.notEqual(copy.number,source.data.number);assert.equal(copy.book,source.data.standaloneBook);assert.equal(copy.buyer,source.data.buyer);
     await page.evaluate(entry=>Archive.rewrite(entry),source);

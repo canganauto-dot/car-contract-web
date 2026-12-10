@@ -14,7 +14,7 @@ const serve = require("./server.cjs");
     admin = randomUUID(),
     company = "bakheet",
     branch = "الدورة";
-  const server = await serve(path.resolve(__dirname, "../dist"), { staticHost: true });
+  const server = await serve(process.env.CONTRACT_TEST_BUILD || path.resolve(__dirname, "../dist"), { staticHost: true });
   const browser = await chromium.launch(
     process.env.TEST_BROWSER_CHANNEL ? { channel: process.env.TEST_BROWSER_CHANNEL } : {},
   );
@@ -312,6 +312,25 @@ const serve = require("./server.cjs");
     await page.locator("#confirmPrinted").click();
     await page.locator("#printResultDialog").waitFor({state:"hidden"});
     assert.deepEqual((await db.query("select c.current_revision_id is not null issued,f.published is not null published from app.contracts c join contract_private.sales_forms f on f.contract_key=c.client_key where c.client_key='draft-print'")).rows,[{issued:true,published:true}]);
+    await page.locator("#viewClose").click();
+    const bookRecord="draft-book-print",bookBuyer="تخويل تجريبي من المسودات";
+    const bookNumber=(await db.query("select public.contract_number($1,$2) as r",
+      [staff,{company,branch,record:bookRecord,mode:"claim"}])).rows[0].r.number;
+    await archive("draft",{company,record:bookRecord,version:0,data:{recordId:bookRecord,companyId:company,
+      numberBranch:branch,number:bookNumber,buyer:bookBuyer,contractDate,standaloneBook:"4",pages:[4]}});
+    await page.evaluate(()=>SalesForms.open("drafts"));
+    const bookRow=register.getByRole("row").filter({hasText:bookBuyer});
+    await bookRow.locator(".row-more").click();
+    await bookRow.getByRole("button",{name:"طباعة",exact:true}).click();
+    const confirmation=page.locator("#printResultDialog");
+    await confirmation.waitFor({timeout:8000});
+    assert(!((await confirmation.locator("p").textContent()).includes("فورمته")));
+    await confirmation.locator("#confirmPrinted").click();
+    await confirmation.waitFor({state:"hidden"});
+    assert.deepEqual((await db.query("select c.kind,c.display_number from app.contracts c where client_key=$1 and current_revision_id is not null",
+      [bookRecord])).rows,[{kind:"letter",display_number:bookNumber}]);
+    assert.equal((await db.query("select id from contract_private.sales_forms where contract_key=$1",[bookRecord])).rows.length,0);
+    console.log("PASS printing a book from drafts archives it under the reserved number without creating a sales form");
     assert.deepEqual(failures,[]);
     console.log("PASS printing a contract from the drafts register archives the printed snapshot and publishes the form");
     console.log("PASS manager cancellation and confirmed deletion of an issued cash contract with another employee’s private draft, two revisions and three QR codes");
