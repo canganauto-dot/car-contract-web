@@ -840,7 +840,7 @@ const SalesForms = {
         empty.append(this.el("strong",term?"لم نعثر على مستند مطابق":"لا توجد مستندات ضمن التحديد الحالي"));scroller.append(empty);
       }list.replaceChildren(scroller);sync();
     };
-    this.registerView={key:controlsKey,element:register,update:(nextRows,loading)=>{
+    this.registerView={key:controlsKey,element:register,update:(nextRows,loading=all.disabled)=>{
       all.disabled=loading;
       rows=nextRows;scopedRows=rows.filter(inScope);this.printSelection=printSelection;updateSellers(scopedRows);paint();
     }};

@@ -193,6 +193,8 @@ async function run(browser, directory, paged, size, verify){
       await requested;
       await register.getByRole("button",{name:buyer(0),exact:true}).waitFor();
       assert(await register.getByLabel("تحديد جميع نتائج الأرشيف").isDisabled());
+      await page.evaluate(()=>SalesForms.registerView.update(SalesForms.displayedRows));
+      assert(await register.getByLabel("تحديد جميع نتائج الأرشيف").isDisabled());
       assert.equal(await register.getByRole("button",{name:buyer(size-1),exact:true}).count(),0);
       await page.evaluate(()=>SalesForms.open("drafts"));
       await register.getByRole("button",{name:"مسودة عقد تجريبية",exact:true}).waitFor();

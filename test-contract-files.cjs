@@ -69,9 +69,8 @@ const { chromium } = require("playwright"),
     await p.evaluate(() => Services.confirmPrint());
     await p.evaluate(() => Services.showHome());
     await p.locator("#printedArchive .upload-signed").first().click();
-    await p.locator("#signedCamera").click();
     await p.waitForFunction(
-      () => document.getElementById("signedVideo").videoWidth > 0,
+      () => document.getElementById("signedDialog").dataset.cameraState === "live",
     );
     await p.locator("#signedCapture").click();
     await p.locator("#signedCapture").click();
