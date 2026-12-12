@@ -119,23 +119,48 @@ const ContractFiles = {
     this.camera=new CaptureView($("signedDialog"),{
       facingMode:{ideal:"environment"},width:{ideal:2560},height:{ideal:2560},aspectRatio:{ideal:210/297}
     });
-    $("signedCapture").onclick = () => {
-      if(this.uploading||this.camera.shutter.disabled)return;
+    const camera=this.camera;
+    camera.frame.insertAdjacentHTML("beforeend",'<svg class="scan-outline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polygon vector-effect="non-scaling-stroke"/></svg>');
+    this.outline=camera.frame.querySelector(".scan-outline polygon");
+    $("signedCapture").onclick = async () => {
+      if(this.uploading||this.capturing||camera.shutter.disabled)return;
       const video=this.camera.video;
       if(!video.videoWidth||!video.videoHeight)return;
-      const canvas=DocumentScan.page(video,video.videoWidth,video.videoHeight,true)||this.camera.capture(210/297,1,2340,2340);
+      const session=camera.session;
+      const current=()=>camera.dialog.open&&camera.session===session;
+      // Hold the captured frame before any asynchronous work. Only the final JPEG is kept.
+      const scan=DocumentScan.page(video,video.videoWidth,video.videoHeight,true);
+      const canvas=scan||camera.capture(210/297,1,2340,2340);
       if(!canvas)return;
-      this.camera.feedback("التُقطت الصفحة "+(this.shots.length+1));
-      this.enhanceScan(canvas);
-      this.shots.push(canvas.toDataURL("image/jpeg",.84));
+      const capture=this.capturing=Symbol();
+      const flash=camera.feedback(scan?"صُحّح منظور الصفحة "+(this.shots.length+1):"قصّ A4 بالإطار · راجع حدود الصفحة");
       this.showShots();
+      try{
+        await Activity.afterPaint();
+        if(!current())return;
+        this.enhanceScan(canvas);
+        const image=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",.84));
+        if(!current())return;
+        if(!image)throw Error("تعذّر تجهيز صورة الصفحة.");
+        this.shots.push(URL.createObjectURL(image));
+      }catch(error){
+        if(current())await Feedback.error(error);
+      }finally{
+        canvas.width=canvas.height=0;
+        await flash;
+        if(this.capturing===capture){this.capturing=null;if(camera.dialog.open)this.showShots();}
+      }
     };
     $("signedFinish").onclick = () => this.attach(this.shots);
     $("signedClose").onclick = () => $("signedDialog").close();
     $("signedDialog").addEventListener("close",()=>{
       if($("signedDialog").open)return;
       if(this.shotReview?.open)this.shotReview.close();
-      this.shots=[];$("signedShots").replaceChildren();
+      clearInterval(this.guideTimer);
+      delete this.outline.parentElement.dataset.paperFound;
+      this.capturing=null;
+      for(const src of this.shots)URL.revokeObjectURL(src);
+      this.shots=[];this.showShots();
     });
     $("layoutPrint").onclick = () => this.editLayout();
   },
@@ -154,13 +179,18 @@ const ContractFiles = {
       while(level>0&&(bright+=hist[level])<count*0.15)level--;
       paper[y*cols+x]=Math.max(145,level);
     }
-    for(let y=0;y<h;y++){
+    const columns=new Uint16Array(w),fractions=new Float32Array(w),tone=new Float32Array(cols);
+    for(let x=0;x<w;x++){
+      const gx=Math.max(0,x/tile-.5);
+      columns[x]=Math.floor(gx);fractions[x]=gx-columns[x];
+    }
+    for(let y=0,k=0;y<h;y++){
       const gy=Math.max(0,y/tile-0.5),a=Math.floor(gy),b=Math.min(a+1,rows-1),fy=gy-a;
-      for(let x=0;x<w;x++){
-        const gx=Math.max(0,x/tile-0.5),i=Math.floor(gx),j=Math.min(i+1,cols-1),fx=gx-i;
-        const left=paper[a*cols+i]*(1-fy)+paper[b*cols+i]*fy,right=paper[a*cols+j]*(1-fy)+paper[b*cols+j]*fy;
-        const gain=260/(left*(1-fx)+right*fx),k=4*(y*w+x);
-        for(let c=0;c<3;c++)p[k+c]=p[k+c]*gain-7;
+      for(let i=0;i<cols;i++)tone[i]=paper[a*cols+i]*(1-fy)+paper[b*cols+i]*fy;
+      for(let x=0;x<w;x++,k+=4){
+        const i=columns[x],left=tone[i],right=tone[i+1]??left;
+        const gain=260/(left+(right-left)*fractions[x]);
+        p[k]=p[k]*gain-7;p[k+1]=p[k+1]*gain-7;p[k+2]=p[k+2]*gain-7;
       }
     }
     ctx.putImageData(image,0,0);
@@ -196,12 +226,14 @@ const ContractFiles = {
       b.onclick=()=>this.previewShot(src,i+1);
       remove.type="button";remove.title=remove.ariaLabel="حذف الصفحة "+(i+1);
       remove.onclick = () => {
+        URL.revokeObjectURL(src);
         this.shots.splice(i, 1);
         this.showShots();
       };
       tile.append(b,remove);list.append(tile);
     });
-    $("signedFinish").disabled = !this.shots.length;
+    $("signedFinish").disabled = this.capturing!=null||!this.shots.length;
+    $("signedDevice").disabled = this.capturing!=null;
   },
   previewShot(src,pageNumber) {
     if(!this.shotReview){
@@ -250,6 +282,11 @@ const ContractFiles = {
     $("signedStatus").textContent=this.folder?"مجلد الحفظ: "+this.folder.name:"";
     $("signedDialog").showModal();
     this.camera.start();
+    clearInterval(this.guideTimer);
+    this.guideTimer=setInterval(()=>{
+      if(!this.capturing&&!this.uploading&&!this.shotReview?.open)
+        DocumentScan.guide(this.camera,this.outline);
+    },420);
   },
   async attach(files) {
     if(this.uploading||!files.length)return;

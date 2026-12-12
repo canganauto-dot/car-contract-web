@@ -297,6 +297,30 @@
 @media print {#workspaceHeader{display:none!important}}
 
 #salesWorkspace .agent-ownership-meta{display:block;color:var(--ui-muted);margin-block-start:2px}
+@media screen{
+  #salesWorkspace.agent-workspace{--agent-reader-size:66px;--agent-reader-inset:max(10px,env(safe-area-inset-left))}
+  #salesWorkspace.agent-workspace>#workspaceHeader{
+    grid-template-columns:minmax(0,1fr) auto;
+    grid-template-areas:"start tools";
+    min-block-size:calc(var(--agent-reader-size) + 18px);
+    padding-left:calc(var(--agent-reader-size) + var(--agent-reader-inset) + 12px);
+  }
+  #salesWorkspace.agent-workspace .shell-start{display:flex;flex-wrap:wrap}
+  #salesWorkspace.agent-workspace .shell-identity{flex-basis:auto}
+  #salesWorkspace.agent-workspace .shell-back:disabled{display:none}
+  #salesWorkspace>.agent-reader-button{
+    position:fixed;z-index:13;top:max(9px,env(safe-area-inset-top));left:var(--agent-reader-inset);
+    display:grid;place-items:center;width:var(--agent-reader-size);height:var(--agent-reader-size);
+    padding:0;margin:0;border:0;border-radius:50%;
+    background:var(--ui-accent,#276785);color:var(--ui-accent-ink,#fff);box-shadow:0 3px 14px #11243336;
+  }
+  #salesWorkspace>.agent-reader-button:hover:not(:disabled){background:color-mix(in srgb,var(--ui-accent,#276785) 86%,var(--ui-ink,#1c3241))}
+  #salesWorkspace>.agent-reader-button:focus-visible{outline:2px solid var(--ui-focus,#276785);outline-offset:3px}
+  #salesWorkspace>.agent-reader-button svg{width:47%;height:47%;margin:0}
+  @media (pointer:coarse) {
+    #salesWorkspace.agent-workspace{--agent-reader-size:clamp(66px,13vw,132px)}
+  }
+}
 
 @media screen{
   #workspaceHeader .shell-back:disabled{opacity:.4;cursor:default}

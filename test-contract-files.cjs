@@ -74,6 +74,7 @@ const { chromium } = require("playwright"),
     );
     await p.locator("#signedCapture").click();
     await p.locator("#signedCapture").click();
+    await p.locator("#signedShots .capture-thumbnail").nth(1).waitFor();
     assert.equal(await p.locator("#signedShots .capture-thumbnail").count(), 2);
     await p.evaluate(() => {
       window.testSaved = [];
@@ -81,8 +82,10 @@ const { chromium } = require("playwright"),
         queryPermission: async () => "granted",
         getFileHandle: async (name) => ({
           createWritable: async () => ({
-            write: async (blob) =>
-              window.testSaved.push({ name, size: blob.size }),
+            write: async (blob) => {
+              const pdf=await PDFLib.PDFDocument.load(await blob.arrayBuffer());
+              window.testSaved.push({name,size:blob.size,pages:pdf.getPages().map(page=>page.getSize())});
+            },
             close: async () => {},
           }),
         }),
@@ -92,6 +95,9 @@ const { chromium } = require("playwright"),
     await p.waitForFunction(
       () => !document.getElementById("signedDialog").open,
     );
+    const pages=await p.evaluate(()=>testSaved[0].pages);
+    assert.equal(pages.length,2);
+    assert(pages.every(({width,height})=>Math.abs(width-595.28)<.1&&Math.abs(height-841.89)<.1));
     assert(
       await p.evaluate(
         () =>

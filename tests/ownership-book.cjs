@@ -67,6 +67,30 @@ async function pinchAndPan(page,dialog,sheet){
     },{root,attachment});
     await page.getByRole("navigation",{name:"قسم الأرشيف"}).getByRole("button",{name:"نقل ملكية",exact:true}).click();
    }
+   if(department==="agent"){
+    const reader=page.getByRole("button",{name:"قارئ الباركود",exact:true});
+    await reader.waitFor();
+    const check=()=>reader.evaluate(button=>{
+      const b=button.getBoundingClientRect(),v=visualViewport,menu=document.querySelector("#workspaceHeader .workspace-menu").getBoundingClientRect();
+      return {hit:b.width*v.scale,top:(b.top-v.offsetTop)*v.scale,left:(b.left-v.offsetLeft)*v.scale,
+        circular:Math.abs(b.width-b.height)<1&&getComputedStyle(button).borderRadius==="50%",clearance:menu.left-b.right};
+    });
+    const anchored=await check();
+    assert(anchored.hit>=62&&anchored.top>=0&&anchored.top<28&&anchored.left>=0&&anchored.left<28&&anchored.circular&&anchored.clearance>=0,JSON.stringify(anchored));
+    if(mobile){
+     await page.locator('meta[name="viewport"]').evaluate(el=>{el.content="width=980";});
+     await page.waitForFunction(()=>visualViewport.scale<.6&&innerWidth>=980);
+     const desktopMode=await check();
+     assert(desktopMode.hit>=44&&desktopMode.top>=0&&desktopMode.top<28&&desktopMode.circular&&desktopMode.clearance>=0,JSON.stringify(desktopMode));
+     await page.locator('meta[name="viewport"]').evaluate(el=>{el.content="width=device-width,initial-scale=1";});
+     await page.waitForFunction(()=>visualViewport.scale===1);
+    }
+    await reader.click();
+    const scanner=page.getByRole("dialog",{name:"قارئ الباركود"});
+    await scanner.waitFor();
+    await scanner.getByRole("button",{name:"العودة للعقود"}).click();
+    await reader.waitFor();
+   }
    const open=page.locator("#salesWorkspace").getByRole("button",{name,exact:true}),dlg=page.locator("#archiveViewer"),papers=dlg.locator("#archiveViewBody > .paper");
    const transfer=open.locator("xpath=ancestor::tr"),cell=transfer.locator("td").nth(department==="agent"?1:3);
    if(department==="contracts"){

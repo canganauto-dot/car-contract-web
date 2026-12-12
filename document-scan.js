@@ -31,8 +31,8 @@ const DocumentScan={
     const start=hull.reduce((i,p,j)=>p.x+p.y<hull[i].x+hull[i].y?j:i,0);
     return hull.slice(start).concat(hull.slice(0,start));
   },
-  find(image,width,height,portrait){
-    const scale=Math.min(1,360/Math.max(width,height));
+  find(image,width,height,portrait,sampleSize=360){
+    const scale=Math.min(1,sampleSize/Math.max(width,height));
     const sample=document.createElement("canvas"),w=sample.width=Math.max(1,Math.round(width*scale)),h=sample.height=Math.max(1,Math.round(height*scale));
     if(Math.min(w,h)<48)return null;
     const ctx=sample.getContext("2d",{willReadFrequently:true});
@@ -116,10 +116,10 @@ const DocumentScan={
     return winner.map(p=>({x:Math.max(0,Math.min(width-1,(p.x+.5+(p.x-cx)*.012)*width/w)),
       y:Math.max(0,Math.min(height-1,(p.y+.5+(p.y-cy)*.012)*height/h))}));
   },
-  rectify(image,corners){
+  rectify(image,corners,portrait=false){
     const [a,b,c,d]=corners,dist=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y);
     const wide=(dist(a,b)+dist(d,c))/2,tall=(dist(a,d)+dist(b,c))/2;
-    const ratio=wide>tall*1.15?297/210:210/297;
+    const ratio=!portrait&&wide>tall*1.15?297/210:210/297;
     const h=Math.max(2,Math.round(Math.min(2340,2340/ratio,Math.max(tall,wide/ratio)))),w=Math.max(2,Math.round(h*ratio));
     const left=Math.floor(Math.min(...corners.map(p=>p.x))),top=Math.floor(Math.min(...corners.map(p=>p.y)));
     const cw=Math.ceil(Math.max(...corners.map(p=>p.x)))-left+1,ch=Math.ceil(Math.max(...corners.map(p=>p.y)))-top+1;
@@ -128,6 +128,7 @@ const DocumentScan={
     const ctx=source.getContext("2d",{willReadFrequently:true});
     ctx.fillStyle="#fff";ctx.fillRect(0,0,sw,sh);ctx.drawImage(image,left,top,cw,ch,0,0,sw,sh);
     const pixels=ctx.getImageData(0,0,sw,sh).data,output=document.createElement("canvas");
+    source.width=source.height=0;
     output.width=w;output.height=h;
     const out=output.getContext("2d"),frame=out.createImageData(w,h),data=frame.data;
     // Unit square to photographed quadrilateral, using inverse mapping to avoid holes.
@@ -153,6 +154,17 @@ const DocumentScan={
   },
   page(image,width,height,portrait=false){
     const corners=this.find(image,width,height,portrait);
-    return corners&&this.rectify(image,corners);
+    return corners&&this.rectify(image,corners,portrait);
+  },
+  guide(camera,outline){
+    const dialog=camera.dialog,video=camera.video;
+    if(!dialog.open||dialog.dataset.cameraState!=="live"||document.hidden||video.readyState<2)return;
+    const {videoWidth:w,videoHeight:h}=video;
+    const points=this.find(video,w,h,true,224);
+    const ratio=210/297,width=Math.min(w,h*ratio),height=width/ratio;
+    const left=(w-width)/2,top=(h-height)/2;
+    const visible=points?.every(p=>p.x>=left&&p.x<=left+width&&p.y>=top&&p.y<=top+height);
+    outline.parentElement.toggleAttribute("data-paper-found",!!visible);
+    if(visible)outline.setAttribute("points",points.map(p=>[(p.x-left)*100/width,(p.y-top)*100/height].join(",")).join(" "));
   }
 };

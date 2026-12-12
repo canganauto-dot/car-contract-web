@@ -7,7 +7,14 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   await page.evaluate(()=>{
    if($("setupDialog").open)$("setupDialog").close();
    const source=document.createElement("canvas");source.width=1280;source.height=720;
-   const g=source.getContext("2d");const paint=()=>{g.fillStyle="red";g.fillRect(0,0,1280,720);g.fillStyle="lime";g.fillRect(377,0,526,720);};
+   const g=source.getContext("2d");const paint=()=>{
+    if(window.skewedPaper){
+     g.fillStyle="#3a3c40";g.fillRect(0,0,1280,720);
+     g.fillStyle="#e3e4e0";g.beginPath();g.moveTo(455,65);g.lineTo(860,108);g.lineTo(800,650);g.lineTo(430,607);g.closePath();g.fill();
+     g.fillStyle="#222";for(let y=160;y<570;y+=30)g.fillRect(492,y,270,3);
+     g.fillStyle="#2344aa";g.fillRect(710,554,44,20);
+    }else{g.fillStyle="red";g.fillRect(0,0,1280,720);g.fillStyle="lime";g.fillRect(377,0,526,720);}
+   };
    paint();window.paintInterval=setInterval(paint,85);
    navigator.mediaDevices.getUserMedia=window.openFixtureCamera=async options=>{
     window.requestedLens=options?.video?.deviceId?.exact;
@@ -36,6 +43,7 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   await signed.getByRole("button",{name:"شبكة المحاذاة"}).click();
   assert(await signed.locator(".capture-grid").isVisible());
   await page.locator("#signedCapture").click();assert(await signed.locator("[data-captured]").count());
+  await page.waitForFunction(()=>ContractFiles.shots.length===1);
   const info=await page.evaluate(async()=>{
    const video=$("signedVideo").getBoundingClientRect(),im=new Image();im.src=ContractFiles.shots[0];await im.decode();
    const c=document.createElement("canvas");c.width=im.width;c.height=im.height;const g=c.getContext("2d");g.drawImage(im,0,0);
@@ -91,8 +99,21 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   assert.ok(paper.fallback);assert.deepEqual(paper.fallbackSize,[840,940]);
   console.log("PASS automatic paper corners, perspective, ink colour and full-image fallback");
 
+  await page.evaluate(()=>{window.skewedPaper=true;});
+  await signed.locator(".scan-outline[data-paper-found]").waitFor();
   await page.waitForFunction(()=>!$("signedCapture").disabled);
   await page.locator("#signedCapture").press("Enter");await page.waitForFunction(()=>ContractFiles.shots.length===2);
+  const scan=await page.evaluate(async()=>{
+    const url=ContractFiles.shots[1],file=await (await fetch(url)).blob(),image=await createImageBitmap(file);
+    const canvas=document.createElement("canvas");canvas.width=210;canvas.height=297;
+    const ctx=canvas.getContext("2d");ctx.drawImage(image,0,0,210,297);
+    const corners=[[6,6],[204,6],[204,291],[6,291]].map(([x,y])=>ctx.getImageData(x,y,1,1).data[0]);
+    const result={ratio:image.width/image.height,size:file.size,type:file.type,corners,local:url.startsWith("blob:")};
+    image.close();return result;
+  });
+  assert(scan.local&&scan.type==="image/jpeg"&&scan.size<120000);
+  assert(Math.abs(scan.ratio-210/297)<.003&&scan.corners.every(v=>v>215),JSON.stringify(scan));
+  console.log("PASS live video detects the sheet and stores a locally rectified portrait A4 JPEG");
   await signed.getByRole("button",{name:"معاينة الصفحة 2",exact:true}).click();
   const review=page.getByRole("dialog",{name:"معاينة الصفحة 2"});
   const before=await review.locator("img").boundingBox();
@@ -101,7 +122,7 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   assert((await review.locator("img").boundingBox()).width>before.width*1.9);
   await review.getByRole("button",{name:"رجوع"}).click();assert.equal(await signed.locator(".capture-thumbnail").count(),2);
   await signed.getByRole("button",{name:"حذف الصفحة 1",exact:true}).click();assert.equal(await signed.locator(".capture-thumbnail").count(),1);
-  await page.locator("#signedClose").click();await page.waitForFunction(()=>window.fixtureTrack.readyState==="ended");
+  await page.locator("#signedClose").click();await page.waitForFunction(()=>window.fixtureTrack.readyState==="ended"&&!ContractFiles.shots.length);
   await page.evaluate(()=>Services.openCamera());await fits(portrait,"#takeCustomerPhoto");
   assert.equal(await portrait.locator("#cameraZoomValue").innerText(),"110%");
   await portrait.locator("#cameraFrame").hover();await page.mouse.wheel(0,-100);

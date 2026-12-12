@@ -13,9 +13,6 @@ const SalesForms = {
     if(!primary)return Archive.labelButton(b,icon,label);
     b.insertAdjacentHTML("afterbegin",Archive.icon(icon));return b;
   },
-  readerButton(){
-    return this.tool("قارئ الباركود","scan",()=>WorkspaceShell.reader());
-  },
   select(label,values,value){
     const s=this.el("select");s.ariaLabel=label;
     for(const [key,name] of values)s.add(new Option(name,key));
@@ -46,7 +43,11 @@ const SalesForms = {
       if(task)task.catch(e=>this.status.textContent=e.message);else this.status.textContent="حدّد الاستمارات المطلوبة للطباعة.";
     },true);
     if(Cloud.agent){
-      this.mountRegister();this.shell("أرشيف نقل الملكية","");this.commands.append(this.readerButton());
+      this.panel.classList.add("agent-workspace");
+      this.mountRegister();this.shell("أرشيف نقل الملكية","");
+      const reader=this.tool("قارئ الباركود","scan",()=>WorkspaceShell.reader());
+      reader.classList.add("agent-reader-button");
+      this.panel.append(reader);
       const loaded=this.ownership(undefined,WorkspacePosition.saved?.filters?.agent||WorkspacePosition.saved?.agent).catch(error=>{this.status.textContent=error.message;});
       if(WorkspacePosition.saved)await loaded;
       return;
