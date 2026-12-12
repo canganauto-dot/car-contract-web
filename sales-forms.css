@@ -106,6 +106,9 @@
  #salesWorkspace .forms-lists{--row-control-height:max(26px,1.45em)}
  #salesWorkspace .forms-lists tbody tr{display:grid;grid-template-columns:max-content minmax(0,1fr) minmax(0,1.2fr) auto;grid-template-areas:"select buyer buyer number" "vin vin seller actions" "price price date actions";align-items:center;padding:3px 8px;border-top:1px solid var(--reg-line);column-gap:6px}
  #salesWorkspace .forms-lists .document-register tbody tr{grid-template-areas:"select buyer buyer actions" "vin vin seller actions" "price price date actions"}
+ #salesWorkspace .forms-lists .contract-register tbody tr{grid-template-areas:"select buyer buyer actions" "vin vin seller actions" "price price date actions" "publisher publisher publisher actions"}
+ #salesWorkspace .forms-lists .contract-register td.contract-publisher{grid-area:publisher}
+ #salesWorkspace .forms-lists .contract-publisher::before{content:attr(data-label);color:var(--ui-muted);margin-inline-end:.5em}
  #salesWorkspace .forms-lists .document-register td:last-child{display:flex;align-self:stretch;align-items:stretch}
  #salesWorkspace .forms-lists tbody td{border:0;padding:0;white-space:normal;min-width:0;overflow-wrap:anywhere;text-align:start;line-height:1.15}
  #salesWorkspace .forms-lists td:first-child{grid-area:select;display:flex;align-self:start;align-items:center;min-height:var(--row-control-height);gap:4px;padding-inline:0;white-space:nowrap}

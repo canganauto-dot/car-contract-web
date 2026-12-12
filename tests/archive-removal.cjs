@@ -166,6 +166,13 @@ const serve = require("./server.cjs");
     await page.getByRole("button", { name: "تسجيل الدخول", exact: true }).click();
     const register = page.locator("#salesWorkspace");
     const row = register.getByRole("row").filter({ hasText: names[0] });
+    await register.getByRole("columnheader",{name:"كاتب العقد",exact:true}).waitFor();
+    const {rows:[publisher]}=await db.query("select display_name from app.employees where id=$1",[admin]);
+    assert.equal(await row.locator(".contract-publisher").textContent(),publisher.display_name);
+    const viewport=page.viewportSize();
+    await page.setViewportSize({width:390,height:844});
+    assert.equal(await row.locator(".contract-publisher").evaluate(cell=>getComputedStyle(cell).gridArea),"publisher");
+    await page.setViewportSize(viewport);
     // Only the native print dialogue is simulated. The application renders
     // the archived pages and handles confirmation against the migrated database.
     await page.evaluate(()=>{

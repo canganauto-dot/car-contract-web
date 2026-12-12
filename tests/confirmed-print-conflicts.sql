@@ -40,6 +40,11 @@ BEGIN
  ASSERT EXISTS(SELECT FROM contract_private.workspace_records WHERE client_key=rec AND draft=saved AND draft_owner=b);
  third_issue:=public.contract_archive(b,'issue',jsonb_set(p,'{data,buyer}','"Last print"')||jsonb_build_object('printRequest',request_b));
  ASSERT EXISTS(SELECT FROM app.contracts c JOIN app.revisions r ON r.id=c.current_revision_id WHERE c.client_key=rec AND r.id=(third_issue->>'revision')::uuid AND r.custom_fields->>'buyer'='Last print' AND r.previous_revision_id=(second_issue->>'revision')::uuid);
+ ASSERT EXISTS(
+  SELECT FROM jsonb_array_elements(public.workspace_documents(a,'{"company":"bakheet","mode":"archive","collection":"contracts","size":100}')->'rows') row
+  JOIN app.employees issuer ON issuer.id=b
+  WHERE row->>'record'=rec AND row->'revision'=third_issue->'revision' AND row->>'publisher'=issuer.display_name
+ );
  ASSERT EXISTS(SELECT FROM contract_private.trash WHERE record=rec AND kind='revision' AND payload->'revision'=second_issue->'revision');
  replay:=public.contract_archive(a,'issue',jsonb_set(p,'{data,buyer}','"First print"')||jsonb_build_object('printRequest',request_a));
  ASSERT replay->'revision'=second_issue->'revision' AND replay->>'superseded'='true';

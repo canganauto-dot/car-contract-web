@@ -465,7 +465,7 @@ const Cloud = {
   documentEntry(row,summary){
     return {
       summary,foreignDraft:!!row.foreignDraft,kind:row.type,id:row.type+":"+row.record,cloudVersion:row.version,cloudRevision:row.revision,
-      cloudSigned:row.signed,seller:row.seller,updatedAt:Date.parse(row.changed),qrIds:row.codes,
+      cloudSigned:row.signed,seller:row.seller,publisher:row.publisher,updatedAt:Date.parse(row.changed),qrIds:row.codes,
       data:{...row.data,recordId:row.record,companyId:row.company,numberBranch:row.branch}
     };
   },

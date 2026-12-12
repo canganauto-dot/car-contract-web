@@ -764,6 +764,7 @@ const SalesForms = {
     this.displayedRows=rows;
     const forms=tab==="forms",drafts=tab==="drafts",state=this.filterState(tab),reload=()=>this.open(tab);
     const ownership=tab==="archive"&&state.collection==="ownership";
+    const showPublisher=tab==="archive"&&!ownership&&state.collection!=="letters";
     if(forms&&Cloud.readOnlyForms)this.formTab="published";
     this.formTab??="published";
     const view=JSON.stringify([tab,forms?this.formTab:state.collection||"contracts",this.registerBranch,!!this.choosingContract,Cloud.accessScope()]);
@@ -838,7 +839,11 @@ const SalesForms = {
         this.selected=new Set(all.checked?selectable.map(r=>r.id):[]);paint();
       };
       const scroller=this.el("section"),table=this.el("table"),head=table.createTHead().insertRow(),body=table.createTBody();scroller.className="forms-table-scroll";table.className=forms?"sales-register":"document-register";table.ariaLabel=forms?"سجل الاستمارات":"سجل المستندات";
-      const columns=["ت","الزبون","الشاصي","السعر (د.ع)","البائع","التاريخ والوقت",...(forms?["الاعتماد"]:[]),"الإجراء"];
+      if(showPublisher)table.classList.add("contract-register");
+      const columns=["ت","الزبون","الشاصي","السعر (د.ع)","البائع","التاريخ والوقت"];
+      if(showPublisher)columns.push("كاتب العقد");
+      if(forms)columns.push("الاعتماد");
+      columns.push("الإجراء");
       for(const title of columns){const th=this.el("th",title);th.scope="col";head.append(th);}
       for(const [idx,r] of visible.entries()){
         const row=body.insertRow();
@@ -857,6 +862,7 @@ const SalesForms = {
         const n=amount(r.total),price=cell(3,String(r.total??"").trim()&&Number.isFinite(n)?n.toLocaleString("en-US"):"—");
         if(tab==="archive"&&r.car){const detail=this.el("small",r.car);detail.className="register-detail";price.append(detail);}
         cell(4,r.seller||"—");cell(5,this.time(r.when)).dir="ltr";
+        if(showPublisher)cell(6,r.entry.publisher||"—").className="contract-publisher";
         if(forms){
           const badge=r.history_only?this.historyLabels[r.last_action]:r.removed_at?"محذوفة":r.rejected_at?"مرفوضة":r.approved?"معتمدة":r.published?"بانتظار الاعتماد":"مسودة";
           const st=!r.history_only&&!r.removed_at&&!r.rejected_at&&r.published&&this.canApprove(r)?this.button(badge,()=>this.approval(r)):this.el("span",badge);
