@@ -86,8 +86,8 @@ class DocumentSceneRenderer {
       if (!archived) EditorEnhancements.upgradePage(page);
       if (!archived && page.id >= 0) PaperLayout.apply(page);
       if(page.id===1){
-        Services.alignInstallmentStages(page);
         Exchange.stagedPayment(page);
+        Services.alignInstallmentStages(page);
       }
       if(!archived && page.id===1 && !d.standaloneBook && d.contractType==="exchange")Exchange.numberClauses(page);
       if (!include(page.tableParent ?? page.id)) continue;
@@ -96,8 +96,8 @@ class DocumentSceneRenderer {
       if(page.sourceScope==="contract:external"){ctx={...baseCtx};External.context(ctx);}
       if(page.sourcePage<0)ctx={...baseCtx,...Schedule.values({id:page.sourcePage})};
       if(design&&phase&&!balance.earlyCount)ctx={...ctx,
-        phaseFirstLine:"المرحلة الأولى: 6 × 1,000,000 د.ع. · "+dateLabel(d.firstDate),
-        phaseSecondLine:"المرحلة الثانية: 12 × 750,000 د.ع. · "+dateLabel(addMonths(d.firstDate,6))};
+        phaseFirstLine:Services.installmentStageLine(6,1000000,d.firstDate),
+        phaseSecondLine:Services.installmentStageLine(12,750000,addMonths(d.firstDate,6))};
       if (page.id === 0 || page.sourcePage===0) ctx = {
         ...baseCtx,
         ...(External.active()&&!DocumentQR.parties(page) ? {buyer:baseCtx.externalBuyer} : {}),

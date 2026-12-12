@@ -126,6 +126,9 @@ class ContractServices {
         if (!(f.key in c.values)) c.values[f.key] = "";
     }
   }
+  installmentStageLine(count,payment,date){
+    return count>0 ? "أقساط عددها ("+count+") بقيمة ("+money(payment)+") د.ع. تبدأ بتاريخ "+dateLabel(date) : "—";
+  }
   enrichContext(result,r = calculate(d)) {
     const c = co();
     result.day = /^\d{4}-\d{2}-\d{2}$/.test(d.contractDate || "")
@@ -141,11 +144,9 @@ class ContractServices {
       : "";
     for (const f of cfg.companyFields || [])
       result[f.key] = c.values?.[f.key] ?? "";
-    const stage=(label,count,payment,date)=>
-      label+": "+(count?count+" × "+money(payment)+" د.ع. · "+dateLabel(date):"—");
-    result.phaseFirstLine=stage("المرحلة الأولى",r.earlyCount,r.earlyPayment,d.firstDate)+
-      (r.interval>1&&r.earlyCount?" · كل "+r.interval+" أشهر":"");
-    result.phaseSecondLine=stage("المرحلة الثانية",r.secondCount,r.payment,r.secondDate);
+    result.phaseFirstLine=this.installmentStageLine(r.earlyCount,r.earlyPayment,d.firstDate)+
+      (r.interval>1&&r.earlyCount?"، كل "+r.interval+" أشهر":"");
+    result.phaseSecondLine=this.installmentStageLine(r.secondCount,r.payment,r.secondDate);
     result.installmentFrequency=r.interval===1 ? "شهرية" : "كل "+r.interval+" أشهر";
     result.scheduleIntro="تدفع اقساط "+result.installmentFrequency+" عددها ( "+(r.count || "")+" ) تبدأ بتاريخ: "+dateLabel(d.firstDate);
     result.intervalMonths = r.interval;
@@ -263,16 +264,22 @@ class ContractServices {
   alignInstallmentStages(page){
     const intro=page.nodes.find(n=>n.id==="installmentIntro");
     const row=page.nodes.find(n=>n.id==="payment-label");
-    if(!intro||!row)return;
     for(const [id,token,oldTop,anchor] of [
       ["installment-phase-one","phaseFirstLine",192,intro],
       ["installment-phase-two","phaseSecondLine",198,row],
+      ["exchange-phase-one","phaseFirstLine"],
+      ["exchange-phase-two","phaseSecondLine"],
     ]){
       const node=page.nodes.find(n=>n.id===id);
-      if(node?.x===107&&node.w===89&&node.y===oldTop&&node.h===6&&node.fontSize===14&&
-        node.html==="{{"+token+"}}"&&node.align==="right"&&!node.verticalAlign){
+      if(node?.html!=="{{"+token+"}}")continue;
+      if(anchor&&intro&&node.x===107&&node.w===89&&node.y===oldTop&&node.h===6&&node.fontSize===14&&
+        node.align==="right"&&!node.verticalAlign){
         Object.assign(node,{y:anchor.y,h:Math.min(5.6,anchor.h),fontSize:intro.fontSize,
           lineHeight:intro.lineHeight,verticalAlign:"middle"});
+      }
+      if(!node.stageStyle){
+        if(!node.weight||Number(node.weight)===400)node.weight="700";
+        node.stageStyle=1;
       }
     }
   }

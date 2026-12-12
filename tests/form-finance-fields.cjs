@@ -88,16 +88,44 @@ const serve = require("./server.cjs");
         flushInputPreview();
         const r = calculate(d);
         const contract = document.querySelector('#pages > [data-page="1"]');
-        const boxes = ["installment-phase-one", "installment-phase-two", "last-label"].map(id =>
-          contract.querySelector('[data-node="' + id + '"]').getBoundingClientRect().toJSON());
+        const rows = ["installment-phase-one", "installment-phase-two", "last-label"].map(id =>
+          contract.querySelector('[data-node="' + id + '"]'));
+        const stages = rows.slice(0,2).map(node => {
+          const text=node.querySelector(".node-content");
+          return {
+            text:normalizeDigits(text.textContent).replace(/[\u200e\u200f\u2066-\u2069]/g,""),
+            fits:parseFloat(text.style.getPropertyValue("--ink-height"))<=parseFloat(node.style.height)*96/25.4,
+            weight:getComputedStyle(node).fontWeight,
+          };
+        });
         return { forms: [d.total, d.deposit, d.formFees, d.extras[0].amount, d.phasePayment, d.payment],
-          values: [r.count, r.remaining, r.last], boxes, text: contract.textContent };
+          values: [r.count, r.remaining, r.last], boxes:rows.map(node=>node.getBoundingClientRect().toJSON()),
+          dates:[dateLabel(d.firstDate),dateLabel(r.secondDate)],stages };
       });
       assert.deepEqual(ledger.forms, ["9000000", "1000000", "525000", "500000", "1000000", "750000"]);
       assert.deepEqual(ledger.values, [7, 7500000, 2500000]);
       assert(ledger.boxes.slice(0, 2).every((box, index) => box.bottom <= ledger.boxes[index+1].top + .1));
-      assert(ledger.text.includes("المرحلة الأولى") && ledger.text.includes("750,000"));
+      assert.deepEqual(ledger.stages, [
+        {text:"أقساط عددها (2) بقيمة (1,000,000) د.ع. تبدأ بتاريخ "+ledger.dates[0],fits:true,weight:"700"},
+        {text:"أقساط عددها (4) بقيمة (750,000) د.ع. تبدأ بتاريخ "+ledger.dates[1],fits:true,weight:"700"},
+      ]);
       if (!device.isMobile) {
+        const printStages = await page.evaluate(() => {
+          const record={...d,total:"26000000",deposit:"",extras:[],phaseCount:"2",phasePayment:"600000",
+            phaseSecondCount:"41",payment:"500000",firstDate:"2027-01-12",contractDate:"2026-12-12"};
+          const output=ArchiveOutput.papers({kind:"printed",data:record},true,true);
+          const sheet=output.querySelector('[data-page="1"]');
+          return ["installment-phase-one","installment-phase-two"].map(id=>{
+            const node=sheet.querySelector('[data-node="'+id+'"]');
+            return [normalizeDigits(node.querySelector(".node-content").textContent).replace(/[\u200e\u200f\u2066-\u2069]/g,""),
+              node.style.fontWeight,node.querySelector(".document-ink")?.style.height];
+          });
+        });
+        assert.deepEqual(printStages.map(row=>row.slice(0,2)),[
+          ["أقساط عددها (2) بقيمة (600,000) د.ع. تبدأ بتاريخ 12/01/2027","700"],
+          ["أقساط عددها (41) بقيمة (500,000) د.ع. تبدأ بتاريخ 12/03/2027","700"],
+        ]);
+        assert(printStages.every(([, ,height])=>parseFloat(height)>0));
         await field("phaseEnabled").uncheck();
         await field("count").waitFor();
         await page.evaluate(() => App.enter());
@@ -111,6 +139,11 @@ const serve = require("./server.cjs");
         await field("oldCar").waitFor();
         await field("phaseEnabled").check();
         await page.locator('#pages [data-node="exchange-phase-two"]').waitFor({ state:"attached" });
+        for(const suffix of ["one","two"]){
+          const row=page.locator('#pages [data-node="exchange-phase-'+suffix+'"]');
+          assert.match(await row.textContent(),/^أقساط عددها/);
+          assert.equal(await row.evaluate(node=>getComputedStyle(node).fontWeight),"700");
+        }
         assert.equal(await page.locator('#pages [data-node="exchange-payment-title"]').count(), 0);
         assert.equal(await page.locator('#pages [data-node="exchange-phase-intro"][data-clause-number]').count(), 1);
         await field("contractType").selectOption("external");
