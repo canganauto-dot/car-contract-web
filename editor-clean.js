@@ -166,6 +166,7 @@ class ContractEditor extends DocumentSceneRenderer {
       this.scene = migrateLegacy(normalizeConfig(clone(stored)));
     else this.scene = clone(this.approved);
     this.mode = "design";
+    this.phasePreview = null;
     editMode = true;
     this.history = [];
     this.future = [];
@@ -298,6 +299,7 @@ class ContractEditor extends DocumentSceneRenderer {
     this.updatePages();
     this.drawSelection();
     this.inspector();
+    this.activePhasePreview=this.phasePreview??balance.phase;
     this.layers();
     TransferLetter.decorate(d, balance);
     ContractFiles.paintTransferQrAction();
@@ -520,8 +522,29 @@ class ContractEditor extends DocumentSceneRenderer {
   }
   layers() {
     $("layersList").replaceChildren();
-    if (this.mode !== "design") return;
-    for (const n of [...(this.current()?.nodes || [])].sort(
+    if(this.mode!=="design"){
+      if(this.phaseButton)this.phaseButton.hidden=true;
+      return;
+    }
+    if(!this.phaseButton){
+      this.phaseButton=document.createElement("button");
+      this.phaseButton.type="button";
+      this.phaseButton.id="designPhasePreview";
+      $("layoutPrint").after(this.phaseButton);
+      this.phaseButton.onclick=()=>{
+        this.commitText();
+        this.phasePreview=!this.activePhasePreview;
+        this.selection.clear();
+        this.render();
+      };
+    }
+    const stageButton=this.phaseButton,nodes=this.current()?.nodes||[];
+    stageButton.hidden=!nodes.some(n=>n.condition==="phase");
+    const phase=this.activePhasePreview;
+    stageButton.setAttribute("aria-pressed",String(!!phase));
+    stageButton.textContent=phase?"عرض القسط العادي":"عرض المرحلتين";
+    for (const n of nodes.filter(n=>
+      n.condition==="phase"?phase:n.condition!=="standard"||!phase).sort(
       (a, b) => (b.z || 0) - (a.z || 0),
     )) {
       const button = document.createElement("button");

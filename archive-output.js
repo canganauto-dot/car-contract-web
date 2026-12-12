@@ -66,7 +66,7 @@ const ArchiveOutput = {
       if (!papers.childElementCount)
         throw Error("لم تُحدّد صفحات للعقد " + d.number);
       if(captureDraft){
-        captureDraft({data:SmartTables.snapshot(d),settings:cfg,version:entry.cloudVersion,
+        captureDraft({data:External.freezeWaiverDate(SmartTables.snapshot(d)),settings:cfg,version:entry.cloudVersion,
           ...this.capturePages(d,displayPages,papers.children)});
       }
       if (printing)

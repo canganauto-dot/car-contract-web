@@ -971,7 +971,7 @@ const SalesForms = {
     const missing=this.sellerMessage(data);if(missing)throw Error(missing);
     // Keep hidden inputs available while switching types in a draft. Only the
     // parties on the final sheet can supply its published customer name.
-    return external?{...data,buyer:""}:{...data,externalBuyer:"",externalSeller:""};
+    return external?External.freezeWaiverDate({...data,buyer:""}):{...data,externalBuyer:"",externalSeller:""};
   },
   async publishRow(row){
     return Activity.blocking("جارٍ نشر الاستمارة",async()=>{
@@ -1477,7 +1477,7 @@ const SalesForms = {
   },
   async printEditorForm(){
     commitDocumentInput();
-    const form={data:clone(d),branch:d.numberBranch||cfg.fixed.branch,sellerDisplay:d.formSellerName};
+    const form={data:External.freezeWaiverDate(clone(d)),branch:d.numberBranch||cfg.fixed.branch,sellerDisplay:d.formSellerName};
     const missing=this.sellerMessage(form.data);if(missing)throw Error(missing);
     this.releaseEditorPrint?.();
     const frame=this.formPrintFrame(document.body,true),urls=[];

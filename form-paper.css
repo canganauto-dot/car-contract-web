@@ -32,7 +32,28 @@ form-paper-viewer>nav{display:flex;flex:none;gap:4px;align-items:center;justify-
 :is(#salesWorkspace,#contractPaper) .paper-field :is(input,select,textarea):focus-visible{outline:2px solid #1e8292;outline-offset:-2px;background:#f4fbfa}
 :is(#salesWorkspace,#contractPaper) .paper-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 :is(#salesWorkspace,#contractPaper) .paper-date input[type=date]{display:none}
-:is(#salesWorkspace,#contractPaper) .paper-date input.date-text{direction:ltr}
+:is(#salesWorkspace,#contractPaper) .paper-field .paper-date {
+  box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.35fr);padding:0;direction:ltr
+}
+.paper-date-part{position:relative;min-width:0;display:block;box-shadow:inset -1px 0 #c2d0d6}
+.paper-date-part:last-of-type{box-shadow:none}
+:is(#salesWorkspace,#contractPaper) .paper-date input[data-date-part]{
+  box-sizing:border-box;padding-inline:0;font-variant-numeric:tabular-nums;line-height:1
+}
+:is(#salesWorkspace,#contractPaper) .paper-date-part:has(.paper-date-steps) input{
+  position:absolute;inset:21% 0;height:58%
+}
+.paper-date-steps{position:absolute;inset:0;display:grid;grid-template-rows:21% 21%;align-content:space-between;pointer-events:none}
+:is(#salesWorkspace,#contractPaper) .paper-date-steps button{
+  display:grid;place-items:center;min-inline-size:0;min-block-size:0;inline-size:100%;block-size:100%;border:0;
+  padding:0;margin:0;border-radius:0;background:transparent;color:#526e7d;cursor:pointer;box-shadow:none;pointer-events:auto
+}
+.paper-date-steps button::before{
+  content:"";width:32%;min-width:4px;max-width:7px;aspect-ratio:1.5;background:currentColor;
+  clip-path:polygon(50% 0,100% 100%,0 100%)
+}
+.paper-date-steps button[data-step="-1"]::before{transform:rotate(180deg)}
+:is(#salesWorkspace,#contractPaper) .paper-date-steps button:is(:hover,:active){background:#dcebf1;color:#17394b}
 :is(#salesWorkspace,#contractPaper) .paper-field input::placeholder{color:#65747d;font-weight:400}
 
 #fillPanel.has-contract-paper #cards{display:none!important}

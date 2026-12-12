@@ -36,6 +36,8 @@ function timeNow() {
   return baghdadTime.format(new Date());
 }
 function fresh() {
+  const date=today(),cash=cashTerms({});
+  for(const row of cash.cashPayments)row.date=date;
   return {
     recordId: "",
     formFees: "",
@@ -68,7 +70,7 @@ function fresh() {
     externalBuyerCompany: "",
     externalSellerId: "",
     externalBuyerId: "",
-    ...cashTerms({}),
+    ...cash,
     phaseEnabled: false,
     phaseCount: "",
     phasePayment: "",
@@ -85,7 +87,7 @@ function fresh() {
     numberRequest: "",
     numberUnconfirmed:false,
     offlineNumber: false,
-    contractDate: today(),
+    contractDate: date,
     contractTime: timeNow(),
     manualContractDate: false,
     manualContractTime: false,
@@ -120,10 +122,10 @@ function fresh() {
     bookValues: {},
     tableData: {},
     priceCatalogId: "",
-    depositDate: today(),
+    depositDate: date,
     count: "",
     payment: "",
-    firstDate: addMonths(today(), 1),
+    firstDate: date,
     firstAuto: true,
     skipSchedule: "",
     omittedSheets: "",
@@ -145,7 +147,7 @@ function fresh() {
       enabled: false,
       label: i ? "دفعة إضافية" : "تكملة مقدمة",
       amount: "",
-      date: today(),
+      date,
     })),
     pages: [1, 2, 3, 4, 5, 6, 7, 8],
     updatedAt: Date.now(),

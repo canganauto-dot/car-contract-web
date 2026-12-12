@@ -253,6 +253,7 @@ const EditorEnhancements = {
               .join("، ") +
             " .",
         );
+      ctx.exchangeStageIntro=parts.join("\n");
       if (r.count > 0 && (r.payment > 0 || r.last > 0))
         parts.push(
           r.phase
@@ -270,7 +271,12 @@ const EditorEnhancements = {
                 " د.ع.",
         );
     }
-    if (d.exchangePaymentNote?.trim()) parts.push(d.exchangePaymentNote.trim());
+    const note=d.exchangePaymentNote?.trim();
+    if(note)parts.push(note);
+    ctx.exchangeStageEnd=[
+      r.count>0?"القسط الأخير: "+(r.last<0?"-":money(r.last))+" د.ع. · "+ctx.lastDate:"",
+      note||"",
+    ].filter(Boolean).join("\n");
     ctx.exchangePaymentText = parts.join("\n");
   },
 };

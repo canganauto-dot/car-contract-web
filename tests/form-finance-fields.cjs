@@ -1,0 +1,144 @@
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { chromium, devices } = require("playwright");
+const serve = require("./server.cjs");
+
+(async () => {
+  const server = await serve(process.env.CONTRACT_TEST_BUILD || path.resolve(__dirname, "../dist"));
+  const browser = await chromium.launch({ channel: process.env.TEST_BROWSER_CHANNEL || "msedge" });
+  try {
+    for (const device of [{ viewport: { width: 1400, height: 900 } }, devices["iPhone 13"]]) {
+      const page = await browser.newPage(device);
+      const errors = [];
+      page.on("pageerror", error => errors.push(error.message));
+      const paper = page.locator("#contractPaper");
+      const field = key => paper.locator('[data-key="' + key + '"]');
+      const date = key => field(key).locator("xpath=ancestor::*[@role='group']");
+      const part = (group, name) => group.locator('[data-date-part="' + name + '"]');
+      const setDate = async (key, value) => {
+        await field(key).fill(value);
+        await part(date(key), "yyyy").press("Tab");
+      };
+      const fill = async (key, value) => {
+        await field(key).fill(value);
+        await field(key).press("Tab");
+      };
+      await page.goto(server.url);
+      await page.waitForFunction(() => startReady);
+      if (await page.locator("#setupDialog").isVisible()) {
+        await page.locator("#setupBranch").fill("الدورة");
+        await page.locator("#setupOrganizer").fill("موظف تجريبي");
+        await page.locator("#setupTitle").fill("العقود");
+        await page.locator("#setupForm button").click();
+      }
+      await page.evaluate(() => Services.createContract());
+      const defaults = await page.evaluate(() => [today(), d.depositDate, d.extras[0].date, d.firstDate, d.cashPayments[0].date]);
+      assert.deepEqual(defaults, Array(5).fill(defaults[0]));
+      for (const key of ["buyerIdDate", "guarantorIdDate", "depositDate", "extras.0.date", "firstDate"]) {
+        assert.deepEqual(await date(key).locator("input[placeholder]").evaluateAll(parts =>
+          parts.map(part => part.placeholder)), ["dd", "mm", "yyyy"]);
+        assert(await date(key).evaluate(group => {
+          const cell = group.parentElement.getBoundingClientRect();
+          for(const part of group.querySelectorAll(".paper-date-part:has(button)")){
+            const field=part.querySelector("input").getBoundingClientRect();
+            const [up,down]=[...part.querySelectorAll("button")].map(button=>button.getBoundingClientRect());
+            if(up.bottom>field.top+.5||down.top<field.bottom-.5)return false;
+          }
+          return [...group.querySelectorAll("input:not([type=date]),button")].every(input => {
+            const rect = input.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0 && rect.left >= cell.left - 1 && rect.right <= cell.right + 1 &&
+              rect.top >= cell.top - 1 && rect.bottom <= cell.bottom + 1;
+          });
+        }), key + " stays within its original form cell");
+      }
+      const identity = date("buyerIdDate");
+      await field("buyerIdDate").pressSequentially("٣١");
+      assert(await part(identity, "mm").evaluate(input => document.activeElement === input));
+      await part(identity, "mm").pressSequentially("01");
+      await part(identity, "yyyy").fill("2024");
+      await part(identity, "yyyy").press("Tab");
+      assert.equal(await page.evaluate(() => d.buyerIdDate), "2024-01-31");
+      await identity.getByRole("button", { name: "تاريخها · زيادة الشهر" }).click();
+      assert.equal(await page.evaluate(() => d.buyerIdDate), "2024-02-29");
+      await field("buyerIdDate").press("ArrowUp");
+      assert.equal(await page.evaluate(() => d.buyerIdDate), "2024-03-01");
+      await identity.getByRole("button", { name: "تاريخها · إنقاص اليوم" }).click();
+      assert.equal(await page.evaluate(() => d.buyerIdDate), "2024-02-29");
+      await setDate("guarantorIdDate", "010125");
+      assert.equal(await page.evaluate(() => d.guarantorIdDate), "2025-01-01");
+      await fill("total", "٩,٠٠٠,٠٠٠");
+      await fill("deposit", "1.000.000");
+      await fill("formFees", "525000");
+      await fill("extras.0.amount", "500000");
+      await fill("model", "2026");
+      assert.equal(await field("total").inputValue(), "9,000,000");
+      assert.equal(await field("formFees").inputValue(), "525,000");
+      assert.equal(await field("model").inputValue(), "2026");
+      await field("phaseEnabled").check();
+      await field("phasePayment").waitFor();
+      assert.equal(await field("count").count(), 0);
+      assert.equal(await field("payment").count(), 1);
+      assert.equal(await field("firstDate").count(), 1);
+      assert.equal(await field("phaseEnabled").count(), 1);
+      await fill("phasePayment", "1,000,000");
+      await fill("phaseCount", "2");
+      await fill("payment", "750000");
+      await fill("phaseSecondCount", "4");
+      const ledger = await page.evaluate(() => {
+        flushInputPreview();
+        const r = calculate(d);
+        const contract = document.querySelector('#pages > [data-page="1"]');
+        const boxes = ["installment-phase-one", "installment-phase-two", "last-label"].map(id =>
+          contract.querySelector('[data-node="' + id + '"]').getBoundingClientRect().toJSON());
+        return { forms: [d.total, d.deposit, d.formFees, d.extras[0].amount, d.phasePayment, d.payment],
+          values: [r.count, r.remaining, r.last], boxes, text: contract.textContent };
+      });
+      assert.deepEqual(ledger.forms, ["9000000", "1000000", "525000", "500000", "1000000", "750000"]);
+      assert.deepEqual(ledger.values, [7, 7500000, 2500000]);
+      assert(ledger.boxes.slice(0, 2).every((box, index) => box.bottom <= ledger.boxes[index+1].top + .1));
+      assert(ledger.text.includes("المرحلة الأولى") && ledger.text.includes("750,000"));
+      if (!device.isMobile) {
+        await field("phaseEnabled").uncheck();
+        await field("count").waitFor();
+        await page.evaluate(() => App.enter());
+        await page.locator("#designPhasePreview").click();
+        const phaseLayer = page.locator("#layersList").getByRole("button", { name: /المرحلة الأولى للأقساط/ });
+        await phaseLayer.click();
+        assert.equal(await page.evaluate(() => App.selected()[0].id), "installment-phase-one");
+        await page.evaluate(() => App.leave());
+
+        await field("contractType").selectOption("exchange");
+        await field("oldCar").waitFor();
+        await field("phaseEnabled").check();
+        await page.locator('#pages [data-node="exchange-phase-two"]').waitFor({ state:"attached" });
+        assert.equal(await page.locator('#pages [data-node="exchange-payment-title"]').count(), 0);
+        assert.equal(await page.locator('#pages [data-node="exchange-phase-intro"][data-clause-number]').count(), 1);
+        await field("contractType").selectOption("external");
+        await field("externalPurchaseDate").waitFor();
+        const inVehicle = await page.evaluate(() => {
+          const data = {...d, contractDate:"2000-01-01"};
+          const sheet = FormPaper.layout({ data }).flat(), at = key => sheet.find(slot => slot.key === key);
+          const body = External.pages(App.scene).find(p => p.id === 3);
+          return [at("vin").y < at("externalPurchaseDate").y && at("externalPurchaseDate").y < at("total").y,
+            External.waiverDate(data) === today(), External.waiverDate(data, true), body.nodes.some(n => n.id === "external-waiver-date")];
+        });
+        assert.deepEqual(inVehicle, [true, true, "2000-01-01", false]);
+        await setDate("externalPurchaseDate", "1/2/2025");
+        await setDate("externalWaiverDate", "10/12/2026");
+        assert.deepEqual(await page.evaluate(() => {
+          flushInputPreview();
+          const waiver = normalizeDigits(document.querySelector('#pages [data-node="external-waiver-body"]').textContent)
+            .replace(/[\u200e\u200f\u2066-\u2069]/g,"");
+          const snapshot = Services.issueSnapshot();
+          return [d.externalPurchaseDate, snapshot.data.externalWaiverDate, waiver.includes("01/02/2025"), waiver.includes("10/12/2026")];
+        }), ["2025-02-01", "2026-12-10", true, true]);
+      }
+      assert.deepEqual(errors, []);
+      console.log("PASS segmented dates, calendar steps, grouped raw amounts, and phase controls" + (device.isMobile ? " on phone" : ", design and purchase waiver"));
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    server.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

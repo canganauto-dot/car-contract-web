@@ -141,21 +141,11 @@ class ContractServices {
       : "";
     for (const f of cfg.companyFields || [])
       result[f.key] = c.values?.[f.key] ?? "";
-    result.phaseFirstLine =
-      "الأقساط بقيمة: " +
-      money(r.earlyPayment) +
-      " د.ع. عددها " +
-      r.earlyCount +
-      " من تاريخ " +
-      dateLabel(d.firstDate) +
-      (r.interval > 1 ? "، كل " + r.interval + " أشهر" : "");
-    result.phaseSecondLine =
-      "الأقساط بقيمة: " +
-      money(r.payment) +
-      " د.ع. عددها " +
-      r.secondCount +
-      " من تاريخ " +
-      dateLabel(r.secondDate);
+    const stage=(label,count,payment,date)=>
+      label+": "+(count?count+" × "+money(payment)+" د.ع. · "+dateLabel(date):"—");
+    result.phaseFirstLine=stage("المرحلة الأولى",r.earlyCount,r.earlyPayment,d.firstDate)+
+      (r.interval>1&&r.earlyCount?" · كل "+r.interval+" أشهر":"");
+    result.phaseSecondLine=stage("المرحلة الثانية",r.secondCount,r.payment,r.secondDate);
     result.installmentFrequency=r.interval===1 ? "شهرية" : "كل "+r.interval+" أشهر";
     result.scheduleIntro="تدفع اقساط "+result.installmentFrequency+" عددها ( "+(r.count || "")+" ) تبدأ بتاريخ: "+dateLabel(d.firstDate);
     result.intervalMonths = r.interval;
@@ -248,32 +238,49 @@ class ContractServices {
           name: "المرحلة الأولى للأقساط",
           html: "{{phaseFirstLine}}",
           condition: "phase",
-          fontSize: 16,
+          verticalAlign: "middle",
           weight: "400",
-
         },
         {
           ...clone(wordsNode),
           id: "installment-phase-two",
           name: "المرحلة الثانية للأقساط",
           x: left,
+          y: page.nodes.find(n=>n.id==="payment-label")?.y ?? wordsNode.y,
           w: right - left,
           html: "{{phaseSecondLine}}",
           condition: "phase",
-          fontSize: 16,
+          fontSize: intro.fontSize,
+          lineHeight: intro.lineHeight,
+          verticalAlign: "middle",
           weight: "400",
-
           align: "right",
         },
       );
     }
     scene.installmentStages = true;
   }
+  alignInstallmentStages(page){
+    const intro=page.nodes.find(n=>n.id==="installmentIntro");
+    const row=page.nodes.find(n=>n.id==="payment-label");
+    if(!intro||!row)return;
+    for(const [id,token,oldTop,anchor] of [
+      ["installment-phase-one","phaseFirstLine",192,intro],
+      ["installment-phase-two","phaseSecondLine",198,row],
+    ]){
+      const node=page.nodes.find(n=>n.id===id);
+      if(node?.x===107&&node.w===89&&node.y===oldTop&&node.h===6&&node.fontSize===14&&
+        node.html==="{{"+token+"}}"&&node.align==="right"&&!node.verticalAlign){
+        Object.assign(node,{y:anchor.y,h:Math.min(5.6,anchor.h),fontSize:intro.fontSize,
+          lineHeight:intro.lineHeight,verticalAlign:"middle"});
+      }
+    }
+  }
   fieldChanged(key, input) {
     if (key === "firstDate") {
       d.firstAuto = !input.value;
       if (d.firstAuto) {
-        d.firstDate = addMonths(d.contractDate, 1);
+        d.firstDate = d.contractDate || today();
         input.value = d.firstDate;
       }
     }
@@ -297,7 +304,7 @@ class ContractServices {
     const old = d.contractDate;
     d.contractDate = value;
     if (d.firstAuto !== false || !d.firstDate) {
-      d.firstDate = addMonths(value, 1);
+      d.firstDate = value;
       $("firstDate").value = d.firstDate;
     }
     if (d.depositAuto !== false || d.depositDate === old) {
@@ -817,7 +824,7 @@ class ContractServices {
   }
   issueSnapshot(confirmedPrint=false){
     const selected=(App.displayPages||[]).filter(page=>Schedule.enabled(page.id));
-    return {data:SmartTables.snapshot(d),confirmedPrint,
+    return {data:External.freezeWaiverDate(SmartTables.snapshot(d)),confirmedPrint,
       ...ArchiveOutput.capturePages(d,selected,$("pages").querySelectorAll(".paper[data-page]"))};
   }
   afterPrint() {
@@ -848,7 +855,7 @@ class ContractServices {
     const time = data.manualContractTime ? data.contractTime : timeNow();
     if (day === data.contractDate && time === data.contractTime) return false;
     if (day !== data.contractDate) {
-      if (data.firstAuto !== false) data.firstDate = addMonths(day, 1);
+      if (data.firstAuto !== false) data.firstDate = day;
       if (data.depositAuto !== false) data.depositDate = day;
     }
     Object.assign(data, { contractDate: day, contractTime: time });
@@ -876,10 +883,14 @@ class ContractServices {
       pending=this.pendingData;
       candidate.printRequest ||= crypto.randomUUID();
     }else await this.flush();
+    const printedWaiver=candidate.data.contractType==="external"&&candidate.data.externalWaiverDate;
     if(Cloud.enabled){
       const data=candidate.data, result=await Cloud.issue(data,candidate.ownershipPages,candidate.bookPages,{confirmedPrint:candidate.confirmedPrint,printRequest:candidate.printRequest});
       if(confirmed){
-        if(pending && this.pendingData===pending && this.fingerprint(pending)===this.fingerprint(data))this.pendingData=null;
+        if(pending&&this.pendingData===pending){
+          const comparison=printedWaiver&&!pending.externalWaiverDate?{...pending,externalWaiverDate:printedWaiver}:pending;
+          if(this.fingerprint(comparison)===this.fingerprint(data))this.pendingData=null;
+        }
         if(this.draftConflict?.record===data.recordId)this.draftConflict=null;
         if(result.superseded){
           SalesForms.registerCache?.clear();Workbench.draftCache=null;
@@ -895,6 +906,7 @@ class ContractServices {
         seller:data.formSellerName||previous?.seller,updatedAt:Date.parse(result.issuedAt)||(same?previous.updatedAt:Date.now())};
       this.library.entries=[entry,...this.library.entries.filter(e=>e.data.recordId!==data.recordId)];
       if($("printResultDialog").open)$("printResultDialog").close();
+      if(printedWaiver&&d.recordId===data.recordId&&d.contractType==="external")d.externalWaiverDate ||= printedWaiver;
       if(rewriteRevision&&d.recordId===data.recordId){
         d.rewriteRevision=result.revision;
         this.cleanDraft={id:d.recordId,signature:this.fingerprint(d)};
@@ -932,6 +944,7 @@ class ContractServices {
       note: "نسخة الطباعة الحالية",
     });
     await this.persistLibrary();
+    if(printedWaiver&&d.recordId===key&&d.contractType==="external")d.externalWaiverDate ||= printedWaiver;
     $("printResultDialog").close();
     $("saveStatus").textContent = "حُفظ العقد ضمن العقود المطبوعة";
     this.archivePanel();

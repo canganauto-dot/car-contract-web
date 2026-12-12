@@ -1,4 +1,11 @@
 const External = {
+  waiverDate(data, archived=false) {
+    return data.externalWaiverDate || (archived ? data.contractDate : today()) || "";
+  },
+  freezeWaiverDate(data) {
+    if(data.contractType==="external")data.externalWaiverDate=this.waiverDate(data);
+    return data;
+  },
   active() {
     return d.contractType === "external";
   },
@@ -126,7 +133,7 @@ const External = {
       ? d.externalBuyer
       : d.externalSeller;
     ctx.externalPurchaseDate = dateLabel(d.externalPurchaseDate || "");
-    ctx.externalWaiverDate = dateLabel(d.externalWaiverDate || d.contractDate);
+    ctx.externalWaiverDate = dateLabel(this.waiverDate(d,!!TransferLetter.archivedData));
   },
   pages(scene) {
     if (scene.externalPages) return this.upgrade(scene.externalPages);
@@ -298,15 +305,6 @@ const External = {
         headerCut: undefined,
       })),
     );
-    text(
-      waiver,
-      "waiver-date",
-      "التاريخ: {{externalWaiverDate}}",
-      14,
-      33,
-      182,
-      8,
-    );
     text(waiver, "waiver-title", "م / تعهد وتنازل", 14, 48, 182, 12, {
       align: "center",
       fontSize: 28,
@@ -360,6 +358,8 @@ const External = {
   },
   upgrade(pages) {
     for (const p of pages) {
+      if(p.id===3&&p.nodes.some(n=>n.id==="external-waiver-date"))
+        p.nodes=p.nodes.filter(n=>n.id!=="external-waiver-date");
       if (p.externalLayout === 2) continue;
       for (const n of p.nodes) {
         if (n.id.startsWith("external-bg-")) {

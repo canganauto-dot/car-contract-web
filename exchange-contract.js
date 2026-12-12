@@ -260,6 +260,23 @@ const Exchange = {
       paperLayout: 3,
     }))));
   },
+  stagedPayment(page){
+    const details=page.nodes.find(n=>n.id==="exchange-payment-title");
+    if(page.exchangeStageLayout||details?.html?.trim()!=="{{exchangePaymentText}}")return page;
+    page.exchangeStageLayout=1;
+    details.condition="standard";
+    for(const [id,name,token,start,end] of [
+      ["intro","تفاصيل الدفع · مرحلتان","exchangeStageIntro",0,.4],
+      ["one","المرحلة الأولى للأقساط","phaseFirstLine",.4,.57],
+      ["two","المرحلة الثانية للأقساط","phaseSecondLine",.57,.74],
+      ["end","القسط الأخير وملاحظة الدفع","exchangeStageEnd",.74,1],
+    ]){
+      page.nodes.push({...details,id:"exchange-phase-"+id,name,html:"{{"+token+"}}",
+        y:details.y+start*details.h,h:(end-start)*details.h,condition:"phase",
+        clauseNumber:undefined,verticalAlign:id==="one"||id==="two"?"middle":"top"});
+    }
+    return page;
+  },
   vehicleLayout(page) {
     if (page.stackedVehicleRows) return page;
     const nodes = new Map(page.nodes.map(node => [node.id, node]));

@@ -80,16 +80,24 @@ class DocumentSceneRenderer {
     Workbench.pages(displayPages, scene);
     displayPages = SmartTables.expand(displayPages, design);
     const baseCtx = ctx;
+    const phase=design?this.phasePreview??balance.phase:balance.phase&&balance.earlyCount>0&&balance.earlyPayment>0;
     for (const page of displayPages) {
       if(!archived||d.verificationCodes?.[page.id])DocumentQR.ensure(page);
       if (!archived) EditorEnhancements.upgradePage(page);
       if (!archived && page.id >= 0) PaperLayout.apply(page);
+      if(page.id===1){
+        Services.alignInstallmentStages(page);
+        Exchange.stagedPayment(page);
+      }
       if(!archived && page.id===1 && !d.standaloneBook && d.contractType==="exchange")Exchange.numberClauses(page);
       if (!include(page.tableParent ?? page.id)) continue;
       ctx = baseCtx;
       if (page.id < 0) ctx = { ...baseCtx, ...Schedule.values(page) };
       if(page.sourceScope==="contract:external"){ctx={...baseCtx};External.context(ctx);}
       if(page.sourcePage<0)ctx={...baseCtx,...Schedule.values({id:page.sourcePage})};
+      if(design&&phase&&!balance.earlyCount)ctx={...ctx,
+        phaseFirstLine:"المرحلة الأولى: 6 × 1,000,000 د.ع. · "+dateLabel(d.firstDate),
+        phaseSecondLine:"المرحلة الثانية: 12 × 750,000 د.ع. · "+dateLabel(addMonths(d.firstDate,6))};
       if (page.id === 0 || page.sourcePage===0) ctx = {
         ...baseCtx,
         ...(External.active()&&!DocumentQR.parties(page) ? {buyer:baseCtx.externalBuyer} : {}),
@@ -115,10 +123,7 @@ class DocumentSceneRenderer {
               (n.html || "").trim() === "{{warrantyText}}"))
         )
           continue;
-        if (
-          (n.condition === "phase" && !(d.phaseEnabled && amount(d.phaseCount)>0 && amount(d.phasePayment)>0)) ||
-          (n.condition === "standard" && d.phaseEnabled && amount(d.phaseCount)>0 && amount(d.phasePayment)>0)
-        )
+        if ((n.condition==="phase"&&!phase)||(n.condition==="standard"&&phase))
           continue;
         if (n.condition === "cargo" && (!["exchange","installment"].includes(d.contractType) || d.standaloneBook || page.id !== 1)) continue;
         const show =
@@ -149,7 +154,7 @@ class DocumentSceneRenderer {
           if(frozenCodes&&n.binding==="documentQR"&&!d.verificationCodes?.[page.id])continue;
           const element = this.renderNode(n,page.id,frozenCodes,page);
           const ordinal =
-            n.clauseNumber ||
+            (n.id==="exchange-phase-intro"?page.nodes.find(p=>p.id==="exchange-payment-title")?.clauseNumber:n.clauseNumber) ||
             (!archived && page.id === 1 && /^البند (\d+)$/.exec(n.name)?.[1]);
           if (ordinal)
             element.dataset.clauseNumber =
