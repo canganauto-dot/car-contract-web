@@ -77,7 +77,7 @@ const SalesForms = {
     const user=this.el("small",[scope,Cloud.account.name].filter(Boolean).join(" / "));user.title=user.textContent;
     const caption=this.el("h1",title);caption.title=title;
     meta.append(user);heading.append(caption,meta);
-    const back=this.button("رجوع",onBack||(()=>this.open(this.historyTabs.pop(),false,false,true)));back.className="shell-back";
+    const back=this.button("رجوع",onBack||(()=>this.backToRegister()));back.className="shell-back";
     Archive.labelButton(back,"back","رجوع");
     back.disabled=!onBack&&!this.historyTabs?.length;identity.append(back,heading);
     this.commands=this.el("div");this.commands.className="shell-commands";
@@ -98,8 +98,8 @@ const SalesForms = {
       const visit=async(tab,target)=>{
         const same=tab===this.currentTab&&(!target||target===(state.collection||"contracts"));
         if(same&&this.listing&&!this.panel.hidden&&!this.choosingContract&&!this.active&&$("settingsDrawer").hidden)return;
-        if(this.active?.revising&&!await Feedback.ask("مغادرة تصحيح الاستمارة قبل حفظه؟"))return;
-        if(!$("settingsDrawer").hidden){this.settingsReturn=null;$("closeSettings").click();}
+        if(!await this.allowFormExit())return;
+        this.closeSettingsForNavigation();
         if(target&&target!==(state.collection||"contracts")){
           state.collection=target;state.kind="";state.balance="";
           if(target!=="ownership")state.transferApproval="";
@@ -139,7 +139,12 @@ const SalesForms = {
   editorHeader(){
     const preview=WorkspaceShell.previewContext;
     this.toolbar.prepend(this.bar);this.shell(preview?"تعديل · "+preview.title:d?.standaloneBook?"تعبئة كتاب":"تعبئة عقد","",()=>{
-      if(preview){if(App.mode==="design")App.leave();else if(FillLayout.panel)FillLayout.close();return;}
+      if(preview){
+        if(App.mode==="design")App.leave();
+        else if(FillLayout.panel)FillLayout.close();
+        else WorkspaceShell.restorePreview(true);
+        return;
+      }
       return this.open(this.documentReturn||"archive");
     });
     this.editorGroups??=[this.toolbar.querySelector(".fill-tools"),$("saveStatus")].map(node=>{
@@ -155,10 +160,12 @@ const SalesForms = {
   },
   async settings(tab){
     if(!$("settingsDrawer").hidden)return;
+    const ticket=this.beginNavigation(),visible=!this.panel.hidden,form=this.formPosition();
     return Activity.transition("settings","جارٍ فتح الإعدادات",async()=>{
       await SharedDefaults.ready();
-      if(!this.panel.hidden)await this.leave(false);
-      this.settingsReturn=tab;
+      if(ticket!==this.listTicket||ticket.aborted)return;
+      if(visible&&await this.leave(false)===false)return;
+      this.settingsReturn=tab;this.settingsForm=form;
       Workspace.open();
     });
   },
@@ -167,13 +174,46 @@ const SalesForms = {
     Archive.labelButton(close,"back","رجوع");close.className="shell-back";this.bar.querySelector(".shell-back").replaceWith(close);
   },
   settingsClosed(){
-    const tab=this.settingsReturn;this.settingsReturn=null;
+    const tab=this.settingsReturn,form=this.settingsForm;
+    this.settingsReturn=this.settingsForm=null;
     if(!this.panel.hidden)return;
+    if(WorkspaceShell.launchingEditor){this.editorHeader();return;}
+    if(form){this.restoreForm(form);return;}
+    if(tab){
+      this.mountRegister();this.header(tab);
+      this.content.replaceChildren(Activity.indicator("جارٍ استعادة السجل"));
+      return this.open(tab).catch(e=>Feedback.error(e));
+    }
     this.editorHeader();
-    if(tab&&!WorkspaceShell.launchingEditor)return this.open(tab).catch(e=>Feedback.error(e));
   },
-  beginNavigation(){
-    Workbench.draftDialog?.close();
+  formPosition(){
+    const viewer=this.active&&!this.panel.hidden&&this.content.querySelector("form-paper-viewer");
+    return viewer?{active:this.active,tab:this.formReturn,top:viewer.scrollHost.scrollTop,left:viewer.scrollHost.scrollLeft}:null;
+  },
+  restoreForm(form){
+    this.mountRegister();
+    this.active=form.active;this.formReturn=form.tab;
+    this.edit();
+    this.content.querySelector("form-paper-viewer")?.scrollHost.scrollTo(form.left,form.top);
+  },
+  allowFormExit(){
+    const form=this.active||this.settingsForm?.active||WorkspaceShell.previewContext?.form?.active;
+    return !form?.revising||Feedback.ask("مغادرة تصحيح الاستمارة قبل حفظه؟");
+  },
+  closeSettingsForNavigation(){
+    if($("settingsDrawer").hidden)return;
+    this.settingsReturn=this.settingsForm=null;
+    $("closeSettings").click();
+  },
+  backToRegister(){
+    const prior=this.historyTabs?.pop();
+    if(!prior)return;
+    if(prior.collection)this.filterState("archive").collection=prior.collection;
+    return this.open(prior.tab,false,false,true);
+  },
+  beginNavigation(closePicker=true){
+    if(closePicker)Workbench.draftDialog?.close();
+    this.detailRequest?.abort();
     this.ownershipRefresh=null;this.navigationRequest?.abort();
     this.navigationRequest=new AbortController();
     this.listing=false;
@@ -182,16 +222,25 @@ const SalesForms = {
   async open(tab="forms",useLoaded=false,quiet=false,returning=false){
     if(Cloud.hr){tab="forms";this.formTab="published";}
     this.historyTabs??=[];
-    if(this.currentTab&&this.currentTab!==tab&&!quiet&&!returning&&!this.panel.hidden){
-      this.historyTabs.push(this.currentTab);if(this.historyTabs.length>20)this.historyTabs.shift();
+    const collection=tab==="archive"?this.filterState("archive").collection||"contracts":"";
+    const previous=this.registerLocation;
+    if(previous&&(previous.tab!==tab||previous.collection!==collection)&&!quiet&&!returning&&!this.panel.hidden){
+      this.historyTabs.push(previous);if(this.historyTabs.length>20)this.historyTabs.shift();
     }
     this.currentTab=tab;
     if(tab!=="forms")this.choosingContract=false;
     const ticket=this.beginNavigation();
     const label={forms:"جارٍ تحميل سجل الاستمارات",archive:"جارٍ فتح الأرشيف",drafts:"جارٍ فتح المسودات"}[tab];
     const load=async()=>{
+      if(ticket.aborted||ticket!==this.listTicket)return;
       this.navigationFromDesign=true;
-      try{if(App.mode==="design")App.leave();else if(FillLayout.panel&&WorkspaceShell.previewContext)FillLayout.close();}
+      try{
+        if(App.mode==="design")App.leave();
+        else if(WorkspaceShell.previewContext){
+          if(FillLayout.panel)FillLayout.close();
+          else WorkspaceShell.restorePreview();
+        }
+      }
       finally{this.navigationFromDesign=false;}
       if(this.panel.hidden){
         if(!Cloud.restricted){document.activeElement?.blur();await Services.flush();}
@@ -200,6 +249,7 @@ const SalesForms = {
       }
       await this.finishDraft();if(this.listTicket!==ticket)return;
       this.active=null;
+      this.registerLocation={tab,collection};
       const filter=this.filterState(tab),transfers=tab==="archive"&&filter.collection==="ownership";
       const key=JSON.stringify([Cloud.accessScope(),tab,transfers,this.registerBranch,filter.period,filter.custom,filter.from,filter.to,this.formTab==="history"]);
       const cached=Cloud.documentPages?null:this.registerCache?.get(key);
@@ -243,7 +293,10 @@ const SalesForms = {
     this.contentView=view;
   },
   async leave(archive,current=()=>true){
-    this.ownershipRefresh=null;this.navigationRequest?.abort();this.listTicket=null;this.listing=false;await this.finishDraft();if(this.listTicket!==null||!current())return false;this.active=null;this.panel.hidden=true;document.body.classList.remove("forms-workspace");
+    const ticket=this.beginNavigation(false);
+    await this.finishDraft();
+    if(ticket.aborted||this.listTicket!==ticket||!current())return false;
+    this.listTicket=null;this.active=null;this.panel.hidden=true;document.body.classList.remove("forms-workspace");
     this.documentReturn=this.currentTab||"archive";this.bar.remove();
     for(const e of this.hiddenNodes||[])e.inert=false;
     if(!Cloud.restricted)this.editorHeader();
@@ -671,15 +724,21 @@ const SalesForms = {
   },
   async openRegisterDocument(entry,drafts){
     const ticket=this.listTicket;
+    this.detailRequest?.abort();
+    const request=this.detailRequest=new AbortController(),signal=ticket?AbortSignal.any([ticket,request.signal]):request.signal;
+    const current=()=>!signal.aborted&&this.listTicket===ticket;
     let loaded;
-    try{loaded=await Cloud.hydrateDocument(entry,ticket);}
+    try{loaded=await Activity.transition("archive-detail","جارٍ فتح المستند",()=>Cloud.hydrateDocument(entry,signal));}
     catch(error){
-      if(ticket!==this.listTicket||ticket?.aborted)return;
+      if(!current())return;
       if([401,403].includes(error.status))await this.open(drafts?"drafts":"archive");
       throw error;
     }
-    if(ticket!==this.listTicket||ticket?.aborted)return;
-    if(drafts)return this.launchDocument("جارٍ فتح المسودة",()=>Services.openEntry(loaded));
+    if(!loaded||!current())return;
+    if(drafts){
+      const navigation=this.navigationRequest;
+      return this.launchDocument("جارٍ فتح المسودة",active=>Services.openEntry(loaded,active),()=>this.navigationRequest===navigation);
+    }
     return ArchiveOutput.view(loaded);
   },
   list(){return this.open("forms");},
@@ -1030,15 +1089,26 @@ const SalesForms = {
   },
   async directContract(){
     if(Cloud.restricted)return;
-    return this.launchDocument("جارٍ إعداد العقد",()=>Services.createContract());
+    return this.launchDocument("جارٍ إعداد العقد",active=>Services.createContract(undefined,false,false,undefined,active));
   },
   launchDocument(label,open,current=()=>true){
+    const launch=this.documentLaunch=Symbol();
+    const navigation=this.navigationRequest;
     return Activity.transition("open-document",label,async()=>{
+      if(this.navigationRequest!==navigation||!current())return;
+      const form=this.formPosition();
       const previous=this.panel&&!this.panel.hidden?this.currentTab:null;
-      if(previous&&await this.leave(false,current)===false)return;
-      if(!current())return;
-      try{return await open();}
-      catch(error){if(previous&&current())await this.open(previous);throw error;}
+      if(previous&&await this.leave(false,()=>this.documentLaunch===launch)===false)return;
+      const request=this.navigationRequest;
+      const active=()=>this.documentLaunch===launch&&this.navigationRequest===request;
+      if(!active())return;
+      try{return await open(active);}
+      catch(error){
+        if(!active())return;
+        if(form)this.restoreForm(form);
+        else if(previous)await this.open(previous);
+        throw error;
+      }
     });
   },
   async chooseForContract(){
@@ -1156,12 +1226,14 @@ const SalesForms = {
     const member=Cloud.brands.find(b=>b.id===company);
     const branch=this.defaultFormBranch(member);
     if(!branch)throw Error("يحتاج حسابك إلى فرع مسند.");
+    if(!this.active)this.formReturn=this.currentTab||"forms";
     this.active={id,branch:branch.name,version:0,data:fresh(),dirty:false};
     this.active.data.companyId=company;
     if(member.department==="sales"&&member.role!=="administrator"){this.active.data.formSellerId=Cloud.account.userId;this.active.data.formSellerName=Cloud.account.name;}
     this.edit();
   },
   async view(row,edit=false){
+    const returnTab=this.active?this.formReturn:this.currentTab||"forms";
     const ticket=this.beginNavigation();
     return Activity.transition("workspace","جارٍ فتح الاستمارة",async()=>{
       await this.flush();
@@ -1172,6 +1244,7 @@ const SalesForms = {
         await this.finishDraft();
         if(this.listTicket!==ticket||this.panel.hidden)return;
         this.active={...row,...f,savedBranch:f.branch||row.branch,sellerDisplay:f.seller_name||"",revising:edit&&this.canCorrect(f),correctionDirty:false,photoData:undefined,data:{...f.data,companyId:f.company||row.company||f.data.companyId},dirty:false};
+        this.formReturn=returnTab;
         this.edit();
       }catch(error){
         if(this.listTicket===ticket)this.status.replaceChildren(document.createTextNode(error.message),
@@ -1257,7 +1330,7 @@ const SalesForms = {
   },
   edit(){
     this.listTicket=null;this.listing=false;const f=this.active,v=f.data,readOnly=!!f.published&&!f.revising;this.shell(readOnly?"استمارة منشورة":"تعبئة استمارة","forms",async()=>{
-      if(!f.revising||await Feedback.ask("مغادرة التصحيح قبل حفظه؟"))await this.list();
+      if(!f.revising||await Feedback.ask("مغادرة التصحيح قبل حفظه؟"))await this.open(this.formReturn||"forms");
     });
     this.status.textContent=readOnly?(f.approved?"معتمدة · "+(f.approved_by||""):"بانتظار الاعتماد"):"مسودة خاصة";
     if(f.rejected_at)this.status.textContent="مرفوضة · "+f.rejection_note;
@@ -1324,7 +1397,7 @@ const SalesForms = {
       if(!current())return;
       if(!entry)throw Error("المستند لم يعد متاحاً.");
       modal.close();
-      return row.revision?ArchiveOutput.view(entry):this.launchDocument("جارٍ فتح المسودة",()=>Services.openEntry(entry,active),active);
+      return row.revision?ArchiveOutput.view(entry):this.launchDocument("جارٍ فتح المسودة",ready=>Services.openEntry(entry,ready),active);
     };
     const load=async()=>{
       body.replaceChildren(Activity.indicator("جارٍ تحميل العقود"));
@@ -1366,7 +1439,7 @@ const SalesForms = {
     const navigation=this.navigationRequest,active=()=>this.navigationRequest===navigation;
     modal.close();
     this.choosingContract=false;
-    return this.launchDocument("جارٍ فتح العقد الجديد",()=>Services.openEntry(entry,active),active);
+    return this.launchDocument("جارٍ فتح العقد الجديد",ready=>Services.openEntry(entry,ready),active);
   },
   async convert(f){
     if(this.converting)return;
@@ -1389,7 +1462,8 @@ const SalesForms = {
     if(state==="printed")return ArchiveOutput.view(entry);
     this.choosingContract=false;
     if(await this.leave(false)===false)return;
-    await Services.openEntry(entry,()=>this.listTicket===null);
+    const request=this.navigationRequest;
+    await Services.openEntry(entry,()=>this.navigationRequest===request);
   },
   async singleOutput(mode){
     const f=this.active;if(!f.version)f.dirty=true;await this.flush();

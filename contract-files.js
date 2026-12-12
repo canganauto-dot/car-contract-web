@@ -83,8 +83,8 @@ const ContractFiles = {
         await Feedback.ask("هل أُنشئ ملف JSON القديم باستخدام النسخة غير المتصلة؟ يُضاف -F إلى عدد مستندات النسخة غير المتصلة."));
       await BranchNumbers.imported(data,offline);
       await DocumentQR.registerPending(data);
-      if(Cloud.formsReady&&SalesForms.panel&&!$("settingsDrawer").hidden){SalesForms.settingsReturn=null;$("closeSettings").click();}
-      if(await SalesForms.launchDocument("جارٍ فتح المستند",()=>Services.openEntry({data}))){
+      if(Cloud.formsReady&&SalesForms.panel)SalesForms.closeSettingsForNavigation();
+      if(await SalesForms.launchDocument("جارٍ فتح المستند",active=>Services.openEntry({data},active))){
         Services.saveCurrent(d);
         await Services.flush();
       }

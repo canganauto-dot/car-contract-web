@@ -693,6 +693,15 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     assert(await branchField.isEnabled());
     const id=await page.evaluate(()=>SalesForms.active.id);
     assert.equal(forms.get(id).branch,"الدورة");
+    const shell=page.locator("#workspaceHeader");
+    await shell.getByRole("button",{name:"الأدوات والإعدادات"}).click();
+    await page.locator("#settingsDrawer").waitFor();
+    assert(await panel.isHidden());
+    await shell.getByRole("button",{name:"رجوع",exact:true}).click();
+    await branchField.waitFor();
+    assert.equal(await page.evaluate(()=>SalesForms.active.id),id);
+    assert.equal(await panel.locator('[data-key="buyer"]').inputValue(),"تجربة تغيير الفرع");
+    assert.equal(await shell.count(),1);
     await branchField.selectOption("البياع");
     await page.waitForFunction(()=>SalesForms.active?.version===2);
     assert.equal(forms.get(id).branch,"البياع");
@@ -702,6 +711,9 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     await branchField.selectOption("الدورة");
     await page.waitForFunction(()=>SalesForms.active?.version===3);
     assert.equal(forms.get(id).branch,"الدورة");
+    await shell.getByRole("button",{name:"رجوع",exact:true}).click();
+    await page.waitForFunction(()=>SalesForms.listing&&SalesForms.currentTab==="forms");
+    assert(await branchField.isHidden());
     await page.evaluate(()=>SalesForms.open("archive"));
     forms.delete(id);await page.evaluate(previous=>{cfg.fixed.branch=previous;},oldBranch);
     console.log("PASS creation actions across registers, administrator defaults, confirmed form branch changes and manager scopes");
@@ -712,6 +724,39 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     ["attention-approved","استمارة معتمدة للاختبار",{approved:issued}],
     ["attention-draft","مسودة فلترة الاختبار",{published:null}],
   ];
+  {
+    await page.evaluate(()=>{
+      const begin=BranchNumbers.begin;
+      BranchNumbers.begin=async function(...args){
+        BranchNumbers.begin=begin;
+        await new Promise(resolve=>{window.releaseNewContract=resolve;});
+        try{return await begin.apply(this,args);}
+        finally{window.oldContractFinished=true;}
+      };
+      window.navigationRecord=d.recordId;
+    });
+    await panel.getByRole("button",{name:"+ عقد",exact:true}).click();
+    await page.getByRole("button",{name:"كتابة عقد مباشرة",exact:true}).click();
+    await page.waitForFunction(()=>typeof window.releaseNewContract==="function");
+    assert(await page.locator("main.workspace").isHidden());
+    assert(await page.locator("#toolbar #workspaceHeader").isVisible());
+    await page.locator("#toolbar #workspaceHeader").getByRole("button",{name:"الفرومات",exact:true}).click();
+    await panel.locator(".forms-register").waitFor();
+    assert(await page.evaluate(()=>SalesForms.currentTab==="forms"&&d.recordId===window.navigationRecord));
+    assert(await page.locator("main.workspace").isHidden());
+    await panel.getByRole("button",{name:"+ كتاب",exact:true}).click();
+    await page.getByRole("button",{name:"تخويل قيادة",exact:true}).click();
+    await page.waitForFunction(()=>String(d.standaloneBook)==="4"&&!Workbench.switching);
+    const bookId=await page.evaluate(()=>d.recordId);
+    await page.evaluate(()=>window.releaseNewContract());
+    await page.waitForFunction(()=>window.oldContractFinished&&!Activity.foreground.has("open-document"));
+    assert.equal(await page.evaluate(()=>d.recordId),bookId);
+    assert(await page.locator("main.workspace").isVisible());
+    assert.equal(await page.locator("#workspaceHeader").count(),1);
+    await page.locator("#workspaceHeader").getByRole("button",{name:"عقود",exact:true}).click();
+    await page.waitForFunction(()=>SalesForms.listing&&SalesForms.currentTab==="archive");
+    console.log("PASS switching registers during contract creation never reveals the old editor or opens the late contract");
+  }
   for(const [id,buyer,extra] of attentionForms) forms.set(id,{id,kind:"cash",company:"bakheet",
     branch:"الدورة",changed:issued,published:issued,version:1,data:{buyer},...extra});
   await panel.getByRole("button",{name:"الفرومات",exact:true}).click();

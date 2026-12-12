@@ -152,8 +152,10 @@ const Workbench = {
     for (const method of ["createContract", "openEntry"]) {
       const original = Services[method].bind(Services);
       Services[method] = async (...args) => {
-        if (this.switching) return;
+        const current=method==="openEntry"?args[1]:args[4];
+        if(this.switching&&(!this.switchingCurrent||this.switchingCurrent()))return;
         const owner=this.switching=Symbol();
+        this.switchingCurrent=current;
         this.lockForm(true);
         try {
           const label=method==="openEntry"?"جارٍ فتح المسودة":Number.isInteger(args[0])?"جارٍ إعداد الكتاب":"جارٍ إعداد العقد";
@@ -278,7 +280,7 @@ const Workbench = {
     tabs.append(SalesForms.reportMenu());
   },
   lockForm(locked){
-    if(!locked)this.switching=false;
+    if(!locked){this.switching=false;this.switchingCurrent=null;}
     $("cards").inert=locked;if($("contractPaper"))$("contractPaper").inert=locked;
     $("archiveContractType").disabled=locked;
     if($("bookType"))$("bookType").disabled=locked;
@@ -296,7 +298,7 @@ const Workbench = {
     for (const b of document.querySelectorAll("[data-kind]"))
       b.classList.toggle("active", b.dataset.kind === this.archiveKind);
   },
-  start(id) { return Services.createContract(id); },
+  start(id,current) { return Services.createContract(id,false,false,undefined,current); },
   picker(title, choices) {
     const dialog=document.createElement("dialog");
     dialog.className="letter-picker";dialog.dir="rtl";dialog.ariaLabel=title;
@@ -391,10 +393,7 @@ const Workbench = {
             if(row.form){dialog.close();await ui.view(row.form);return;}
             const entry=await Cloud.hydrateDocument(row.entry,signal);
             if(!active())return;
-            await ui.launchDocument("جارٍ فتح المسودة",()=>{
-              const navigation=ui.listTicket;
-              return Services.openEntry(entry,()=>active()&&ui.listTicket===navigation);
-            },active);
+            await ui.launchDocument("جارٍ فتح المسودة",ready=>Services.openEntry(entry,()=>active()&&ready()),active);
             if(active())dialog.close();
           }catch(error){
             if(active()){
@@ -445,10 +444,12 @@ const Workbench = {
     update();load();
   },
   async choose() {
+    const navigation=SalesForms.navigationRequest,record=d;
     if(SharedDefaults.initialHost)await SharedDefaults.ready();
+    if(navigation!==SalesForms.navigationRequest||record!==d)return;
     const books=[{id:4,name:"تخويل قيادة"},{id:0,name:"نقل ملكية"},...(cfg.letterTemplates||[])];
     this.picker("إضافة كتاب",books.filter(t=>t.id!==0||Cloud.canTransfer(d.companyId)).map(t=>[t.name,async()=>{
-      return SalesForms.launchDocument("جارٍ إعداد الكتاب",()=>this.start(t.id));
+      return SalesForms.launchDocument("جارٍ إعداد الكتاب",active=>this.start(t.id,active));
     }]));
   },
   pages(pages, scene) {

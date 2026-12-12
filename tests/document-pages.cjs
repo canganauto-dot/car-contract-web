@@ -50,7 +50,7 @@ async function run(browser, directory, paged, size, verify){
       issued_at:r.changed,revision:1,approved:i%2===0,fields:[{key:"buyer",value:"نقل تجريبي "+i}]}));
     const removed=Array.from({length:112},(_,i)=>({id:"trash-"+i,kind:"draft",caption:"مسودة "+i,removed_at:rows[i%rows.length].changed,company:"bakheet"}));
     const trace=[], ownershipRequests=[];
-    let scope="authorized", rejectMore=false, deferMore;
+    let scope="authorized", rejectMore=false, deferMore, deferFirstDetail;
     await context.route("**/functions/v1/contract-access",async route=>{
       const p=route.request().postDataJSON();
       let data;
@@ -83,6 +83,9 @@ async function run(browser, directory, paged, size, verify){
           rows:set.slice(offset,offset+(p.size||25)).map(({full,...r})=>p.mode==="entry"?{...r,data:full}:r)};
         if(p.mode==="archive"&&p.cursor&&deferMore){
           const pending=deferMore;deferMore=null;await pending;
+        }
+        if(p.mode==="entry"&&p.record===recordId(0)&&deferFirstDetail){
+          const pending=deferFirstDetail;deferFirstDetail=null;await pending;
         }
       }else throw Error("Unsupported test operation "+p.action);
       const body=JSON.stringify(data);
@@ -173,6 +176,17 @@ async function run(browser, directory, paged, size, verify){
       assert.equal(trace.at(-1).p.mode,"entry");
 
       await search.fill("");
+      let releaseDetail;
+      deferFirstDetail=new Promise(resolve=>{releaseDetail=resolve;});
+      const firstDetail=page.waitForRequest(req=>req.postDataJSON()?.record===recordId(0)&&req.postDataJSON()?.mode==="entry");
+      await register.getByRole("button",{name:buyer(0),exact:true}).click();
+      await firstDetail;
+      await register.getByRole("button",{name:buyer(1),exact:true}).click();
+      await page.waitForFunction(id=>window.openedDetails?.data.recordId===id,recordId(1));
+      releaseDetail();
+      await page.waitForFunction(()=>!Activity.foreground.has("archive-detail"));
+      assert.equal(await page.evaluate(()=>window.openedDetails.data.recordId),recordId(1));
+      assert(await page.locator("#taskProgress").isHidden());
       const selection=register.getByLabel("تاريخ السجل"),previous=new Date(monthStart-1+3*3600000).toISOString().slice(0,10);
       await selection.selectOption("previous");
       await register.getByRole("button",{name:"حد الفترة 0",exact:true}).waitFor();

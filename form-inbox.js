@@ -156,8 +156,10 @@ const FormInbox={
     let limit=10;
     const card=r=>{const d=r.details||{},who=d.publisher||"";
         const first=r.kind==="published"&&who?"نشر "+who+" استمارة":(this.names[r.kind]||"تحديث استمارة")+(who?" · "+who:"");
-        const item=r.form_id?action("",async()=>{await ui.flush();if(ui.active?.revising&&!await Feedback.ask("مغادرة التصحيح قبل حفظه؟"))return;
-          dismiss();if(!$("settingsDrawer").hidden){ui.settingsReturn=null;$("closeSettings").click();}if(ui.panel.hidden)await ui.open("forms");await ui.view({id:r.form_id,company:r.company});}):ui.el("article");
+        const item=r.form_id?action("",async()=>{
+          const navigation=ui.navigationRequest;
+          await ui.flush();if(navigation!==ui.navigationRequest||!await ui.allowFormExit()||navigation!==ui.navigationRequest)return;
+          dismiss();ui.closeSettingsForNavigation();if(ui.panel.hidden)await ui.open("forms");await ui.view({id:r.form_id,company:r.company});}):ui.el("article");
         item.className="inbox-entry";const heading=ui.el("div");heading.append(ui.el("strong",first),ui.el("time",[r.branch,ui.time(r.created_at)].filter(Boolean).join(" · ")));item.append(heading);
         if(r.details){
           const details=ui.el("small"),values=[[d.car,d.model].filter(Boolean).join(" "),String(d.vin||"").trim().slice(-9),d.price!=null&&d.price!==""?money(amount(d.price))+" د.ع":""];

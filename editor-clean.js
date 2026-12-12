@@ -136,10 +136,11 @@ class ContractEditor extends DocumentSceneRenderer {
       return null;
     }
   }
-  async enter() {
+  async enter(current=()=>true) {
     if (seed.offline) return;
     if (this.mode === "design") return;
     await DocumentInk.ready();
+    if(!current())return;
     Services.home = false;
     document.body.classList.remove("home-mode");
     $("homeScreen").hidden = true;
@@ -148,14 +149,18 @@ class ContractEditor extends DocumentSceneRenderer {
       saveTimer = null;
       await SharedDefaults.localDesignCache(()=>saveConfig());
     }
+    if(!current())return;
     this.commitText();
-    this.approved = ContractTemplates.scoped(cfg.design || migrateLegacy(cfg));
+    const approved = ContractTemplates.scoped(cfg.design || migrateLegacy(cfg));
     const scope = ContractTemplates.scopeKey();
     await this.draftQueue;
     const stored = await this.readDraft(scope);
+    if(!current())return;
     const stale=stored?.baseRevision && stored.baseRevision!==cfg.sharedRevision;
     const useDraft=stored?.version===6 && stored.scope===scope && (!stale ||
       await Feedback.ask("عدّل مستخدم آخر التصميم بعد حفظ مسودتك. هل تريد فتح مسودتك للمراجعة؟ سيحلّ التصميم المعتمد محل النسخة المنشورة."));
+    if(!current())return;
+    this.approved = approved;
     if (useDraft) {
       this.scene = clone(stored.scene);
       if (stored.printPages)

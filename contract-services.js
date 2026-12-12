@@ -722,8 +722,9 @@ class ContractServices {
     return true;
   }
   startContract(){return Cloud.formsReady?SalesForms.chooseContract():this.createContract();}
-  async createContract(bookId, copyCurrent=false, salesForm=false, formBrand) {
+  async createContract(bookId, copyCurrent=false, salesForm=false, formBrand, current=()=>true) {
     await Promise.all([SharedDefaults.ready(),DocumentInk.ready()]);
+    if(!current())return false;
     commitDocumentInput();
     if(copyCurrent){
       if(this.home || App.mode!=="fill" || Cloud.restricted)throw Error("افتح المستند المطلوب نسخه أولاً.");
@@ -735,9 +736,11 @@ class ContractServices {
     }
     if(bookId===0&&!Cloud.canTransfer(d.companyId))throw Error("لا تملك صلاحية إصدار كتاب نقل الملكية.");
     await Promise.all([BranchNumbers.migration,Number.isInteger(bookId)?undefined:Plate.refreshPreference()]);
+    if(!current())return false;
     if (App.mode === "design") App.leave();
     this.saveCurrent(d);
     await this.flush();
+    if(!current())return false;
     const defaults = fresh(), next = copyCurrent ? clone(d) : defaults;
     if(seed.offline&&salesForm)next.offlineSalesForm=true;
     if(copyCurrent){
@@ -756,6 +759,7 @@ class ContractServices {
         bookBody:template?.body||"",contractType:bookId===0?"cash":"installment"});
     }
     await BranchNumbers.begin(next);
+    if(!current())return false;
     d = next;
     this.cleanDraft = null;
     this.home = false;

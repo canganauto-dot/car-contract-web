@@ -108,7 +108,7 @@ const Archive = {
       if (!Cloud.canEditDocument(entry)) return;
       if(entry.kind==="printed")return this.rewrite(entry);
       $("archiveViewer").close();
-      if(Cloud.formsReady)return SalesForms.launchDocument("جارٍ فتح المستند للتعديل",()=>Services.openEntry(entry));
+      if(Cloud.formsReady)return SalesForms.launchDocument("جارٍ فتح المستند للتعديل",active=>Services.openEntry(entry,active));
       return Services.openEntry(entry);
     };
     $("viewSigned").onclick=()=>{const entry=ArchiveOutput.transferUpload||ArchiveOutput.entry;if(entry)ContractFiles.open(entry);};
@@ -126,13 +126,15 @@ const Archive = {
   },
   async rewrite(entry){
     if(!Cloud.canEditDocument(entry))return;
-    const open=async()=>{
+    const open=async(current=()=>true)=>{
       const full=await Cloud.hydrateDocument(entry);
+      if(!current())return false;
       const data=normalizeData(clone(full.data));
       data.rewriteRevision=full.cloudRevision||String(full.updatedAt);
       if(Cloud.enabled)await Cloud.checkReplacement(data,!PrintPlan.isBook(data));
+      if(!current())return false;
       this.editSource={entry:full,request:crypto.randomUUID()};
-      return Services.openEntry({kind:"draft",id:"draft:"+data.recordId,data,cloudVersion:full.cloudVersion});
+      return Services.openEntry({kind:"draft",id:"draft:"+data.recordId,data,cloudVersion:full.cloudVersion},current);
     };
     if($("archiveViewer").open)$("archiveViewer").close();
     return Cloud.formsReady?SalesForms.launchDocument("جارٍ فتح واجهة الملء",open):open();

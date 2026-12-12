@@ -37,7 +37,7 @@ const WorkspacePosition={
   },
   capture(){
     const ui=SalesForms,design=WorkspaceShell.previewContext,settings=!$("settingsDrawer").hidden&&!WorkspaceShell.leavingSettings;
-    const form=ui.panel&&!ui.panel.hidden&&ui.active;
+    const form=(ui.panel&&!ui.panel.hidden&&ui.active)||ui.settingsForm?.active||design?.form?.active;
     const editing=!Cloud.restricted&&(design?!design.tab&&!design.home:
       (!ui.panel||ui.panel.hidden)&&!ui.settingsReturn&&!Services.home);
     const p={tab:design?.tab||ui.settingsReturn||ui.currentTab,filters:ui.filtersByTab,formTab:ui.formTab,
@@ -48,7 +48,8 @@ const WorkspacePosition={
       p.previewOnly=document.body.classList.contains("preview-only");
     }
     if(design)p.design={scope:ContractTemplates.scopeKey(),fill:!!FillLayout.panel};
-    if(form)p.form={id:form.id,company:form.company||form.data.companyId,new:!form.version&&!form.published,revising:!!form.revising,version:form.version};
+    if(form)p.form={id:form.id,company:form.company||form.data.companyId,new:!form.version&&!form.published,revising:!!form.revising,version:form.version,
+      returnTab:ui.settingsForm?.tab||design?.form?.tab||ui.formReturn};
     if(form?.revising&&form.correctionDirty){
       p.form.correction={data:form.data,photoData:form.photoData,sellerDisplay:form.sellerDisplay};
     }
@@ -63,7 +64,8 @@ const WorkspacePosition={
     if(viewer){
       const field=document.activeElement;
       p.paper={scale:FormPaper.scales.get(viewer.data),top:viewer.scrollHost.scrollTop,left:viewer.scrollHost.scrollLeft,
-        field:viewer.contains(field)?field.dataset.key:undefined};
+        field:viewer.contains(field)?field.dataset.key||field.closest(".paper-date")?.querySelector("[data-key]")?.dataset.key:undefined,
+        datePart:viewer.contains(field)?field.dataset.datePart:undefined};
     }
     return p;
   },
@@ -109,7 +111,7 @@ const WorkspacePosition={
     const selected=Cloud.documentPages?await Cloud.getDocument(ref.id,undefined,undefined,ticket):null;
     if(ticket!==SalesForms.listTicket||ticket?.aborted)return;
     const draft=Cloud.documentPages?(selected?.kind==="draft"?selected:null):lib.entries.find(e=>e.kind==="draft"&&e.data.recordId===ref.id);
-    if(draft)return SalesForms.launchDocument("جارٍ استعادة المستند",()=>Services.openEntry(draft));
+    if(draft)return SalesForms.launchDocument("جارٍ استعادة المستند",active=>Services.openEntry(draft,active));
     const issued=Cloud.documentPages?(selected?.kind==="printed"?selected:null):lib.entries.find(e=>e.kind==="printed"&&e.data.recordId===ref.id);
     if(issued)return ArchiveOutput.view(issued);
     // An untouched document has a reservation but deliberately has no draft row.
@@ -134,7 +136,7 @@ const WorkspacePosition={
     }
     const cached=await getDB("draft");
     const local=cached?.recordId===ref.id&&cached.companyId===ref.company&&cached.numberBranch===r.numberBranch?cached:null;
-    return SalesForms.launchDocument("جارٍ استعادة المستند",()=>Services.openEntry({data:local||data},undefined,!local));
+    return SalesForms.launchDocument("جارٍ استعادة المستند",active=>Services.openEntry({data:local||data},active,!local));
   },
   async resume(){
     if(!this.saved)return;
@@ -153,7 +155,10 @@ const WorkspacePosition={
     try{
       if(hosted&&!Cloud.agent){this.register(p);await ui.open(tab);}
       if(!hosted&&["contracts","books"].includes(p.collection)){Workbench.archiveKind=p.collection;Archive.refresh();Workbench.labels();}
-      if(hosted&&!Cloud.agent&&p.form)await this.form(p.form);
+      if(hosted&&!Cloud.agent&&p.form){
+        await this.form(p.form);
+        if(ui.active&&["archive","drafts","forms"].includes(p.form.returnTab))ui.formReturn=p.form.returnTab;
+      }
       if(!Cloud.restricted){
         const library=(p.doc||p.archive)&&hosted&&tab==="forms"&&!Cloud.documentPages?await Cloud.archive():Services.library;
         if(p.doc)await this.openDocument(p.doc,library);
@@ -187,7 +192,11 @@ const WorkspacePosition={
         const viewer=(ui.active?ui.panel:$("contractPaper"))?.querySelector("form-paper-viewer");
         if(viewer){if(Number.isFinite(p.paper.scale))FormPaper.scales.set(viewer.data,Math.max(.1,Math.min(3,p.paper.scale)));
           viewer.resize();viewer.scrollHost.scrollTo(p.paper.left||0,p.paper.top||0);
-          if(p.paper.field)this.focus=viewer.querySelector('[data-key="'+CSS.escape(p.paper.field)+'"]:not(:disabled)');}
+          if(p.paper.field){
+            const field=viewer.querySelector('[data-key="'+CSS.escape(p.paper.field)+'"]:not(:disabled)');
+            this.focus=p.paper.datePart?field?.closest(".paper-date")?.querySelector('[data-date-part="'+CSS.escape(p.paper.datePart)+'"]')||field:field;
+          }
+        }
       }
       if(hosted&&!ui.panel.hidden)ui.panel.scrollTop=p.scroll||0;
       if(p.reader&&hosted)WorkspaceShell.reader();

@@ -29,6 +29,32 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     await page.waitForFunction(()=>typeof startReady!=="undefined"&&startReady);
     const bar=page.locator("#workspaceHeader"),settings=page.locator("#settingsDrawer"),picker=page.getByRole("dialog",{name:"اختيار قالب للتعديل"});
     await page.waitForFunction(()=>SalesForms.listing);
+    await page.evaluate(()=>{
+      const ready=SharedDefaults.ready;
+      SharedDefaults.ready=async function(...args){
+        SharedDefaults.ready=ready;
+        await new Promise(resolve=>{window.releaseSettings=resolve;});
+        return ready.apply(this,args);
+      };
+    });
+    await bar.getByRole("button",{name:"الأدوات والإعدادات"}).click();
+    await page.waitForFunction(()=>typeof window.releaseSettings==="function");
+    await bar.getByRole("button",{name:"الفرومات",exact:true}).click();
+    await page.waitForFunction(()=>SalesForms.currentTab==="forms"&&SalesForms.listing);
+    await page.evaluate(()=>window.releaseSettings());
+    await page.waitForFunction(()=>!Activity.foreground.has("settings"));
+    await bar.getByRole("button",{name:"الأدوات والإعدادات"}).waitFor({state:"visible"});
+    assert(await settings.isHidden());
+    await bar.getByRole("button",{name:"كتب",exact:true}).click();
+    await page.waitForFunction(()=>SalesForms.listing&&SalesForms.registerLocation.collection==="letters");
+    await bar.getByRole("button",{name:"نقل ملكية",exact:true}).click();
+    await page.waitForFunction(()=>SalesForms.listing&&SalesForms.registerLocation.collection==="ownership");
+    await bar.getByRole("button",{name:"رجوع",exact:true}).click();
+    await page.waitForFunction(()=>SalesForms.listing&&SalesForms.registerLocation.collection==="letters");
+    assert.equal(await bar.getByRole("button",{name:"كتب",exact:true}).getAttribute("aria-current"),"true");
+    await bar.getByRole("button",{name:"عقود",exact:true}).click();
+    await page.waitForFunction(()=>SalesForms.listing&&SalesForms.registerLocation.collection==="contracts");
+    console.log("PASS late settings launch cannot replace the active register; Back returns to the previous archive collection");
     const errorCheck=await page.evaluate(async()=>{
       const fetcher=window.fetch;
       try{
@@ -72,6 +98,30 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
       assert.equal(await scope.inputValue(),"");assert(await picker.getByRole("button",{name:"فتح القالب"}).isDisabled());
       return scope;
     }
+    {
+      const scope=await choose();
+      await page.evaluate(()=>{
+        const read=App.readDraft;
+        App.readDraft=async function(...args){
+          App.readDraft=read;
+          await new Promise(resolve=>{window.releaseDesign=resolve;});
+          return read.apply(this,args);
+        };
+      });
+      await scope.selectOption("contract:cash");
+      await picker.getByRole("button",{name:"فتح القالب"}).click();
+      await page.waitForFunction(()=>typeof window.releaseDesign==="function");
+      assert(await page.locator("main.workspace").isHidden());
+      await bar.getByRole("button",{name:"الفرومات",exact:true}).click();
+      await page.waitForFunction(()=>SalesForms.listing&&SalesForms.currentTab==="forms");
+      await page.evaluate(()=>window.releaseDesign());
+      await page.waitForFunction(()=>!WorkspaceShell.launchingEditor);
+      assert(await page.evaluate(()=>App.mode==="fill"&&!WorkspaceShell.previewContext));
+      assert(await page.locator("main.workspace").isHidden());
+      await bar.getByRole("button",{name:"عقود",exact:true}).click();
+      await page.waitForFunction(()=>SalesForms.listing&&SalesForms.currentTab==="archive");
+      console.log("PASS leaving during design load discards the preview and keeps the selected register");
+    }
     await choose();await picker.getByRole("button",{name:"رجوع"}).click();assert(await settings.isVisible());
     await page.reload();await settings.getByRole("button",{name:"تصميم المستند",exact:true}).waitFor();
     async function open(scope,key,selectedPage){
@@ -94,7 +144,7 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     for(const width of [1366,390]){
       await page.setViewportSize({width,height:800});
       const layout=await page.locator(".design-tools").evaluate(el=>{
-        const bounds=el.getBoundingClientRect(),buttons=[...el.querySelectorAll("button")].map(b=>b.getBoundingClientRect());
+        const bounds=el.getBoundingClientRect(),buttons=[...el.querySelectorAll("button")].filter(b=>b.checkVisibility()).map(b=>b.getBoundingClientRect());
         return {above:Math.min(...buttons.map(b=>b.top))-bounds.top,below:bounds.bottom-Math.max(...buttons.map(b=>b.bottom)),
           canvas:document.getElementById("canvas").getBoundingClientRect().top,overflows:document.documentElement.scrollWidth>innerWidth};
       });
@@ -259,7 +309,8 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
         return put.call(this,value,key);
       };
     });
-    await page.reload();await page.waitForFunction(()=>typeof startReady!=="undefined"&&startReady&&!WorkspacePosition.restoring);
+    await page.reload();await page.waitForFunction(()=>typeof startReady!=="undefined"&&startReady&&
+      !document.documentElement.hasAttribute("data-restoring-position")&&!WorkspaceShell.launchingEditor);
     const recovered=await page.evaluate(async()=>{
       await SharedDefaults.ready();await WorkspaceShell.startDesign("contract:cash","عقد نقدي",1,false);
       return {name:App.scene.cashTemplate.name,temporary:!!sessionStore};

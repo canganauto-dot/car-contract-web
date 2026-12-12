@@ -205,16 +205,21 @@ const WorkspaceShell={
   async startDesign(scope,title,page,fill){
     if(this.launchingEditor)return;
     this.launchingEditor=true;
+    const navigation=SalesForms.navigationRequest,fromSettings=!$("settingsDrawer").hidden;
+    const current=()=>navigation===SalesForms.navigationRequest&&(!fromSettings||!$("settingsDrawer").hidden);
     try{
       const [kind,id]=scope.split(":");
       if(SharedDefaults.initialHost)await SharedDefaults.ready();
+      if(!current())return;
       if(fill&&kind==="contract"){this.editPaper(scope);return;}
       await DocumentInk.ready();
       await Services.flush();
+      if(!current())return;
       const returnTab=this.previewContext?.tab||SalesForms.settingsReturn;
+      const returnForm=this.previewContext?.form||SalesForms.settingsForm;
       if(App.mode==="design")App.leave();
       if(FillLayout.panel)FillLayout.close();
-      const prior={data:d,home:Services.home,page:App.page,tab:returnTab,title};
+      const prior={data:d,home:Services.home,page:App.page,tab:returnTab,form:returnForm,title};
       const sample=fresh();sample.companyId=d.companyId||sample.companyId;
       if(kind==="book"){
         const template=cfg.letterTemplates?.find(t=>String(t.id)===id);
@@ -228,12 +233,14 @@ const WorkspaceShell={
       if(!$("settingsDrawer").hidden)$("closeSettings").click();
       if(fill)FillLayout.open();
       else{
-        await App.enter();
+        const active=()=>navigation===SalesForms.navigationRequest&&this.previewContext===prior;
+        await App.enter(active);
+        if(!active())return;
         const target=page??App.displayPages[0]?.id;
         if(target!=null&&App.displayPages.some(p=>p.id===target)){$("pagePreview").value=String(target);App.changePage();}
       }
       if(Cloud.formsReady)SalesForms.editorHeader();
-    }catch(err){if(this.previewContext)this.restorePreview();throw err;}
+    }catch(err){if(navigation!==SalesForms.navigationRequest)return;if(this.previewContext)this.restorePreview();throw err;}
     finally{this.launchingEditor=false;}
   },
   restorePreview(toSettings=false){
@@ -241,10 +248,15 @@ const WorkspaceShell={
     this.previewContext=null;d=prior.data;Services.home=prior.home;App.scene=null;App.page=prior.page;
     document.body.classList.toggle("home-mode",prior.home&&!Cloud.formsReady);$("homeScreen").hidden=Cloud.formsReady||!prior.home;buildInputs();render();
     if(toSettings){
-      if(Cloud.formsReady)SalesForms.settingsReturn=prior.tab||(prior.home?"archive":null);
+      if(Cloud.formsReady){
+        SalesForms.settingsReturn=prior.tab||(prior.home?"archive":null);
+        SalesForms.settingsForm=prior.form;
+      }
       Workspace.open("design");
     }else if(Cloud.formsReady){
-      if(prior.tab||prior.home){if(!this.launchingEditor&&!SalesForms.navigationFromDesign)SalesForms.open(prior.tab||"archive").catch(e=>Feedback.error(e));}
+      if(this.launchingEditor||SalesForms.navigationFromDesign)return;
+      if(prior.form)SalesForms.restoreForm(prior.form);
+      else if(prior.tab||prior.home)SalesForms.open(prior.tab||"archive").catch(e=>Feedback.error(e));
       else SalesForms.editorHeader();
     }
   },
