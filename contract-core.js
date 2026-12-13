@@ -303,14 +303,17 @@ function buildInputs() {
   const companyField=$("companySelect")?.closest("label");
   if(companyField) $("carCard").querySelector(".card-heading").append(companyField);
 
-  ContractTemplates.list($("archiveContractType"));
-  $("archiveContractType").value = ContractTemplates.find()?.id || d.contractType || "installment";
+  ContractTemplates.list($("archiveContractType"),cfg.design,ContractTemplates.find()?.id||d.contractType||"installment");
   $("archiveContractType").onchange = (e) => {
     const value=e.target.value, documentData=d;
     return Activity.transition("contract-type","جارٍ تغيير نوع العقد",()=>{
       if(d!==documentData||Workbench.switching)return;
-      App.commitText();
       const template = ContractTemplates.find(value);
+      if(SheetLibrary.retired("contract:"+value)||!Cloud.canCreateDocument({...d,contractType:template?.baseType||value,templateId:template?.id})){
+        e.target.value=ContractTemplates.find()?.id||d.contractType;
+        return;
+      }
+      App.commitText();
       d.templateId = template?.id || "";
       d.contractType = template?.baseType || value;
       if (template) d.pages = [...new Set([...d.pages, ...template.pages.map(p=>p.id).filter(id=>id>0)])];

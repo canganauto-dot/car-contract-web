@@ -148,6 +148,7 @@ const WorkspaceShell={
     const designActions=document.createElement("div");designActions.className="design-settings-actions";
     designActions.append($("openDesign"),action("تعديل خانات الملء",()=>this.chooseDesign(true)),
       action("إضافة قالب عقد",()=>ContractTemplates.open()),action("إضافة قالب كتاب",()=>FieldStudio.book()));
+    if(SheetLibrary.canManage())designActions.append(action("إدارة القوالب",()=>SheetLibrary.manage()));
     add(templates,"design","التصاميم والملء",[designActions]);
     for(const id of ["deviceSettings","designSettings","fillSettings"])$(id).hidden=true;
     for(const panel of this.options.values())panel.name="workspace-settings-category";

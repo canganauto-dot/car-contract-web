@@ -111,7 +111,10 @@ const SalesForms = {
         this.formsTab.insertAdjacentHTML("afterbegin",Archive.icon("grid"));nav.append(this.formsTab);
         this.start.append(nav);
       }
-      this.archiveTab?.setAttribute("aria-current",String(active==="archive"));
+      if(this.archiveTab){
+        this.archiveTab.hidden=!Cloud.canBrowseArchive();
+        this.archiveTab.setAttribute("aria-current",String(active==="archive"));
+      }
       this.formsTab.setAttribute("aria-current",String(active==="forms"));
     }
     if(this.utilities.parentNode!==this.bar)this.bar.append(this.utilities);
@@ -157,6 +160,7 @@ const SalesForms = {
           if(active)item.setAttribute("aria-current","true");
           return item;
         }));
+        if(!items.length)list.append(this.el("p","لا توجد خيارات متاحة."));
         UIPreferences.placeOverlay(list,trigger.getBoundingClientRect());
       };
       list.showPopover();
@@ -170,9 +174,18 @@ const SalesForms = {
     };
     return trigger;
   },
-  typeChoices(action){
-    return [["cash","كاش"],["installment","أقساط"],["exchange","استبدال"],["external","خارجي"]]
-      .map(([type,name])=>[name,()=>action(type)]);
+  typeChoices(action,includeCustom=false){
+    const choices=()=>{
+      const types=[["cash","كاش"],["installment","أقساط"],["exchange","استبدال"],["external","خارجي"]];
+      if(includeCustom)types.push(...(cfg.design.contractTemplates||[]).map(template=>[template.id,template.name]));
+      return types.filter(([type])=>{
+        if(SheetLibrary.retired("contract:"+type))return false;
+        const template=ContractTemplates.find(type);
+        return !includeCustom||Cloud.canCreateDocument({companyId:d?.companyId,contractType:template?.baseType||type,templateId:template?.id});
+      }).map(([type,name])=>[name,()=>action(type)]);
+    };
+    if(Cloud.restricted)return SheetLibrary.loadCatalog().then(choices);
+    return SharedDefaults.initialHost?SharedDefaults.ready().then(choices):choices();
   },
   saveDisclosure(source){
     const detail=this.el("details"),summary=this.el("summary"),caption=this.el("span");
@@ -275,6 +288,7 @@ const SalesForms = {
   },
   async open(tab="forms",useLoaded=false,quiet=false,returning=false){
     if(Cloud.hr){tab="forms";this.formTab="published";}
+    if(tab==="archive"&&!Cloud.canBrowseArchive())tab=Cloud.restricted?"forms":"drafts";
     this.historyTabs??=[];
     const collection=tab==="archive"?this.filterState("archive").collection||"contracts":"";
     const previous=this.registerLocation;
@@ -376,18 +390,25 @@ const SalesForms = {
   header(tab){
     this.shell(tab==="forms"?(Cloud.hr?"كشف المبيعات":"الفرومات"):tab==="archive"?"أرشيف العقود والكتب":"مسودات العقود والكتب",tab,undefined,true);
     const commands=this.commands;
-    const creation=JSON.stringify([!Cloud.restricted,this.canCreateForm]);
+    const branches=Cloud.restricted?[]:Cloud.company.branches.map(b=>b.name);
+    const creation=JSON.stringify([!Cloud.restricted,this.canCreateForm,branches]);
     let group=commands.querySelector(".shell-create-group");
     if(group?.dataset.creation!==creation){
       group?.remove();
       group=this.el("div");group.className="shell-create-group";group.dataset.creation=creation;
-      if(!Cloud.restricted)group.append(this.dropdown("+ عقد",()=>this.typeChoices(type=>this.directContract(type)),"sales-primary shell-create"));
+      if(!Cloud.restricted)group.append(this.dropdown("+ عقد",()=>this.typeChoices(type=>this.directContract(type),true),"sales-primary shell-create"));
       if(this.canCreateForm)group.append(this.dropdown("+ فورمة",()=>this.typeChoices(type=>this.create(type)),
         (Cloud.restricted?"sales-primary":"shell-secondary")+" shell-create"));
       if(!Cloud.restricted)group.append(this.dropdown("+ كتاب",()=>{
         const choices=()=>Workbench.bookChoices();
         return SharedDefaults.initialHost?SharedDefaults.ready().then(choices):choices();
       },"shell-secondary shell-create"));
+      if(branches.length>1){
+        const branch=this.select("فرع العقود والكتب الجديدة",[["","فرع الإنشاء الافتراضي"],...branches.map(name=>[name,name])],this.creationBranch||"");
+        branch.className="shell-create-branch";
+        branch.onchange=()=>{this.creationBranch=branch.value;};
+        group.append(branch);
+      }
       if(group.childElementCount)commands.prepend(group);
     }
     for(const control of [...commands.children])if(control!==group)control.remove();
@@ -610,7 +631,9 @@ const SalesForms = {
     tools.append(box);
     if(this.managesBranches&&["archive","forms"].includes(tab)){
       const branches=[...new Set(Cloud.brands.flatMap(c=>c.branches.map(b=>b.name)))].sort((a,b)=>a.localeCompare(b,"ar"));
-      const branch=this.select("سجل الفرع",[["","كل الفروع"],...branches.map(b=>[b,b])],this.registerBranch||"");
+      const allowed=tab==="archive"?branches.filter(branch=>Cloud.canBrowseArchive(undefined,branch)):branches;
+      if(tab==="archive"&&this.registerBranch&&!allowed.includes(this.registerBranch))this.registerBranch="";
+      const branch=this.select("سجل الفرع",[["","كل الفروع"],...allowed.map(b=>[b,b])],this.registerBranch||"");
       branch.className="register-branch";
       branch.onchange=()=>{this.registerBranch=branch.value;Activity.run(reload).catch(error=>this.status.textContent=error.message);};
       tools.append(branch);
@@ -962,7 +985,7 @@ const SalesForms = {
           if(["print","edit","trash","staff"].includes(key)){menuItems.push([key,title,fn]);return;}
           const b=this.button(title,fn);b.className="form-print";b.innerHTML=Archive.icon(key);b.title=b.ariaLabel=title+" "+(r.buyer||"");rowActions.append(b);return b;};
         if(r.ownership){
-          const status=r.ownership.can_change?this.button(r.approved?"معتمد":"غير معتمد",()=>this.changeOwnership(r)):this.el("span",r.ownership.paper_only?"دون باركود":r.approved?"معتمد":"غير معتمد");
+          const status=r.ownership.can_change&&Cloud.canCreateDocument(r.entry.data)?this.button(r.approved?"معتمد":"غير معتمد",()=>this.changeOwnership(r)):this.el("span",r.ownership.paper_only?"دون باركود":r.approved?"معتمد":"غير معتمد");
           status.className="form-state "+(r.approved?"is-approved":"is-rejected");rowActions.append(status);
         }
         if(r.history_only)icon("history","السجل",()=>this.history(r));
@@ -981,9 +1004,12 @@ const SalesForms = {
         if(drafts)icon("trash","حذف",()=>this.requestDelete([r],false));
         if(!forms&&!drafts&&!Cloud.restricted){
           const entry=r.source||r.entry;
-          const signed=this.registerSigned(r);
-          const upload=this.button("",()=>{if(signed)entry.cloudSigned=true;return ContractFiles.open(entry);});upload.className="form-print register-upload";
-          rowActions.append(Archive.signedButton(upload,signed,r.buyer));
+          const signed=this.registerSigned(r),canUpload=Cloud.canCreateDocument(entry.data);
+          if(signed||canUpload){
+            const upload=this.button("",()=>{if(signed)entry.cloudSigned=true;return ContractFiles.open(entry);});
+            upload.className="form-print register-upload";upload.disabled=!canUpload;
+            rowActions.append(Archive.signedButton(upload,signed,r.buyer));
+          }
         }
         if(menuItems.length)rowActions.prepend(this.rowMenu(r.buyer,menuItems));
       }
@@ -1278,6 +1304,7 @@ const SalesForms = {
         Cloud.setAccount(session);
         const brands=this.formBrands.filter(member=>this.canWriteForm(member));
         if(!this.canCreateForm)throw Error("حسابك لا يملك صلاحية إنشاء فورمة.");
+        if(SheetLibrary.retired("contract:"+type))throw Error("حُذف هذا القالب من خيارات الإضافة.");
         this.newForm(crypto.randomUUID(),this.preferredBrand(brands),type);
       }catch(error){if(!signal.aborted)throw error;}
     });
@@ -1461,7 +1488,9 @@ const SalesForms = {
 
   canOpenContract(f){
     const member=Cloud.account?.companies.find(c=>c.id===(f.company||f.data?.companyId));
-    return member&&(member.role==="administrator"||member.department==="contracts")&&f.published&&!f.rejected_at&&!f.removed_at&&!f.history_only;
+    const kind=f.data?.contractType||f.kind;
+    return member&&(member.role==="administrator"||member.department==="contracts")&&f.published&&!f.rejected_at&&!f.removed_at&&!f.history_only&&
+      (!Object.hasOwn(Archive.types,kind)||Cloud.canCreateDocument({companyId:member.id,numberBranch:f.branch,contractType:kind}));
   },
   contractAction(f){
     const button=this.button(f.linked?"فتح العقد":"كتابة عقد",()=>this.convert(f));

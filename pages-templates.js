@@ -74,8 +74,15 @@ const PagesTemplates = {
     const base=clone(this.base);
     for(const [scope,record] of Object.entries(this.latest?.layouts || {})){
       if(!/^(?:contract|book):/.test(scope))continue;
-      if(record.baseHash!==await this.baseHash(scope))continue;
       const layout=record.layout;
+      // The catalog controls visibility, independently of changes to bundled designs.
+      if(scope===SheetLibrary.catalogScope){
+        if(Array.isArray(layout?.retiredTemplates))(base.design.documentLayouts ||= {})[scope]={
+          pages:[],retiredTemplates:layout.retiredTemplates,
+        };
+        continue;
+      }
+      if(record.baseHash!==await this.baseHash(scope))continue;
       (base.design.documentLayouts ||= {})[scope]=clone(layout);
       for(const {id,name,addedFor} of layout.pages || []){
         if(addedFor)continue;

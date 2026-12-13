@@ -43,6 +43,9 @@ const OfflineEdition = {
     const workspaceCollapsed = false;
     const appearanceId = crypto.randomUUID();
     const transferCompanies=Cloud.formsReady?Cloud.brands.filter(c=>Cloud.canTransfer(c.id)).map(c=>c.id):undefined;
+    const offlineDocumentAccess=Cloud.formsReady&&Cloud.company.role!=="administrator"?
+      Object.fromEntries(Cloud.brands.map(member=>[member.id,Object.fromEntries(member.branches.map(branch=>[branch.name,
+        member.documentAccess?.[branch.name]||{}]))])):undefined;
     config.fixed = {...cfg.fixed,...contractAgent(), organizer:"", staffTitle:"", prefix:"", branch:"", nextNumber:1};
     config.setupComplete = false;
     config.design.uiDefaults = clone(UIPreferences.value);
@@ -70,7 +73,7 @@ const OfflineEdition = {
       const at = code.indexOf("\nconst ContractAssets=");
       if (at < 0) throw Error("تعذرت قراءة موارد القوالب.");
       const uploadSite=Cloud.enabled?new URL("./",location.href).href:"https://canganauto-dot.github.io/car-contract-web/";
-      return "const ContractSeed=" + JSON.stringify({offline:true,appearanceId,workspaceCollapsed,transferCompanies,uploadSite,localQr:Cloud.enabled&&new URL(Cloud.endpoint).hostname==="127.0.0.1",config}) + ";" + code.slice(at);
+      return "const ContractSeed=" + JSON.stringify({offline:true,appearanceId,workspaceCollapsed,transferCompanies,offlineDocumentAccess,uploadSite,localQr:Cloud.enabled&&new URL(Cloud.endpoint).hostname==="127.0.0.1",config}) + ";" + code.slice(at);
     }));
     // Package the same resources used by the running site. Keep executable code
     // intact and resolve its media URLs against the exported asset directory.

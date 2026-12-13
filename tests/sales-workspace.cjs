@@ -23,6 +23,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   const sample=await PDFDocument.create();sample.addPage();const signedPdf=Buffer.from(await sample.save());
   let storedPdf=signedPdf,needsPassword=true,scheduled;
   let failRead=false,denyDrafts=false,clerk=false;
+  const permissionProfiles=new Map();
   const account=()=>({formsWorkspace:true,passwordRotation:true,formBrandPriority:brandPriority,name:"موظف",userId:dept,companies:[{id:"bakheet",sharedBrand:true,name:"لؤلؤة البخيت",role:dept==="contracts"&&!clerk?"administrator":"employee",department:dept,canTransfer:false,branches:dept==="contracts"&&!clerk?[{name:"البياع",id:"by"},{name:"الدورة",id:"b"}]:[{name:"الدورة",id:"b"}],branchRoles:{b:"employee"}},...(["contracts","sales"].includes(dept)?[{id:"imad",sharedBrand:true,name:"عماد الأرض",role:clerk?"employee":"administrator",department:"contracts",branches:[{name:"الدورة",id:"i"}],branchRoles:{}}]:[])]});
   const contractAccess=async route=>{
    const p=route.request().postDataJSON();let data;
@@ -41,7 +42,15 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
    }
    else if(p.action==="login")data={access_token:"a",refresh_token:"r",expires_at:Date.now()/1000+3000,account:account()};
    else if(p.action==="password_status")data={dueAt:null,passwordClock:Date.now()};
-   else if(p.action==="members")data=["one","two"].map(id=>({id,name:"موظف "+id,email:id,username:id,active:true,role:"employee",branchIds:["b"]}));
+   else if(p.action==="members")data=["one","two"].map(id=>({id,name:"موظف "+id,email:id,username:id,active:true,role:"employee",department:"contracts",branchIds:["b"]}));
+   else if(["document_permissions_get","document_permissions_save"].includes(p.action)){
+     const key=p.branch+"/"+(p.employee||""),current=permissionProfiles.get(key)||{rules:{},version:0};
+     if(p.action==="document_permissions_save"){
+       assert.equal(current.version,p.version);
+       permissionProfiles.set(key,{rules:p.rules,version:p.version+1});
+     }
+     data={...(permissionProfiles.get(key)||current),defaults:permissionProfiles.get(p.branch+"/")?.rules||{}};
+   }
    else if(p.action==="pending")data=[];
    else if(p.action==="schedule_passwords"){scheduled=p.targets;data={count:scheduled.length};}
    else if(p.action==="layout_revision")data="0";
@@ -49,7 +58,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
    else if(p.action==="paper_fields")data={};
    else if(p.action==="form_brand_preference"){if(p.preferred)brandPriority=p.preferred;data=brandPriority;}
    else if(p.action==="form_sellers")data=[{id:"seller-example",name:"بائع تجريبي"},{id:"seller-original",name:"البائع الأول"}];
-   else if(["alerts","alerts_seen","agent_directory"].includes(p.action))data=[];
+   else if(["alerts","alerts_seen","agent_directory","template_catalog"].includes(p.action))data=[];
    else if(p.action==="session")data=account();
    else if(p.action==="forms_list"){
      const available=[...forms.values()].filter(f=>!["finance","hr"].includes(dept)||f.published);
@@ -646,6 +655,26 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   const directory=page.locator("#staffSettings");
   const schedule=directory.getByRole("button",{name:"طلب تغيير كلمة المرور"});
   await schedule.waitFor();assert(await schedule.isDisabled());
+  await directory.getByRole("button",{name:"صلاحيات الفروع",exact:true}).click();
+  const policy=page.getByRole("dialog",{name:"الصلاحيات الافتراضية للفروع"});
+  await policy.getByLabel("الفرع",{exact:true}).selectOption("b");
+  const cashPolicy=policy.getByLabel("نقدي",{exact:true});
+  await cashPolicy.selectOption("deny");
+  await policy.getByRole("button",{name:"حفظ",exact:true}).click();
+  await policy.getByText("حُفظت الصلاحيات.",{exact:true}).waitFor();
+  assert.deepEqual(permissionProfiles.get("b/").rules,{"contract:cash":false});
+  await policy.getByRole("button",{name:"رجوع",exact:true}).click();
+  await directory.getByRole("button",{name:"صلاحيات موظف one",exact:true}).click();
+  const employeePolicy=page.getByRole("dialog",{name:"صلاحيات موظف one"});
+  const employeeCash=employeePolicy.getByLabel("نقدي",{exact:true});
+  assert.equal(await employeeCash.locator("xpath=following-sibling::small").textContent(),"محجوب");
+  await employeeCash.selectOption("allow");
+  await employeePolicy.getByLabel("عرض الأرشيف",{exact:true}).selectOption("deny");
+  await employeePolicy.getByRole("button",{name:"حفظ",exact:true}).click();
+  await employeePolicy.getByText("حُفظت الصلاحيات.",{exact:true}).waitFor();
+  assert.deepEqual(permissionProfiles.get("b/one").rules,{archive:false,"contract:cash":true});
+  await employeePolicy.getByRole("button",{name:"رجوع",exact:true}).click();
+  console.log("PASS stored branch defaults and per-employee overrides for creation and archive");
   await directory.getByLabel("تحديد موظف one لتغيير كلمة المرور").check();
   await directory.getByLabel("تحديد موظف two لتغيير كلمة المرور").check();
   await schedule.click();await page.locator("#feedbackAccept").click();

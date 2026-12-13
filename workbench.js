@@ -451,7 +451,7 @@ const Workbench = {
     this.picker("إضافة كتاب",this.bookChoices());
   },
   bookChoices(){
-    return BookModels.available().map(t=>[t.name,()=>
+    return BookModels.available().filter(t=>Cloud.canCreateDocument({companyId:d.companyId,standaloneBook:t.id})).map(t=>[t.name,()=>
       SalesForms.launchDocument("جارٍ إعداد الكتاب",active=>this.start(t.id,active))]);
   },
   pages(pages, scene) {
@@ -481,7 +481,7 @@ const Workbench = {
   },
   switchBook(id) {
     const type=BookModels.available().find(t=>t.id===id);
-    if (!type) return;
+    if(!type||!Cloud.canCreateDocument({...d,standaloneBook:id}))return;
     App.commitText();
     // Keep type-specific free text and all shared/hidden values, including table data.
     d.bookBodies ||= {};
@@ -541,7 +541,8 @@ const Workbench = {
     }
     bookType.closest("label").hidden = !isBook;
     if (isBook) {
-      const types=BookModels.available();
+      const types=BookModels.available(cfg,String(d.standaloneBook))
+        .filter(t=>String(t.id)===String(d.standaloneBook)||Cloud.canCreateDocument({...d,standaloneBook:t.id}));
       if (bookType.length !== types.length || types.some((t,i) =>
           bookType.options[i].value !== String(t.id) || bookType.options[i].text !== t.name))
         bookType.replaceChildren(...types.map(t => new Option(t.name, t.id)));

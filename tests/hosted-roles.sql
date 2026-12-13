@@ -16,6 +16,14 @@ BEGIN
  ASSERT public.contract_portal(worker,'layouts','{"company":"bakheet"}')->>'revision'=x->>'revision';
  BEGIN PERFORM public.contract_portal(worker,'publish','{"company":"bakheet"}'); RAISE EXCEPTION 'employee approved'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM public.contract_portal(admin,'publish','{"company":"bakheet","expected":"0"}'); RAISE EXCEPTION 'stale approval'; EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+ ASSERT public.document_template_catalog(worker,'imad')='[]'::jsonb;
+ BEGIN PERFORM public.document_template_catalog(worker,'unrelated'); RAISE EXCEPTION 'catalog leaked to an unrelated company'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ x:=public.contract_portal(admin,'publish',jsonb_build_object('company','imad','expected',x->>'revision',
+  'scope','contract:template-catalog','baseHash',repeat('1',64),'layout','{"pages":[],"retiredTemplates":["contract:cash"]}'::jsonb));
+ ASSERT public.document_template_catalog(worker,'imad')='["contract:cash"]'::jsonb;
+ ASSERT public.document_template_catalog(worker,'bakheet')=public.document_template_catalog(worker,'imad');
+ ASSERT NOT has_function_privilege('authenticated','public.document_template_catalog(uuid,text)','EXECUTE');
+ ASSERT has_function_privilege('service_role','public.document_template_catalog(uuid,text)','EXECUTE');
  n:=public.contract_number(worker,'{"company":"bakheet","branch":"الدورة","record":"fixture-1","mode":"claim","prefix":"Q"}');
  ASSERT n->>'number'='Q-1';
  BEGIN PERFORM public.contract_number(worker,'{"company":"bakheet","branch":"النجف","record":"fixture-2","mode":"claim"}');

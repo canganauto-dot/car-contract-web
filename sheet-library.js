@@ -1,9 +1,73 @@
 const SheetLibrary = {
   isAdded(id){return Number.isSafeInteger(id) && id>=100000000;},
-  sources(){
+  catalogScope:"contract:template-catalog",
+  retired(scope,design=cfg.design){
+    return design?.documentLayouts?.[this.catalogScope]?.retiredTemplates?.includes(scope) ?? false;
+  },
+  catalog(){
     return [...Object.entries(Archive.types).filter(([key])=>["cash","exchange","installment","external"].includes(key)).map(([id,name])=>["contract:"+id,name]),
       ...(cfg.design.contractTemplates||[]).map(t=>["contract:"+t.id,t.name]),
       ...BookModels.types().map(t=>["book:"+t.id,t.name])];
+  },
+  sources(){
+    return this.catalog().filter(([key])=>!this.retired(key));
+  },
+  async loadCatalog(){
+    const retiredTemplates=await Cloud.request("template_catalog");
+    if(Array.isArray(retiredTemplates))(cfg.design.documentLayouts||={})[this.catalogScope]={pages:[],retiredTemplates};
+  },
+  canManage(){
+    return !seed.offline&&(!Cloud.enabled||Cloud.company?.role==="administrator");
+  },
+  async manage(){
+    if(!this.canManage())return;
+    await SharedDefaults.ready();
+    const dialog=document.createElement("dialog"),body=document.createElement("div");
+    dialog.className="template-dialog template-manager";dialog.dir="rtl";
+    dialog.setAttribute("aria-labelledby","templateManagerTitle");
+    dialog.innerHTML='<h3 id="templateManagerTitle">إدارة القوالب</h3><footer><button type="button">رجوع</button></footer>';
+    dialog.lastElementChild.before(body);
+    dialog.querySelector("footer button").onclick=()=>dialog.close();
+    const draw=(focused)=>{
+      body.replaceChildren();
+      const catalog=this.catalog();
+      for(const [kind,label] of [["contract:","قوالب العقود"],["book:","قوالب الكتب"]]){
+        const section=document.createElement("section"),heading=document.createElement("h4");
+        heading.textContent=label;section.append(heading);
+        for(const [scope,name] of catalog.filter(([key])=>key.startsWith(kind))){
+          const row=document.createElement("div"),title=document.createElement("span"),button=document.createElement("button");
+          const retired=this.retired(scope),verb=retired?"استعادة":"حذف";
+          row.className="template-manager-row";
+          title.textContent=name;button.type="button";button.textContent=verb;
+          button.setAttribute("aria-label",verb+" قالب "+name);
+          button.onclick=async()=>{
+            if(!await Feedback.ask(retired?"استعادة قالب «"+name+"» وإتاحته للمستندات الجديدة؟":
+              "حذف قالب «"+name+"» من خيارات الإضافة؟ تبقى المستندات المحفوظة قابلة للفتح والطباعة.",verb))return;
+            try{
+              await Activity.blocking(retired?"جارٍ استعادة القالب":"جارٍ حذف القالب",()=>this.setRetired(scope,!retired));
+              draw(scope);
+            }catch(error){await Feedback.error(error);}
+          };
+          row.append(title,button);section.append(row);
+          if(scope===focused)queueMicrotask(()=>button.focus());
+        }
+        body.append(section);
+      }
+    };
+    draw();document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
+  },
+  async setRetired(scope,retired){
+    if(!this.canManage())throw Error("لا تملك صلاحية إدارة القوالب.");
+    if(!this.catalog().some(([key])=>key===scope))throw Error("القالب غير موجود.");
+    const before=cfg.design,layouts=before.documentLayouts||{};
+    const hidden=new Set(layouts[this.catalogScope]?.retiredTemplates||[]);
+    if(retired)hidden.add(scope);else hidden.delete(scope);
+    const design={...before,documentLayouts:{...layouts,
+      [this.catalogScope]:{approvedLayout:true,pages:[],retiredTemplates:[...hidden].sort()}}};
+    cfg.design=design;
+    try{await saveConfig(this.catalogScope);}
+    catch(error){if(cfg.design===design)cfg.design=before;throw error;}
+    ContractTemplates.list($("archiveContractType"),cfg.design,d.templateId||d.contractType);
   },
   pages(scope,editor){
     if(editor&&scope===ContractTemplates.scopeKey())return editor.displayPages.filter(p=>p.tableParent==null);
@@ -27,7 +91,7 @@ const SheetLibrary = {
         codes.add(code);maxId=Math.max(maxId,page.id);
       }
     }
-    for(const [key] of this.sources()){
+    for(const [key] of this.catalog()){
       const [kind,id]=key.split(":");
       if(kind==="contract")codes.add("face-"+id);
       else codes.add(ContractTemplates.code({id:Number(id)},key));

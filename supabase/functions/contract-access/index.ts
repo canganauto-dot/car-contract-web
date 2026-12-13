@@ -100,6 +100,14 @@ function formFields(source:Record<string,unknown>,strictPhoto=true){
 }
 function cleanLayout(p:Record<string,any>){
  const allowed=new Set("approvedLayout pages cashTemplate exchangeTemplate externalPages transferLetter scheduleTemplate companySheets printLayouts contractTemplates variableLabels paperFields bookFieldsLayout detachedSheetHeads".split(" "));
+ if(p.scope==="contract:template-catalog"){
+  const retired=p.layout?.retiredTemplates;
+  if(p.action!=="publish"||!Array.isArray(retired)||!Array.isArray(p.layout.pages)||p.layout.pages.length||
+    retired.some((scope:unknown)=>typeof scope!=="string"||!(/^(?:contract:[A-Za-z0-9_-]{1,128}|book:\d{1,16})$/.test(scope))||scope===p.scope)||
+    Object.keys(p.layout).some(key=>!["pages","retiredTemplates","approvedLayout"].includes(key)))
+    throw new Failure(400,"قائمة القوالب المحذوفة غير صالحة.");
+  return;
+ }
  if(p.layout?.detachedSheetHeads && (!Array.isArray(p.layout.detachedSheetHeads)||p.layout.detachedSheetHeads.some((s:any)=>!s||typeof s.sheetCode!=="string"||!Array.isArray(s.nodes)||!Number.isSafeInteger(s.sheetVersion))))throw new Failure(400,"سجل رموز الصفحات غير صالح.");
  if(!p.layout || typeof p.layout!=="object" || Array.isArray(p.layout) || Object.keys(p.layout).some(k=>!allowed.has(k)))throw new Failure(400,"تصميم غير صالح.");
  const groups=[p.layout.pages,...["externalPages","companySheets"].filter(k=>p.layout[k]).map(k=>p.layout[k]),
@@ -295,6 +303,8 @@ Deno.serve(async(req)=>{
   if(action==="password_status")return reply(200,{dueAt:passwordState.dueAt||null,passwordClock:Date.now()});
   if(action==="session")return reply(200,{...await portal(user.id,"session"),passwordRotation:true,passwordClock:Date.now(),passwordChangeAt:passwordState.dueAt||null});
   if(action==="schedule_passwords")return reply(200,await rpc("schedule_staff_passwords",{actor:user.id,company:p.company,targets:p.targets}));
+  if(["document_permissions_get","document_permissions_save"].includes(action))
+   return reply(200,await rpc("branch_document_permissions",{actor:user.id,action,p}));
   const workspace=(op:string,args=p)=>rpc("workspace_tools",{actor:user.id,action:op,p:args});
   if(["trash_list","trash_restore","trash_purge","trash_staff_draft"].includes(action))
    return reply(200,await rpc("workspace_trash",{actor:user.id,action,p}));
@@ -400,6 +410,7 @@ Deno.serve(async(req)=>{
    return reply(200,result);
   }
   if(action==="number")return reply(200,await rpc("contract_number",{actor:user.id,p}));
+  if(action==="template_catalog")return reply(200,await rpc("document_template_catalog",{actor:user.id,brand:p.company}));
   if(["layouts","propose"].includes(action)){
    const profile=await portal(user.id,"session");
    const membership=profile?.companies?.find((c:{id:string})=>c.id===p.company);

@@ -5,7 +5,9 @@ const BranchNumbers = {
     if(!branch)throw Error("اختَر الفرع أولاً لحجز العدد.");
     if(Cloud.enabled){
       const deal=["verify","print_number"].includes(mode)?this.repeatFields(data):undefined;
+      const document={standaloneBook:data.standaloneBook,contractType:data.contractType,templateId:data.templateId};
       const result=await Cloud.call("number",{company:data.companyId,branch,record:data.recordId,mode,label,prefix:"",expected:data.number||"",offline:!!data.offlineNumber,deal,
+        ...(data.contractType?{document}:{}),
         ...(mode==="print_number"?{editRequested:!!(data.numberUnconfirmed||data.numberRequest)}:{})});
       data.numberBranch=branch;return result.number;
     }
@@ -39,11 +41,13 @@ const BranchNumbers = {
     return reply.number;
   },
   async begin(data) {
-    const member=Cloud.enabled&&!PrintPlan.isBook(data)?Cloud.brands.find(b=>b.id===data.companyId):null;
-    data.numberBranch=member?SalesForms.defaultFormBranch(member)?.name||"":cfg.fixed.branch;
+    data.numberBranch=Cloud.enabled?Cloud.documentBranch(data.companyId,PrintPlan.isBook(data)):cfg.fixed.branch;
     if(seed.offline){data.offlineNumber=true;data.number=(await allocateNumber())+"-F";return;}
     try {data.number=await this.send(data,"claim");}
-    catch(error){$("saveStatus").textContent=error.message;}
+    catch(error){
+      if(error.status===403)throw error;
+      $("saveStatus").textContent=error.message;
+    }
   },
   edit(data,value) {
     this.queue=this.queue.catch(()=>{}).then(async()=>{
@@ -73,6 +77,7 @@ const BranchNumbers = {
     }
     if(data.numberUnconfirmed || data.numberRequest)throw Error("صحّح العدد المدخل أو امسحه لحجز العدد التالي.");
     if(seed.offline){
+      if(!data.offlineSalesForm&&!Cloud.canCreateDocument(data))throw Error("هذا النموذج غير متاح ضمن الصلاحيات المحفوظة لهذا الفرع.");
       if(!data.number)await this.begin(data);
       if(!data.number.endsWith("-F"))data.number+="-F";
       data.offlineNumber=true;

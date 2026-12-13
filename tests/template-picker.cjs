@@ -19,7 +19,7 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
         return route.fulfill({json:{revision:String(published.length)}});
       }
       const revision=String(published.length);
-      const fixtures={login:{access_token:"fixture",refresh_token:"fixture",expires_at:Date.now()/1000+3600,account},session:account,layout_revision:revision,layouts:{revision,layouts},diagnostic_report:true,diagnostic_list:[],paper_fields:{},list:[],agent_directory:[],alerts:[],form_sellers:[],forms_list:[]};
+      const fixtures={login:{access_token:"fixture",refresh_token:"fixture",expires_at:Date.now()/1000+3600,account},session:account,layout_revision:revision,layouts:{revision,layouts},template_catalog:layouts["contract:template-catalog"]?.layout.retiredTemplates||[],diagnostic_report:true,diagnostic_list:[],paper_fields:{},list:[],agent_directory:[],alerts:[],form_sellers:[],forms_list:[]};
       if(!Object.hasOwn(fixtures,p.action))return route.fulfill({status:400,json:{error:"Unexpected operation "+p.action}});
       return route.fulfill({json:fixtures[p.action]});
     });
@@ -319,12 +319,58 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     });
     assert.deepEqual(recovered,{name:"مسودة محفوظة قبل امتلاء التخزين",temporary:true});
     console.log("PASS design draft recovery after disconnect, aborted writes, per-template temporary edits and hosted approval with full storage");
-    account.companies[0].role="employee";account.companies[0].department="finance";
+    await bar.getByRole("button",{name:"رجوع",exact:true}).click();
+    await choose();await picker.getByRole("button",{name:"رجوع"}).click();
+    await settings.getByRole("button",{name:"إدارة القوالب",exact:true}).click();
+    const catalog=page.getByRole("dialog",{name:"إدارة القوالب"});
+    const renameable="تعهد استلام مركبة";
+    await catalog.getByRole("button",{name:"حذف قالب "+renameable,exact:true}).click();
+    await page.locator("#feedbackCancel").click();
+    assert(await catalog.getByRole("button",{name:"حذف قالب "+renameable,exact:true}).isVisible());
+    await catalog.getByRole("button",{name:"حذف قالب "+renameable,exact:true}).click();
+    await page.locator("#feedbackAccept").click();
+    await catalog.getByRole("button",{name:"استعادة قالب "+renameable,exact:true}).waitFor();
+    publishDenied=true;
+    await catalog.getByRole("button",{name:"حذف قالب نقدي",exact:true}).click();
+    await page.locator("#feedbackAccept").click();
+    await page.locator("#feedbackAccept").click();
+    assert(await catalog.getByRole("button",{name:"حذف قالب نقدي",exact:true}).isVisible());
+    publishDenied=false;
+    await catalog.getByRole("button",{name:"حذف قالب نقدي",exact:true}).click();
+    await page.locator("#feedbackAccept").click();
+    await catalog.getByRole("button",{name:"استعادة قالب نقدي",exact:true}).waitFor();
+    assert.deepEqual(layouts["contract:template-catalog"].layout.retiredTemplates,["book:184103","contract:cash"]);
+    // Simulate a new build hash; the catalog is independent of the page layouts it hides.
+    layouts["contract:template-catalog"].baseHash="0".repeat(64);
+    assert.deepEqual(await page.evaluate(async()=>{
+      const base=await PagesTemplates.read();
+      const data={...fresh(),standaloneBook:"184103"};
+      const scene=ContractTemplates.scoped(cfg.design,"book:184103");
+      const byContract=await SalesForms.typeChoices(()=>{},true);
+      const byForm=await SalesForms.typeChoices(()=>{});
+      return [SheetLibrary.retired("book:184103",base.design),SheetLibrary.retired("contract:cash",base.design),
+        Workbench.bookChoices().some(([name])=>name==="تعهد استلام مركبة"),
+        byContract.some(([name])=>name==="كاش"),byForm.some(([name])=>name==="كاش"),
+        SheetLibrary.catalog().some(([scope])=>scope==="book:184103"),
+        Letters.pages(scene,scene.pages,data.standaloneBook)[0]?.id];
+    }),[true,true,false,false,false,true,184103]);
+    await catalog.getByRole("button",{name:"استعادة قالب "+renameable,exact:true}).click();
+    await page.locator("#feedbackAccept").click();
+    await catalog.getByRole("button",{name:"حذف قالب "+renameable,exact:true}).waitFor();
+    assert(await page.evaluate(()=>Workbench.bookChoices().some(([name])=>name==="تعهد استلام مركبة")));
+    await catalog.getByRole("button",{name:"رجوع",exact:true}).click();
+    console.log("PASS template removal, restoration, publication errors and use of archived layouts");
+    account.companies[0].role="employee";account.companies[0].department="sales";
     await page.reload();await page.locator("#salesWorkspace .forms-register").waitFor();
     assert.equal(await page.evaluate(()=>SalesForms.currentTab),"forms");
     assert.equal(await page.evaluate(()=>App.mode==="design"),false);
     assert.equal(await page.locator(".workspace-menu button").filter({hasText:"سجل الأخطاء"}).count(),0);
     assert.equal(await page.getByRole("button",{name:"الأدوات والإعدادات"}).count(),0);
+    await bar.getByRole("button",{name:"+ فورمة",exact:true}).click();
+    const formMenu=bar.locator(".shell-dropdown:popover-open");
+    await formMenu.getByRole("button",{name:"أقساط",exact:true}).waitFor();
+    assert.equal(await formMenu.getByRole("button",{name:"كاش",exact:true}).count(),0);
+    assert(actions.includes("template_catalog"));
     assert(!actions.some(a=>["reserve","issue","draft","propose"].includes(a)));
     assert.deepEqual(errors,[]);console.log("PASS template selection and resume, double-click text editing and dragging, page order and page code validation");
   }finally{await browser.close();await server.close();}

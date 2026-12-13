@@ -138,13 +138,21 @@ const ContractTemplates = {
   find(id = d?.templateId, scene = cfg.design) {
     return !id ? null : scene?.contractTemplates?.find(t => t.id === id);
   },
-  list(select, scene = cfg.design) {
+  list(select, scene = cfg.design, selected = select.value) {
     for (const o of [...select.querySelectorAll("option[data-template]")]) o.remove();
+    const available=(id,type)=>!SheetLibrary.retired("contract:"+id,scene)&&
+      (select.id!=="archiveContractType"||Cloud.canCreateDocument({companyId:d.companyId,numberBranch:d.numberBranch,
+       contractType:type,templateId:id===type?"":id}));
+    for (const o of select.options) {
+      if (Object.hasOwn(Archive.types,o.value)) o.hidden=o.disabled=o.value!==selected&&!available(o.value,o.value);
+    }
     for (const t of scene?.contractTemplates || []) {
+      if(t.id!==selected&&!available(t.id,t.baseType))continue;
       const o = new Option(t.name, t.id);
       o.dataset.template = "1";
       select.add(o);
     }
+    if(selected)select.value=selected;
   },
   catalog(scene, type) {
     if (type === "external") return External.pages(scene);
@@ -176,8 +184,8 @@ const ContractTemplates = {
     dialog.innerHTML='<form><h3>قالب عقد جديد</h3><label>اسم القالب<input name="title" required maxlength="80"></label><label>نسخ عقد موجود<select name="base"></select></label><div class="template-pages"></div><label>استعارة ورقة من<select name="source"></select></label><div class="template-import"><select name="sheet" aria-label="الورقة"></select><button type="button" name="add">إضافة الورقة</button></div><p role="status"></p><footer><button type="submit">حفظ القالب</button><button type="button" name="cancel">إلغاء</button></footer></form>';
     const form=dialog.firstChild, el=form.elements, status=form.querySelector("[role=status]");
     for(const s of [el.base,el.source]){
-      for(const [id,title] of Object.entries(Archive.types)) s.add(new Option(title,id));
-      this.list(s,scene);
+      for(const [key,title] of SheetLibrary.catalog().filter(([key])=>key.startsWith("contract:")))
+        s.add(new Option(title,key.slice(9)));
     }
     if((cfg.letterTemplates||[]).length) el.source.add(new Option("الكتب الخاصة","books"));
     const sources = new Map();

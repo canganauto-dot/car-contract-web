@@ -380,7 +380,7 @@ const StaffConsole = {
                 .join("، ") || "لم يُسند فرع"),
       ),
     );
-    const assigned = c.branches.filter((b) => staffCan(c, "archive", b.id));
+    const assigned=c.branches.filter(b=>Cloud.formsReady||staffCan(c,"archive",b.id));
     if (assigned.length) {
       const branch = staffSelect(
         "صلاحياتي في الفرع",
@@ -389,10 +389,18 @@ const StaffConsole = {
       const rights = staffElement("p");
       rights.setAttribute("aria-live", "polite");
       branch.onchange = () => {
-        rights.textContent = Object.entries(staffRights)
-          .filter(([key]) => staffCan(c, key, branch.value))
-          .map(([, right]) => right.label)
-          .join(" · ");
+        if(Cloud.formsReady){
+          const selected=assigned.find(item=>item.id===branch.value);
+          const available=SheetLibrary.sources().filter(([key])=>{
+            const id=key.split(":")[1],template=ContractTemplates.find(id);
+            const data=key.startsWith("book:")?{standaloneBook:id}:{contractType:template?.baseType||id,templateId:template?.id};
+            return Cloud.canCreateDocument({...data,companyId:c.id,numberBranch:selected.name});
+          });
+          rights.textContent=[Cloud.canBrowseArchive(c.id,selected.name)?"الأرشيف متاح":"الأرشيف محجوب",
+            available.length?available.map(([,name])=>name).join("، "):"لا توجد نماذج متاحة للإنشاء"].join(" · ");
+          return;
+        }
+        rights.textContent=Object.entries(staffRights).filter(([key])=>staffCan(c,key,branch.value)).map(([,right])=>right.label).join(" · ");
       };
       branch.onchange();
       head.append(staffField("صلاحياتي في الفرع", branch), rights);
@@ -401,6 +409,7 @@ const StaffConsole = {
       this.directory(c,rows);
       if(Cloud.enabled)this.approvals(c);
     }
+    if(Cloud.formsReady)return;
     const details = staffElement("details");
     details.open = c.role !== "administrator";
     details.append(staffElement("summary", "صلاحيات الأدوار"));
@@ -452,6 +461,8 @@ const StaffConsole = {
     section.className="staff-directory staff-members";bar.className="staff-filters";
     const count=staffElement("output");count.setAttribute("aria-live","polite");
     heading.append(staffElement("h3","دليل الموظفين"),count,staffButton("إضافة مستخدم",()=>this.edit(c)));
+    if(Cloud.formsReady&&c.role==="administrator")
+      heading.append(staffButton("صلاحيات الفروع",()=>this.editDocumentPermissions(c)));
     const scopeKey=JSON.stringify([c.id,c.memberId]);
     if(this.directoryScope!==scopeKey){this.directoryScope=scopeKey;this.directoryFilters={order:"name",desc:false};}
     const state=this.directoryFilters;
@@ -526,6 +537,12 @@ const StaffConsole = {
         }
         const cell=row.insertCell();
         if(m.id!==c.memberId||Cloud.formsReady&&c.role==="administrator")cell.append(staffButton("تعديل",()=>this.edit(c,m)));
+        if(Cloud.formsReady&&c.role==="administrator"&&m.active&&m.role!=="administrator"&&
+          (m.role==="branch_manager"||m.department==="contracts")&&m.branchIds.length){
+          const button=staffButton("الصلاحيات",()=>this.editDocumentPermissions(c,m));
+          button.setAttribute("aria-label","صلاحيات "+m.name);
+          cell.append(button);
+        }
       }
       if(!visible.length){const empty=tbody.insertRow().insertCell();empty.colSpan=5;empty.textContent="لا توجد نتائج مطابقة.";empty.className="staff-empty";}
     };
@@ -534,6 +551,91 @@ const StaffConsole = {
     section.append(heading,bar,scroll);
     this.body.append(section);
     draw();
+  },
+  editDocumentPermissions(c, member) {
+    if(!Cloud.formsReady||c.role!=="administrator")return;
+    const branches=c.branches.filter(b=>!member||member.branchIds.includes(b.id));
+    if(!branches.length)return;
+    const dialog=staffElement("dialog"),form=staffElement("form"),options=staffElement("div"),state=staffElement("output");
+    const title=member?"صلاحيات "+member.name:"الصلاحيات الافتراضية للفروع";
+    dialog.className="app-ui staff-dialog document-permissions";dialog.setAttribute("aria-label",title);
+    options.className="document-permission-options";state.setAttribute("role","status");
+    const branch=staffSelect("الفرع",branches.map(b=>[b.id,b.name]),branches[0].id);
+    const footer=staffElement("footer"),save=staffElement("button","حفظ"),close=staffButton("رجوع",()=>dialog.close());
+    footer.append(save,close);
+    form.append(staffElement("h3",title),staffField("الفرع",branch),state,options,footer);
+    dialog.append(form);document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
+    const args={company:c.id,...(member?{employee:member.id}:{})};
+    let shown,entry,controls;
+    const active=()=>dialog.open&&branch.value===shown;
+    const edits=()=>Object.fromEntries([...controls].filter(([,control])=>control.value!=="")
+      .map(([key, control])=>[key,control.value==="allow"]));
+    const changed=()=>entry&&[...controls].some(([key,control])=>
+      control.value!==(entry.rules[key]===true?"allow":entry.rules[key]===false?"deny":""));
+    const update=()=>{
+      const changes=edits(),profile=member?{defaults:entry.defaults,overrides:changes}:{defaults:changes};
+      for(const [key,control] of controls){
+        const {base,category=""}=control.dataset;
+        control.classList.toggle("is-allowed",Cloud.ruleAllowed(profile,[key,base,category]));
+        control.nextElementSibling.textContent=control.classList.contains("is-allowed")?"متاح":"محجوب";
+      }
+      save.disabled=!changed();
+    };
+    const row=(parent,key,label,category,base)=>{
+      const line=staffElement("label"),status=staffElement("small");
+      line.className="document-permission-row";
+      const value=entry.rules[key],control=staffSelect(label,[["",member?"حسب الفرع":"افتراضي"],["allow","سماح"],["deny","منع"]],
+        value===true?"allow":value===false?"deny":"");
+      control.dataset.category=category||"";control.dataset.base=base||"";
+      controls.set(key,control);control.onchange=update;
+      line.append(staffElement("span",label),control,status);parent.append(line);
+    };
+    const draw=()=>{
+      controls=new Map();
+      options.replaceChildren();
+      row(options,"archive","عرض الأرشيف");
+      const catalog=SheetLibrary.catalog();
+      for(const [type,label] of [["contracts","إنشاء العقود"],["books","إصدار الكتب"]]){
+        const group=staffElement("details"),summary=staffElement("summary",label),prefix=type==="books"?"book:":"contract:";
+        group.open=type==="contracts";group.append(summary);options.append(group);
+        row(group,type,"القاعدة العامة");
+        for(const [key,name] of catalog.filter(([key])=>key.startsWith(prefix))){
+          const template=prefix==="contract:"&&ContractTemplates.find(key.slice(9));
+          row(group,key,name,type,template?"contract:"+template.baseType:undefined);
+        }
+      }
+      update();
+    };
+    const load=async()=>{
+      shown=branch.value;entry=null;branch.disabled=save.disabled=true;
+      options.replaceChildren();state.textContent="جارٍ تحميل الصلاحيات";
+      try{
+        const result=await Cloud.call("document_permissions_get",{...args,branch:shown});
+        if(!active())return;
+        entry=result;state.textContent="";draw();
+      }catch(error){if(active())state.textContent=error.message;}
+      finally{branch.disabled=false;}
+    };
+    branch.onchange=async()=>{
+      if(changed()&&!await Feedback.ask("الانتقال إلى فرع آخر دون حفظ التعديلات؟","انتقال")){
+        branch.value=shown;
+        return;
+      }
+      await load();
+    };
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if(!entry||!active()||save.disabled)return;
+      branch.disabled=save.disabled=true;
+      try{
+        const rules={...entry.rules,...edits()};
+        for(const [key,control] of controls)if(!control.value)delete rules[key];
+        entry=await Cloud.call("document_permissions_save",{...args,branch:shown,version:entry.version,rules});
+        state.textContent="حُفظت الصلاحيات.";draw();
+      }catch(error){state.textContent=error.status===409?"تغيّرت صلاحيات هذا الفرع. أغلق النافذة وافتحها لعرض النسخة الحالية.":error.message;update();}
+      finally{branch.disabled=false;}
+    };
+    load();
   },
   edit(c, member, request) {
     const self=!!member&&member.id===c.memberId;

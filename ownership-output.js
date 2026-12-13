@@ -10,7 +10,7 @@ const OwnershipOutput={
       SmartTables.parents=new Map();const fragment=document.createDocumentFragment();
       for(const part of packet.pages){
         const source=part.model||(packet.scope&&SheetLibrary.pages(packet.scope).find(p=>p.id===part.id))||
-          (SheetLibrary.sources().some(([scope])=>scope==="book:"+part.id)?SheetLibrary.pages("book:"+part.id).find(p=>p.id===part.id):null);
+          (SheetLibrary.catalog().some(([scope])=>scope==="book:"+part.id)?SheetLibrary.pages("book:"+part.id).find(p=>p.id===part.id):null);
         if(!source)throw Error("لم يُحفظ تصميم هذه الصفحة مع إصدار نقل الملكية.");
         const page=clone(source);
         ctx={...fields,company:co().fullName,shortCompany:co().name,manager:co().manager,number:d.number,date:dateLabel(d.contractDate)||fields.date||"",

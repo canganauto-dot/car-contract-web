@@ -223,6 +223,42 @@ const Cloud = {
   },
   get formsReady(){return this.enabled && this.account?.formsWorkspace===true;},
   get documentPages(){return this.formsReady && this.account?.documentPages===true;},
+  ruleAllowed({defaults={},overrides={}},keys,fallback=true){
+    for(const rules of [overrides,defaults])
+      for(const key of keys)if(typeof rules[key]==="boolean")return rules[key];
+    return fallback;
+  },
+  documentBranch(company,book=false){
+    const member=this.account?.companies.find(c=>c.id===company);
+    const chosen=SalesForms.creationBranch;
+    if(chosen&&member?.branches.some(branch=>branch.name===chosen))return chosen;
+    return book?cfg.fixed.branch:member?SalesForms.defaultFormBranch(member)?.name||"":cfg.fixed.branch;
+  },
+  canCreateDocument(data){
+    const book=PrintPlan.isBook(data),company=data.companyId||this.company?.id||cfg.companies[0]?.id;
+    const branch=data.numberBranch||this.documentBranch(company,book);
+    let access;
+    if(this.formsReady){
+      const member=this.account.companies.find(c=>c.id===company);
+      if(!member?.branches.some(b=>b.name===branch))return false;
+      if(member.role==="administrator")return true;
+      if(!["contracts","management"].includes(member.department))return false;
+      access=member.documentAccess?.[branch]||{};
+    }else{
+      if(!seed.offlineDocumentAccess)return true;
+      access=seed.offlineDocumentAccess[company]?.[branch];
+      if(!access)return false;
+    }
+    const base="contract:"+data.contractType;
+    const keys=book?["book:"+data.standaloneBook,"books"]:[...(data.templateId?["contract:"+data.templateId]:[]),base,"contracts"];
+    return this.ruleAllowed(access,keys);
+  },
+  canBrowseArchive(company,branch){
+    if(!this.formsReady||this.agent)return true;
+    return this.account.companies.some(member=>(!company||member.id===company)&&
+      (member.role==="administrator"||["contracts","management"].includes(member.department))&&
+      member.branches.some(b=>(!branch||b.name===branch)&&member.documentAccess?.[b.name]?.archive!==false));
+  },
   canTransfer(company){
     if(!this.formsReady)return !Array.isArray(seed.transferCompanies)||seed.transferCompanies.includes(company);
     const membership=this.account.companies.find(c=>c.id===company);
@@ -232,7 +268,10 @@ const Cloud = {
   get agent(){return this.company?.department==="agent"&&this.company.role==="employee";},
   canEditDocument(entry){
     if(!entry)return false;
-    if(!this.enabled||entry.kind==="draft")return true;
+    if(!this.enabled)return true;
+    if(!this.canCreateDocument(entry.data))return false;
+    if(entry.kind==="draft")return true;
+    if(!this.canBrowseArchive(entry.data.companyId,entry.data.numberBranch))return false;
     const membership=this.account?.companies.find(c=>c.id===entry.data.companyId);
     const branch=membership?.branches.find(b=>b.name===entry.data.numberBranch);
     return !!membership&&(membership.role==="administrator"||!!branch&&(membership.department==="contracts"||
@@ -437,7 +476,7 @@ const Cloud = {
   },
   accessScope(){
     const companies=this.account.companies.map(c=>[c.id,c.role,c.department,c.sharedBrand,c.canTransfer,
-      Object.entries(c.branchRoles||{}).sort(([a],[b])=>a.localeCompare(b)),c.branches.map(b=>b.id).sort()]);
+      Object.entries(c.branchRoles||{}).sort(([a],[b])=>a.localeCompare(b)),c.branches.map(b=>b.id).sort(),c.documentAccess]);
     return JSON.stringify([this.account.userId,this.company.id,companies.sort(([a],[b])=>a.localeCompare(b))]);
   },
   storageKey(){

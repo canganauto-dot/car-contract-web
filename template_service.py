@@ -93,9 +93,18 @@ class Templates(BaseHTTPRequestHandler):
             if not isinstance(data,dict) or set(data) != {"scope","layout","baseHash"}:
                 return self.reply(400)
             scope, layout, base_hash = data["scope"], data["layout"], data["baseHash"]
+            allowed_keys = LAYOUT_KEYS
+            if scope == "contract:template-catalog":
+                allowed_keys = {"pages", "approvedLayout", "retiredTemplates"}
+                retired = layout.get("retiredTemplates") if isinstance(layout, dict) else None
+                if (not isinstance(retired, list) or layout.get("pages") != []
+                        or any(not isinstance(key, str) or key == scope
+                               or not re.fullmatch(r"contract:[A-Za-z0-9_-]{1,128}|book:[0-9]{1,16}", key)
+                               for key in retired)):
+                    return self.reply(400)
             if (not isinstance(scope,str) or not re.fullmatch(r"(?:contract|book):[A-Za-z0-9_-]{1,128}",scope)
                     or not isinstance(base_hash,str) or not re.fullmatch(r"[a-f0-9]{64}",base_hash)
-                    or not isinstance(layout,dict) or layout.keys()-LAYOUT_KEYS or not valid_pages(layout.get("pages"))
+                    or not isinstance(layout,dict) or layout.keys()-allowed_keys or not valid_pages(layout.get("pages"))
                     or any(not valid_pages(layout[k]) for k in ("externalPages","companySheets") if k in layout)
                     or any(not valid_pages([layout[k]]) for k in ("cashTemplate","exchangeTemplate","scheduleTemplate","transferLetter") if k in layout)
                     or "detachedSheetHeads" in layout and (not isinstance(layout["detachedSheetHeads"],list)

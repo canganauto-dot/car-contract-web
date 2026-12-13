@@ -741,6 +741,19 @@ class ContractServices {
       }
       bookId=d.standaloneBook!=="" && d.standaloneBook!=null ? Number(d.standaloneBook) : undefined;
     }
+    if(!copyCurrent&&Number.isInteger(bookId)&&SheetLibrary.retired("book:"+bookId))
+      throw Error("حُذف هذا القالب من خيارات الإضافة.");
+    const isNewContract=!copyCurrent&&!Number.isInteger(bookId);
+    if(isNewContract){
+      const available=SheetLibrary.sources().filter(([key])=>key.startsWith("contract:"))
+        .map(([key])=>key.slice(9)).filter(id=>{
+          const template=ContractTemplates.find(id);
+          return salesForm?Object.hasOwn(Archive.types,id):
+            Cloud.canCreateDocument({companyId:d.companyId,contractType:template?.baseType||id,templateId:template?.id});
+        });
+      contractType ||= available.includes("installment")?"installment":available[0];
+      if(!contractType||!available.includes(contractType))throw Error("اختر قالب عقد متاحاً من قائمة الإضافة.");
+    }
     if(BookModels.model(bookId)?.bank&&!cfg.companies.some(c=>c.id==="bakheet"))throw Error("هذا الكتاب مخصّص لشركة لؤلؤة البخيت.");
     if(Number.isInteger(bookId)&&BookModels.transfer({id:bookId,name:cfg.letterTemplates?.find(t=>t.id===bookId)?.name})&&!Cloud.canTransfer(d.companyId))throw Error("لا تملك صلاحية إصدار كتاب نقل الملكية.");
     await Promise.all([BranchNumbers.migration,Number.isInteger(bookId)&&!BookModels.isSettlement({standaloneBook:bookId})?undefined:Plate.refreshPreference()]);
@@ -750,7 +763,14 @@ class ContractServices {
     await this.flush();
     if(!current())return false;
     const defaults = fresh(), next = copyCurrent ? clone(d) : defaults;
-    if(!copyCurrent&&["cash","installment","exchange","external"].includes(contractType))next.contractType=contractType;
+    if(isNewContract){
+      const template=ContractTemplates.find(contractType);
+      next.contractType=template?.baseType||contractType;
+      if(template){
+        next.templateId=template.id;
+        next.pages=[...new Set([...next.pages,...template.pages.map(p=>p.id).filter(id=>id>0)])];
+      }
+    }
     if(seed.offline&&salesForm)next.offlineSalesForm=true;
     if(copyCurrent){
       delete next.rewriteRevision;
@@ -768,6 +788,9 @@ class ContractServices {
         bookBody:template?.body||"",contractType:bookId===0?"cash":"installment"});
     }
     BookModels.setBrand(next);
+    if(!salesForm&&!Cloud.canCreateDocument({...next,numberBranch:Cloud.enabled?
+      Cloud.documentBranch(next.companyId,PrintPlan.isBook(next)):cfg.fixed.branch}))
+      throw Error("هذا النموذج غير متاح ضمن صلاحيات الإنشاء في فرعك.");
     await BranchNumbers.begin(next);
     if(!current())return false;
     d = next;

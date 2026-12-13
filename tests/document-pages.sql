@@ -12,6 +12,12 @@ DECLARE
  params jsonb;
  page jsonb;
  next_page jsonb;
+ settings jsonb;
+ override_args jsonb;
+ access jsonb;
+ rev uuid;
+ printed_args jsonb;
+ other_branch uuid;
  first_row jsonb;
  args jsonb:='{"company":"bakheet","mode":"picker","size":1}';
 BEGIN
@@ -79,4 +85,66 @@ BEGIN
  ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.workspace_documents(clerk,args||'{"mode":"archive"}')->'rows') r WHERE r->'data'?'notes');
  ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.contract_archive(clerk,'list','{"company":"bakheet","after":"page-fixture-2"}')) r
   WHERE r->>'record'=record_id AND r->'printed'->>'notes'='full-only dummy data');
+
+ -- New settings are versioned and inherited across the two trading names.
+ settings:=jsonb_build_object('company','bakheet','branch',branch,'version',0,
+  'rules','{"archive":false,"contracts":false,"books":false,"contract:cash":true,"book:4":true}'::jsonb);
+ ASSERT public.branch_document_permissions(boss,'document_permissions_save',settings)->>'version'='1';
+ BEGIN PERFORM public.branch_document_permissions(clerk,'document_permissions_save',settings);
+  RAISE EXCEPTION 'A clerk changed branch defaults'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.branch_document_permissions(boss,'document_permissions_save',settings);
+  RAISE EXCEPTION 'A stale admin update changed branch defaults'; EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+ ASSERT NOT has_function_privilege('authenticated','public.branch_document_permissions(uuid,text,jsonb)','EXECUTE');
+ ASSERT NOT has_function_privilege('authenticated','contract_private.can_issue_document(uuid,uuid,uuid,jsonb)','EXECUTE');
+ SELECT b.id INTO STRICT other_branch FROM app.branches b JOIN app.companies c ON c.id=b.company_id
+ WHERE c.code='imad' AND b.name='الدورة';
+ ASSERT public.branch_document_permissions(boss,'document_permissions_get',
+  jsonb_build_object('company','imad','branch',other_branch))->'rules'=settings->'rules';
+ access:=public.contract_portal(clerk,'session','{}');
+ ASSERT access#>>'{companies,0,documentAccess,الدورة,archive}'='false';
+ rev:=(claimed->>'revision')::uuid;
+ printed_args:=jsonb_build_object('company','bakheet','record',record_id,'revision',rev,'purpose','signed_pdf');
+ ASSERT jsonb_array_length(public.workspace_documents(clerk,args||jsonb_build_object('mode','entry','record',record_id,'kind','printed','revision',rev))->'rows')=0;
+ ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.contract_archive(clerk,'list','{"company":"bakheet","after":"page-fixture-2"}')) r
+  WHERE r->>'record'=record_id AND r->'printed'<>'null'::jsonb);
+ BEGIN PERFORM public.contract_archive(clerk,'read',printed_args); RAISE EXCEPTION 'Archive read denied by policy';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.contract_archive(clerk,'download',printed_args); RAISE EXCEPTION 'Signed PDF exposed';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',clerk)::text,true);
+ SET LOCAL ROLE authenticated;
+ ASSERT NOT EXISTS(SELECT FROM app.revisions WHERE id=rev);
+ RESET ROLE;
+ PERFORM set_config('request.jwt.claims','{}',true);
+ ASSERT public.contract_archive(boss,'read',printed_args)->'config'='{"test":true}';
+
+ params:='{"company":"bakheet","branch":"الدورة","mode":"claim","record":"permission-book","document":{"standaloneBook":"3"}}';
+ BEGIN PERFORM public.contract_number(clerk,params); RAISE EXCEPTION 'Disabled book took a number';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ claimed:=public.contract_number(clerk,jsonb_set(params,'{document,standaloneBook}','"4"'));
+ params:=params||jsonb_build_object('version',0,'data',jsonb_build_object('companyId','bakheet',
+  'recordId','permission-book','numberBranch','الدورة','number',claimed->>'number','contractType','installment',
+  'standaloneBook','3','contractDate','2026-11-29','buyer','dummy'));
+ BEGIN PERFORM public.contract_archive(clerk,'draft',params); RAISE EXCEPTION 'Manual request saved a disabled book';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ ASSERT public.contract_archive(clerk,'draft',jsonb_set(params,'{data,standaloneBook}','"4"'))->>'version'='1';
+ BEGIN
+  PERFORM public.contract_archive(clerk,'issue',params||'{"version":1,"config":{}}');
+  RAISE EXCEPTION 'Manual request issued a disabled book'; EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+
+ override_args:=jsonb_build_object('company','bakheet','branch',branch,'employee',clerk,'version',0,
+  'rules','{"archive":true,"book:4":false,"book:3":true,"contract:cash":false}'::jsonb);
+ PERFORM public.branch_document_permissions(boss,'document_permissions_save',override_args);
+ ASSERT public.contract_archive(clerk,'read',printed_args)->'config'='{"test":true}';
+ ASSERT public.workspace_documents(clerk,args||jsonb_build_object('mode','entry','record',record_id,'kind','printed','revision',rev))#>>'{rows,0,record}'=record_id;
+ BEGIN PERFORM public.contract_number(clerk,'{"company":"bakheet","branch":"الدورة","mode":"claim","record":"permission-cash","document":{"contractType":"cash"}}');
+  RAISE EXCEPTION 'Employee cash deny had no effect'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ ASSERT public.contract_archive(clerk,'draft',params||'{"version":1}')->>'version'='2';
+ BEGIN PERFORM public.contract_number(clerk,'{"company":"imad","branch":"الدورة","mode":"claim","record":"permission-other-brand","document":{"standaloneBook":"4"}}');
+  RAISE EXCEPTION 'Changing the trading name escaped the policy'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ ASSERT EXISTS(SELECT FROM app.audit_events WHERE action='document_permissions_save' AND actor_id=boss AND entity_id=clerk::text);
+ -- Reset the rules so the rest of the legacy workflow fixtures remain independent.
+ PERFORM public.branch_document_permissions(boss,'document_permissions_save',override_args||'{"rules":{},"version":1}');
+ PERFORM public.branch_document_permissions(boss,'document_permissions_save',settings||'{"rules":{},"version":1}');
 END $test$;
