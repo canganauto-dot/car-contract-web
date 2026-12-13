@@ -158,6 +158,8 @@ async function run(browser, directory, paged, size, verify){
       const desktop=page.viewportSize();
       const initialScale=await page.evaluate(()=>UIPreferences.value.scale);
       await page.emulateMedia({reducedMotion:"reduce"});
+      const filters=register.locator(".register-filter-toggle");
+      await filters.click();
       for(const [width,scale] of [[320,100],[365,100],[390,100],[440,100],[540,100],[768,100],[851,100],[1061,100],[1280,100],[390,130],[320,130],[1280,80]]){
         await page.setViewportSize({width,height:800});
         await page.evaluate(s=>UIPreferences.set("scale",s),scale);
@@ -179,7 +181,15 @@ async function run(browser, directory, paged, size, verify){
         });
         if(width===390&&scale===100)assert((await bar.boundingBox()).height<=100,"two compact rows on phones");
         assert.deepEqual(faults,[],"header at "+width+"px, "+scale+"%: "+faults.join(", "));
+        const filterIssues=await register.locator(".forms-register").evaluate(panel=>{
+          const size=getComputedStyle(panel.querySelector(".register-search input")).fontSize;
+          const controls=panel.querySelectorAll(".register-month span,.register-filters :is(input,select,button)");
+          return [...controls].filter(el=>getComputedStyle(el).fontSize!==size||el.scrollWidth>el.clientWidth+1)
+            .map(el=>el.ariaLabel||el.closest("label")?.firstChild.textContent||el.textContent);
+        });
+        assert.deepEqual(filterIssues,[],"filter typography at "+width+"px, "+scale+"%: "+filterIssues.join(", "));
       }
+      await filters.click();
       await page.evaluate(s=>UIPreferences.set("scale",s),initialScale);
       await page.emulateMedia({reducedMotion:"no-preference"});
       await page.setViewportSize(desktop);
@@ -275,7 +285,8 @@ async function run(browser, directory, paged, size, verify){
       await trash.getByRole("button",{name:"إغلاق"}).click();
       const mark=trace.length;
       await serve.collection(register,"نقل ملكية");
-      await register.getByRole("button",{name:"نقل تجريبي 0",exact:true}).waitFor();
+      // The first 25 rows can render before the rest of this month's records arrive.
+      await register.getByRole("button",{name:"نقل تجريبي 26",exact:true}).waitFor();
       assert.equal(await register.locator("tbody tr").count(),27);
       assert.equal(ownershipRequests.length,2);
       assert.deepEqual(trace.slice(mark).map(t=>t.p.mode),["links","links"]);

@@ -537,7 +537,8 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
               const offset=viewport?Math.max(0,viewport.offsetTop-this.getBoundingClientRect().top):0;
               toolbar.style.translate="0 "+offset/(factor||1)+"px";
             }
-            return this.focusTabletField(toolbar?.getBoundingClientRect().bottom??0);
+            const bounds=toolbar?.getBoundingClientRect();
+            return this.focusTabletField(bounds&&bounds.right>this.area.getBoundingClientRect().left?bounds.bottom:0);
           }
           // Some phone keyboards pan the visual viewport. Keep the header and
           // the scrolling paper in the same visible frame; never translate the button.
@@ -669,7 +670,8 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
     if(this.phone)this.style.setProperty("--paper-input-min",16*scale/auto+"px");
     this.style.setProperty("--sheet-width",Math.max(1,Math.floor(width*this.scale))+"px");
     if(this.fit){
-      this.fit.textContent="ملاءمة · \u2066"+Math.round(this.scale*100)+"٪\u2069";
+      const percent="\u2066"+Math.round(this.scale*100)+"٪\u2069";
+      this.fit.textContent=this.classList.contains("form-writing")?percent:"ملاءمة · "+percent;
       this.minus.disabled=this.scale<=.1;this.plus.disabled=this.scale>=3;
     }
   }

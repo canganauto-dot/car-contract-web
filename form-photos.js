@@ -18,7 +18,7 @@ const FormPhotos={
     return images.get(id);
   },
   async copyDraft(f){
-    const copy={id:crypto.randomUUID(),branch:f.branch,version:0,data:{...f.data},photoData:{}};
+    const copy={id:crypto.randomUUID(),branch:f.branch,version:0,data:clone(f.data),photoData:{}};
     if(f.data.formPhotos?.length){
       copy.data.formPhotos=[];
       for(const ref of f.data.formPhotos){
@@ -36,11 +36,14 @@ const FormPhotos={
       for(const [kind,label] of Object.entries(this.labels)){
         const refs=(f.data.formPhotos||[]).filter(ref=>ref.kind===kind);
         if(!refs.length&&(!editable||phone))continue;
-        const section=document.createElement("section"),title=document.createElement("h3");title.textContent=label;section.append(title);
-        if(editable&&!phone)section.append(this.captureButton(f,kind,draw));
-        for(const ref of refs){
+        const section=document.createElement("section");
+        section.ariaLabel=label;
+        if(!editable){
+          const title=document.createElement("h3");title.textContent=label;section.append(title);
+        }else if(!phone)section.append(this.captureButton(f,kind,draw));
+        for(const [index,ref] of refs.entries()){
           const inspect=()=>this.inspect(f,ref,editable,scope,draw,tile);
-          const tile=this.button(label,null,inspect);
+          const tile=this.button(editable||refs.length>1?"عرض "+label+" "+(index+1):label,null,inspect);
           tile.className="form-photo-tile";tile.dataset.kind=kind;
           const img=document.createElement("img");img.alt=label;img.decoding="async";
           tile.replaceChildren(img);section.append(tile);

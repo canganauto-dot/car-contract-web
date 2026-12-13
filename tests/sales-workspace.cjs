@@ -427,10 +427,27 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
      await page.evaluate(fakePhotoCamera);
      const deskGallery=panel.locator("form-photo-gallery");
      assert(await deskGallery.evaluate(el=>el.getBoundingClientRect().left>=el.parentElement.querySelector(".form-paper-area").getBoundingClientRect().right-1));
+     const viewer=panel.locator("form-paper-viewer.form-writing");
+     const floatLayout=()=>viewer.evaluate(view=>{
+       const publish=view.querySelector(".form-publish-pinned"),r=publish.getBoundingClientRect();
+       const tools=view.querySelector("nav"),paper=view.area.getBoundingClientRect();
+       return r.width===r.height&&getComputedStyle(publish).borderRadius==="50%"&&
+         tools.getBoundingClientRect().right<=paper.left+1&&
+         [tools,view.plus,view.minus,view.fit].every(node=>getComputedStyle(node).backgroundColor==="rgba(0, 0, 0, 0)");
+     });
+     await page.mouse.move(0,0);
+     assert(await floatLayout());
+     await viewer.getByRole("button",{name:"تكبير الاستمارة"}).click();
+     await page.mouse.move(0,0);
+     assert(await floatLayout());
+     await viewer.getByRole("button",{name:"ملاءمة الورقة للشاشة"}).click();
      for(const label of ["صورة الهوية الموحدة","صورة الشاصي"]){
+       assert.equal(await deskGallery.getByText(label,{exact:true}).count(),1);
        await deskGallery.getByRole("button",{name:label,exact:true}).click();
        await page.locator("#formPhotoCamera .capture-shutter:enabled").click();
        await page.locator("#formPhotoCamera [data-accept]").click();
+       assert.equal(await deskGallery.getByText(label,{exact:true}).count(),1);
+       assert.equal(await deskGallery.getByRole("button",{name:label,exact:true}).count(),1);
      }
      await panel.locator('[data-key="formSellerId"]').selectOption("seller-original");
      const kind=panel.locator('[data-key="contractType"]'),initial=await kind.inputValue();
@@ -515,6 +532,50 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     return seller.length===1&&seller[0].y>total.y&&seller[0].y<signature.y&&FormPaper.displayValue(seller[0])===sellerName;
   },savedSeller.name));
   console.log("PASS sales corrects its own form while the assigned seller stays fixed and prints once beside the signature");
+  {
+    const originalId=await page.evaluate(()=>SalesForms.active.id);
+    const original=forms.get(originalId),snapshot=structuredClone(original);
+    const copyLabel="كتابة نسخة جديدة";
+    await panel.getByRole("button",{name:copyLabel,exact:true}).click();
+    await page.waitForFunction(id=>SalesForms.active?.id!==id&&SalesForms.active?.version>0,originalId);
+    const draftId=await page.evaluate(()=>SalesForms.active.id),draft=forms.get(draftId);
+    assert(!draft.published&&!draft.approved&&!draft.linked);
+    assert.equal(draft.branch,original.branch);
+    assert.equal(draft.data.buyer,original.data.buyer);
+    assert.equal(draft.data.formSellerId,original.data.formSellerId);
+    assert.deepEqual(draft.data.extras,original.data.extras);
+    assert.equal(draft.data.formPhotos.length,2);
+    for(const [i,item] of draft.data.formPhotos.entries()){
+      const ref=original.data.formPhotos[i];
+      assert.notEqual(item.id,ref.id);
+      assert.equal(photos.get(draftId)[item.id],photos.get(originalId)[ref.id]);
+    }
+    await panel.locator('[data-key="buyer"]').fill("نسخة مستقلة");
+    await page.evaluate(()=>SalesForms.finishDraft());
+    assert.equal(forms.get(draftId).data.buyer,"نسخة مستقلة");
+    assert.deepEqual(forms.get(originalId),snapshot);
+    await page.reload();
+    await panel.getByRole("button",{name:"نشر",exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>SalesForms.active.id),draftId);
+    assert.equal(await panel.locator('[data-key="buyer"]').inputValue(),"نسخة مستقلة");
+    assert.equal(await panel.locator(".form-photo-tile").count(),2);
+    await page.evaluate(()=>SalesForms.list());
+    const linked={...snapshot,id:"published-with-contract",approved:issued,linked:true,
+      data:{...snapshot.data,buyer:"نسخ من القائمة",formPhotos:[],recordId:"taken",number:"111",
+        repeatFormId:originalId,rewriteRevision:"old",verificationCodes:{demo:"old"},pendingQr:["old"]}};
+    forms.set(linked.id,linked);
+    await page.evaluate(()=>SalesForms.list());
+    await panel.getByRole("button",{name:"إجراءات نسخ من القائمة",exact:true}).click();
+    await panel.getByRole("button",{name:copyLabel,exact:true}).click();
+    await page.waitForFunction(()=>SalesForms.active?.data.buyer==="نسخ من القائمة"&&SalesForms.active.version>0);
+    const second=await page.evaluate(()=>SalesForms.active);
+    assert(!second.published&&!second.approved&&!second.linked);
+    assert(!second.data.recordId&&!second.data.number&&!second.data.repeatFormId&&!second.data.rewriteRevision);
+    assert.deepEqual(second.data.verificationCodes,{});
+    assert.deepEqual(second.data.pendingQr,[]);
+    for(const id of [linked.id,draftId,second.id]){forms.delete(id);photos.delete(id);}
+    console.log("PASS independent form copies from toolbar and register, including photos and detached contract identity");
+  }
   await page.evaluate(()=>SalesForms.list());
   await panel.getByLabel("تحديد كل الاستمارات المعروضة").check();
   const other=await ctx.newPage();await other.goto(server.url);await other.locator("#salesWorkspace").getByRole("button",{name:"+ فورمة"}).waitFor();await other.close();
@@ -591,6 +652,8 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   console.log("PASS colored vehicle choices, matching payment labels and translucent approval on screen and in print");
   assert.equal(await panel.getByLabel("المشتري",{exact:true}).inputValue(),"زبون ثان");
   console.log("PASS slow form shows progress and a late response cannot replace the newer form");
+  assert.equal(await panel.getByRole("button",{name:"كتابة نسخة جديدة",exact:true}).count(),0);
+  assert.equal(await page.evaluate(()=>SalesForms.canCopyForm(SalesForms.active)),false);
   assert.equal(await panel.getByLabel("المشتري",{exact:true}).isDisabled(),true);
   assert.equal(await panel.getByRole("button",{name:/^(?:نشر|إنشاء عقد|\+ فورمة)$/}).count(),0);
   assert.equal(await page.evaluate(()=>localStorage.getItem("contract-auth")),null);

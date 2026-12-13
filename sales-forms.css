@@ -11,7 +11,8 @@
   --reg-soft:color-mix(in srgb,var(--reg-surface) 86%,var(--ui-zone,#94adb6));
   position:fixed;inset:0;z-index:10000;overflow:auto;scrollbar-gutter:stable;
   box-sizing:border-box;color:var(--reg-ink);background:var(--ui-canvas,#edf2f4);
-  padding:clamp(12px,2.5vw,38px);font:18px/1.35 Alyamama,sans-serif
+  --register-size:18px;
+  padding:clamp(12px,2.5vw,38px);font:var(--register-size)/1.35 Alyamama,sans-serif
 }
 #salesWorkspace[hidden],#salesWorkspace [hidden]{display:none!important}
 #salesWorkspace *,#salesWorkspace *::before{box-sizing:border-box}
@@ -45,12 +46,21 @@
 #salesWorkspace .register-search input{font:inherit;width:100%;padding:5px 34px 5px 10px;background:var(--reg-soft)}
 #salesWorkspace .register-search input::placeholder{color:var(--ui-secondary);opacity:1}
 #salesWorkspace select{padding-inline:8px}
-#salesWorkspace .register-filters{display:flex;align-items:end;flex-wrap:wrap;gap:10px;padding:10px 18px 14px;border-block-start:1px solid var(--reg-line);background:var(--reg-soft)}
-#salesWorkspace .forms-register .apply-register-filter{margin-inline-start:auto;padding-inline:16px;min-height:34px;background:var(--ui-accent,#236879);color:var(--ui-accent-ink,#fff);border:0;border-radius:6px;font-weight:700}
+#salesWorkspace .register-filters{display:flex;align-items:end;flex-wrap:wrap;gap:8px;padding:10px 18px 14px;border-block-start:1px solid var(--reg-line);background:var(--reg-soft)}
+#salesWorkspace .forms-register .apply-register-filter{margin-inline-start:auto;padding-inline:14px;min-height:36px;background:var(--ui-accent,#236879);color:var(--ui-accent-ink,#fff);border:0;border-radius:6px;font-weight:700;white-space:nowrap}
 #salesWorkspace .forms-register .apply-register-filter:focus-visible{outline:2px solid currentColor;outline-offset:2px}
-#salesWorkspace .register-filters label{display:grid;gap:3px;min-width:0}
-#salesWorkspace .register-range{display:flex;align-items:end;flex-wrap:wrap;gap:8px;margin:0}
-#salesWorkspace .register-range input{width:9.2em;max-width:100%;min-height:34px;padding:3px 7px;border:1px solid var(--ui-control-edge);border-radius:6px;color:var(--reg-ink);background:var(--reg-surface);font:inherit}
+#salesWorkspace :is(.register-filters,.register-range) label{
+  display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0;
+  font:inherit;font-size:calc(var(--register-size) - 2px);line-height:1.25
+}
+#salesWorkspace .register-filters>label{flex:1 1 100px}
+#salesWorkspace .register-range{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:8px;margin:0;flex:0 1 276px;min-width:0}
+#salesWorkspace .forms-register>.register-range{grid-template-columns:repeat(2,minmax(0,145px)) auto;justify-content:start;padding:10px}
+#salesWorkspace .register-range input{padding:3px 6px;border:1px solid var(--ui-control-edge);border-radius:6px;color:var(--reg-ink);background:var(--reg-surface)}
+#salesWorkspace .register-filters select,#salesWorkspace .register-range input,#salesWorkspace .forms-actions input[type=month]{
+  font:inherit;font-size:var(--register-size);min-width:0;min-height:36px;line-height:1.15
+}
+#salesWorkspace .register-filters select,#salesWorkspace .register-range input{width:100%;padding-inline:5px;text-overflow:ellipsis}
 #salesWorkspace button[aria-controls=registerFilters][aria-expanded=true]{background:var(--reg-soft);border-color:var(--ui-accent)}
 #salesWorkspace input[type=checkbox]{width:16px;height:16px;accent-color:var(--ui-accent);cursor:pointer}
 #salesWorkspace .forms-lists table{width:100%;border-collapse:collapse;background:transparent;color:inherit;table-layout:fixed}
@@ -94,12 +104,18 @@
 #salesWorkspace .form-approval textarea{width:100%;font:inherit;min-height:5em}
 #salesWorkspace .form-approval form>div{display:flex;gap:8px}
 .forms-output iframe{width:min(75vw,760px);height:55vh;display:block}
-@media(max-width:760px){#salesWorkspace{padding:10px;font-size:17px}}
+@media(max-width:760px){#salesWorkspace{padding:10px;--register-size:17px}}
+@container workspace-shell (max-width:1130px){
+ #salesWorkspace .register-filters{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+ #salesWorkspace .register-filters>.register-range{grid-column:span 2}
+ #salesWorkspace .register-filters>.apply-register-filter{grid-column:auto/-1;margin:0}
+}
+@container workspace-shell (max-width:790px){
+ #salesWorkspace .register-filters{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
 @container workspace-shell (max-width:760px){
 #salesWorkspace .forms-actions{padding:10px;gap:6px}
  #salesWorkspace .register-filters{padding:10px}
- #salesWorkspace .register-range{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
- #salesWorkspace .register-range input{width:100%}
  #salesWorkspace .forms-lists table,#salesWorkspace .forms-lists tbody{display:block;min-width:0}
  #salesWorkspace .forms-lists thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
  #salesWorkspace .forms-lists{--row-control-height:max(26px,1.45em)}
@@ -211,9 +227,9 @@
 #salesWorkspace .forms-actions>.register-branch{flex:0 1 8em;min-inline-size:5em;text-overflow:ellipsis}
 #salesWorkspace .register-filter-toggle{inline-size:34px;block-size:34px;min-height:34px;flex:none;padding:0;background:var(--ui-button)}
 #salesWorkspace .register-filter-toggle[aria-expanded=true]{background:var(--ui-hover)}
-#salesWorkspace .register-month{position:relative;display:grid;place-items:center;min-width:64px;min-height:34px}
+#salesWorkspace .register-month{font:inherit;position:relative;display:grid;place-items:center;inline-size:5em;min-width:74px;min-height:34px}
 #salesWorkspace .register-month span{position:absolute;inset-inline-start:8px;pointer-events:none;z-index:1}
-#salesWorkspace .register-month select{width:100%;height:100%;padding-inline:6px;appearance:none;color:transparent;font-size:inherit}
+#salesWorkspace .register-month select{position:absolute;inset:0;width:100%;height:100%;padding-inline:6px;appearance:none;color:transparent;font-size:inherit}
 #salesWorkspace .register-month svg{position:absolute;inset-inline-end:6px;width:13px;height:13px;pointer-events:none}
 #salesWorkspace .register-month option{color:var(--reg-ink);background:var(--reg-surface)}
 #salesWorkspace .register-action-list button:is(:hover,:focus-visible){background:var(--ui-hover)}
@@ -238,8 +254,14 @@
     flex:1 1 4.9em;min-inline-size:4.9em;max-inline-size:none;padding-inline:5px
   }
   #salesWorkspace .forms-actions .register-month{flex:1 1 72px;max-width:115px}
-  #salesWorkspace .forms-actions .register-month select{position:absolute;inset:0}
   #salesWorkspace .forms-actions .register-more-tools summary{width:36px;padding:0}
+}
+@container workspace-shell (max-width:630px){
+  #salesWorkspace .register-filters,#salesWorkspace .forms-register>.register-range{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #salesWorkspace .forms-register .apply-register-filter{grid-column:1/-1;margin:0}
+}
+@container workspace-shell (max-width:300px){
+  #salesWorkspace .forms-register .register-range{grid-template-columns:minmax(0,1fr)}
 }
 @container workspace-shell (max-width:365px){
   #salesWorkspace .forms-register>.register-tabs button{font-size:15px;padding-inline:2px}
