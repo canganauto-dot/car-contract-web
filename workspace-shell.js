@@ -44,9 +44,14 @@ const WorkspaceShell={
     const types={document:"مستند",form:"استمارة",draft:"مسودة",revision:"إصدار سابق",transfer:"نقل ملكية"};
     const ui=SalesForms,state=ui.filterState("trash"),status=ui.el("output");
     const {period,pick,range}=ui.periodControls(state,()=>draw());
-    let retained=[],changed=false,request;
+    let retained=[],changed=false,request,expiryTimer;
     const draw=()=>{
       items.replaceChildren();
+      clearTimeout(expiryTimer);
+      const now=Date.now();
+      retained=retained.filter(row=>!row.expires_at||Date.parse(row.expires_at)>now);
+      const expiry=retained.reduce((time,row)=>Math.min(time,Date.parse(row.expires_at)||Infinity),Infinity);
+      if(Number.isFinite(expiry))expiryTimer=setTimeout(draw,expiry-now+10);
       const dates=ui.registerDates(state),from=dates.from?Date.parse(dates.from):-Infinity,until=dates.until?Date.parse(dates.until):Infinity;
       const rows=retained.filter(row=>{const t=Date.parse(row.removed_at);return t>=from&&t<until;});
       for(const row of rows){
@@ -82,7 +87,7 @@ const WorkspaceShell={
     };
     const filters=ui.el("div");filters.className="trash-period";filters.append(period,pick);
     dlg.append(heading,hint,filters,range,status,items,close);document.body.append(dlg);
-    dlg.onclose=()=>{request?.abort();dlg.remove();if(changed){SalesForms.registerCache?.clear();Workbench.draftCache=null;
+    dlg.onclose=()=>{clearTimeout(expiryTimer);request?.abort();dlg.remove();if(changed){SalesForms.registerCache?.clear();Workbench.draftCache=null;
       if(SalesForms.listing&&!SalesForms.panel.hidden)SalesForms.open(SalesForms.currentTab).catch(e=>Feedback.error(e));
     }};
     dlg.showModal();await load();
@@ -138,7 +143,24 @@ const WorkspaceShell={
     const add=(g,key,title,nodes,fn)=>this.options.set(key,section(g,key,title,nodes,fn));
     add(general,"vehicle","المركبات والأسعار",[$("vehicleSettings")],()=>Images.vehiclePanel());
     add(general,"company","الشركات",[$("companySettings")],()=>Services.companyPanel());
-    if(!Cloud.formsReady||SalesForms.managesBranches)add(general,"device","وكلاء المحافظات",[],()=>this.agentSettings());
+    if(!Cloud.formsReady||SalesForms.managesBranches){
+      const branches=section(general,"device","الفروع",[]);
+      this.options.set("device",branches);
+      const nested=title=>{
+        const item=document.createElement("details"),summary=document.createElement("summary");
+        item.className="branch-option";item.name="branch-settings";summary.textContent=title;
+        item.append(summary);branches.append(item);return item;
+      };
+      this.agentsPanel=nested("وكلاء الفروع");
+      this.agentsPanel.ontoggle=()=>{if(this.agentsPanel.open)this.agentSettings();};
+      if(Cloud.formsReady&&Cloud.company.role==="administrator"){
+        const permissions=nested("صلاحيات الفرع");
+        permissions.ontoggle=()=>{
+          if(permissions.open&&!permissions.querySelector("form"))
+            StaffConsole.editDocumentPermissions(Cloud.company,null,permissions);
+        };
+      }
+    }
     add(general,"staff","المستخدمون والصلاحيات",[content.querySelector('[data-settings-panel=staff]')],()=>StaffConsole.refresh());
     add(general,"appearance","المظهر",[$("appearanceSettings")]);
     add(general,"storage","الحفظ والنسخ السابقة",[$("storageSettings")],()=>refreshBackups());
@@ -156,7 +178,10 @@ const WorkspaceShell={
     const close=$("closeSettings").onclick,button=$("closeSettings"),slot=document.createComment("settings exit");
     button.before(slot);
     const exit=()=>{
-      close();this.options.get("device")?.querySelectorAll("form").forEach(form=>form.remove());
+      close();
+      for(const panel of this.options.get("device")?.querySelectorAll(".branch-option")||[]){
+        panel.open=false;panel.querySelector("form")?.remove();
+      }
       slot.after(button);
       if(Cloud.formsReady&&SalesForms.panel)return SalesForms.settingsClosed();
       if(!Services.home)$("settingsShortcut").focus();
@@ -263,7 +288,7 @@ const WorkspaceShell={
     }
   },
   async agentSettings(){
-    const host=this.options.get("device");
+    const host=this.agentsPanel;
     if(!host||host.querySelector("form"))return;
     const form=document.createElement("form"),area=document.createElement("div"),status=document.createElement("output");
     form.className="agent-directory";status.setAttribute("role","status");form.append(area,status);host.append(form);

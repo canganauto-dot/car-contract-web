@@ -37,6 +37,7 @@ async function upstream(path:string,method:string,key:string,body?:unknown,beare
    };
    if(Object.hasOwn(messages,data?.message))throw new Failure(409,messages[data.message]);
   }
+  if(code==="PT410")throw new Failure(410,"انتهت مهلة استعادة القالب. حدّث قائمة القوالب.");
   if(code==="PT409")throw new Failure(409,"تغيّرت البيانات أو الاسم مستخدم. حدّث القائمة ثم راجع تعديلاتك.");
   console.error("Upstream error",path.split("?")[0],response.status,code);
   if(code==="P3002")throw new Failure(409,"انتهت مهلة تعديل الاستمارة وهي ساعتان من أول نشر.");
@@ -101,12 +102,22 @@ function formFields(source:Record<string,unknown>,strictPhoto=true){
 function cleanLayout(p:Record<string,any>){
  const allowed=new Set("approvedLayout pages cashTemplate exchangeTemplate externalPages transferLetter scheduleTemplate companySheets printLayouts contractTemplates variableLabels paperFields bookFieldsLayout detachedSheetHeads".split(" "));
  if(p.scope==="contract:template-catalog"){
-  const retired=p.layout?.retiredTemplates;
+  const retired=p.layout?.retiredTemplates,colors=p.layout?.bookColors??{};
+  if(!colors||typeof colors!=="object"||Array.isArray(colors)||Object.entries(colors).some(([key,color])=>
+    !/^book:[0-9]{1,16}$/.test(key)||typeof color!=="string"||!/^#[a-f0-9]{6}$/i.test(color)))
+    throw new Failure(400,"لون الكتاب غير صالح.");
   if(p.action!=="publish"||!Array.isArray(retired)||!Array.isArray(p.layout.pages)||p.layout.pages.length||
     retired.some((scope:unknown)=>typeof scope!=="string"||!(/^(?:contract:[A-Za-z0-9_-]{1,128}|book:\d{1,16})$/.test(scope))||scope===p.scope)||
-    Object.keys(p.layout).some(key=>!["pages","retiredTemplates","approvedLayout"].includes(key)))
+    Object.keys(p.layout).some(key=>!["pages","retiredTemplates","approvedLayout","retiredAt","bookColors"].includes(key)))
     throw new Failure(400,"قائمة القوالب المحذوفة غير صالحة.");
   return;
+ }
+ if(p.layout?.initialBranches!==undefined){
+  const branches=p.layout.initialBranches;
+  if(p.action!=="publish"||!/^book:[0-9]{1,16}$/.test(p.scope)||branches!=="all"&&
+    (!Array.isArray(branches)||!branches.length||branches.some((id:unknown)=>typeof id!=="string"||!/^[0-9a-f-]{36}$/i.test(id))))
+    throw new Failure(400,"حدّد الفروع التي سيُتاح لها الكتاب.");
+  allowed.add("initialBranches");
  }
  if(p.layout?.detachedSheetHeads && (!Array.isArray(p.layout.detachedSheetHeads)||p.layout.detachedSheetHeads.some((s:any)=>!s||typeof s.sheetCode!=="string"||!Array.isArray(s.nodes)||!Number.isSafeInteger(s.sheetVersion))))throw new Failure(400,"سجل رموز الصفحات غير صالح.");
  if(!p.layout || typeof p.layout!=="object" || Array.isArray(p.layout) || Object.keys(p.layout).some(k=>!allowed.has(k)))throw new Failure(400,"تصميم غير صالح.");

@@ -305,8 +305,9 @@ const Workbench = {
     dialog.className="letter-picker";dialog.dir="rtl";dialog.ariaLabel=title;
     const heading=document.createElement("h3"),options=document.createElement("div"),close=document.createElement("button");
     heading.textContent=title;options.className="letter-options";close.className="close";close.textContent="رجوع";
-    for(const [label,action,preferred] of choices){
+    for(const [label,action,preferred,color] of choices){
       const button=document.createElement("button");button.type="button";button.textContent=label;
+      if(color)SheetLibrary.markBook(button,color);
       if(preferred){button.classList.add("primary");button.autofocus=true;}
       button.onclick=()=>{dialog.close();Activity.run(action).catch(error=>Feedback.error(error));};
       options.append(button);
@@ -452,7 +453,7 @@ const Workbench = {
   },
   bookChoices(){
     return BookModels.available().filter(t=>Cloud.canCreateDocument({companyId:d.companyId,standaloneBook:t.id})).map(t=>[t.name,()=>
-      SalesForms.launchDocument("جارٍ إعداد الكتاب",active=>this.start(t.id,active))]);
+      SalesForms.launchDocument("جارٍ إعداد الكتاب",active=>this.start(t.id,active)),false,SheetLibrary.bookColor(t.id)]);
   },
   pages(pages, scene) {
     for (const page of pages) {
@@ -547,6 +548,12 @@ const Workbench = {
           bookType.options[i].value !== String(t.id) || bookType.options[i].text !== t.name))
         bookType.replaceChildren(...types.map(t => new Option(t.name, t.id)));
       bookType.value = d.standaloneBook;
+      SheetLibrary.markBook(bookType,SheetLibrary.bookColor(d.standaloneBook));
+      for(const option of bookType.options){
+        const color=SheetLibrary.bookColor(option.value);
+        option.style.backgroundColor=color?"color-mix(in srgb,"+color+" 26%,white)":"";
+        option.style.color=color?"#152030":"";
+      }
     }
     document.body.classList.toggle("book-work", isBook && !Services.home);
     let panel = $("bookFields");

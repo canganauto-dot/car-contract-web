@@ -502,7 +502,7 @@ const StaffConsole = {
     const normalize=value=>String(value||"").normalize("NFKC").toLowerCase().replace(/[\u064B-\u065F\u0670ـ]/g,"").replace(/[أإآٱ]/g,"ا").trim();
     const entries=rows.map(member=>{
       const branch=member.role==="administrator"?"كل الفروع":c.branches.filter(b=>member.branchIds.includes(b.id)).map(b=>b.name).join("، ")||"—";
-      const dept=member.role==="employee"?departments[member.department]:"";
+      const dept=member.role==="employee"?departments[member.department||"contracts"]:"";
       const role=[staffRoles[member.role],dept].filter(Boolean).join(" · ");
       return {member,name:member.name,role,branch,status:member.active?"نشط":"موقوف",search:normalize([member.name,member.email,role,branch].join(" "))};
     });
@@ -537,8 +537,7 @@ const StaffConsole = {
         }
         const cell=row.insertCell();
         if(m.id!==c.memberId||Cloud.formsReady&&c.role==="administrator")cell.append(staffButton("تعديل",()=>this.edit(c,m)));
-        if(Cloud.formsReady&&c.role==="administrator"&&m.active&&m.role!=="administrator"&&
-          (m.role==="branch_manager"||m.department==="contracts")&&m.branchIds.length){
+        if(Cloud.formsReady&&c.role==="administrator"){
           const button=staffButton("الصلاحيات",()=>this.editDocumentPermissions(c,m));
           button.setAttribute("aria-label","صلاحيات "+m.name);
           cell.append(button);
@@ -552,22 +551,37 @@ const StaffConsole = {
     this.body.append(section);
     draw();
   },
-  editDocumentPermissions(c, member) {
+  editDocumentPermissions(c, member, host=null) {
     if(!Cloud.formsReady||c.role!=="administrator")return;
-    const branches=c.branches.filter(b=>!member||member.branchIds.includes(b.id));
-    if(!branches.length)return;
+    const branches=c.branches.filter(b=>!member||member.branchIds.includes(b.id)||member.branchRoles?.[b.id]);
+    const restricted=member&&member.role!=="branch_manager"&&!["contracts","management"].includes(member.department||"contracts");
+    const reason=member?.role==="administrator"?"يمتلك مدير النظام صلاحيات الإدارة لجميع الفروع.":
+      member&&!member.active?"الحساب موقوف. فعّل الحساب لتعديل صلاحياته.":
+      restricted?"صلاحيات هذا القسم لا تشمل إصدار الكتب والعقود. يمكنك تغيير القسم من تعديل المستخدم.":
+      !branches.length?"يلزم إسناد فرع نشط إلى الموظف أولاً.":"";
+    if(reason){
+      if(host){host.append(staffElement("p",reason));return;}
+      const info=staffElement("dialog");info.className="app-ui staff-dialog";
+      info.append(staffElement("h3","صلاحيات "+member.name),staffElement("p",reason),staffButton("رجوع",()=>info.close()));
+      info.onclose=()=>info.remove();document.body.append(info);info.showModal();return;
+    }
     const dialog=staffElement("dialog"),form=staffElement("form"),options=staffElement("div"),state=staffElement("output");
     const title=member?"صلاحيات "+member.name:"الصلاحيات الافتراضية للفروع";
     dialog.className="app-ui staff-dialog document-permissions";dialog.setAttribute("aria-label",title);
     options.className="document-permission-options";state.setAttribute("role","status");
     const branch=staffSelect("الفرع",branches.map(b=>[b.id,b.name]),branches[0].id);
-    const footer=staffElement("footer"),save=staffElement("button","حفظ"),close=staffButton("رجوع",()=>dialog.close());
+    const footer=staffElement("footer"),save=staffElement("button","حفظ"),close=staffButton("رجوع",()=>{if(host)host.open=false;else dialog.close();});
     footer.append(save,close);
     form.append(staffElement("h3",title),staffField("الفرع",branch),state,options,footer);
-    dialog.append(form);document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
+    if(host){
+      host.classList.add("document-permissions");
+      form.firstElementChild.remove();host.append(form);
+    }else{
+      dialog.append(form);document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
+    }
     const args={company:c.id,...(member?{employee:member.id}:{})};
     let shown,entry,controls;
-    const active=()=>dialog.open&&branch.value===shown;
+    const active=()=>form.isConnected&&branch.value===shown;
     const edits=()=>Object.fromEntries([...controls].filter(([,control])=>control.value!=="")
       .map(([key, control])=>[key,control.value==="allow"]));
     const changed=()=>entry&&[...controls].some(([key,control])=>
@@ -576,28 +590,42 @@ const StaffConsole = {
       const changes=edits(),profile=member?{defaults:entry.defaults,overrides:changes}:{defaults:changes};
       for(const [key,control] of controls){
         const {base,category=""}=control.dataset;
-        control.classList.toggle("is-allowed",Cloud.ruleAllowed(profile,[key,base,category]));
-        control.nextElementSibling.textContent=control.classList.contains("is-allowed")?"متاح":"محجوب";
+        const allowed=Cloud.ruleAllowed(profile,[key,base,category]);
+        if(control.type==="checkbox")control.checked=allowed;
+        control.classList.toggle("is-allowed",allowed);
+        control.nextElementSibling.textContent=allowed?"متاح":"محجوب";
       }
       save.disabled=!changed();
     };
     const row=(parent,key,label,category,base)=>{
       const line=staffElement("label"),status=staffElement("small");
       line.className="document-permission-row";
-      const value=entry.rules[key],control=staffSelect(label,[["",member?"حسب الفرع":"افتراضي"],["allow","سماح"],["deny","منع"]],
-        value===true?"allow":value===false?"deny":"");
+      const value=entry.rules[key],initial=value===true?"allow":value===false?"deny":"";
+      const control=host&&category?staffElement("input"):
+        staffSelect(label,[["",member?"حسب الفرع":"افتراضي"],["allow","سماح"],["deny","منع"]],initial);
+      if(host&&category){
+        control.type="checkbox";control.value=initial;control.setAttribute("aria-label",label);
+        line.classList.add("permission-toggle");
+      }
       control.dataset.category=category||"";control.dataset.base=base||"";
-      controls.set(key,control);control.onchange=update;
+      controls.set(key,control);
+      control.onchange=()=>{
+        if(control.type==="checkbox"){
+          const inherited=Cloud.ruleAllowed({defaults:edits()},[base,category]);
+          control.value=control.checked===inherited?"":control.checked?"allow":"deny";
+        }
+        update();
+      };
       line.append(staffElement("span",label),control,status);parent.append(line);
     };
     const draw=()=>{
       controls=new Map();
       options.replaceChildren();
       row(options,"archive","عرض الأرشيف");
-      const catalog=SheetLibrary.catalog();
+      const catalog=SheetLibrary.sources();
       for(const [type,label] of [["contracts","إنشاء العقود"],["books","إصدار الكتب"]]){
         const group=staffElement("details"),summary=staffElement("summary",label),prefix=type==="books"?"book:":"contract:";
-        group.open=type==="contracts";group.append(summary);options.append(group);
+        group.open=!!host||type==="contracts";group.append(summary);options.append(group);
         row(group,type,"القاعدة العامة");
         for(const [key,name] of catalog.filter(([key])=>key.startsWith(prefix))){
           const template=prefix==="contract:"&&ContractTemplates.find(key.slice(9));
@@ -610,7 +638,7 @@ const StaffConsole = {
       shown=branch.value;entry=null;branch.disabled=save.disabled=true;
       options.replaceChildren();state.textContent="جارٍ تحميل الصلاحيات";
       try{
-        const result=await Cloud.call("document_permissions_get",{...args,branch:shown});
+        const [result]=await Promise.all([Cloud.call("document_permissions_get",{...args,branch:shown}),SharedDefaults.ready()]);
         if(!active())return;
         entry=result;state.textContent="";draw();
       }catch(error){if(active())state.textContent=error.message;}
@@ -626,14 +654,15 @@ const StaffConsole = {
     form.onsubmit=async event=>{
       event.preventDefault();
       if(!entry||!active()||save.disabled)return;
-      branch.disabled=save.disabled=true;
+      branch.disabled=save.disabled=options.inert=true;
       try{
         const rules={...entry.rules,...edits()};
         for(const [key,control] of controls)if(!control.value)delete rules[key];
         entry=await Cloud.call("document_permissions_save",{...args,branch:shown,version:entry.version,rules});
+        if(!active())return;
         state.textContent="حُفظت الصلاحيات.";draw();
       }catch(error){state.textContent=error.status===409?"تغيّرت صلاحيات هذا الفرع. أغلق النافذة وافتحها لعرض النسخة الحالية.":error.message;update();}
-      finally{branch.disabled=false;}
+      finally{branch.disabled=options.inert=false;}
     };
     load();
   },

@@ -82,7 +82,7 @@ const WorkspacePosition={
     const ui=SalesForms;
     ui.formTab=p.formTab==="drafts"&&!Cloud.readOnlyForms?"drafts":
       p.formTab==="history"&&ui.managesBranches?"history":"published";
-    ui.registerBranch=ui.managesBranches&&Cloud.brands.some(c=>c.branches.some(b=>b.name===p.branch))?p.branch:"";
+    ui.registerBranch=Cloud.brands.some(c=>c.branches.some(b=>b.name===p.branch))?p.branch:"";
     for(const tab of ["archive","forms","drafts"]){
       const from=p.filters?.[tab];if(!from)continue;
       const state=ui.filterState(tab);

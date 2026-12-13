@@ -78,7 +78,7 @@ const PagesTemplates = {
       // The catalog controls visibility, independently of changes to bundled designs.
       if(scope===SheetLibrary.catalogScope){
         if(Array.isArray(layout?.retiredTemplates))(base.design.documentLayouts ||= {})[scope]={
-          pages:[],retiredTemplates:layout.retiredTemplates,
+          pages:[],retiredTemplates:layout.retiredTemplates,retiredAt:layout.retiredAt||{},bookColors:layout.bookColors||{},
         };
         continue;
       }
@@ -128,6 +128,11 @@ const PagesTemplates = {
         throw Error("أُرسل التصميم للمدير وبقيت مسودتك محفوظة إلى حين الموافقة.");
       }
       const result=await Cloud.call("publish",{expected:revision,scope,layout,baseHash});
+      delete layout.initialBranches;
+      if(scope===SheetLibrary.catalogScope&&result.retiredAt){
+        layout.retiredAt=result.retiredAt;
+        SheetLibrary.catalogLayout().retiredAt=result.retiredAt;
+      }
       this.latest={revision:result.revision,layouts:{...this.latest?.layouts,[scope]:{baseHash,layout:clone(layout)}}};
       return build+":"+result.revision;
     }

@@ -171,6 +171,35 @@ const serve = require("./server.cjs");
     const writer=row.locator('td[data-label="البائع"] small.register-detail');
     await writer.waitFor();
     assert.equal(await writer.textContent(),publisher.display_name);
+    // Exercise the hosted cursor without creating dozens of physical contracts.
+    await page.evaluate(()=>{
+      const original=Cloud.documentPage;
+      window.pagedFixture={sizes:[],restore:()=>{Cloud.documentPage=original;}};
+      Cloud.documentPage=async function(filters,cursor,signal){
+        if(filters.mode!=="archive")return original.call(this,filters,cursor,signal);
+        window.pagedFixture.sizes.push(filters.size);
+        const offset=cursor?.offset||0, end=Math.min(58,offset+filters.size);
+        const rows=Array.from({length:end-offset},(_,n)=>({record:"fixture-"+(n+offset),type:"printed",
+          changed:new Date().toISOString(),branch:"الدورة",company:"bakheet",
+          data:{buyer:"شخص "+(n+offset),contractType:"cash",vin:"test-"+(n+offset)}}));
+        return {rows,next:end<58?{offset:end}:null};
+      };
+      return SalesForms.open("archive");
+    });
+    const more=register.getByRole("button",{name:"إظهار المزيد",exact:true});
+    const visible=register.locator("tbody tr");
+    assert.equal(await visible.count(),25);
+    assert.deepEqual(await page.evaluate(()=>window.pagedFixture.sizes),[25]);
+    await more.click();await visible.nth(49).waitFor();assert.equal(await visible.count(),50);
+    await register.getByRole("searchbox",{name:"بحث",exact:true}).fill("شخص 57");
+    await register.getByText("شخص 57",{exact:true}).waitFor();
+    assert.equal(await visible.count(),1);
+    await register.getByRole("searchbox",{name:"بحث",exact:true}).fill("");
+    await more.click();await more.click();assert.equal(await visible.count(),58);
+    assert.equal(await more.count(),0);
+    await page.evaluate(()=>{window.pagedFixture.restore();return SalesForms.open("archive");});
+    await writer.waitFor();
+    console.log("PASS lazy archive pages, complete search and final partial page");
     assert.equal(await register.getByRole("columnheader",{name:"كاتب العقد",exact:true}).count(),0);
     const viewport=page.viewportSize();
     await page.setViewportSize({width:390,height:844});

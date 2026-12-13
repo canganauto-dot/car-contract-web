@@ -341,6 +341,12 @@
     justify-content:flex-start;white-space:normal;height:auto;min-height:32px;
     padding:6px 10px;color:inherit;background:var(--ui-zone,#e9edf0);
   }
+  :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .shell-dropdown button.has-book-color{
+    background:color-mix(in srgb,var(--book-color) 14%,var(--ui-zone,#e9edf0));
+  }
+  :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .shell-dropdown button.has-book-color:is(:hover,:focus-visible){
+    background:color-mix(in srgb,var(--book-color) 25%,var(--ui-hover,#d4e3ec));
+  }
   #workspaceHeader .shell-dropdown button:hover,
   #workspaceHeader .shell-dropdown button:focus-visible{background:var(--ui-hover,#d4e3ec)}
   #workspaceHeader .shell-dropdown button[aria-current=true]{

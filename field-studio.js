@@ -82,7 +82,8 @@ const FieldStudio = {
   button(host,title,click) {
     const b=document.createElement("button");b.type="button";b.textContent=title;b.onclick=click;host.append(b);return b;
   },
-  book() {
+  async book() {
+    await SharedDefaults.ready();
     const dlg=this.dialog("قالب كتاب جديد");
     dlg.insertAdjacentHTML("beforeend",'<label>اسم الكتاب<input maxlength="80"></label><label>ابدأ من صفحة<select></select></label>');
     const title=dlg.querySelector("input"),select=dlg.querySelector("select"),scene=cfg.design;
@@ -94,23 +95,55 @@ const FieldStudio = {
       if(page)pages.push({name:t.name+" · "+page.name,page});
     }
     for(const t of cfg.letterTemplates||[]) {
-      const page=scene.pages.find(p=>p.id===t.id);
+      if(SheetLibrary.retired("book:"+t.id))continue;
+      const page=scene.documentLayouts?.["book:"+t.id]?.pages?.find(p=>p.id===t.id)||scene.pages.find(p=>p.id===t.id);
       if(page)pages.push({name:t.name,page});else pages.push({name:t.name,page:null,body:t.body});
     }
     pages.forEach((p,i)=>select.add(new Option(p.name,i)));
-    this.button(dlg,"حفظ القالب",async e=>{
+    const member=Cloud.formsReady&&Cloud.company.role==="administrator"?Cloud.company:null;
+    let target,checks=[];
+    if(member){
+      const label=document.createElement("label"),choices=document.createElement("div");
+      target=document.createElement("select");target.ariaLabel="إتاحة الكتاب";
+      target.add(new Option("جميع الفروع","all"));target.add(new Option("فروع محددة","selected"));
+      label.append("إتاحة الكتاب",target);choices.className="book-branches";choices.hidden=true;
+      for(const branch of member.branches){
+        const line=document.createElement("label"),box=document.createElement("input");
+        box.type="checkbox";box.value=branch.id;line.append(box,branch.name);choices.append(line);
+        box.onchange=()=>target.setCustomValidity("");checks.push(box);
+      }
+      target.onchange=()=>{target.setCustomValidity("");choices.hidden=target.value!=="selected";};
+      dlg.append(label,choices);
+    }
+    const save=this.button(dlg,"حفظ القالب",async e=>{
       const name=title.value.trim();
-      if(!name || [...(cfg.letterTemplates||[]),{name:"تخويل قيادة"},{name:"نقل ملكية"}].some(t=>t.name===name)){title.setCustomValidity("أدخل اسماً فريداً");title.reportValidity();return;}
-      const id=Math.max(12000,...scene.pages.map(p=>p.id),...(cfg.letterTemplates||[]).map(t=>t.id))+1;
-      const page=pages[select.value].page;
-      if(page)scene.pages.push({...clone(page),id,name});
-      (cfg.letterTemplates ||= []).push({id,name,body:pages[select.value].body||""});
-      e.currentTarget.disabled=true;
-      try {await saveConfig(); App.scene=null;dlg.close();}
-      catch(err){cfg.letterTemplates.pop();if(page)scene.pages.pop();dlg.querySelector("button").disabled=false;await Feedback.error(err);}
+      if(!name || BookModels.types().some(t=>t.name===name&&!SheetLibrary.expired("book:"+t.id))){title.setCustomValidity("أدخل اسماً فريداً");title.reportValidity();return;}
+      const branches=target?.value==="selected"?checks.filter(box=>box.checked).map(box=>box.value):"all";
+      if(!branches.length){target.setCustomValidity("اختر فرعاً واحداً على الأقل.");target.reportValidity();return;}
+      if(scene!==cfg.design){await Feedback.error(Error("تغيّرت القوالب. أعد فتح إضافة كتاب."));return;}
+      const id=Math.max(12000,...scene.pages.map(p=>p.id),...(cfg.letterTemplates||[]).map(t=>t.id),
+        ...Object.keys(scene.documentLayouts||{}).filter(key=>/^book:\d+$/.test(key)).map(key=>Number(key.slice(5))))+1;
+      const scope="book:"+id,source=pages[select.value];
+      save.disabled=cancel.disabled=true;
+      dlg.oncancel=event=>event.preventDefault();
+      const previous=cfg.letterTemplates;
+      cfg.letterTemplates=[...(previous||[]),{id,name,body:source.body||""}];
+      try {
+        const page=source.page?{...clone(source.page),id,name}:Letters.pages({pages:[...scene.pages]},[],String(id))[0];
+        const layout={approvedLayout:true,pages:[page]};
+        if(member)layout.initialBranches=branches;
+        (scene.documentLayouts||={})[scope]=layout;
+        await saveConfig(scope);
+        delete layout.initialBranches;
+        App.scene=null;dlg.close();
+      }catch(err){
+        cfg.letterTemplates=previous;delete scene.documentLayouts[scope];
+        save.disabled=cancel.disabled=false;dlg.oncancel=null;
+        await Feedback.error(err);
+      }
     });
     title.oninput=()=>title.setCustomValidity("");
-    this.button(dlg,"إغلاق",()=>dlg.close());dlg.showModal();
+    const cancel=this.button(dlg,"إغلاق",()=>dlg.close());dlg.showModal();
   },
   open(){
     const dlg=this.dialog("خانات الملء والمتغيرات");

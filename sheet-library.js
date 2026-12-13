@@ -4,6 +4,23 @@ const SheetLibrary = {
   retired(scope,design=cfg.design){
     return design?.documentLayouts?.[this.catalogScope]?.retiredTemplates?.includes(scope) ?? false;
   },
+  catalogLayout(design=cfg.design){return design?.documentLayouts?.[this.catalogScope]||{};},
+  recoveryPeriod:72*3600000,
+  expired(scope,layout=this.catalogLayout()){
+    return layout.retiredTemplates?.includes(scope)&&Number.isFinite(layout.retiredAt?.[scope])
+      &&Date.now()>=layout.retiredAt[scope]+this.recoveryPeriod;
+  },
+  bookColor(id,design=cfg.design){
+    const color=this.catalogLayout(design).bookColors?.["book:"+id];
+    if(/^#[0-9a-f]{6}$/i.test(color))return color;
+    const model=BookModels.types().find(item=>String(item.id)===String(id));
+    if(!model)return "";
+    return ["#ba8050","#30897c","#5379ba","#a85868","#8272ae"][BookModels.priority(model,cfg)]||"#8272ae";
+  },
+  markBook(el,color){
+    el.classList.toggle("has-book-color",!!color);
+    if(color)el.style.setProperty("--book-color",color);else el.style.removeProperty("--book-color");
+  },
   catalog(){
     return [...Object.entries(Archive.types).filter(([key])=>["cash","exchange","installment","external"].includes(key)).map(([id,name])=>["contract:"+id,name]),
       ...(cfg.design.contractTemplates||[]).map(t=>["contract:"+t.id,t.name]),
@@ -29,12 +46,15 @@ const SheetLibrary = {
     dialog.lastElementChild.before(body);
     dialog.querySelector("footer button").onclick=()=>dialog.close();
     const draw=(focused)=>{
+      clearTimeout(dialog.expiryTimer);
+      let nextExpiry=Infinity;
       body.replaceChildren();
       const catalog=this.catalog();
       for(const [kind,label] of [["contract:","قوالب العقود"],["book:","قوالب الكتب"]]){
         const section=document.createElement("section"),heading=document.createElement("h4");
         heading.textContent=label;section.append(heading);
         for(const [scope,name] of catalog.filter(([key])=>key.startsWith(kind))){
+          if(this.expired(scope))continue;
           const row=document.createElement("div"),title=document.createElement("span"),button=document.createElement("button");
           const retired=this.retired(scope),verb=retired?"استعادة":"حذف";
           row.className="template-manager-row";
@@ -42,31 +62,67 @@ const SheetLibrary = {
           button.setAttribute("aria-label",verb+" قالب "+name);
           button.onclick=async()=>{
             if(!await Feedback.ask(retired?"استعادة قالب «"+name+"» وإتاحته للمستندات الجديدة؟":
-              "حذف قالب «"+name+"» من خيارات الإضافة؟ تبقى المستندات المحفوظة قابلة للفتح والطباعة.",verb))return;
+              "حذف قالب «"+name+"» من خيارات الإضافة؟ يمكن استعادته خلال ٣ أيام فقط. تبقى المستندات المحفوظة قابلة للفتح والطباعة.",verb))return;
             try{
               await Activity.blocking(retired?"جارٍ استعادة القالب":"جارٍ حذف القالب",()=>this.setRetired(scope,!retired));
               draw(scope);
             }catch(error){await Feedback.error(error);}
           };
-          row.append(title,button);section.append(row);
+          row.append(title);
+          if(retired){
+            const expiry=this.catalogLayout().retiredAt?.[scope]+this.recoveryPeriod;
+            const until=document.createElement("small");
+            until.textContent=Number.isFinite(expiry)?"متاح للاستعادة حتى "+SalesForms.time(expiry):"مهلة الاستعادة ٣ أيام";
+            if(Number.isFinite(expiry))nextExpiry=Math.min(nextExpiry,expiry);
+            title.append(until);
+          }else if(kind==="book:"){
+            const color=document.createElement("input");
+            color.type="color";color.className="book-color";color.value=this.bookColor(scope.slice(5));
+            color.title="لون "+name;color.setAttribute("aria-label",color.title);
+            color.onchange=async()=>{
+              const value=color.value;
+              try{
+                await Activity.blocking("جارٍ حفظ لون الكتاب",()=>this.changeCatalog(layout=>{
+                  layout.bookColors={...layout.bookColors,[scope]:value};
+                }));
+              }catch(error){await Feedback.error(error);}
+              draw(scope);
+            };
+            row.append(color);
+          }
+          row.append(button);section.append(row);
           if(scope===focused)queueMicrotask(()=>button.focus());
         }
         body.append(section);
       }
+      if(Number.isFinite(nextExpiry))dialog.expiryTimer=setTimeout(()=>draw(),Math.max(10,nextExpiry-Date.now()+10));
     };
-    draw();document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
+    draw();document.body.append(dialog);dialog.onclose=()=>{clearTimeout(dialog.expiryTimer);dialog.remove();};dialog.showModal();
   },
   async setRetired(scope,retired){
     if(!this.canManage())throw Error("لا تملك صلاحية إدارة القوالب.");
     if(!this.catalog().some(([key])=>key===scope))throw Error("القالب غير موجود.");
+    if(!retired&&this.expired(scope))throw Error("انتهت مهلة استعادة هذا القالب.");
+    return this.changeCatalog(layout=>{
+      const hidden=new Set(layout.retiredTemplates);
+      layout.retiredAt={...layout.retiredAt};
+      if(retired){
+        if(!hidden.has(scope))layout.retiredAt[scope]=Date.now();
+        hidden.add(scope);
+      }else{hidden.delete(scope);delete layout.retiredAt[scope];}
+      layout.retiredTemplates=[...hidden].sort();
+    });
+  },
+  async changeCatalog(change){
+    if(!this.canManage())throw Error("لا تملك صلاحية إدارة القوالب.");
     const before=cfg.design,layouts=before.documentLayouts||{};
-    const hidden=new Set(layouts[this.catalogScope]?.retiredTemplates||[]);
-    if(retired)hidden.add(scope);else hidden.delete(scope);
-    const design={...before,documentLayouts:{...layouts,
-      [this.catalogScope]:{approvedLayout:true,pages:[],retiredTemplates:[...hidden].sort()}}};
+    const layout={retiredTemplates:[],...layouts[this.catalogScope],approvedLayout:true,pages:[]};
+    change(layout);
+    const design={...before,documentLayouts:{...layouts,[this.catalogScope]:layout}};
     cfg.design=design;
     try{await saveConfig(this.catalogScope);}
     catch(error){if(cfg.design===design)cfg.design=before;throw error;}
+    if($("bookType")&&PrintPlan.isBook(d))this.markBook($("bookType"),this.bookColor(d.standaloneBook));
     ContractTemplates.list($("archiveContractType"),cfg.design,d.templateId||d.contractType);
   },
   pages(scope,editor){

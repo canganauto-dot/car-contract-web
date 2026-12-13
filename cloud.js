@@ -230,7 +230,7 @@ const Cloud = {
   },
   documentBranch(company,book=false){
     const member=this.account?.companies.find(c=>c.id===company);
-    const chosen=SalesForms.creationBranch;
+    const chosen=SalesForms.registerBranch;
     if(chosen&&member?.branches.some(branch=>branch.name===chosen))return chosen;
     return book?cfg.fixed.branch:member?SalesForms.defaultFormBranch(member)?.name||"":cfg.fixed.branch;
   },
@@ -319,6 +319,16 @@ const Cloud = {
     if(previous&&previous!==this.accessScope())this.clearRegisterAccess();
     return this.account;
   },
+  async refreshStaffSession(){
+    const account=this.account;
+    const updated=await this.request("session");
+    if(!this.tokens||this.account!==account||updated.userId!==account?.userId)return;
+    const before=this.accessScope();
+    const visible=SalesForms.listing&&!SalesForms.panel?.hidden&&!SalesForms.active;
+    this.setAccount(updated);
+    if(this.accessScope()!==before&&visible&&this.documentPages&&!SalesForms.listTicket)
+      await SalesForms.open(SalesForms.currentTab);
+  },
   watchPasswordDeadline(dueAt,serverClock=Date.now()){
     clearTimeout(this.passwordTimer);
     this.passwordDue=dueAt?Date.now()+(Date.parse(dueAt)-serverClock):0;
@@ -336,7 +346,15 @@ const Cloud = {
     if(!this.passwordWatching){
       this.passwordWatching=true;
       document.addEventListener("visibilitychange",()=>{if(!document.hidden&&this.tokens&&this.passwordDue&&this.passwordDue<=Date.now())expire();});
-      this.watchRefresh("password-deadline",()=>{if(this.tokens&&this.account?.passwordRotation)this.request("password_status").then(r=>{if(this.tokens)this.watchPasswordDeadline(r.dueAt,r.passwordClock);}).catch(()=>{});});
+      this.watchRefresh("staff-session",()=>{
+        if(!this.tokens||!this.account?.passwordRotation)return;
+        // Document permissions and the password deadline share a single heartbeat.
+        if(this.documentPages&&!this.restricted&&this.company?.role!=="administrator"){
+          this.refreshStaffSession().catch(()=>{});
+        }else this.request("password_status").then(r=>{
+          if(this.tokens)this.watchPasswordDeadline(r.dueAt,r.passwordClock);
+        }).catch(()=>{});
+      });
     }
   },
   askNewPassword(host,login,username,current){
