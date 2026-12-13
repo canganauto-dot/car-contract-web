@@ -164,6 +164,7 @@ const serve = require("./server.cjs");
     await page.locator("[name=username]").fill("admin");
     await page.locator("[name=password]").fill("fixture");
     await page.getByRole("button", { name: "تسجيل الدخول", exact: true }).click();
+    await page.waitForFunction(()=>typeof startReady!=="undefined"&&startReady);
     const register = page.locator("#salesWorkspace");
     const row = register.getByRole("row").filter({ hasText: names[0] });
     const {rows:[publisher]}=await db.query("select display_name from app.employees where id=$1",[admin]);
@@ -202,7 +203,7 @@ const serve = require("./server.cjs");
     const publishedRow=register.getByRole("table",{name:"سجل الاستمارات"}).getByRole("row").filter({hasText:"بانتظار الاعتماد"});
     await publishedRow.waitFor();assert.equal(await publishedRow.count(),1);
     assert((await publishedRow.innerText()).includes("مدير تجريبي")||(await publishedRow.innerText()).includes(names[0]));
-    await register.getByRole("navigation",{name:"قسم الأرشيف"}).getByRole("button",{name:"عقود",exact:true}).click();
+    await serve.collection(register,"عقود");
     console.log("PASS confirmed archive reprint appears once in published forms, cancellation leaves the form private");
     await row.getByRole("button",{name:"إجراءات "+names[0]}).click();
     await row.getByRole("button", { name: "حذف من الأرشيف" }).click();
@@ -212,10 +213,7 @@ const serve = require("./server.cjs");
     await page.locator("#feedbackAccept").click();
     assert.equal((await reply).status(), 200, failures.join("\n"));
     await row.waitFor({ state: "detached" });
-    await register
-      .getByRole("navigation", { name: "قسم الأرشيف" })
-      .getByRole("button", { name: "كتب", exact: true })
-      .click();
+    await serve.collection(register,"كتب");
     const key="archive-test-1";
     const revisions=async()=> (await db.query("select r.id,r.custom_fields data,r.previous_revision_id from app.revisions r join app.contracts c on c.id=r.contract_id where c.client_key=$1 order by r.revision_no",[key])).rows;
     const [original]=await revisions();
@@ -253,7 +251,7 @@ const serve = require("./server.cjs");
     assert.equal(final.length,3);assert.equal(final[2].previous_revision_id,history[1].id);
     assert.equal(final[2].data.notes,"تعديل مطبوع");assert.equal(final[2].data.number,original.data.number);
     await page.evaluate(()=>{Feedback.ask=window.originalFixtureAsk;return SalesForms.open("archive");});
-    await register.getByRole("navigation",{name:"قسم الأرشيف"}).getByRole("button",{name:"كتب",exact:true}).click();
+    await serve.collection(register,"كتب");
     for (const name of names.slice(1))
       await register.getByRole("checkbox", { name: "تحديد " + name, exact: true }).check();
     await register.getByRole("button", { name: "حذف المحدد" }).click();
@@ -262,7 +260,7 @@ const serve = require("./server.cjs");
       .getByRole("checkbox", { name: "تحديد " + names[2], exact: true })
       .waitFor({ state: "detached" });
     assert.equal((await archive("list",{company})).length,1);
-    await register.getByRole("navigation",{name:"قسم الأرشيف"}).getByRole("button",{name:"عقود",exact:true}).click();
+    await serve.collection(register,"عقود");
     const managedRow=register.getByRole("row").filter({hasText:managedBuyer});
     const startRemoval=async()=>{
       await managedRow.locator(".row-more").click();
@@ -316,7 +314,7 @@ const serve = require("./server.cjs");
     const draftNumber=(await db.query("select public.contract_number($1,$2) as r",[staff,{company,branch,record:"draft-print",mode:"claim"}])).rows[0].r.number;
     await archive("draft",{company,record:"draft-print",version:0,data:{contractType:"cash",recordId:"draft-print",companyId:company,numberBranch:branch,number:draftNumber,
       buyer:"طباعة من المسودات",formSellerId:seller,total:"500",cashReceived:"0",contractDate,brand:"changan",cashTransferLetter:false}});
-    await register.getByRole("button",{name:"المسودات",exact:true}).click();
+    await serve.drafts(register);
     const draftRow=register.getByRole("row").filter({hasText:"طباعة من المسودات"});
     await draftRow.locator(".row-more").click();await draftRow.getByRole("button",{name:"طباعة",exact:true}).click();
     await page.locator("#confirmPrinted").click();
@@ -342,7 +340,7 @@ const serve = require("./server.cjs");
     assert.equal((await db.query("select id from contract_private.sales_forms where contract_key=$1",[bookRecord])).rows.length,0);
     console.log("PASS printing a book from drafts archives it under the reserved number without creating a sales form");
     await page.locator("#viewClose").click();
-    await register.getByRole("button",{name:"عقود",exact:true}).click();
+    await serve.collection(register,"عقود");
     const issuedFromDraft=register.getByRole("row").filter({hasText:"طباعة من المسودات"});
     await issuedFromDraft.waitFor();
     await register.getByRole("button",{name:"فلترة",exact:true}).click();

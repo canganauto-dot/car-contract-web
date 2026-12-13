@@ -23,7 +23,7 @@ self.addEventListener("activate",event=>event.waitUntil((async()=>{
 
 // Reuse the browser's HTTP cache only for the public release files. Every
 // authenticated operation still goes to the server, including session checks.
-const publicAsset=/^assets\/(?:js\/(?:seed|contract-math|workspace-tools|app-state|workspace)\.js|css\/(?:contract-font|theme)\.css|vendor\/canvaskit\.(?:js|wasm))\?v=[a-f0-9]{12}$/;
+const publicAsset=/^(?:reader\/(?:capture\.js|reader\.css)|assets\/(?:js\/(?:seed|contract-math|workspace-tools|app-state|workspace|hosted-entry)\.js|css\/(?:contract-font|theme)\.css|vendor\/canvaskit\.(?:js|wasm)))\?v=[a-f0-9]{12}$/;
 self.addEventListener("fetch",event=>{
   const request=event.request,scope=self.registration.scope;
   if(request.method!=="GET" || !request.url.startsWith(scope) ||

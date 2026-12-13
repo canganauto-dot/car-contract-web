@@ -82,7 +82,8 @@ def build(output):
         # strict scripts as separate classic scripts and the original execution order.
         boundary = SCRIPTS.index('app-state.js')
         bundles = {'workspace-tools.js': SCRIPTS[:boundary],
-                   'workspace.js': SCRIPTS[boundary + 1:]}
+                   'workspace.js': [name for name in SCRIPTS[boundary + 1:] if name not in ('diagnostics.js', 'cloud.js')],
+                   'hosted-auth.js': ['diagnostics.js', 'cloud.js']}
         scripts = ['seed.js', 'contract-math.js', 'workspace-tools.js', 'app-state.js', 'workspace.js']
     inline_css = '\n'.join(line.lstrip() for name in STYLES for line in read(name).splitlines()).replace(';\n}', ';}')
     fragments = {
@@ -103,6 +104,15 @@ def build(output):
         # The inline sign-in screen can paint while the workspace styles download.
         fragments['<!--STYLES-->'] = fragments['<!--STYLES-->'].replace(
             'rel="stylesheet"', '''rel="stylesheet" media="print" onload="this.media='all'"''')
+        font_style, rest = fragments['<!--STYLES-->'].split('\n', 1)
+        inline, theme_style = rest.rsplit('\n', 1)
+        styles = font_style + '\n' + theme_style
+        workspace = fragments['<!--SCRIPTS-->']
+        fragments['<!--STYLES-->'] = inline
+        fragments['<!--SCRIPTS-->'] = (
+            f'<template id="hostedWorkspace">{styles}\n{workspace}</template>\n'
+            '<script defer data-hosted-entry data-auth="assets/js/hosted-auth.js" '
+            'data-reader="reader/capture.js" data-reader-style="reader/reader.css" src="assets/js/hosted-entry.js"></script>')
     if os.environ.get('CONTRACT_STAFF_API') == '1':
         shell = shell.replace('<head>', '<head>\n    <meta name="contract-staff-api" content="enabled">')
     for marker_text, content in fragments.items():
@@ -138,6 +148,7 @@ def build(output):
     for name, members in bundles.items():
         files['assets/js/'+name] = b'\n;\n'.join(files['assets/js/'+part] for part in members)
     if hosted:
+        files['assets/js/hosted-entry.js'] = files['assets/js/hosted-auth.js'] + b'\n;\n' + read('hosted-entry.js').encode('utf-8')
         seed_digest = hashlib.sha256(files['assets/js/seed.js'])
         shell = shell.replace('</head>', '<meta name="contract-seed-build" content="' +
                               seed_digest.hexdigest() + '"></head>')
@@ -167,7 +178,11 @@ def build(output):
         files['reader/manifest.webmanifest'] = (SOURCE/'reader/manifest.webmanifest').read_bytes()
         logos = {c['id']: c.get('imageValues', {}).get('headerLogo', assets['logos'].get(c['id'], ''))
                  for c in seed['config']['companies']}
-        files['reader/reader.js'] = (palette_script + 'const defaultBrandLogos=' + json.dumps(logos) + ';\n' + read('reader/reader.js') + '\n' + read('reader/standalone.js')).encode('utf-8')
+        files['reader/capture.js'] = (palette_script + 'const defaultBrandLogos=' + json.dumps(logos) + ';\n' + read('reader/reader.js')).encode('utf-8')
+        files['reader/reader.js'] = files['reader/capture.js'] + b'\n' + read('reader/standalone.js').encode('utf-8')
+        for name in ('reader/capture.js','reader/reader.css'):
+            version = hashlib.sha256(files[name]).hexdigest()[:12]
+            files['index.html'] = files['index.html'].replace(f'"{name}"'.encode(), f'"{name}?v={version}"'.encode())
         reader = read('reader/index.html').replace('<!--PUBLIC-API-->', CLOUD_META)
         for name in ('reader.js','reader.css'):
             version = hashlib.sha256(files['reader/'+name]).hexdigest()[:12]

@@ -23,6 +23,16 @@
         if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",retryScreen,{once:true});else retryScreen();
       },true);
     </script>
+    <style media="print">
+      /* Keep the application shell out of the print tree, including fixed overlays. */
+      html[data-starting] body,
+      body:has(> main.workspace) > :not(.workspace),
+      .workspace > :not(#canvas),
+      #canvas > :not(#pages),
+      #pages > :not(.paper),
+      #startupThread, #taskProgress, .loading-state, .wait-dots,
+      dialog::backdrop {display:none!important}
+    </style>
     <style media="screen">
       #startupThread { display:none }
       html[data-starting], html[data-starting] body { background:#17222d !important }

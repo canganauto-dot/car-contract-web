@@ -183,10 +183,6 @@
     margin:0;padding:0 10px;font:inherit!important;line-height:1.15;white-space:nowrap;
     border:0;border-radius:7px;box-shadow:none;cursor:pointer;background:transparent;color:inherit;
   }
-  #workspaceHeader .shell-archive{display:flex;align-items:center;gap:3px;padding-inline-end:4px;border-inline-end:1px solid var(--shell-line)}
-  #workspaceHeader .shell-archive-label{display:flex;align-items:center;gap:4px;padding-inline:5px 2px;color:var(--ui-muted,#526879);font-size:.88em;line-height:1}
-  #workspaceHeader .shell-archive-label svg{width:16px;height:16px;flex:none}
-  #workspaceHeader .shell-archive .register-tabs{display:flex;align-items:center;gap:1px}
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-navigation button{height:32px;min-height:32px;padding-inline:8px}
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-navigation button[aria-current=true]{
     background:var(--ui-accent,#276785)!important;color:var(--ui-accent-ink,#fff)!important;font-weight:700!important;
@@ -271,9 +267,6 @@
     #workspaceHeader .shell-utilities{gap:3px}
     #workspaceHeader .shell-meta{gap:4px}
     #workspaceHeader .workspace-navigation{max-width:100%;justify-self:center;justify-content:safe center;box-sizing:border-box;overflow-x:auto;scrollbar-width:thin}
-    #workspaceHeader .shell-archive{gap:1px;padding-inline-end:2px}
-    #workspaceHeader .shell-archive-label{padding-inline:3px}
-    #workspaceHeader .shell-archive-label span{display:none}
     :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-navigation button{height:34px;min-height:34px;padding-inline:7px}
     #workspaceHeader .shell-commands{justify-content:start;gap:4px}
     #workspaceHeader .shell-commands>select{max-inline-size:100%}
@@ -290,7 +283,6 @@
   }
   @container workspace-shell (max-width:315px){
     #workspaceHeader .workspace-navigation{flex-wrap:wrap;justify-content:center;overflow:visible;gap:1px}
-    #workspaceHeader .shell-archive-label{display:none}
     :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-navigation button{padding-inline:4px}
   }
 }
@@ -341,4 +333,25 @@
  #salesWorkspace .forms-lists tr:has(.register-detail){padding-block:2px;row-gap:0}
  #salesWorkspace .forms-lists tr:has(.register-detail) td{line-height:1.05}
  #salesWorkspace .forms-lists td small.register-detail{font-size:.73em;line-height:1.05;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
+
+@media screen {
+  #workspaceHeader .shell-dropdown:popover-open{
+    position:fixed;inset:auto;display:grid;gap:3px;width:max-content;min-width:9rem;
+    max-width:calc((100vw - 16px)/var(--ui-scale,1));max-height:min(calc(65vh/var(--ui-scale,1)),24rem);margin:0;padding:5px;overflow:auto;
+    border:0;border-radius:10px;box-shadow:0 8px 28px #0004;
+    background:var(--ui-surface,#f8f9fa);color:var(--ui-ink,#172329);
+  }
+  :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .shell-dropdown button{
+    justify-content:flex-start;white-space:normal;height:auto;min-height:32px;
+    padding:6px 10px;color:inherit;background:var(--ui-zone,#e9edf0);
+  }
+  #workspaceHeader .shell-dropdown button:hover,
+  #workspaceHeader .shell-dropdown button:focus-visible{background:var(--ui-hover,#d4e3ec)}
+  #workspaceHeader .shell-dropdown button[aria-current=true]{
+    background:var(--ui-accent,#276785);color:var(--ui-accent-ink,#fff);
+  }
+  #workspaceHeader :is(.shell-create,.shell-archive-trigger)>svg:last-child{
+    width:12px;height:12px;flex-basis:12px;
+  }
 }

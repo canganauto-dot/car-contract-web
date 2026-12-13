@@ -5,6 +5,7 @@ const Archive = {
   tables: new Map(),
   paths: {
     more:"M5 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2 M12 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2 M19 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2",
+    down:"m6 9 6 6 6-6",
     grid:"M3 3h18v18H3z M9 3v18 M15 3v18 M3 9h18 M3 15h18",
     switchCamera:"M2 8h3l2-3h8l2 3h4v11H3v-6 M8 13a4 4 0 0 1 7-2l1 1 M16 9v3h-3 M15 14a4 4 0 0 1-6 1",
     back:"M4 12h15m-6-6 6 6-6 6",
@@ -124,13 +125,16 @@ const Archive = {
     };
     $("viewSave").onclick=()=>ArchiveDownloads.choose(ArchiveOutput.rows,entry=>ArchiveDownloads.source(entry,ArchiveOutput.file),ArchiveOutput.face?"first":"full");
   },
-  async rewrite(entry){
+  async rewrite(entry,saved){
     if(!Cloud.canEditDocument(entry))return;
     const open=async(current=()=>true)=>{
       const full=await Cloud.hydrateDocument(entry);
       if(!current())return false;
-      const data=normalizeData(clone(full.data));
-      data.rewriteRevision=full.cloudRevision||String(full.updatedAt);
+      const revision=full.cloudRevision||String(full.updatedAt);
+      const snapshot=saved?.rewriteRevision===revision&&saved.recordId===full.data.recordId&&
+        saved.companyId===full.data.companyId&&saved.numberBranch===full.data.numberBranch?saved:full.data;
+      const data=normalizeData(clone(snapshot));
+      data.rewriteRevision=revision;
       if(Cloud.enabled)await Cloud.checkReplacement(data,!PrintPlan.isBook(data));
       if(!current())return false;
       this.editSource={entry:full,request:crypto.randomUUID()};

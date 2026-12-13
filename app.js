@@ -52,7 +52,7 @@ function render({persist = true} = {}) {
       }
     }catch(error){OfflineTransfer.screen(error.message,true);return;}
   }
-  await Cloud.gate();
+  if(!Cloud.account)await Cloud.gate();
   if(Cloud.enabled)await WebResources.stylesheet("workspaceTheme");
   try{const previous=sessionStorage.getItem("contract-startup-interrupted");if(previous){Diagnostics.record("startup",previous);sessionStorage.removeItem("contract-startup-interrupted");}}catch{}
   WorkspacePosition.init();

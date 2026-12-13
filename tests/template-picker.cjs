@@ -3,7 +3,7 @@ const assert=require("node:assert/strict"),path=require("node:path");
 const {chromium}=require("playwright"),serve=require("./server.cjs");
 
 (async()=>{
-  const server=await serve(path.resolve(__dirname,"../dist"),{staticHost:true});
+  const server=await serve(path.resolve(process.env.CONTRACT_TEST_BUILD||path.resolve(__dirname,"../dist")),{staticHost:true});
   const browser=await chromium.launch(process.env.TEST_BROWSER_CHANNEL?{channel:process.env.TEST_BROWSER_CHANNEL}:{});
   try{
     const page=await browser.newPage(),errors=[],actions=[],published=[],layouts={};
@@ -45,14 +45,16 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     await page.waitForFunction(()=>!Activity.foreground.has("settings"));
     await bar.getByRole("button",{name:"الأدوات والإعدادات"}).waitFor({state:"visible"});
     assert(await settings.isHidden());
-    await bar.getByRole("button",{name:"كتب",exact:true}).click();
+    await serve.collection(bar,"كتب");
     await page.waitForFunction(()=>SalesForms.listing&&SalesForms.registerLocation.collection==="letters");
-    await bar.getByRole("button",{name:"نقل ملكية",exact:true}).click();
+    await serve.collection(bar,"نقل ملكية");
     await page.waitForFunction(()=>SalesForms.listing&&SalesForms.registerLocation.collection==="ownership");
     await bar.getByRole("button",{name:"رجوع",exact:true}).click();
     await page.waitForFunction(()=>SalesForms.listing&&SalesForms.registerLocation.collection==="letters");
-    assert.equal(await bar.getByRole("button",{name:"كتب",exact:true}).getAttribute("aria-current"),"true");
-    await bar.getByRole("button",{name:"عقود",exact:true}).click();
+    await bar.getByRole("button",{name:"الأرشيف",exact:true}).click();
+    assert.equal(await bar.locator(".shell-dropdown:popover-open").getByRole("button",{name:"كتب",exact:true}).getAttribute("aria-current"),"true");
+    await page.keyboard.press("Escape");
+    await serve.collection(bar,"عقود");
     await page.waitForFunction(()=>SalesForms.listing&&SalesForms.registerLocation.collection==="contracts");
     console.log("PASS late settings launch cannot replace the active register; Back returns to the previous archive collection");
     const errorCheck=await page.evaluate(async()=>{
@@ -79,12 +81,12 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     });
     assert(steady,"background updates must preserve search focus and skip the entrance animation");
     await page.emulateMedia({reducedMotion:"reduce"});
-    await bar.getByRole("button",{name:"المسودات",exact:true}).click();
+    await serve.drafts(bar);
     await page.waitForFunction(()=>SalesForms.currentTab==="drafts"&&SalesForms.listing);
     assert.equal(await page.evaluate(()=>SalesForms.content.getAnimations().length),0);
     await page.emulateMedia({reducedMotion:"no-preference"});
     const arrival=await page.evaluateHandle(()=>Activity.entrance);
-    await bar.getByRole("button",{name:"عقود",exact:true}).click();
+    await serve.collection(bar,"عقود");
     await page.waitForFunction(()=>SalesForms.currentTab==="archive"&&SalesForms.listing);
     assert(await page.evaluate(previous=>!!Activity.entrance&&Activity.entrance!==previous,arrival));
     await arrival.dispose();
@@ -118,7 +120,7 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
       await page.waitForFunction(()=>!WorkspaceShell.launchingEditor);
       assert(await page.evaluate(()=>App.mode==="fill"&&!WorkspaceShell.previewContext));
       assert(await page.locator("main.workspace").isHidden());
-      await bar.getByRole("button",{name:"عقود",exact:true}).click();
+      await serve.collection(bar,"عقود");
       await page.waitForFunction(()=>SalesForms.listing&&SalesForms.currentTab==="archive");
       console.log("PASS leaving during design load discards the preview and keeps the selected register");
     }

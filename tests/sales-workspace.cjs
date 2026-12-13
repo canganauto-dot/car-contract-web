@@ -88,7 +88,12 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
    else if(p.action==="ownership_list")data=(dept==="agent"?[ownership,{...ownership,id:"test-other-branch",branch:"النجف",title:"نقل ملكية تجار"}]:[ownership])
      .filter(item=>!p.branch||item.branch===p.branch);
    else if(p.action==="qr_change"){assert.equal(p.revision,ownership.revision);ownership.approved=p.approved;ownership.revision++;data=ownership;}
-   else if(p.action==="list")data=contractDraft?[archived,{...contractDraft,company:contractDraft.draft.companyId}]:[archived];
+   else if(p.action==="list"){
+     const printed=[...issuedLetters].map(([record,doc])=>({record,printed:doc,company:doc.companyId,version:1,
+       revision:"issued-"+record,issuedAt:issued,changed:issued}));
+     data=[archived,...printed,...(contractDraft?[{...contractDraft,company:contractDraft.draft.companyId}]:[])];
+   }
+   else if(p.action==="archive_edit_check")data=true;
    else if(p.action==="read"){
      if(rejectRead)return route.fulfill({status:503,json:{error:"تعذّر الاتصال بالخادم"}});
      data={config:archived.signed?{}:await page.evaluate(()=>cfg),signed:archived.signed,history:[],issuedAt:issued};
@@ -299,7 +304,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     await mobile.evaluate(()=>SalesForms.flush());assert.equal(forms.get(ownDraft.id).data.formPhotos.length,2);
     assert.equal(Object.keys(photos.get(ownDraft.id)).length>=2,true);
     await sales.getByRole("button",{name:"رجوع",exact:true}).click();
-    await sales.getByRole("button",{name:"+ فورمة",exact:true}).click();
+    await sales.getByRole("button",{name:"+ فورمة",exact:true}).click(); await sales.locator(".shell-dropdown:popover-open").getByRole("button",{name:"أقساط",exact:true}).click();
     await sales.locator('[data-key="buyer"]').fill("اختبار النشر من الهاتف");
     const mobileId=await mobile.evaluate(()=>SalesForms.active.id);
     if(await mobile.evaluate(()=>SalesForms.needsSeller(SalesForms.active.data)))
@@ -320,7 +325,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     await auth.locator("[name=username]").fill(dept);await auth.locator("[name=password]").fill("fixture");
     await auth.getByRole("button",{name:"تسجيل الدخول"}).click();
     const sales=ipad.locator("#salesWorkspace");
-    await sales.getByRole("button",{name:"+ فورمة",exact:true}).click();
+    await sales.getByRole("button",{name:"+ فورمة",exact:true}).click(); await sales.locator(".shell-dropdown:popover-open").getByRole("button",{name:"أقساط",exact:true}).click();
     await sales.locator('[data-key="notes"]').focus();
     await ipad.evaluate(()=>{
       Object.defineProperty(visualViewport,"height",{value:420,configurable:true});
@@ -354,7 +359,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     console.log("PASS a stale sales edit is retained and can be saved explicitly as a new draft");
   }
   for(const buyer of ["زبون أول","زبون ثان"]){
-   await panel.getByRole("button",{name:"+ فورمة"}).click();
+   await panel.getByRole("button",{name:"+ فورمة"}).click(); await page.locator(".shell-dropdown:popover-open").getByRole("button",{name:"أقساط",exact:true}).click();
    const company=panel.locator('[data-key="companyId"]');
    await company.waitFor();
    assert.equal(await page.getByRole("dialog",{name:"اختر شركة المركبة"}).count(),0);
@@ -623,7 +628,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await page.locator("#startupThread form").waitFor();
   for(const id of hrIds)forms.delete(id);
   console.log("PASS HR reads, prints and exports all matching publications across pages with seller identities and numeric prices");
-  dept="contracts";await login(false);await page.waitForFunction(()=>startReady);
+  dept="contracts";await login(false);await page.waitForFunction(()=>typeof startReady!=="undefined"&&startReady);
   assert.equal(await page.locator("#setupDialog").isVisible(),false);
   const archiveRow=panel.getByRole("button",{name:"عقد تجريبي مطبوع",exact:true}),viewer=page.locator("#archiveViewer");
   await archiveRow.waitFor();
@@ -648,8 +653,10 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   {
     const branchField=panel.locator('select[data-key="branch"]');
     for(const tab of ["عقود","كتب","نقل ملكية","المسودات","الفرومات"]){
-      await panel.getByRole("button",{name:tab,exact:true}).click();
-      assert.deepEqual(await createButtons.allTextContents(),["+ عقد","+ كتاب","+ فورمة"],tab);
+      if(tab==="المسودات")await serve.drafts(panel);
+      else if(tab==="الفرومات")await panel.getByRole("button",{name:tab,exact:true}).click();
+      else await serve.collection(panel,tab);
+      assert.deepEqual(await createButtons.allTextContents(),["+ عقد","+ فورمة","+ كتاب"],tab);
     }
     const permissions=await page.evaluate(()=>{
       const branches=[{id:"1",name:"البياع"},{id:"2",name:"الدورة"},{id:"3",name:"الموصل"}];
@@ -676,8 +683,8 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
       }finally{BranchNumbers.send=sent;}
     });
     assert.equal(reservation,"الدورة");
-    await panel.getByRole("button",{name:"كتب",exact:true}).click();
-    await panel.getByRole("button",{name:"+ فورمة",exact:true}).click();
+    await serve.collection(panel,"كتب");
+    await panel.getByRole("button",{name:"+ فورمة",exact:true}).click(); await page.locator(".shell-dropdown:popover-open").getByRole("button",{name:"أقساط",exact:true}).click();
     await branchField.waitFor();assert.equal(await branchField.inputValue(),"الدورة");
     const companyField=panel.locator('select[data-key="companyId"]');
     await companyField.selectOption("imad");
@@ -736,7 +743,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
       window.navigationRecord=d.recordId;
     });
     await panel.getByRole("button",{name:"+ عقد",exact:true}).click();
-    await page.getByRole("button",{name:"كتابة عقد مباشرة",exact:true}).click();
+    await page.locator(".shell-dropdown:popover-open").getByRole("button",{name:"أقساط",exact:true}).click();
     await page.waitForFunction(()=>typeof window.releaseNewContract==="function");
     assert(await page.locator("main.workspace").isHidden());
     assert(await page.locator("#toolbar #workspaceHeader").isVisible());
@@ -753,7 +760,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     assert.equal(await page.evaluate(()=>d.recordId),bookId);
     assert(await page.locator("main.workspace").isVisible());
     assert.equal(await page.locator("#workspaceHeader").count(),1);
-    await page.locator("#workspaceHeader").getByRole("button",{name:"عقود",exact:true}).click();
+    await serve.collection(page.locator("#workspaceHeader"),"عقود");
     await page.waitForFunction(()=>SalesForms.listing&&SalesForms.currentTab==="archive");
     console.log("PASS switching registers during contract creation never reveals the old editor or opens the late contract");
   }
@@ -770,7 +777,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await approvalFilter.selectOption("");
   if(await filterToggle.getAttribute("aria-expanded")==="true")await filterToggle.click();
   for(const [id] of attentionForms)forms.delete(id);
-  await panel.getByRole("button",{name:"عقود",exact:true}).click();await archiveRow.waitFor();
+  await serve.collection(panel,"عقود");await archiveRow.waitFor();
   if(await filterToggle.getAttribute("aria-expanded")==="false")await filterToggle.click();
   const signedFilter=panel.getByLabel("النسخة الموقعة",{exact:true});
   await signedFilter.selectOption("no");await archiveRow.waitFor({state:"hidden"});
@@ -929,7 +936,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   const listing=page.waitForRequest(req=>req.method()==="POST"&&req.postDataJSON()?.action==="forms_list");
   await panel.getByRole("button",{name:"الفرومات",exact:true}).click();await listing;
   await panel.locator(".loading-state").filter({hasText:"جارٍ تحميل سجل الاستمارات"}).waitFor();
-  await panel.getByRole("button",{name:"المسودات",exact:true}).click();releaseRegister();
+  await serve.drafts(panel);releaseRegister();
   await panel.getByRole("heading",{name:"مسودات العقود والكتب"}).waitFor();
   console.log("PASS pending register navigation, archive close, retry and signed document display");
   await panel.getByRole("button",{name:"الفرومات",exact:true}).click();
@@ -960,8 +967,8 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await page.waitForFunction(()=>typeof startReady!=="undefined" && startReady && printedCompany(d)==="imad" && d.companyId==="bakheet" && d.recordId==="fixture-contract");
   assert.equal(await page.locator("#buyer").inputValue(),"زبون أول");
   console.log("PASS changing a contract draft to another authorized company");
-  await page.getByRole("button",{name:"عقود",exact:true}).click();
-  const tabs=panel.getByRole("navigation",{name:"قسم الأرشيف"});
+  await serve.collection(page,"عقود");
+  const tabs=panel.getByRole("navigation",{name:"مساحة العمل"});
   await page.waitForFunction(()=>SalesForms.displayedRows?.some(r=>r.entry?.kind==="printed"));
   const conflict=await page.evaluate(async()=>{
     const row=SalesForms.displayedRows.find(r=>r.entry.kind==="printed"),ask=Feedback.ask;
@@ -972,7 +979,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     finally{Feedback.ask=ask;}
   });
   assert.equal(conflict,409);assert.deepEqual(removalAttempts,[[archived.revision,archived.version]]);
-  await tabs.getByRole("button",{name:"نقل ملكية"}).click();
+  await serve.collection(tabs,"نقل ملكية");
   const transferRow=panel.getByRole("row").filter({hasText:"مشتري النقل"});
   await transferRow.waitFor();
   const scanUpload=transferRow.locator(".register-upload");
@@ -1007,8 +1014,9 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   assert.equal(attempts,2);await scan.waitFor({state:"hidden"});
   assert.equal(await scanUpload.getAttribute("data-signed"),"true");
   console.log("PASS orphan QR upload, blocked publication and scan saving, recoverable failure and confirmation");
-  assert.equal(await tabs.getByRole("button",{name:"نقل ملكية",exact:true}).getAttribute("aria-current"),"true");
-  assert(await tabs.evaluate(nav=>{const active=nav.querySelector('[aria-current=true]'),inactive=nav.querySelector('[aria-current=false]');return getComputedStyle(active).backgroundColor!==getComputedStyle(inactive).backgroundColor;}));
+  await tabs.getByRole("button",{name:"الأرشيف",exact:true}).click();
+  assert.equal(await tabs.locator(".shell-dropdown:popover-open").getByRole("button",{name:"نقل ملكية",exact:true}).getAttribute("aria-current"),"true");
+  await page.keyboard.press("Escape");
   assert.deepEqual(await panel.getByRole("columnheader").allTextContents(),["ت","الزبون","الشاصي","السعر (د.ع)","البائع","التاريخ والوقت","الإجراء"]);
   const link=await page.evaluate(()=>{
     const row=SalesForms.displayedRows.find(r=>r.ownership);
@@ -1110,9 +1118,9 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   ownership.approved=false;ownership.fields=originalFields;await publicPage.close();
   await reader.getByRole("button",{name:"العودة للعقود"}).click();await transferRow.waitFor();
   console.log("PASS verification from camera frames and return to the same archive");
-  await panel.getByRole("navigation",{name:"قسم الأرشيف"}).getByRole("button",{name:"كتب"}).click();
+  await serve.collection(panel,"كتب");
   assert.equal(await archiveRow.count(),0);
-  await panel.getByRole("button",{name:"عقود",exact:true}).click();await archiveRow.waitFor();
+  await serve.collection(panel,"عقود");await archiveRow.waitFor();
   await panel.locator(".register-more-tools summary").click();
   await panel.getByRole("button",{name:"تصدير كشف",exact:true}).click();
   const report=page.getByRole("dialog",{name:"تصدير كشف"});
@@ -1121,20 +1129,19 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   const workbook=await exported;assert.equal(workbook.suggestedFilename(),"كشف.xlsx");
   assert(fs.readFileSync(await workbook.path()).includes(Buffer.from("عقد تجريبي مطبوع")));
   await panel.getByRole("button",{name:"+ كتاب",exact:true}).click();
-  const picker=page.getByRole("dialog",{name:"إضافة كتاب"});
+  const picker=page.locator(".shell-dropdown:popover-open");
   await picker.getByRole("button",{name:"تخويل قيادة"}).waitFor();
   assert.equal(await picker.getByText("كتب معلقة").count(),0);
-  await picker.getByRole("button",{name:"رجوع"}).click();assert(await panel.isVisible());
+  await page.keyboard.press("Escape");assert(await panel.isVisible());
   await panel.getByRole("button",{name:"+ عقد",exact:true}).click();
-  await page.getByRole("dialog",{name:"إضافة عقد"}).getByRole("button",{name:"اختيار استمارة منشورة"}).click();
-  await panel.getByRole("heading",{name:"اختيار استمارة العقد"}).waitFor();
-  await panel.getByRole("navigation",{name:"مساحة العمل"}).getByRole("button",{name:"عقود"}).click();
+  assert.deepEqual(await page.locator(".shell-dropdown:popover-open button").allTextContents(),["كاش","أقساط","استبدال","خارجي"]);
+  await page.keyboard.press("Escape");
   const desktopSize=page.viewportSize();
   await page.setViewportSize({width:390,height:800});
   await panel.getByRole("button",{name:"+ عقد",exact:true}).click();
   const finishNumber=hold("number");
   const startedNumber=page.waitForRequest(req=>req.method()==="POST"&&req.postDataJSON()?.action==="number");
-  await page.getByRole("dialog",{name:"إضافة عقد"}).getByRole("button",{name:"كتابة عقد مباشرة"}).click();
+  await page.locator(".shell-dropdown:popover-open").getByRole("button",{name:"أقساط",exact:true}).click();
   await startedNumber;assert(await page.locator(".workspace").isHidden());finishNumber();
   await page.waitForFunction(()=>!!d.number&&!Services.home&&SalesForms.panel.hidden);
   await page.locator(".workspace").waitFor();
@@ -1276,6 +1283,14 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   assert.equal(await page.evaluate(()=>Services.issueSnapshot().confirmedPrint),false);
   page.off("request",captureIssue);
   console.log("PASS only confirming the contract print requests publication of its form");
+  await paper.locator('[data-key="buyer"]').fill("تعديل محفوظ في التبويب");
+  await page.reload();
+  await page.waitForFunction(record=>typeof startReady!=="undefined"&&startReady&&!WorkspacePosition.restoring&&
+    SalesForms.panel.hidden&&d.recordId===record&&d.rewriteRevision==="issued-"+record,directRecord);
+  assert.equal(await paper.locator('[data-key="buyer"]').inputValue(),"تعديل محفوظ في التبويب");
+  assert(await page.locator("#printShortcut").getAttribute("aria-label").then(s=>s.includes("استبدال")));
+  assert.equal(await page.locator("#archiveViewer").isVisible(),false);
+  console.log("PASS reloading an issued contract reopens the editor and restores its pending changes");
 
   await ctx.grantPermissions(["notifications"],{origin:new URL(server.url).origin});
   let sendAlert=false,readThrough=0,alertReads=0,alertHead=9001;
@@ -1326,7 +1341,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await panel.locator(".workspace-menu summary").click();await panel.getByRole("button",{name:"تسجيل الخروج",exact:true}).click();
   clerk=true;await login(false);
   await panel.getByRole("button",{name:"الفرومات",exact:true}).click();
-  await panel.getByRole("button",{name:"+ فورمة",exact:true}).click();
+  await panel.getByRole("button",{name:"+ فورمة",exact:true}).click(); await page.locator(".shell-dropdown:popover-open").getByRole("button",{name:"أقساط",exact:true}).click();
   const clerkCompany=panel.locator('[data-key="companyId"]');
   await clerkCompany.waitFor();
   assert.equal(await clerkCompany.inputValue(),"bakheet");
@@ -1355,7 +1370,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await panel.locator("#workspaceHeader").getByRole("button",{name:"كتابة عقد",exact:true}).waitFor();
   await page.evaluate(()=>SalesForms.open("archive"));
   await panel.getByRole("button",{name:"+ كتاب",exact:true}).click();
-  await page.getByRole("dialog",{name:"إضافة كتاب"}).getByRole("button",{name:"نقل ملكية",exact:true}).click();
+  await page.locator(".shell-dropdown:popover-open").getByRole("button",{name:"نقل ملكية",exact:true}).click();
   await page.waitForFunction(()=>d.standaloneBook==="0"&&!document.documentElement.hasAttribute("data-opening-document"));
   const reservation=await page.evaluate(()=>[d.recordId,d.number]);
   await page.reload();await page.waitForFunction(()=>typeof startReady!=="undefined"&&startReady&&d.standaloneBook==="0"&&!WorkspacePosition.restoring);
@@ -1420,7 +1435,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   try{
     await agentContext.route("**/functions/v1/contract-access",contractAccess);
     const agentPage=await agentContext.newPage();
-    await agentPage.goto(server.url);
+    await agentPage.goto(server.url+"?agent-archive=1");
     const auth=agentPage.locator("#startupThread form");
     await auth.locator("[name=username]").fill("agent");
     await auth.locator("[name=password]").fill("fixture");

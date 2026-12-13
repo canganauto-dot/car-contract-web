@@ -35,3 +35,18 @@
 .qr-view .qr-result nav button{margin:0;padding:.35em 1.3em;min-height:44px;border:0;border-radius:7px;background:var(--ui-button);color:var(--ui-ink,#1d232a);font:inherit;font-weight:700;cursor:pointer}
 .qr-view .qr-result nav button[data-next],.qr-view .qr-result nav button:only-of-type{background:var(--ui-accent,#384b60);color:var(--ui-accent-ink,#fff)}
 .qr-view .qr-result nav button:hover{text-decoration:underline;text-underline-offset:.16em}
+
+body.agent-scan{height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr)}
+body.agent-scan> :not(.agent-scan-header,main:last-child){display:none!important}
+body.agent-scan>main:last-child{height:auto;min-height:0}
+.agent-scan-header{
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;
+  padding:6px max(12px,env(safe-area-inset-right));background:var(--ui-surface);color:var(--ui-ink);
+}
+.agent-scan-header nav{display:flex;gap:6px}
+.agent-scan-header :is(a,button){
+  display:grid;place-items:center;min-height:40px;padding:0 10px;border:0;border-radius:7px;
+  background:var(--ui-button);color:inherit;font:inherit;font-size:.86em;text-decoration:none;cursor:pointer;
+}
+.agent-scan-header :is(a,button):focus-visible{outline:2px solid var(--ui-focus);outline-offset:2px}
+.agent-scan-header output:empty{display:none}

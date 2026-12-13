@@ -117,3 +117,12 @@ module.exports = async function serve(root, { sampleFaces = false, staticHost = 
     close: () => server.close(),
   };
 };
+
+module.exports.collection = async (scope, type) => {
+  await scope.getByRole("button", {name:"الأرشيف",exact:true}).click();
+  await scope.locator(".shell-dropdown:popover-open").getByRole("button",{name:type,exact:true}).click();
+};
+module.exports.drafts = async scope => {
+  await scope.locator(".workspace-menu summary").click();
+  await scope.locator(".workspace-menu").getByRole("button",{name:"المسودات",exact:true}).click();
+};

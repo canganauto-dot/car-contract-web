@@ -17,18 +17,27 @@ const WorkspacePosition={
         if (leaving) commitDocumentInput();
         else flushInputPreview();
       }
-      try{sessionStorage.setItem(this.key,JSON.stringify({scope:this.scope,place:this.capture()}));}catch{}
+      let place;
+      try{place=this.capture();sessionStorage.setItem(this.key,JSON.stringify({scope:this.scope,place}));}catch{}
+      if(!place)return;
+      try{
+        if(place.doc?.revision===d.rewriteRevision&&d.rewriteRevision&&place.doc.id===d.recordId)
+          sessionStorage.setItem(this.editorKey,JSON.stringify({scope:this.scope,data:d}));
+        else sessionStorage.removeItem(this.editorKey);
+      }catch{}
     };
     window.addEventListener("pagehide",()=>capture(true));
     document.addEventListener("visibilitychange",()=>{if(document.hidden)capture();});
   },
   forget(){
     this.scope=this.saved=null;
-    try{sessionStorage.removeItem(this.key);}catch{}
+    try{sessionStorage.removeItem(this.key);sessionStorage.removeItem(this.editorKey);}catch{}
   },
+  get editorKey(){return this.key+":editor";},
   document(data){
     if(!data?.recordId)return null;
     const ref={id:data.recordId,company:data.companyId};
+    if(data.rewriteRevision)ref.revision=data.rewriteRevision;
     if(Services.emptyRecord?.id===ref.id&&!Services.library.entries.some(e=>e.data.recordId===ref.id)){
       const keys=["number","numberBranch","contractType","templateId","standaloneBook","bookNoCompany","offlineNumber","contractDate","contractTime"];
       ref.reservation=Object.fromEntries(keys.map(k=>[k,data[k]]));
@@ -41,14 +50,14 @@ const WorkspacePosition={
     const editing=!Cloud.restricted&&(design?!design.tab&&!design.home:
       (!ui.panel||ui.panel.hidden)&&!ui.settingsReturn&&!Services.home);
     const p={tab:design?.tab||ui.settingsReturn||ui.currentTab,filters:ui.filtersByTab,formTab:ui.formTab,
-      branch:ui.registerBranch,choosing:ui.choosingContract,scroll:ui.panel?.scrollTop,collection:Workbench.archiveKind};
+      branch:ui.registerBranch,scroll:ui.panel?.scrollTop,collection:Workbench.archiveKind};
     if(editing)p.doc=this.document(design?.data||d);
     if(design||editing){
       p.page=App.page;p.zoom=$("zoom").value;p.canvas=$("canvas").scrollTop;
       p.previewOnly=document.body.classList.contains("preview-only");
     }
     if(design)p.design={scope:ContractTemplates.scopeKey(),fill:!!FillLayout.panel};
-    if(form)p.form={id:form.id,company:form.company||form.data.companyId,new:!form.version&&!form.published,revising:!!form.revising,version:form.version,
+    if(form)p.form={id:form.id,company:form.company||form.data.companyId,new:!form.version&&!form.published,type:form.data.contractType,revising:!!form.revising,version:form.version,
       returnTab:ui.settingsForm?.tab||design?.form?.tab||ui.formReturn};
     if(form?.revising&&form.correctionDirty){
       p.form.correction={data:form.data,photoData:form.photoData,sellerDisplay:form.sellerDisplay};
@@ -73,7 +82,6 @@ const WorkspacePosition={
     const ui=SalesForms;
     ui.formTab=p.formTab==="drafts"&&!Cloud.readOnlyForms?"drafts":
       p.formTab==="history"&&ui.managesBranches?"history":"published";
-    ui.choosingContract=!!p.choosing&&!Cloud.restricted&&p.tab==="forms";
     ui.registerBranch=ui.managesBranches&&Cloud.brands.some(c=>c.branches.some(b=>b.name===p.branch))?p.branch:"";
     for(const tab of ["archive","forms","drafts"]){
       const from=p.filters?.[tab];if(!from)continue;
@@ -89,7 +97,7 @@ const WorkspacePosition={
     const row=ui.rows.find(r=>r.id===ref.id&&r.company===ref.company),saved=ui.recovered();
     if(!row&&ref.new&&!Cloud.readOnlyForms){
       if(saved?.id===ref.id&&saved.version===0&&saved.data.companyId===ref.company)await ui.restore(saved);
-      else if(!saved)ui.newForm(ref.id,ref.company);
+      else if(!saved)ui.newForm(ref.id,ref.company,ref.type);
       return;
     }
     await ui.view(row||{id:ref.id,company:ref.company});
@@ -113,7 +121,16 @@ const WorkspacePosition={
     const draft=Cloud.documentPages?(selected?.kind==="draft"?selected:null):lib.entries.find(e=>e.kind==="draft"&&e.data.recordId===ref.id);
     if(draft)return SalesForms.launchDocument("جارٍ استعادة المستند",active=>Services.openEntry(draft,active));
     const issued=Cloud.documentPages?(selected?.kind==="printed"?selected:null):lib.entries.find(e=>e.kind==="printed"&&e.data.recordId===ref.id);
-    if(issued)return ArchiveOutput.view(issued);
+    if(issued){
+      if(!Cloud.canEditDocument(issued))return ArchiveOutput.view(issued);
+      let saved;
+      if(ref.revision)try{
+        const snapshot=JSON.parse(sessionStorage.getItem(this.editorKey));
+        if(snapshot?.scope===this.scope)saved=snapshot.data;
+      }catch{}
+      if(ticket!==SalesForms.listTicket||ticket?.aborted)return;
+      return Archive.rewrite(issued,saved?.recordId===ref.id&&saved.rewriteRevision===ref.revision?saved:null);
+    }
     // An untouched document has a reservation but deliberately has no draft row.
     const r=ref.reservation;
     if(!r?.number||Cloud.enabled&&!Cloud.brands.some(c=>c.id===ref.company&&c.branches.some(b=>b.name===r.numberBranch))){

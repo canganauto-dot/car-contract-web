@@ -728,8 +728,8 @@ class ContractServices {
     }
     return true;
   }
-  startContract(){return Cloud.formsReady?SalesForms.chooseContract():this.createContract();}
-  async createContract(bookId, copyCurrent=false, salesForm=false, formBrand, current=()=>true) {
+  startContract(){return Cloud.formsReady?SalesForms.directContract():this.createContract();}
+  async createContract(bookId, copyCurrent=false, salesForm=false, formBrand, current=()=>true, contractType) {
     await Promise.all([SharedDefaults.ready(),DocumentInk.ready()]);
     if(!current())return false;
     commitDocumentInput();
@@ -749,6 +749,7 @@ class ContractServices {
     await this.flush();
     if(!current())return false;
     const defaults = fresh(), next = copyCurrent ? clone(d) : defaults;
+    if(!copyCurrent&&["cash","installment","exchange","external"].includes(contractType))next.contractType=contractType;
     if(seed.offline&&salesForm)next.offlineSalesForm=true;
     if(copyCurrent){
       delete next.rewriteRevision;
@@ -918,8 +919,11 @@ class ContractServices {
       this.library.entries=[entry,...this.library.entries.filter(e=>e.data.recordId!==data.recordId)];
       if($("printResultDialog").open)$("printResultDialog").close();
       if(printedWaiver&&d.recordId===data.recordId&&d.contractType==="external")d.externalWaiverDate ||= printedWaiver;
-      if(rewriteRevision&&d.recordId===data.recordId){
+      if(result.revision&&(rewriteRevision||!PrintPlan.isBook(data))&&d.recordId===data.recordId&&d.companyId===data.companyId){
+        if(this.pendingData?.recordId===data.recordId)this.pendingData=null;
         d.rewriteRevision=result.revision;
+        Archive.editSource={entry,request:crypto.randomUUID()};
+        Workbench.form();
         this.cleanDraft={id:d.recordId,signature:this.fingerprint(d)};
       }
       SalesForms.registerCache?.clear();Workbench.draftCache=null;

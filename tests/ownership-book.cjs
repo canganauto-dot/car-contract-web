@@ -57,7 +57,7 @@ async function pinchAndPan(page,dialog,sheet){
      ownership_open:{id:unit,revision,company,branch,date:data.contractDate,number:"71",signed,standalone:true,title,fields,pages:[{id:12001,model:root,values:{buyer:name}},{id:100000001,model:attachment,qr,values:{vin:"TEST-Q"}}]}};
     return Object.hasOwn(fixtures,p.action)?route.fulfill({json:fixtures[p.action]}):route.fulfill({status:404,json:{error:"unexpected "+p.action}});
    });
-   await page.goto(web.url);await page.locator("[name=username]").fill(department);await page.locator("[name=password]").fill("dummy");await page.getByRole("button",{name:"تسجيل الدخول",exact:true}).click();
+   await page.goto(web.url+(department==="agent"?"?agent-archive=1":""));await page.locator("[name=username]").fill(department);await page.locator("[name=password]").fill("dummy");await page.getByRole("button",{name:"تسجيل الدخول",exact:true}).click();
    await page.waitForFunction(()=>typeof startReady!=="undefined"&&startReady);
    if(department==="contracts"){
     config=await page.evaluate(({root,attachment})=>{
@@ -65,7 +65,7 @@ async function pinchAndPan(page,dialog,sheet){
      layout.pages=[...layout.pages.filter(p=>![root.id,attachment.id].includes(p.id)),root,attachment];
      c.design.documentLayouts[scope]=layout;return c;
     },{root,attachment});
-    await page.getByRole("navigation",{name:"قسم الأرشيف"}).getByRole("button",{name:"نقل ملكية",exact:true}).click();
+    await serve.collection(page,"نقل ملكية");
    }
    if(department==="agent"){
     const reader=page.getByRole("button",{name:"قارئ الباركود",exact:true});
@@ -135,8 +135,7 @@ async function pinchAndPan(page,dialog,sheet){
    await dlg.locator("#viewClose").click();
    if(mobile&&department==="contracts"){
     await page.setViewportSize({width:320,height:740});signed=false;
-    const tabs=page.getByRole("navigation",{name:"قسم الأرشيف"});
-    await tabs.getByRole("button",{name:"عقود",exact:true}).click();
+    await serve.collection(page,"عقود");
     const archived=page.locator("#salesWorkspace").getByRole("row").filter({has:page.getByRole("button",{name:contract.buyer,exact:true})});
     await archived.locator("td").nth(5).tap();
     await papers.first().waitFor();await checkPhoneLayout(page,dlg,papers.first());

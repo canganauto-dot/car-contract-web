@@ -100,6 +100,11 @@ async function run(browser, directory, paged, size, verify){
     const page=await context.newPage();
     page.setDefaultTimeout(10000);
     await page.goto(server.url);
+    const auth=page.locator('#startupThread form');
+    await auth.locator('[name=username]').fill("dummy");
+    await auth.locator('[name=password]').fill("dummy");
+    await auth.evaluate(form=>form.requestSubmit());
+    await page.waitForFunction(()=>typeof SalesForms!=="undefined");
     await page.evaluate(()=>{
       const register=SalesForms.register;
       window.registerMs=0;
@@ -109,10 +114,7 @@ async function run(browser, directory, paged, size, verify){
         finally{window.registerMs+=performance.now()-start;}
       };
     });
-    const auth=page.locator('#startupThread form');
-    await auth.locator('[name=username]').fill("dummy");
-    await auth.locator('[name=password]').fill("dummy");
-    await auth.evaluate(form=>form.requestSubmit());
+
     const register=page.locator("#salesWorkspace");
     await register.getByRole("button",{name:buyer(0),exact:true}).waitFor();
     await page.waitForFunction(()=>SalesForms.listing===true);
@@ -128,12 +130,13 @@ async function run(browser, directory, paged, size, verify){
     }
     if(verify&&paged){
       const bar=page.locator("#workspaceHeader"),scope=bar.getByRole("navigation",{name:"مساحة العمل"});
-      const archive=scope.getByRole("navigation",{name:"قسم الأرشيف"});
-      assert.deepEqual(await archive.getByRole("button").allTextContents(),["عقود","كتب","نقل ملكية"]);
+      await scope.getByRole("button",{name:"الأرشيف",exact:true}).click();
+      const archive=scope.locator(".shell-dropdown:popover-open");
+      assert.deepEqual(await archive.getByRole("button").allTextContents(),["عقود","نقل ملكية","كتب"]);
       assert.equal(await archive.getByRole("button",{name:"عقود",exact:true}).getAttribute("aria-current"),"true");
-      assert.deepEqual(await scope.locator(":scope > button").allTextContents(),["المسودات","الفرومات"]);
-      assert.deepEqual(await bar.locator(".shell-commands .shell-create").allTextContents(),["+ عقد","+ كتاب","+ فورمة"]);
-      assert.equal(await register.locator(".forms-register").getByRole("navigation",{name:"قسم الأرشيف"}).count(),0);
+      await page.keyboard.press("Escape");
+      assert.deepEqual(await scope.locator(":scope > button").allTextContents(),["الأرشيف","الفرومات"]);
+      assert.deepEqual(await bar.locator(".shell-commands .shell-create").allTextContents(),["+ عقد","+ فورمة","+ كتاب"]);
       const desktop=page.viewportSize();
       const initialScale=await page.evaluate(()=>UIPreferences.value.scale);
       await page.emulateMedia({reducedMotion:"reduce"});
@@ -241,7 +244,7 @@ async function run(browser, directory, paged, size, verify){
       assert.equal(await trash.locator(".recycle-item").count(),112);
       await trash.getByRole("button",{name:"إغلاق"}).click();
       const mark=trace.length;
-      await register.getByRole("button",{name:"نقل ملكية",exact:true}).click();
+      await serve.collection(register,"نقل ملكية");
       await register.getByRole("button",{name:"نقل تجريبي 0",exact:true}).waitFor();
       assert.equal(await register.locator("tbody tr").count(),27);
       assert.equal(ownershipRequests.length,2);

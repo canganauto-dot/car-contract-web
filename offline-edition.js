@@ -48,6 +48,13 @@ const OfflineEdition = {
     config.design.uiDefaults = clone(UIPreferences.value);
     const html = await (await this.resource("index.html")).text();
     const page = new DOMParser().parseFromString(html,"text/html");
+    const workspace=page.getElementById("hostedWorkspace"),entry=page.querySelector('script[data-auth]');
+    if(workspace&&entry){
+      const auth=page.createElement("script");
+      auth.src=entry.dataset.auth;
+      workspace.replaceWith(auth,workspace.content);
+      entry.remove();
+    }
     await Promise.all([...page.querySelectorAll('link[rel="stylesheet"][href]')].map(async link => {
       const style = page.createElement("style");
       if (link.id) style.id = link.id;

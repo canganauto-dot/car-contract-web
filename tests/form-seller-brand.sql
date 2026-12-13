@@ -1,6 +1,6 @@
 BEGIN;
 DO $test$
-DECLARE boss uuid; clerk uuid; seller uuid; args jsonb; buyer_form uuid:=gen_random_uuid(); rec text; data jsonb;
+DECLARE boss uuid; clerk uuid; seller uuid; args jsonb; buyer_form uuid:=gen_random_uuid(); rec text; data jsonb; v bigint;
 BEGIN
  SELECT employee INTO STRICT boss FROM contract_private.handles WHERE username='admin';
  SELECT employee INTO STRICT clerk FROM contract_private.handles WHERE username='newuser';
@@ -31,6 +31,24 @@ BEGIN
  SELECT public.workspace_documents(clerk,jsonb_build_object('mode','entry','company','bakheet','record',rec))#>'{rows,0}' INTO data;
  ASSERT data#>>'{data,plateRegionOverride}'='baghdad' AND data#>>'{data,plateCompanyMode}'='manual';
  ASSERT data->>'seller'='موظف المبيعات' AND data#>>'{data,formSellerId}'=seller::text AND data#>>'{data,formSellerName}'='موظف المبيعات';
+ -- An existing form remains editable through its linked private contract.
+ SELECT version INTO STRICT v FROM contract_private.sales_forms WHERE id=buyer_form;
+ ASSERT public.sales_forms(clerk,'form_read',jsonb_build_object('company','bakheet','editorRecord',rec))
+   @> jsonb_build_object('available',true,'published',true,'version',v);
+ BEGIN
+  PERFORM public.sales_forms(boss,'form_publish',jsonb_build_object('company','bakheet','editorRecord',rec,'version',v,'data',data->'data'));
+  RAISE EXCEPTION 'another user corrected a private contract form';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+  PERFORM public.sales_forms(clerk,'form_correct',args||'{"version":2,"_linkedEditorRecord":"wrong-record"}');
+  RAISE EXCEPTION 'unrelated contract authorized form correction';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM public.sales_forms(clerk,'form_publish',jsonb_build_object('company','bakheet','editorRecord',rec,'version',v,
+  'data',((data->'data')-'formSellerId')||'{"notes":"ملاحظة من العقد"}'));
+ ASSERT EXISTS(SELECT FROM contract_private.sales_forms f WHERE f.id=buyer_form AND f.version=v+1
+  AND f.data->>'formSellerId'=seller::text AND f.data->>'notes'='ملاحظة من العقد');
+ ASSERT (SELECT count(*)=1 FROM contract_private.sales_forms f WHERE f.contract_key=rec);
+ ASSERT EXISTS(SELECT FROM contract_private.form_history h WHERE h.form_id=buyer_form AND h.version=v AND h.action='form_correct');
  -- Older clients dropped both seller fields on save. The linked form is still authoritative.
  UPDATE contract_private.workspace_records SET draft=draft-'formSellerId'-'formSellerName' WHERE client_key=rec;
  SELECT public.workspace_documents(clerk,jsonb_build_object('mode','entry','company','bakheet','record',rec))#>'{rows,0}' INTO data;
@@ -159,7 +177,8 @@ BEGIN
  ASSERT result->>'revision' IS NOT NULL AND (SELECT count(*)=1 FROM contract_private.sales_forms f WHERE f.contract_key=rec);
  ASSERT EXISTS(SELECT FROM contract_private.sales_forms f WHERE f.id=form_id AND f.version=v+1 AND f.published IS NOT NULL);
  SELECT f.contract_key INTO STRICT rec FROM contract_private.sales_forms f WHERE f.contract_key IS NOT NULL AND NOT f.editor_origin AND f.author=clerk LIMIT 1;
- ASSERT public.sales_forms(clerk,'form_read',args||jsonb_build_object('editorRecord',rec))='{"available":false}';
+ ASSERT public.sales_forms(clerk,'form_read',args||jsonb_build_object('editorRecord',rec))
+   @> '{"available":true,"published":true}';
  SELECT f.contract_key INTO STRICT rec FROM contract_private.sales_forms f WHERE f.contract_key='purchase-'||clerk AND f.editor_origin;
  archived:=public.sales_forms(clerk,'form_read',args||jsonb_build_object('editorRecord',rec));
  ASSERT (archived->>'available')::boolean AND NOT (archived->>'published')::boolean;

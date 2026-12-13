@@ -100,6 +100,7 @@ const WorkspaceShell={
       box.addEventListener("toggle",()=>{if(!box.open)return;const editing=!(Services.home||Cloud.formsReady&&SalesForms.panel&&!SalesForms.panel.hidden||!$("settingsDrawer").hidden);save.hidden=!editing;load.hidden=false;});
 
     }
+    if(Cloud.formsReady&&!Cloud.restricted)item("المسودات","edit",()=>SalesForms.visit("drafts"));
     if(Cloud.enabled&&(Cloud.company?.department==="contracts"||SalesForms.managesBranches))
       item("المحذوفات","trash",()=>this.trash());
     if(Cloud.enabled&&(Cloud.company?.role==="administrator"||Cloud.company?.role==="branch_manager"||Object.values(Cloud.company?.branchRoles||{}).includes("branch_manager")))item("سجل الأخطاء","history",()=>Diagnostics.show());

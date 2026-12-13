@@ -3,9 +3,9 @@ const Activity = {
   pending:0,
   foreground:new Map(),
   screen(){
-    if(!$("settingsDrawer")?.hidden)return $("settingsContent");
+    if(!document.getElementById("settingsDrawer")?.hidden)return document.getElementById("settingsContent");
     if(document.body.classList.contains("forms-workspace"))return document.querySelector("#salesWorkspace .forms-register")?.parentElement||SalesForms.content;
-    if(document.body.classList.contains("home-mode"))return $("homeScreen");
+    if(document.body.classList.contains("home-mode"))return document.getElementById("homeScreen");
     return document.querySelector("main.workspace");
   },
   motion(panel){
@@ -45,7 +45,7 @@ const Activity = {
     return box;
   },
   sync(){
-    const host=$("taskProgress"),label=[...this.foreground.values()].at(-1)?.label;
+    const host=document.getElementById("taskProgress"),label=[...this.foreground.values()].at(-1)?.label;
     if(!this.caption){this.caption=document.createElement("span");host.append(this.caption);}
     this.caption.textContent=label||"";
     host.toggleAttribute("data-transition",!!label);
@@ -124,7 +124,7 @@ document.addEventListener("click",event=>{
   tracked.tracksActivity=true;button.onclick=tracked;
 },true);
 const Cloud = {
-  get enabled(){return !seed.offline && !!document.querySelector('meta[name="contract-cloud"]');},
+  get enabled(){return (typeof seed==="undefined"||!seed.offline) && !!document.querySelector('meta[name="contract-cloud"]');},
   get endpoint(){return document.querySelector('meta[name="contract-cloud"]').content;},
   get company(){return this.account?.companies?.find(c=>c.sharedBrand && c.id==="bakheet") || this.account?.companies.find(c=>c.id===sessionStorage.getItem("contract-company")) || this.account?.companies[0];},
   get brands(){return this.company?.sharedBrand?this.account.companies.filter(c=>c.sharedBrand):[this.company];},
@@ -164,7 +164,11 @@ const Cloud = {
     const changes=/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|repeat_create|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|confirm_archive_print|update|move_contract|qr_change|logout)$/.test(action);
     if(changes)this.pendingLists.clear();
     const result=await this.send(body,token,authenticated,signal);
-    if(changes){this.pendingLists.clear();SalesForms.registerCache?.clear();Workbench.draftCache=null;}
+    if(changes){
+      this.pendingLists.clear();
+      if(typeof SalesForms!=="undefined")SalesForms.registerCache?.clear();
+      if(typeof Workbench!=="undefined")Workbench.draftCache=null;
+    }
     return result;
   },
   // The server sends no-store for responses. A request cache bypass would also
@@ -246,8 +250,14 @@ const Cloud = {
     clearTimeout(this.passwordTimer);
     this.pendingLists.clear();
     this.clearRegisterAccess();
-    WorkspacePosition.forget();sessionStorage.removeItem("contract-auth");if(this.remember)localStorage.removeItem("contract-auth");this.tokens=null;},
+    if(typeof WorkspacePosition!=="undefined")WorkspacePosition.forget();
+    else{
+      const key="contract-position-v1:"+location.pathname;
+      sessionStorage.removeItem(key);sessionStorage.removeItem(key+":editor");
+    }
+    sessionStorage.removeItem("contract-auth");if(this.remember)localStorage.removeItem("contract-auth");this.tokens=null;},
   clearRegisterAccess(){
+    if(typeof FormInbox==="undefined")return;
     FormInbox.clear();
     Workbench.draftCache=null;
     Workbench.draftDialog?.close();
@@ -352,9 +362,9 @@ const Cloud = {
       }
     }
     this.clearLogin();
-    const host=$("startupThread"),early=host.querySelector("form"),old=[...host.childNodes].filter(node=>node!==early);
+    const host=document.getElementById("startupThread"),early=host.querySelector("form"),old=[...host.childNodes].filter(node=>node!==early);
     document.body.inert=false;host.classList.add("cloud-signin");
-    const form=early||$("staffLogin").content.firstElementChild.cloneNode(true);
+    const form=early||document.getElementById("staffLogin").content.firstElementChild.cloneNode(true);
     const request=form.querySelector('button[type="button"]'),pending=form.dataset.pending;
     delete form.dataset.pending;
     for(const button of form.querySelectorAll("button"))button.disabled=false;
@@ -391,7 +401,7 @@ const Cloud = {
     document.body.inert=true;host.classList.remove("cloud-signin");host.replaceChildren(...old);
   },
   retrySession(error,automatic){
-    const host=$("startupThread"),old=[...host.childNodes],form=document.createElement("form");
+    const host=document.getElementById("startupThread"),old=[...host.childNodes],form=document.createElement("form");
     const note=document.createElement("p"),retry=document.createElement("button"),login=document.createElement("button");
     note.textContent=error.message;retry.textContent="إعادة الاتصال";login.type="button";login.textContent="الدخول بحساب آخر";
     form.append(note,retry,login);host.classList.add("cloud-signin");host.replaceChildren(form);document.body.inert=false;
@@ -407,7 +417,19 @@ const Cloud = {
       if(automatic&&navigator.onLine!==false)timer=setTimeout(online,1800);
     });
   },
-  async logout(){document.activeElement?.blur();if(SalesForms.active)await SalesForms.flush();else if(!this.restricted && !Services.home)await Services.flush();try{await FormInbox.detach().catch(()=>{});await this.call("logout");}finally{this.clearLogin();sessionStorage.removeItem("contract-company");location.reload();}},
+  async logout(){
+    document.activeElement?.blur();
+    if(typeof SalesForms!=="undefined"){
+      if(SalesForms.active)await SalesForms.flush();
+      else if(!this.restricted&&!Services.home)await Services.flush();
+    }
+    try{
+      if(typeof FormInbox!=="undefined")await FormInbox.detach().catch(()=>{});
+      await this.call("logout");
+    }finally{
+      this.clearLogin();sessionStorage.removeItem("contract-company");location.reload();
+    }
+  },
   async switchCompany(id){
     if(this.company?.id===id || !this.account.companies.some(c=>c.id===id))return;
     try{document.activeElement?.blur();if(SalesForms.active || this.restricted)await SalesForms.flush();else await Services.flush();sessionStorage.setItem("contract-company",id);location.reload();}
@@ -446,7 +468,7 @@ const Cloud = {
     if(!c)throw Error("الحساب بلا شركة.");
     cfg.companies=this.brands.map(b=>({...clone(cfg.companies.find(item=>item.id===b.id)||seed.config.companies.find(item=>item.id===b.id)||{}),...b.brandProfile,id:b.id,name:b.name}));
     const options=c.branches.map(b=>new Option(b.name,b.name));
-    $("setupBranches").replaceChildren(...options);
+    document.getElementById("setupBranches").replaceChildren(...options);
     if(!c.branches.some(b=>b.name===cfg.fixed.branch))cfg.fixed.branch=c.branches[0]?.name||"";
     cfg.setupComplete=true;cfg.offlineAgentConfigured=false;
     cfg.fixed.organizer=this.account.name;

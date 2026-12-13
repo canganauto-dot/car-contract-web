@@ -447,10 +447,12 @@ const Workbench = {
     const navigation=SalesForms.navigationRequest,record=d;
     if(SharedDefaults.initialHost)await SharedDefaults.ready();
     if(navigation!==SalesForms.navigationRequest||record!==d)return;
+    this.picker("إضافة كتاب",this.bookChoices());
+  },
+  bookChoices(){
     const books=[{id:4,name:"تخويل قيادة"},{id:0,name:"نقل ملكية"},...(cfg.letterTemplates||[])];
-    this.picker("إضافة كتاب",books.filter(t=>t.id!==0||Cloud.canTransfer(d.companyId)).map(t=>[t.name,async()=>{
-      return SalesForms.launchDocument("جارٍ إعداد الكتاب",active=>this.start(t.id,active));
-    }]));
+    return books.filter(t=>t.id!==0||Cloud.canTransfer(d.companyId)).map(t=>[t.name,()=>
+      SalesForms.launchDocument("جارٍ إعداد الكتاب",active=>this.start(t.id,active))]);
   },
   pages(pages, scene) {
     for (const page of pages) {

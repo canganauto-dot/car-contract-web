@@ -44,7 +44,7 @@ const SalesForms = {
     },true);
     if(Cloud.agent){
       this.panel.classList.add("agent-workspace");
-      this.mountRegister();this.shell("أرشيف نقل الملكية","");
+      this.mountRegister();this.shell("أرشيف نقل الملكية","",()=>location.assign(new URL(location.pathname,location.href)));
       const reader=this.tool("قارئ الباركود","scan",()=>WorkspaceShell.reader());
       reader.classList.add("agent-reader-button");
       this.panel.append(reader);
@@ -66,7 +66,7 @@ const SalesForms = {
     this.open(Cloud.restricted?"forms":"archive").catch(error=>{this.status.textContent=error.message;});
     if(requested&&!Cloud.restricted)Workbench.chooseDraft();
   },
-  shell(title,active,onBack){
+  shell(title,active,onBack,register=false){
     FormInbox.close();
     this.closeRowMenu?.();
     this.utilities?.querySelector(".form-phone-submit")?.remove();
@@ -81,7 +81,9 @@ const SalesForms = {
     const back=this.button("رجوع",onBack||(()=>this.backToRegister()));back.className="shell-back";
     Archive.labelButton(back,"back","رجوع");
     back.disabled=!onBack&&!this.historyTabs?.length;identity.append(back,heading);
-    this.commands=this.el("div");this.commands.className="shell-commands";
+    const keepCommands=register&&this.registerHeader;
+    if(!keepCommands){this.commands=this.el("div");this.commands.className="shell-commands";}
+    this.registerHeader=register;
     this.utilities??=this.el("div");
     this.utilities.className="shell-utilities";
     if(!this.utilities.childElementCount){
@@ -90,36 +92,87 @@ const SalesForms = {
       this.utilities.append(WorkspaceShell.menu());
     }
     if(!this.start){this.start=this.el("div");this.start.className="shell-start";this.bar.prepend(this.start);}
-    this.start.replaceChildren(identity,this.commands);
+    if(keepCommands)this.identity.replaceWith(identity);
+    else this.start.replaceChildren(identity,this.commands);
     this.identity=identity;
-    this.mainNav?.remove();
+    this.mainSection=active;
     if(!Cloud.agent){
-      const nav=this.mainNav=this.el("nav");nav.className="workspace-navigation";nav.ariaLabel="مساحة العمل";
-      const state=this.filterState("archive"),collection=state.collection||"contracts";
-      const visit=async(tab,target)=>{
-        const same=tab===this.currentTab&&(!target||target===(state.collection||"contracts"));
-        if(same&&this.listing&&!this.panel.hidden&&!this.choosingContract&&!this.active&&$("settingsDrawer").hidden)return;
-        if(!await this.allowFormExit())return;
-        this.closeSettingsForNavigation();
-        if(target&&target!==(state.collection||"contracts")){
-          state.collection=target;state.kind="";state.balance="";
-          if(target!=="ownership")state.transferApproval="";
+      if(!this.mainNav){
+        const nav=this.mainNav=this.el("nav");nav.className="workspace-navigation";nav.ariaLabel="مساحة العمل";
+        if(!Cloud.restricted){
+          this.archiveTab=this.dropdown("الأرشيف",()=>{
+            const selected=this.mainSection==="archive"&&(this.filterState("archive").collection||"contracts");
+            return [["contracts","عقود"],["ownership","نقل ملكية"],["letters","كتب"]]
+              .map(([collection,label])=>[label,()=>this.visit("archive",collection),selected===collection]);
+          },"shell-archive-trigger","archiveBox");
+          nav.append(this.archiveTab);
         }
-        this.choosingContract=false;await this.open(tab);
-      };
-      if(!Cloud.restricted){
-        const archive=this.el("div");archive.className="shell-archive";
-        const label=this.el("span");label.className="shell-archive-label";label.title="الأرشيف";
-        label.innerHTML=Archive.icon("archiveBox");label.append(this.el("span","الأرشيف"));
-        archive.append(label,this.tabs([["contracts","عقود"],["letters","كتب"],["ownership","نقل ملكية"]],
-          active==="archive"?collection:"",key=>visit("archive",key),"قسم الأرشيف"));
-        nav.append(archive);
-        const drafts=this.button("المسودات",()=>visit("drafts"));drafts.insertAdjacentHTML("afterbegin",Archive.icon("edit"));drafts.setAttribute("aria-current",String(active==="drafts"));nav.append(drafts);
+        this.formsTab=this.button("الفرومات",()=>this.visit("forms"));
+        this.formsTab.insertAdjacentHTML("afterbegin",Archive.icon("grid"));nav.append(this.formsTab);
+        this.bar.append(nav);
       }
-      const forms=this.button("الفرومات",()=>visit("forms"));forms.insertAdjacentHTML("afterbegin",Archive.icon("grid"));forms.setAttribute("aria-current",String(active==="forms"));nav.append(forms);
-      this.bar.append(nav);
+      this.archiveTab?.setAttribute("aria-current",String(active==="archive"));
+      this.formsTab.setAttribute("aria-current",String(active==="forms"));
     }
     if(this.utilities.parentNode!==this.bar)this.bar.append(this.utilities);
+  },
+  async visit(tab,target){
+    const state=this.filterState("archive"),changingCollection=target&&target!==(state.collection||"contracts");
+    if(tab===this.currentTab&&!changingCollection&&this.listing&&!this.panel.hidden&&!this.active&&$("settingsDrawer").hidden)return;
+    if(!await this.allowFormExit())return;
+    this.closeSettingsForNavigation();
+    if(changingCollection){
+      state.collection=target;state.kind="";state.balance="";
+      if(target!=="ownership")state.transferApproval="";
+    }
+    await this.open(tab);
+  },
+  dropdown(title,choices,className,icon){
+    const trigger=this.el("button",title),list=this.el("div");
+    trigger.type="button";trigger.className=className;
+    if(icon)trigger.insertAdjacentHTML("afterbegin",Archive.icon(icon));
+    trigger.insertAdjacentHTML("beforeend",Archive.icon("down"));
+    trigger.setAttribute("aria-expanded","false");
+    list.className="shell-dropdown";list.popover="auto";list.dir="rtl";list.setAttribute("role","group");list.ariaLabel=title;
+    trigger.onkeydown=event=>{
+      if(event.key==="ArrowDown"){event.preventDefault();if(!list.matches(":popover-open"))trigger.click();else list.firstElementChild?.focus();}
+    };
+    list.onkeydown=event=>{
+      const items=[...list.querySelectorAll("button")],index=items.indexOf(document.activeElement);
+      if(["ArrowDown","ArrowUp","Home","End"].includes(event.key)&&items.length){
+        event.preventDefault();
+        const step=event.key==="ArrowDown"?1:-1;
+        const next=event.key==="Home"?0:event.key==="End"||index<0&&step<0?items.length-1:(index+items.length+step)%items.length;
+        items[next].focus();
+      }
+      if(event.key==="Escape"){event.preventDefault();list.hidePopover();trigger.focus();}
+    };
+    trigger.onclick=()=>{
+      if(list.matches(":popover-open")){list.hidePopover();return;}
+      trigger.after(list);
+      list.onbeforetoggle=event=>trigger.setAttribute("aria-expanded",String(event.newState==="open"));
+      const draw=items=>{
+        list.replaceChildren(...items.map(([name,action,active])=>{
+          const item=this.button(name,async()=>{list.hidePopover();trigger.focus();await action();});
+          if(active)item.setAttribute("aria-current","true");
+          return item;
+        }));
+        UIPreferences.placeOverlay(list,trigger.getBoundingClientRect());
+      };
+      list.showPopover();
+      const items=choices();
+      if(items instanceof Promise){
+        list.replaceChildren(Activity.indicator("جارٍ تحميل الخيارات"));
+        UIPreferences.placeOverlay(list,trigger.getBoundingClientRect());
+        items.then(value=>{if(list.matches(":popover-open")){draw(value);list.firstElementChild?.focus();}})
+          .catch(error=>{if(list.matches(":popover-open"))list.textContent=error.message;});
+      }else{draw(items);list.firstElementChild?.focus();}
+    };
+    return trigger;
+  },
+  typeChoices(action){
+    return [["cash","كاش"],["installment","أقساط"],["exchange","استبدال"],["external","خارجي"]]
+      .map(([type,name])=>[name,()=>action(type)]);
   },
   saveDisclosure(source){
     const detail=this.el("details"),summary=this.el("summary"),caption=this.el("span");
@@ -229,7 +282,6 @@ const SalesForms = {
       this.historyTabs.push(previous);if(this.historyTabs.length>20)this.historyTabs.shift();
     }
     this.currentTab=tab;
-    if(tab!=="forms")this.choosingContract=false;
     const ticket=this.beginNavigation();
     const label={forms:"جارٍ تحميل سجل الاستمارات",archive:"جارٍ فتح الأرشيف",drafts:"جارٍ فتح المسودات"}[tab];
     const load=async()=>{
@@ -256,7 +308,7 @@ const SalesForms = {
       const cached=Cloud.documentPages?null:this.registerCache?.get(key);
       if(!quiet){
         this.header(tab);this.selected.clear();this.printSelection=null;
-        this.status.textContent=this.choosingContract?"اختر استمارة منشورة لإنشاء العقد منها، أو أضف استمارة جديدة.":"";
+        this.status.textContent="";
         if(cached)this.register(tab,cached.rows);else this.content.replaceChildren(Activity.indicator(label));
       }
       try{
@@ -314,20 +366,23 @@ const SalesForms = {
     return nav;
   },
   header(tab){
-    this.shell(tab==="forms"?(Cloud.hr?"كشف المبيعات":this.choosingContract?"اختيار استمارة العقد":"الفرومات"):tab==="archive"?"أرشيف العقود والكتب":"مسودات العقود والكتب",tab);
+    this.shell(tab==="forms"?(Cloud.hr?"كشف المبيعات":"الفرومات"):tab==="archive"?"أرشيف العقود والكتب":"مسودات العقود والكتب",tab,undefined,true);
     const commands=this.commands;
-    const createGroup=this.el("div");createGroup.className="shell-create-group";
-    if(!Cloud.restricted){
-      const create=this.button("+ عقد",()=>this.chooseContract()),book=this.button("+ كتاب",()=>Workbench.choose());
-      create.className="sales-primary shell-create";book.className="shell-secondary shell-create";
-      createGroup.append(create,book);
+    const creation=JSON.stringify([!Cloud.restricted,this.canCreateForm]);
+    let group=commands.querySelector(".shell-create-group");
+    if(group?.dataset.creation!==creation){
+      group?.remove();
+      group=this.el("div");group.className="shell-create-group";group.dataset.creation=creation;
+      if(!Cloud.restricted)group.append(this.dropdown("+ عقد",()=>this.typeChoices(type=>this.directContract(type)),"sales-primary shell-create"));
+      if(this.canCreateForm)group.append(this.dropdown("+ فورمة",()=>this.typeChoices(type=>this.create(type)),
+        (Cloud.restricted?"sales-primary":"shell-secondary")+" shell-create"));
+      if(!Cloud.restricted)group.append(this.dropdown("+ كتاب",()=>{
+        const choices=()=>Workbench.bookChoices();
+        return SharedDefaults.initialHost?SharedDefaults.ready().then(choices):choices();
+      },"shell-secondary shell-create"));
+      if(group.childElementCount)commands.prepend(group);
     }
-    if(this.canCreateForm){
-      const form=this.button("+ فورمة",()=>this.create());
-      form.className=(Cloud.restricted?"sales-primary":"shell-secondary")+" shell-create";
-      createGroup.append(form);
-    }
-    if(createGroup.childElementCount)commands.append(createGroup);
+    for(const control of [...commands.children])if(control!==group)control.remove();
     const saved=this.canCreateForm&&this.recovered();
     if(saved)commands.append(this.button("استعادة المسودة",()=>this.restore(saved)));
     if(this.managesBranches&&["archive","forms"].includes(tab)){
@@ -774,7 +829,7 @@ const SalesForms = {
     const showPublisher=tab==="archive"&&!ownership&&state.collection!=="letters";
     if(forms&&Cloud.readOnlyForms)this.formTab="published";
     this.formTab??="published";
-    const view=JSON.stringify([tab,forms?this.formTab:state.collection||"contracts",this.registerBranch,!!this.choosingContract,Cloud.accessScope()]);
+    const view=JSON.stringify([tab,forms?this.formTab:state.collection||"contracts",this.registerBranch,Cloud.accessScope()]);
     const controlsKey=JSON.stringify([view,state.period,state.custom,state.from,state.to]);
     if(this.registerView?.key===controlsKey&&this.registerView.element.parentNode===this.content){
       this.registerView.update(rows,partial);
@@ -808,7 +863,7 @@ const SalesForms = {
     const inScope=r=>{
       if(tab!=="drafts"&&this.registerBranch&&r.branch!==this.registerBranch)return false;
       if(!forms||this.formTab==="history")return true;
-      return !!r.published===(this.formTab==="published")&&!(this.choosingContract&&r.published&&r.rejected_at);
+      return !!r.published===(this.formTab==="published");
     };
     let scopedRows;
     const paint=()=>{
@@ -1097,16 +1152,9 @@ const SalesForms = {
     choices.push({name:"رفض",confirm:"تأكيد الرفض",note:"سبب الرفض",apply:note=>Cloud.call("form_reject",{...payload,note})});
     ReviewDialog.open({host:this.panel,title:"مراجعة الاستمارة",subject:[f.buyer||f.data?.buyer,f.branch].filter(Boolean).join(" · "),choices,after:()=>this.list()});
   },
-  chooseContract(){
+  async directContract(type){
     if(Cloud.restricted)return;
-    Workbench.picker("إضافة عقد",[
-      ["كتابة عقد مباشرة",()=>this.directContract()],
-      ["اختيار استمارة منشورة",()=>this.chooseForContract()]
-    ]);
-  },
-  async directContract(){
-    if(Cloud.restricted)return;
-    return this.launchDocument("جارٍ إعداد العقد",active=>Services.createContract(undefined,false,false,undefined,active));
+    return this.launchDocument("جارٍ إعداد العقد",active=>Services.createContract(undefined,false,false,undefined,active,type));
   },
   launchDocument(label,open,current=()=>true){
     const launch=this.documentLaunch=Symbol();
@@ -1127,12 +1175,6 @@ const SalesForms = {
         throw error;
       }
     });
-  },
-  async chooseForContract(){
-    this.formTab="published";
-    this.filtersByTab??={};this.filtersByTab.forms={period:"all",query:""};
-    this.choosingContract=true;
-    await this.open("forms");
   },
   needsSeller(data){
     const companyId=data.companyId||Cloud.company?.id;
@@ -1204,7 +1246,7 @@ const SalesForms = {
       finally{select.disabled=false;}
     };
   },
-  create(){
+  create(type){
     const signal=this.beginNavigation();
     return Activity.transition("workspace","جارٍ إعداد الاستمارة",async()=>{
       const userId=Cloud.account.userId;
@@ -1214,7 +1256,7 @@ const SalesForms = {
         Cloud.setAccount(session);
         const brands=this.formBrands.filter(member=>this.canWriteForm(member));
         if(!this.canCreateForm)throw Error("حسابك لا يملك صلاحية إنشاء فورمة.");
-        this.newForm(crypto.randomUUID(),this.preferredBrand(brands));
+        this.newForm(crypto.randomUUID(),this.preferredBrand(brands),type);
       }catch(error){if(!signal.aborted)throw error;}
     });
   },
@@ -1238,7 +1280,7 @@ const SalesForms = {
     select.value=f.branch;
     select.disabled=available.length<2;
   },
-  newForm(id=crypto.randomUUID(),company=this.preferredBrand()){
+  newForm(id=crypto.randomUUID(),company=this.preferredBrand(),type){
     if(this.recovered())throw Error("استعد الكتابة غير المحفوظة أولاً.");
     const member=Cloud.brands.find(b=>b.id===company);
     const branch=this.defaultFormBranch(member);
@@ -1246,6 +1288,7 @@ const SalesForms = {
     if(!this.active)this.formReturn=this.currentTab||"forms";
     this.active={id,branch:branch.name,version:0,data:fresh(),dirty:false};
     this.active.data.companyId=company;
+    if(type)this.active.data.contractType=type;
     if(member.department==="sales"&&member.role!=="administrator"){this.active.data.formSellerId=Cloud.account.userId;this.active.data.formSellerName=Cloud.account.name;}
     this.edit();
   },
@@ -1455,7 +1498,6 @@ const SalesForms = {
     if(!entry)throw Error("تعذّر فتح المسودة. راجع العقود المرتبطة بالاستمارة.");
     const navigation=this.navigationRequest,active=()=>this.navigationRequest===navigation;
     modal.close();
-    this.choosingContract=false;
     return this.launchDocument("جارٍ فتح العقد الجديد",ready=>Services.openEntry(entry,ready),active);
   },
   async convert(f){
@@ -1477,7 +1519,6 @@ const SalesForms = {
     if(ticket.aborted)return;
     if(!entry)throw Error("تعذّر العثور على العقد في سجلك. حدّث القائمة وحاول مجدداً.");
     if(state==="printed")return ArchiveOutput.view(entry);
-    this.choosingContract=false;
     if(await this.leave(false)===false)return;
     const request=this.navigationRequest;
     await Services.openEntry(entry,()=>this.navigationRequest===request);
@@ -1520,8 +1561,8 @@ const SalesForms = {
     button.hidden=!eligible;note.hidden=true;
     if(!eligible){this.editorPublication=null;return;}
     let entry=this.editorPublication;
-    if(!entry||entry.source!==source||entry.record!==record||entry.company!==company)
-      entry=this.editorPublication={source,record,company};
+    if(!entry||entry.source!==source||entry.record!==record||entry.company!==company||entry.revision!==source.rewriteRevision)
+      entry=this.editorPublication={source,record,company,revision:source.rewriteRevision};
     const current=()=>this.editorPublication===entry&&d===source&&d.companyId===company;
     button.disabled=!entry.state;label.textContent=entry.state?.published?"تحديث الفورمة المنشورة":"نشر الفورمة";
     try{
@@ -1532,8 +1573,12 @@ const SalesForms = {
         if(typeof state?.available!=="boolean")throw Error("تعذّر التحقق من حالة الفورمة.");
         entry.state=state;
       }
-      button.hidden=!entry.state.available;button.disabled=false;
+      button.disabled=!entry.state.available;
       label.textContent=entry.state.published?"تحديث الفورمة المنشورة":"نشر الفورمة";
+      if(!entry.state.available){
+        note.textContent="لا يمكن تعديل الفورمة المرتبطة من هذا المستند.";
+        note.hidden=false;
+      }
     }catch(error){
       if(!current())return;
       entry.request=null;button.disabled=false;label.textContent="إعادة محاولة الاتصال";
@@ -1556,9 +1601,9 @@ const SalesForms = {
         ["string","number","boolean"].includes(typeof value)||["extras","cashPayments","bookValues"].includes(key)));
       let result;
       try{
-        result=await Cloud.call("form_publish",{company:entry.company,editorRecord:entry.record,version:entry.state.version,data:payload});
+        result=await Cloud.call("form_publish",{company:entry.company,editorRecord:entry.record,version:entry.state.version,editorRevision:entry.revision,data:payload});
       }catch(error){
-        if(error.status===409){this.editorPublication=null;throw Error("تغيّرت نسخة الفورمة. راجع أحدث نسخة في الفرومات قبل إعادة النشر.");}
+        if(error.status===409){this.editorPublication=null;throw Error("تغيّرت نسخة العقد أو الفورمة. حدّث السجل ثم أعد المحاولة.");}
         throw error;
       }
       if(!result?.published)throw Error("تعذّر تأكيد نشر الفورمة.");

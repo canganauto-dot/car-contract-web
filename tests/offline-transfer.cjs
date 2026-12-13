@@ -57,7 +57,7 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
  try{
    const ctx=await context(),site=await ctx.newPage();await site.goto(server.url);await login(site);
    await site.waitForFunction(()=>typeof startReady!=="undefined"&&startReady);await site.evaluate(()=>navigator.serviceWorker.ready);
-   const next=site.waitForEvent("download");await site.evaluate(()=>OfflineEdition.download());const file=path.join(temp,"contracts.html");await (await next).saveAs(file);
+   const [download]=await Promise.all([site.waitForEvent("download"),site.evaluate(()=>OfflineEdition.download())]);const file=path.join(temp,"contracts.html");await download.saveAs(file);
    const off=await local(ctx,file);await edit(off,"book","كتاب تجريبي");
    const cancelled=await send(off);assert.equal(writes.size,0);assert.equal(numbers.size,0);
    await cancelled.getByRole("button",{name:"إلغاء",exact:true}).click();await cancelled.waitForURL(server.url);await cancelled.close();
