@@ -16,7 +16,8 @@ const {chromium} = require("playwright");
       if(file.isFile() && /\.(py|html|js|css|json)$/.test(file.name))
         fs.copyFileSync(path.join(source,file.name),path.join(temp,file.name));
     }
-    for(const dir of ["templates","dist","vendor","assets"])
+    fs.cpSync(process.env.CONTRACT_TEST_BUILD||path.join(source,"dist"),path.join(temp,"dist"),{recursive:true});
+    for(const dir of ["templates","vendor","assets","pwa","reader"])
       fs.cpSync(path.join(source,dir),path.join(temp,dir),{recursive:true});
     fs.symlinkSync(path.join(source,"node_modules"),path.join(temp,"node_modules"),"junction");
     const seedFile=path.join(temp,"initial-data.json");
@@ -88,7 +89,12 @@ const {chromium} = require("playwright");
     console.log("PASS stale editor keeps its draft and cannot overwrite the other approval");
 
     await editor.evaluate(async()=>{const copy=await getDB("config");const face=copy.design.documentLayouts["contract:installment"].pages.find(p=>p.id===1);face.nodes=[];await putDB("config",copy);});
-    await editor.reload();await editor.waitForFunction(()=>startReady);
+    await editor.bringToFront();
+    await editor.reload();
+    await editor.waitForFunction(()=>(typeof startReady!=="undefined" && startReady) ||
+      document.querySelector("#startupThread form output"),null,{polling:100});
+    assert(await editor.evaluate(()=>typeof startReady!=="undefined" && startReady),
+      await editor.evaluate(()=>document.querySelector("#startupThread form output")?.textContent));
     assert(await editor.evaluate(id=>cfg.design.documentLayouts["contract:installment"].pages.find(p=>p.id===1).nodes.some(n=>n.id===id),id));
     const final=await get(mainURL);
     assert.equal((await fetch(mainURL+"/_defaults",{headers:{"If-None-Match":'"'+final.sharedRevision+'"'}})).status,304);

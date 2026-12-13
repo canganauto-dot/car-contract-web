@@ -30,14 +30,21 @@ const SalesForms = {
     this.panel.append(this.status,this.content);document.body.append(this.panel);
     const refresh=()=>{
       if(this.ownershipRefresh&&!document.hidden&&!this.panel.hidden&&!document.querySelector("dialog[open]")){this.ownershipRefresh();return;}
-      if(document.hidden||this.closeRowMenu||!this.listing||this.panel.hidden||this.active||this.selected.size||!this.currentTab||this.panel.contains(document.activeElement)&&document.activeElement.matches("input,select")||document.querySelector("dialog[open]"))return;
+      if(document.hidden||this.closeRowMenu||this.bar.querySelector(":popover-open,.workspace-menu[open]")||!this.listing||this.panel.hidden||this.active||this.selected.size||!this.currentTab||this.panel.contains(document.activeElement)&&document.activeElement.matches("input,select")||document.querySelector("dialog[open]"))return;
       if(Date.now()-(this.listUpdated||0)>45000)this.open(this.currentTab,false,true).catch(e=>this.status.textContent=e.message);
     };
     if(Cloud.documentPages)Cloud.watchRefresh("register",refresh);
     else{window.addEventListener("focus",refresh);setInterval(refresh,45000);}
     document.addEventListener("visibilitychange",()=>{if(document.hidden&&this.active?.dirty)this.flush().catch(e=>this.status.textContent=e.message);});
     window.addEventListener("keydown",event=>{
-      if(this.panel.hidden || document.querySelector("dialog[open]") || !(event.ctrlKey||event.metaKey) || event.key.toLowerCase()!=="p")return;
+      if(this.panel.hidden||document.querySelector("dialog[open]"))return;
+      if(event.key==="/"&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&this.listing&&!this.active&&
+        !event.target.closest?.("input,textarea,select,[contenteditable]")&&!this.bar.querySelector(":popover-open,details[open]")){
+        const search=this.content.querySelector(".register-search input");
+        if(search){event.preventDefault();search.focus();search.select();}
+        return;
+      }
+      if(!(event.ctrlKey||event.metaKey)||event.key.toLowerCase()!=="p")return;
       event.preventDefault();event.stopImmediatePropagation();
       const task=this.active?(this.active.revising?null:this.singleOutput(0)):this.selected.size?this.printSelection?.():null;
       if(task)task.catch(e=>this.status.textContent=e.message);else this.status.textContent="حدّد الاستمارات المطلوبة للطباعة.";
@@ -69,6 +76,8 @@ const SalesForms = {
   shell(title,active,onBack,register=false){
     FormInbox.close();
     this.closeRowMenu?.();
+    // A new register can finish loading while the next menu is already open.
+    if(!register||!this.registerHeader)this.bar.querySelector(".shell-dropdown:popover-open")?.hidePopover();
     this.utilities?.querySelector(".form-phone-submit")?.remove();
     for(const {anchor,node} of this.editorGroups||[])anchor.after(node);
     this.refreshButton?.remove();
@@ -78,9 +87,13 @@ const SalesForms = {
     const user=this.el("small",[scope,Cloud.account.name].filter(Boolean).join(" / "));user.title=user.textContent;
     const caption=this.el("h1",title);caption.title=title;
     meta.append(user);heading.append(caption,meta);
-    const back=this.button("رجوع",onBack||(()=>this.backToRegister()));back.className="shell-back";
-    Archive.labelButton(back,"back","رجوع");
-    back.disabled=!onBack&&!this.historyTabs?.length;identity.append(back,heading);
+    const canGoBack=onBack||this.historyTabs?.length;
+    const back=canGoBack?this.tool("رجوع","back",onBack||(()=>this.backToRegister())):this.el("span");
+    back.className="shell-back";
+    if(!canGoBack){
+      back.setAttribute("aria-hidden","true");back.innerHTML=Archive.icon("documentMark");
+    }
+    identity.append(back,heading);
     const keepCommands=register&&this.registerHeader;
     if(!keepCommands){this.commands=this.el("div");this.commands.className="shell-commands";}
     this.registerHeader=register;
@@ -91,9 +104,11 @@ const SalesForms = {
       if(!Cloud.restricted)this.utilities.append(this.tool("الأدوات والإعدادات","settings",()=>this.settings(this.panel.hidden?null:this.currentTab)));
       this.utilities.append(WorkspaceShell.menu());
     }
-    if(!this.start){this.start=this.el("div");this.start.className="shell-start";this.bar.prepend(this.start);}
-    if(keepCommands)this.identity.replaceWith(identity);
-    else this.start.replaceChildren(identity,this.commands,...(this.mainNav?[this.mainNav]:[]));
+    if(!this.center){
+      this.center=this.el("div");this.center.className="shell-center";
+      this.bar.append(this.center,this.utilities);
+    }
+    if(this.identity)this.identity.replaceWith(identity);else this.bar.prepend(identity);
     this.identity=identity;
     this.mainSection=active;
     if(!Cloud.agent){
@@ -102,14 +117,13 @@ const SalesForms = {
         if(!Cloud.restricted){
           this.archiveTab=this.dropdown("الأرشيف",()=>{
             const selected=this.mainSection==="archive"&&(this.filterState("archive").collection||"contracts");
-            return [["contracts","عقود"],["ownership","نقل ملكية"],["letters","كتب"]]
-              .map(([collection,label])=>[label,()=>this.visit("archive",collection),selected===collection]);
+            return this.archiveSections.map(([key,label,icon])=>[label,()=>this.visit("archive",key),selected===key,null,icon]);
           },"shell-archive-trigger","archiveBox");
           nav.append(this.archiveTab);
         }
         this.formsTab=this.button("الفرومات",()=>this.visit("forms"));
-        this.formsTab.insertAdjacentHTML("afterbegin",Archive.icon("grid"));nav.append(this.formsTab);
-        this.start.append(nav);
+        this.formsTab.insertAdjacentHTML("afterbegin",Archive.icon("clipboard"));nav.append(this.formsTab);
+        this.center.append(nav);
       }
       if(this.archiveTab){
         this.archiveTab.hidden=!Cloud.canBrowseArchive();
@@ -117,8 +131,12 @@ const SalesForms = {
       }
       this.formsTab.setAttribute("aria-current",String(active==="forms"));
     }
-    if(this.utilities.parentNode!==this.bar)this.bar.append(this.utilities);
+    if(!keepCommands){
+      this.center.querySelector(".shell-commands")?.remove();
+      this.center.append(this.commands);
+    }
   },
+  archiveSections:[["contracts","عقود","face"],["ownership","نقل ملكية","transfer"],["letters","كتب","sheets"]],
   async visit(tab,target){
     const state=this.filterState("archive"),changingCollection=target&&target!==(state.collection||"contracts");
     if(tab===this.currentTab&&!changingCollection&&this.listing&&!this.panel.hidden&&!this.active&&$("settingsDrawer").hidden)return;
@@ -131,59 +149,104 @@ const SalesForms = {
     await this.open(tab);
   },
   dropdown(title,choices,className,icon){
-    const trigger=this.el("button",title),list=this.el("div");
+    const trigger=this.el("button"),list=this.el("div");
     trigger.type="button";trigger.className=className;
-    if(icon)trigger.insertAdjacentHTML("afterbegin",Archive.icon(icon));
+    if(icon)trigger.innerHTML=Archive.icon(icon);
+    if(title.startsWith("+ ")){
+      const plus=this.el("span","+");plus.className="create-plus";
+      trigger.append(plus,title.slice(1));trigger.ariaLabel=title;
+    }else trigger.append(title);
     trigger.insertAdjacentHTML("beforeend",Archive.icon("down"));
     trigger.setAttribute("aria-expanded","false");
     list.className="shell-dropdown";list.popover="auto";list.dir="rtl";list.setAttribute("role","group");list.ariaLabel=title;
-    trigger.onkeydown=event=>{
-      if(event.key==="ArrowDown"){event.preventDefault();if(!list.matches(":popover-open"))trigger.click();else list.firstElementChild?.focus();}
+    let generation=0;
+    const place=()=>{
+      if(list.matches(":popover-open"))UIPreferences.placeOverlay(list,trigger.getBoundingClientRect());
     };
-    list.onkeydown=event=>{
-      const items=[...list.querySelectorAll("button")],index=items.indexOf(document.activeElement);
-      if(["ArrowDown","ArrowUp","Home","End"].includes(event.key)&&items.length){
-        event.preventDefault();
-        const step=event.key==="ArrowDown"?1:-1;
-        const next=event.key==="Home"?0:event.key==="End"||index<0&&step<0?items.length-1:(index+items.length+step)%items.length;
-        items[next].focus();
+    list.onbeforetoggle=event=>{
+      const open=event.newState==="open";
+      trigger.setAttribute("aria-expanded",String(open));
+      if(!open)generation++;
+      for(const host of [window,window.visualViewport]){
+        if(open)host?.addEventListener("resize",place);
+        else host?.removeEventListener("resize",place);
       }
-      if(event.key==="Escape"){event.preventDefault();list.hidePopover();trigger.focus();}
     };
-    trigger.onclick=()=>{
+    const focusFirst=()=>list.querySelector("input,button:not([hidden])")?.focus({preventScroll:true});
+    const keys=event=>{
+      if(event.key==="Escape"){
+        if(list.matches(":popover-open")){event.preventDefault();list.hidePopover();trigger.focus();}
+        return;
+      }
+      const typing=event.target.tagName==="INPUT";
+      if(typing&&event.key==="Enter"){event.preventDefault();list.querySelector("button:not([hidden])")?.click();return;}
+      if(!["ArrowDown","ArrowUp","Home","End"].includes(event.key)||typing&&["Home","End"].includes(event.key))return;
+      event.preventDefault();
+      if(!list.matches(":popover-open")){trigger.click();return;}
+      WorkspaceShell.focusChoice(list,event.key);
+    };
+    trigger.onkeydown=list.onkeydown=keys;
+    list.onfocusout=event=>{
+      if(event.relatedTarget&&event.relatedTarget!==trigger&&!list.contains(event.relatedTarget)&&list.matches(":popover-open"))list.hidePopover();
+    };
+    const draw=items=>{
+      const nodes=items.map(([name,action,active,color,symbol])=>{
+        const item=this.button(name,async()=>{list.hidePopover();trigger.focus({preventScroll:true});await action();});
+        if(color)SheetLibrary.markBook(item,color);
+        if(symbol)item.insertAdjacentHTML("afterbegin",Archive.icon(symbol));
+        if(active){item.setAttribute("aria-current","true");item.insertAdjacentHTML("beforeend",Archive.icon("check"));}
+        return item;
+      });
+      list.replaceChildren(...nodes);
+      const empty=this.el("p",items.length?"لا توجد نتائج.":"لا توجد خيارات متاحة.");
+      empty.hidden=!!items.length;empty.setAttribute("role","status");list.append(empty);
+      if(items.length>=6){
+        const field=this.el("input");
+        field.type="search";field.ariaLabel=field.placeholder="بحث في الخيارات";field.autocomplete="off";
+        const normalize=t=>t.trim().toLowerCase().replace(/[أإآ]/g,"ا").replace(/[ً-ْـ]/g,"");
+        const names=items.map(([name])=>normalize(name));
+        field.oninput=()=>{
+          const query=normalize(field.value);
+          nodes.forEach((button,i)=>button.hidden=!names[i].includes(query));
+          empty.hidden=nodes.some(button=>!button.hidden);
+          list.scrollTop=0;
+        };
+        list.prepend(field);
+      }
+      list.scrollTop=0;place();
+    };
+    trigger.onclick=async event=>{
+      // Associate the native popover with its trigger so light-dismiss does not reopen it on a second click.
+      event.preventDefault();
       if(list.matches(":popover-open")){list.hidePopover();return;}
-      trigger.after(list);
-      list.onbeforetoggle=event=>trigger.setAttribute("aria-expanded",String(event.newState==="open"));
-      const draw=items=>{
-        list.replaceChildren(...items.map(([name,action,active,color])=>{
-          const item=this.button(name,async()=>{list.hidePopover();trigger.focus();await action();});
-          if(color)SheetLibrary.markBook(item,color);
-          if(active)item.setAttribute("aria-current","true");
-          return item;
-        }));
-        if(!items.length)list.append(this.el("p","لا توجد خيارات متاحة."));
-        UIPreferences.placeOverlay(list,trigger.getBoundingClientRect());
-      };
-      list.showPopover();
-      const items=choices();
-      if(items instanceof Promise){
-        list.replaceChildren(Activity.indicator("جارٍ تحميل الخيارات"));
-        UIPreferences.placeOverlay(list,trigger.getBoundingClientRect());
-        items.then(value=>{if(list.matches(":popover-open")){draw(value);list.firstElementChild?.focus();}})
-          .catch(error=>{if(list.matches(":popover-open"))list.textContent=error.message;});
-      }else{draw(items);list.firstElementChild?.focus();}
+      if(list.previousElementSibling!==trigger){
+        trigger.after(list);
+        trigger.popoverTargetElement=list;
+      }
+      const token=++generation;
+      list.replaceChildren(Activity.indicator("جارٍ تحميل الخيارات"));
+      list.showPopover();place();
+      try{
+        const items=await choices();
+        if(token!==generation||!list.matches(":popover-open"))return;
+        draw(items);
+        if(!event.detail&&(document.activeElement===trigger||list.contains(document.activeElement)))focusFirst();
+      }catch(error){
+        if(token!==generation||!list.matches(":popover-open"))return;
+        list.replaceChildren(this.el("p",error.message));place();
+      }
     };
     return trigger;
   },
   typeChoices(action,includeCustom=false){
     const choices=()=>{
-      const types=[["cash","كاش"],["installment","أقساط"],["exchange","استبدال"],["external","خارجي"]];
+      const types=[["cash","كاش","cash"],["installment","أقساط","calendar"],["exchange","استبدال","transfer"],["external","خارجي","face"]];
       if(includeCustom)types.push(...(cfg.design.contractTemplates||[]).map(template=>[template.id,template.name]));
       return types.filter(([type])=>{
         if(SheetLibrary.retired("contract:"+type))return false;
         const template=ContractTemplates.find(type);
         return !includeCustom||Cloud.canCreateDocument({companyId:d?.companyId,contractType:template?.baseType||type,templateId:template?.id});
-      }).map(([type,name])=>[name,()=>action(type)]);
+      }).map(([type,name,icon])=>[name,()=>action(type),false,null,icon||"face"]);
     };
     if(Cloud.restricted)return SheetLibrary.loadCatalog().then(choices);
     return SharedDefaults.initialHost?SharedDefaults.ready().then(choices):choices();
@@ -287,6 +350,11 @@ const SalesForms = {
     this.listing=false;
     return this.listTicket=this.navigationRequest.signal;
   },
+  clearRestrictedRegister(){
+    this.registerCache?.clear();Workbench.draftCache=null;
+    this.selected.clear();this.displayedRows=[];this.printSelection=null;
+    this.showContent("refresh-required");
+  },
   async open(tab="forms",useLoaded=false,quiet=false,returning=false){
     if(Cloud.hr){tab="forms";this.formTab="published";}
     if(tab==="archive"&&!Cloud.canBrowseArchive())tab=Cloud.restricted?"forms":"drafts";
@@ -342,8 +410,11 @@ const SalesForms = {
         }
       }catch(error){
         if(this.listTicket!==ticket)return;
-        if([401,403].includes(error.status)){this.registerCache?.clear();Workbench.draftCache=null;this.selected.clear();this.content.replaceChildren();}
-        else if(!quiet&&!cached&&!this.content.querySelector(":scope > .forms-register"))this.content.replaceChildren();
+        if([401,403].includes(error.status)){
+          this.clearRestrictedRegister();
+        }else if(!quiet&&!cached&&(!this.content.querySelector(":scope > .forms-register")||this.registerView?.partial)){
+          this.printSelection=null;this.showContent("refresh-required");
+        }
         this.status.replaceChildren(document.createTextNode(error.message),this.button("إعادة المحاولة",()=>this.open(tab)));
       }finally{if(this.listTicket===ticket){this.listing=true;if(FormInbox.openWhenReady){FormInbox.openWhenReady=false;FormInbox.open().catch(e=>this.status.textContent=e.message);}}}
     };
@@ -391,7 +462,10 @@ const SalesForms = {
     return nav;
   },
   header(tab){
-    this.shell(tab==="forms"?(Cloud.hr?"كشف المبيعات":"الفرومات"):tab==="archive"?"أرشيف العقود والكتب":"مسودات العقود والكتب",tab,undefined,true);
+    const archive={contracts:"أرشيف العقود",letters:"أرشيف الكتب",ownership:"أرشيف نقل الملكية"};
+    const titles={forms:Cloud.hr?"كشف المبيعات":"الفرومات",drafts:"مسودات العقود والكتب",
+      archive:archive[this.filterState("archive").collection]||archive.contracts};
+    this.shell(titles[tab],tab,undefined,true);
     const commands=this.commands;
     const creation=JSON.stringify([!Cloud.restricted,this.canCreateForm]);
     let group=commands.querySelector(".shell-create-group");
@@ -641,7 +715,9 @@ const SalesForms = {
       ...(this.managesBranches?[["attention","تحتاج متابعتي"]]:[]),
     ]);
     else if(tab!=="forms"){if(tab!=="archive"||!["letters","ownership"].includes(state.collection))add("balance","الرصيد",[["paid","واصل كامل"],["due","متبقي"]]);if(tab==="archive")add("signed","النسخة الموقعة",[["yes","مرفوعة"],["no","تحتاج رفع نسخة موقّعة"]]);}
-    const box=this.el("label");box.className="register-search";box.innerHTML=Archive.icon("search");box.append(search);
+    search.setAttribute("aria-keyshortcuts","/");
+    const shortcut=this.el("kbd","/");shortcut.setAttribute("aria-hidden","true");
+    const box=this.el("label");box.className="register-search";box.innerHTML=Archive.icon("search");box.append(search,shortcut);
     tools.append(box);
     const allowed=this.registerBranches(tab);
     if(!salesReport&&(this.managesBranches||allowed.length>1)&&(!Cloud.restricted||tab==="forms")){
@@ -811,7 +887,11 @@ const SalesForms = {
     const state=this.filterState(tab);
     const limited=()=>state.period==="recent"&&!this.hasRegisterFilter(state);
     if(!limited()){
-      const rows=await this.collectPages(cursor=>read(cursor,100),ticket);
+      const rows=await this.collectPages(cursor=>read(cursor,100),ticket,undefined,first=>{
+        // Never replace an already populated register with a partial background refresh.
+        if(ticket===this.listTicket&&!this.content.querySelector(":scope > .forms-register"))
+          this.register(tab,first,true);
+      });
       if(ticket===this.listTicket)this.register(tab,rows);
       return;
     }
@@ -847,7 +927,7 @@ const SalesForms = {
     const button=this.button("إظهار المزيد",action);
     button.className="register-more";return button;
   },
-  async collectPages(read,signal,keyOf=row=>row.id){
+  async collectPages(read,signal,keyOf=row=>row.id,firstBatch){
     const rows=[],ids=new Set(),seen=new Set();let cursor=null;
     do{
       signal?.throwIfAborted();
@@ -862,6 +942,7 @@ const SalesForms = {
         const key=JSON.stringify(cursor);
         if(seen.has(key))throw Error("تعذّر إكمال تحميل السجل. أعد المحاولة.");
         seen.add(key);
+        if(seen.size===1&&firstBatch)firstBatch(rows.slice());
       }
     }while(cursor);
     return rows;
@@ -971,6 +1052,9 @@ const SalesForms = {
         this.registerView.update(result,false,source);
       }catch(error){
         if(register.isConnected&&source===feed&&error.name!=="AbortError"){
+          if([401,403].includes(error.status)){
+            this.clearRestrictedRegister();
+          }
           this.status.replaceChildren(document.createTextNode(error.message),this.button("إعادة المحاولة",reload));
           list.querySelector(".register-more")?.removeAttribute("disabled");
         }
@@ -1089,11 +1173,12 @@ const SalesForms = {
         if(menuItems.length)rowActions.prepend(this.rowMenu(r.buyer,menuItems));
       }
       scroller.append(table);
-      if(!visible.length&&!loadingMore){
+      if(!visible.length&&!loadingMore&&!all.disabled){
         const empty=this.el("div");empty.className="register-empty";empty.innerHTML=Archive.icon(term?"search":"pending");
         empty.append(this.el("strong",term?"لم نعثر على مستند مطابق":"لا توجد مستندات ضمن التحديد الحالي"));scroller.append(empty);
       }
       list.replaceChildren(scroller);
+      if(all.disabled&&!loadingMore)list.append(Activity.indicator("جارٍ تحميل بقية السجل"));
       if(limited&&!loadingMore&&(visible.length<matches.length||feed?.more)){
         const more=this.moreButton(async()=>{
           more.disabled=true;state.shown=(state.shown||25)+25;
@@ -1107,6 +1192,7 @@ const SalesForms = {
       if(nextFeed!==feed)loadingMore=false;
       feed=nextFeed;
       all.disabled=loading;
+      this.registerView.partial=loading;
       rows=nextRows;scopedRows=rows.filter(inScope);this.printSelection=printSelection;updateFilters(scopedRows);paint();
     }};
     this.registerView.update(rows,partial,feed);

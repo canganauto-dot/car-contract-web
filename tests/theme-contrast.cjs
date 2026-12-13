@@ -72,7 +72,7 @@ function measure(checks) {
       const {action}=route.request().postDataJSON();
       const fixtures={login:{access_token:"fixture",refresh_token:"fixture",expires_at:Date.now()/1000+3600,account},
         session:account,layout_revision:"0",layouts:{revision:"0",layouts:{}},diagnostic_report:true,diagnostic_list:[],paper_fields:{},
-        list:records,agent_directory:[],alerts:[],form_sellers:[],forms_list:[],qr_read:documentInfo,qr_verify:documentInfo};
+        list:records,document_permissions_get:{rules:{},defaults:{}},agent_directory:[],alerts:[],form_sellers:[],forms_list:[],qr_read:documentInfo,qr_verify:documentInfo};
       return route.fulfill({json:fixtures[action]??[]});
     });
     const app=await ctx.newPage();
@@ -105,7 +105,31 @@ function measure(checks) {
         await app.screenshot({path:path.join(output,"archive-"+key+".png")});
       }
     }
+    const menu=".shell-create-group .shell-dropdown:popover-open button:nth-child(2)";
+    for(const name of ["+ عقد","+ فورمة","+ كتاب"]){
+      await app.getByRole("button",{name,exact:true}).click();
+      const item=app.locator(menu);
+      const fill=()=>item.evaluate(el=>getComputedStyle(el).backgroundColor);
+      const resting=await fill();
+      await item.hover();
+      assert.notEqual(await fill(),resting,name+" hover");
+      for(const key of ids){
+        await setTheme(key);
+        verify(key,await app.evaluate(measure,[[menu],[menu,"backgroundColor",".shell-dropdown:popover-open"]]));
+      }
+      await app.keyboard.press("Escape");
+    }
     await app.getByRole("button",{name:"الأدوات والإعدادات"}).click();
+    const drawer=app.locator("#settingsDrawer");
+    await drawer.getByText("الفروع",{exact:true}).click();
+    await drawer.getByText("صلاحيات الفرع",{exact:true}).click();
+    await drawer.locator(".document-permission-options summary").first().waitFor();
+    for(const key of ids){
+      await setTheme(key);
+      verify(key,await app.evaluate(measure,[
+        [".branch-option:not([open])>summary"],[".branch-option[open]>summary"],[".document-permission-options summary"]
+      ]));
+    }
     const panel=app.locator("#settingsDrawer .settings-option").filter({has:app.getByText("المظهر",{exact:true})}).first();
     if(!await panel.evaluate(el=>el.open))await panel.locator("summary").first().click();
     const tiles=app.locator("#settingsDrawer .theme-tile");

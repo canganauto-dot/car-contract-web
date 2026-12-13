@@ -85,7 +85,7 @@ def build(output):
                    'workspace.js': [name for name in SCRIPTS[boundary + 1:] if name not in ('diagnostics.js', 'cloud.js')],
                    'hosted-auth.js': ['diagnostics.js', 'cloud.js']}
         scripts = ['seed.js', 'contract-math.js', 'workspace-tools.js', 'app-state.js', 'workspace.js']
-    inline_css = '\n'.join(line.lstrip() for name in STYLES for line in read(name).splitlines()).replace(';\n}', ';}')
+    inline_css = '\n'.join(line.lstrip() for name in STYLES for line in read(name).splitlines()).replace(';\n', ';')
     fragments = {
         '<!--CARDS-->': read('form-shell.html'),
         '<!--EDITOR-->': read('editor-panel.html'),
@@ -124,8 +124,14 @@ def build(output):
     # The body contains static controls. Strip indentation before their tags only.
     body = '\n'.join(line.lstrip() if line.lstrip().startswith('<') else line for line in body.split('\n'))
     shell = '\n'.join(line.lstrip() for line in head.split('\n')) + end_head + body
-    files = {'index.html': shell.encode('utf-8'),
-             'assets/css/theme.css': (read('interface-colors.css') + '\n' + read('theme.css') + '\n' + read('form-paper.css') + ('\n' + read('sales-forms.css') + '\n' + read('reader/reader.css') if os.environ.get('CONTRACT_HOSTED') == '1' else '') + '\n' + read('camera.css')).encode('utf-8')}
+    theme_styles = ['interface-colors.css', 'theme.css', 'form-paper.css']
+    if hosted:
+        theme_styles.extend(['sales-forms.css', 'workspace-header.css', 'reader/reader.css'])
+    theme_styles.append('camera.css')
+    files = {
+        'index.html': shell.encode('utf-8'),
+        'assets/css/theme.css': '\n'.join(read(name) for name in theme_styles).encode('utf-8'),
+    }
     font = base64.b64encode((SOURCE / 'vendor' / 'Alyamama.ttf').read_bytes()).decode('ascii')
     rules = ('/*' + read('vendor/Alyamama-OFL.txt') + '*/\n'
              '@font-face{font-family:"Alyamama";font-style:normal;font-weight:300 900;'

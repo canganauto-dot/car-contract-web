@@ -10,7 +10,7 @@ const readline = require("node:readline");
 const {chromium} = require("playwright");
 
 (async()=>{
-  const root=path.resolve(__dirname,".."), dist=path.join(root,"dist");
+  const root=path.resolve(__dirname,".."), dist=process.env.CONTRACT_TEST_BUILD||path.join(root,"dist");
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),"pages-templates-"));
   const key=randomBytes(32).toString("hex");
   const hash=value=>createHash("sha256").update(value).digest("hex");

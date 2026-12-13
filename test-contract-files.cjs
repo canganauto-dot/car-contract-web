@@ -32,6 +32,7 @@ const { chromium } = require("playwright"),
     const item = JSON.parse(packed);
     assert.equal(item.data.buyer, "عميل السكان");
     assert(item.data.contractDate);
+    await p.locator('#contractPaper [data-key="buyer"]').fill("قبل الاستيراد");
     await p.locator("#loadContract").click();
     await p
       .locator("#contractJSON")
@@ -40,7 +41,7 @@ const { chromium } = require("playwright"),
         mimeType: "application/json",
         buffer: Buffer.from(packed),
       });
-    await p.waitForFunction(() => d.buyer === "عميل السكان");
+    await p.waitForFunction(() => d.buyer === "عميل السكان" && !Activity.foreground.size);
     await p.locator("#selectAllPages").click();
     assert.equal(await p.locator("#pageRail input:checked").count(), 0);
     await p.locator("#selectAllPages").click();

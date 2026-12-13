@@ -4,7 +4,7 @@ const { chromium } = require("playwright");
 const serve = require("./server.cjs");
 
 (async () => {
-  const web = await serve(path.resolve(__dirname, "../dist"));
+  const web = await serve(process.env.CONTRACT_TEST_BUILD || path.resolve(__dirname, "../dist"));
   let browser;
   try {
     browser = await chromium.launch({channel: "msedge"});

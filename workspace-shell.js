@@ -92,6 +92,15 @@ const WorkspaceShell={
     }};
     dlg.showModal();await load();
   },
+  focusChoice(list,key){
+    const items=[...list.querySelectorAll("button:not([hidden]):enabled")];
+    if(!items.length)return;
+    const index=items.indexOf(document.activeElement);
+    if(key==="Home")return items[0].focus();
+    if(key==="End"||key==="ArrowUp"&&index<0)return items.at(-1).focus();
+    const step=key==="ArrowDown"?1:-1;
+    items[(index+step+items.length)%items.length].focus();
+  },
   menu(){
     if(this.menuNode)return this.menuNode;
     const box=document.createElement("details");box.className="workspace-menu";
@@ -102,7 +111,12 @@ const WorkspaceShell={
     if(!Cloud.restricted){
       const save=item("حفظ بيانات المستند","download",()=>$("exportShortcut").click());
       const load=item("استيراد ملف JSON","upload",()=>$("loadContract").click());
-      box.addEventListener("toggle",()=>{if(!box.open)return;const editing=!(Services.home||Cloud.formsReady&&SalesForms.panel&&!SalesForms.panel.hidden||!$("settingsDrawer").hidden);save.hidden=!editing;load.hidden=false;});
+      const update=()=>{
+        save.hidden=Services.home||!!(Cloud.formsReady&&SalesForms.panel&&!SalesForms.panel.hidden)||!$("settingsDrawer").hidden;
+        load.hidden=false;
+      };
+      box.addEventListener("toggle",update);
+      toggle.addEventListener("keydown",update);
 
     }
     if(Cloud.formsReady&&!Cloud.restricted)item("المسودات","edit",()=>SalesForms.visit("drafts"));
@@ -110,7 +124,7 @@ const WorkspaceShell={
       item("المحذوفات","trash",()=>this.trash());
     if(Cloud.enabled&&(Cloud.company?.role==="administrator"||Cloud.company?.role==="branch_manager"||Object.values(Cloud.company?.branchRoles||{}).includes("branch_manager")))item("سجل الأخطاء","history",()=>Diagnostics.show());
     if(!Cloud.restricted)item("طباعة نموذج فارغ","print",()=>BlankModel.open());
-    if(Cloud.enabled)item("تثبيت التطبيق","download",()=>FormInbox.install());
+    if(Cloud.enabled)item("تثبيت التطبيق","download",()=>FormInbox.install()).dataset.section="application";
     if(Cloud.enabled&&!Cloud.agent&&!Cloud.hr)item("ماسح الباركود","scan",()=>this.reader());
     if(!Cloud.agent){
       item("المظهر","settings",()=>UIPreferences.showOfflineAppearance());
@@ -118,7 +132,14 @@ const WorkspaceShell={
     }
     if(Cloud.enabled)item("تسجيل الخروج","logout",()=>Cloud.logout());
     document.addEventListener("pointerdown",e=>{if(box.open&&!box.contains(e.target))box.open=false;});
-    box.onkeydown=e=>{if(e.key==="Escape"){box.open=false;toggle.focus();}};
+    box.onkeydown=e=>{
+      if(e.key==="Escape"){box.open=false;toggle.focus();return;}
+      if(!["ArrowDown","ArrowUp","Home","End"].includes(e.key))return;
+      e.preventDefault();
+      if(!box.open)box.open=true;
+      this.focusChoice(list,e.key);
+    };
+    box.addEventListener("focusout",e=>{if(e.relatedTarget&&!box.contains(e.relatedTarget))box.open=false;});
     this.menuNode=box;return box;
   },
   init(){

@@ -105,7 +105,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js"),serve=require("./
   await page.goto(server.url);
   await page.locator("[name=username]").fill("admin");await page.locator("[name=password]").fill("dummy");
   await page.getByRole("button",{name:"تسجيل الدخول",exact:true}).click();
-  await page.waitForFunction(()=>SalesForms.listing);
+  await page.waitForFunction(()=>typeof SalesForms!=="undefined"&&SalesForms.listing);
   const reg=page.locator("#salesWorkspace");
   const originalRow=reg.getByRole("row").filter({has:page.locator(".register-detail").getByText(printed.number,{exact:true})});
   await originalRow.getByRole("button",{name:data.buyer,exact:true}).click();

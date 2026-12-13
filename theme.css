@@ -351,9 +351,6 @@
   .staff-status:empty, .staff-form [role="alert"]:empty, .staff-form > [hidden], #staffSettings[hidden] { display: none; }
 }
 @media screen {
-  .workspace-navigation{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:9px;background:color-mix(in srgb,currentColor 7%,transparent)}
-  #toolbar .workspace-navigation button,#salesWorkspace .workspace-navigation button{font:inherit;font-size:1rem;line-height:1.2;padding:.35em .7em;width:auto;min-width:0;background:transparent;color:inherit;border:0;box-shadow:none;white-space:nowrap}
-  .workspace-navigation button[aria-current=true]{font-weight:700;background:color-mix(in srgb,currentColor 16%,transparent)!important}
   .hosted-workspaces #toolbar{border-radius:0;background:var(--ui-surface);color:var(--ui-ink);gap:6px}
   .verification-dialog,.sheet-library{max-width:min(32rem,92vw)}
   .verification-dialog .qr-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:.35rem;max-height:45vh;overflow:auto}

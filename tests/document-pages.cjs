@@ -137,10 +137,28 @@ async function run(browser, directory, paged, size, verify){
       await page.keyboard.press("Escape");
       assert.deepEqual(await scope.locator(":scope > button").allTextContents(),["الأرشيف","الفرومات"]);
       assert.deepEqual(await bar.locator(".shell-commands .shell-create").allTextContents(),["+ عقد","+ فورمة","+ كتاب"]);
+      const addBook=bar.getByRole("button",{name:"+ كتاب",exact:true});
+      await addBook.click();
+      await addBook.click();
+      assert.equal(await bar.locator(".shell-dropdown:popover-open").count(),0);
+      await addBook.focus();await page.keyboard.press("ArrowDown");
+      const searchBooks=bar.getByRole("searchbox",{name:"بحث في الخيارات"});
+      await searchBooks.waitFor();
+      assert(await searchBooks.evaluate(el=>el===document.activeElement));
+      await searchBooks.fill("تخويل");
+      const matches=bar.locator(".shell-dropdown:popover-open").getByRole("button");
+      assert.deepEqual(await matches.allTextContents(),["تخويل قيادة"]);
+      await page.keyboard.press("ArrowDown");
+      assert(await matches.evaluate(el=>el===document.activeElement));
+      await page.keyboard.press("Escape");
+      assert(await addBook.evaluate(el=>el===document.activeElement));
+      await page.keyboard.press("/");
+      assert(await register.getByRole("searchbox",{name:"بحث",exact:true}).evaluate(el=>el===document.activeElement));
+      await page.keyboard.press("Tab");
       const desktop=page.viewportSize();
       const initialScale=await page.evaluate(()=>UIPreferences.value.scale);
       await page.emulateMedia({reducedMotion:"reduce"});
-      for(const [width,scale] of [[320,100],[390,100],[768,100],[1280,100],[390,130],[320,130],[1280,80]]){
+      for(const [width,scale] of [[320,100],[365,100],[390,100],[440,100],[540,100],[768,100],[851,100],[1061,100],[1280,100],[390,130],[320,130],[1280,80]]){
         await page.setViewportSize({width,height:800});
         await page.evaluate(s=>UIPreferences.set("scale",s),scale);
         const faults=await bar.evaluate(b=>{
@@ -159,12 +177,19 @@ async function run(browser, directory, paged, size, verify){
           }
           return issues;
         });
+        if(width===390&&scale===100)assert((await bar.boundingBox()).height<=100,"two compact rows on phones");
         assert.deepEqual(faults,[],"header at "+width+"px, "+scale+"%: "+faults.join(", "));
       }
       await page.evaluate(s=>UIPreferences.set("scale",s),initialScale);
       await page.emulateMedia({reducedMotion:"no-preference"});
       await page.setViewportSize(desktop);
-      assert.equal(trace.length,Math.ceil(size/100));assert.equal(await register.locator("tbody tr").count(),25);
+      // Only fetch the first batch until the user requests more or selects a whole month.
+      assert.equal(trace.length,1);assert.equal(trace[0].p.size,25);
+      assert.equal(await register.locator("tbody tr").count(),25);
+      await register.getByRole("button",{name:"إظهار المزيد",exact:true}).click();
+      await register.getByRole("button",{name:buyer(49),exact:true}).waitFor();
+      assert.equal(await register.locator("tbody tr").count(),50);
+      assert.ok(trace.at(-1).p.cursor);assert.equal(trace.at(-1).p.size,25);
       const rangeChoice=register.getByLabel("تاريخ السجل");
       await rangeChoice.selectOption("current");
       await register.getByRole("button",{name:buyer(size-1),exact:true}).waitFor();

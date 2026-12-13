@@ -125,7 +125,8 @@ const assert = require("node:assert/strict");
       await p.locator('#contractPaper [data-key="cashPayments.'+i+'.date"]').fill("12/0" + (i + 1) + "/2027");
     }
     assert.deepEqual(await p.evaluate(() => calculate(d).errors), []);
-    await p.locator('#contractPaper [data-key="cashPayments.3.date"]').blur();
+    // Pasting a complete date moves focus from the day to the year.
+    await p.locator('#contractPaper .paper-date:has([data-key="cashPayments.3.date"]) [data-date-part=yyyy]').blur();
     assert.match(
       (await p.locator('[data-node="cash-extra-date-3"]').innerText()).replace(/[\u200f\u2066-\u2069]/g,""),
       /١٢\/٠٤\/٢٠٢٧/,
@@ -145,7 +146,9 @@ const assert = require("node:assert/strict");
     assert.equal(await p.evaluate(() => Archive.balances(d).paid), 4000000);
     assert.deepEqual(await positions(), blankLayout);
     await p.locator('#contractPaper [data-key="cashPayments.1.amount"]').fill("");
-    await p.locator('#contractPaper [data-key="cashPayments.1.date"]').fill("");
+    for(const part of await p.locator('#contractPaper .paper-date:has([data-key="cashPayments.1.date"]) [data-date-part]').all())
+      await part.fill("");
+    await p.keyboard.press("Tab");
     assert.equal(
       await p.locator('[data-node="cash-extra-money-1"]').count(),
       0,

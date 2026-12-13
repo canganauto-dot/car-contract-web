@@ -420,8 +420,21 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
   .document-permission-row small{text-align:center}
   .document-permission-row .is-allowed+small{font-weight:700}
   .staff-members td:last-child button+button{margin-inline-start:.3rem}
-  #settingsDrawer .branch-option{margin:.45rem 0;padding:.45rem .75rem;background:var(--ui-surface-alt,var(--ui-surface));border-radius:.55rem}
-  #settingsDrawer .branch-option>summary{cursor:pointer;font-weight:700;padding:.25rem 0}
+  #settingsDrawer .branch-option{margin:.4rem 0;padding:0;border:0;background:transparent}
+  #settingsDrawer .branch-option>summary{
+    display:flex;align-items:center;gap:.65rem;min-height:38px;padding:.4rem .75rem;
+    list-style:none;cursor:pointer;font-weight:700;border-radius:.5rem;
+    background:var(--ui-zone);color:var(--ui-ink);
+  }
+  #settingsDrawer .branch-option>summary::-webkit-details-marker{display:none}
+  #settingsDrawer .branch-option>summary::before{
+    content:"";width:7px;height:7px;flex:none;border-top:1.5px solid;border-left:1.5px solid;transform:rotate(-45deg);
+  }
+  #settingsDrawer .branch-option>summary:is(:hover,:focus-visible){background:var(--ui-hover)}
+  #settingsDrawer .branch-option[open]>summary{background:var(--ui-accent);color:var(--ui-accent-ink)}
+  #settingsDrawer .branch-option[open]>summary::before{transform:rotate(-135deg)}
+  #settingsDrawer .document-permission-options details{margin:0;border:0;background:var(--ui-zone)}
+  #settingsDrawer .document-permission-options summary{background:transparent;color:var(--ui-ink)}
   #settingsDrawer .branch-option.document-permissions{inline-size:auto}
   #settingsDrawer .branch-option form{margin-block-start:.6rem}
   #salesWorkspace .register-more{display:block;min-width:10rem;margin:.75rem auto;padding:.42rem 1.2rem;border-radius:.7rem;background:var(--reg-soft);font-weight:700}

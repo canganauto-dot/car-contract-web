@@ -1,0 +1,225 @@
+// The optional Pages run fetches public application assets only. All account,
+// configuration and document traffic terminates in a fresh in-process database.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const {randomUUID} = require("node:crypto");
+const {PGlite} = require("@electric-sql/pglite");
+const {chromium} = require("playwright");
+const serve = require("./server.cjs");
+
+(async()=>{
+  const pages = process.env.TEST_PUBLIC_PAGES === "1";
+  const server = pages ? null : await serve(process.env.CONTRACT_TEST_BUILD||"dist",{staticHost:true});
+  const url = server?.url || "https://canganauto-dot.github.io/car-contract-web/";
+  const db = new PGlite(), browser = await chromium.launch();
+  const admin=randomUUID(),company="bakheet",errors=[];
+  const run = async(sql,params=[]) => (await db.query(sql,params)).rows[0]?.value;
+  const portal = (actor,action,p={})=>run("select public.contract_portal($1,$2,$3) value",[actor,action,{company,...p}]);
+  const policy = (actor,action,p)=>run("select public.branch_document_permissions($1,$2,$3) value",[actor,action,{company,...p}]);
+  const documents = (actor,p)=>run("select public.workspace_documents($1,$2) value",[actor,{company,...p}]);
+  const session = async actor=>({...await portal(actor,"session"),formsWorkspace:true,documentPages:true,passwordRotation:true,passwordClock:Date.now()});
+  const btn=(page,name)=>page.getByRole("button",{name,exact:true});
+  const label=(page,name)=>page.getByLabel(name,{exact:true});
+  try{
+    await db.exec(fs.readFileSync("tests/hosted-bootstrap.sql","utf8"));
+    for(const file of fs.readdirSync("supabase/migrations").sort())
+      await db.exec(fs.readFileSync("supabase/migrations/"+file,"utf8"));
+    await db.query("insert into auth.users(id,email) values($1,'owner@test.invalid')",[admin]);
+    await db.exec("insert into contract_private.initial_access(singleton,digest,companies,expires_at) values(true,encode(sha256(convert_to('fixture','UTF8')),'hex'),ARRAY['bakheet'],now()+interval '5 min')");
+    await portal(null,"bootstrap",{target:admin,secret:"fixture"});
+    const branches=(await session(admin)).companies.find(c=>c.id===company).branches;
+    const main=branches.find(b=>b.name==="الدورة"),other=branches.find(b=>b.name==="البياع");
+    const create=async(username,name,branch)=>{
+      const target=randomUUID();
+      await db.query("insert into auth.users(id,email) values($1,$2)",[target,username+"@test.invalid"]);
+      await db.query("select public.contract_staff_assignment($1,'create',$2)",[admin,{
+        company,target,username,name,role:"employee",department:"contracts",active:true,branchRoles:{[branch.id]:"employee"}
+      }]);
+      return target;
+    };
+    const first=await create("fixturea","موظف أول",main);
+    const peer=await create("fixtureb","موظف ثان",main);
+    const outside=await create("fixturec","موظف ثالث",other);
+    const book={standaloneBook:"4",contractType:"installment"},contract={contractType:"exchange"};
+    const nextNumber=(actor,branch,document,record=randomUUID())=>run("select public.contract_number($1,$2) value",
+      [actor,{company,branch:branch.name,record,mode:"claim",document}]);
+    for(const branch of [main,other]){
+      const record=randomUUID(),{number}=await nextNumber(admin,branch,book,record);
+      const day=new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Baghdad"});
+      const payload={company,record,version:0,config:{},data:{...book,contractDate:day,number,
+        recordId:record,companyId:company,numberBranch:branch.name,buyer:"كتاب اختبار "+branch.name},
+        finance:{mode:"cash",total:500,deposit:500,depositDate:day,count:0,payment:0,interval:1,earlyCount:0,
+          earlyPayment:0,split:false,rows:[{kind:"initial",label:"واصل",amount:500,date:day}]}};
+      for(const op of ["draft","issue"]){
+        const result=await run("select public.contract_archive($1,$2,$3) value",[admin,op,payload]);
+        payload.version=result.version;
+      }
+    }
+    const archives=new Map();
+    const archive=async(actor,branch,visible)=>{
+      const rows=(await documents(actor,{mode:"archive",collection:"letters"})).rows;
+      assert.deepEqual(rows.map(row=>row.branch),visible?[branch.name]:[]);
+      if(visible)archives.set(branch.name,rows[0].record);
+      const profile=await session(actor);
+      for(const brand of profile.companies.filter(c=>c.sharedBrand)){
+        assert.equal(brand.documentAccess[branch.name].archive,visible);
+        assert.deepEqual(brand.documentAccess[branch.name],profile.companies.find(c=>c.id===company).documentAccess[branch.name]);
+      }
+      const entry=await documents(actor,{mode:"entry",kind:"printed",record:archives.get(branch.name)});
+      assert.equal(entry.rows.length,visible?1:0);
+      if(visible)assert.equal(entry.rows[0].data.buyer,"كتاب اختبار "+branch.name);
+      const foreign=archives.get(branch===main?other.name:main.name);
+      if(foreign)assert.equal((await documents(actor,{mode:"entry",kind:"printed",record:foreign})).rows.length,0);
+    };
+    const login=async(actor,mobile=false)=>{
+      const ctx=await browser.newContext({serviceWorkers:"block",viewport:mobile?{width:390,height:844}:{width:1440,height:900}});
+      const page=await ctx.newPage();
+      page.setDefaultTimeout(13000);
+      page.on("pageerror",err=>errors.push(err.message));
+      await ctx.route("**/*",async route=>{
+        const req=route.request(),u=new URL(req.url());
+        if(["GET","HEAD"].includes(req.method())&&u.href.startsWith(url))return route.continue();
+        if(u.pathname!=="/functions/v1/contract-access")return route.abort();
+        if(req.method()==="OPTIONS")return route.fulfill({status:204,headers:{"access-control-allow-origin":"*","access-control-allow-headers":"*"}});
+        const p=req.postDataJSON();
+        try{
+          let data;
+          switch(p.action){
+            case "login":
+              data={access_token:"local-fixture",refresh_token:"local-fixture",expires_at:Date.now()/1000+3600,account:await session(actor)};break;
+            case "session":data=await session(actor);break;
+            case "members":case "layouts":data=await portal(actor,p.action,p);break;
+            case "document_page":data=await documents(actor,p);break;
+            case "document_permissions_get":case "document_permissions_save":data=await policy(actor,p.action,p);break;
+            case "agent_directory":case "alerts":case "pending":case "form_sellers":case "forms_list":case "template_catalog":data=[];break;
+            case "layout_revision":data="0";break;
+            case "paper_fields":data={};break;
+            case "password_status":data={passwordClock:Date.now()};break;
+            case "diagnostic_report":data=true;break;
+            default:throw Error("Unexpected operation "+p.action);
+          }
+          await route.fulfill({json:data,headers:{"access-control-allow-origin":"*"}});
+        }catch(error){
+          errors.push(p.action+" "+error.message);
+          await route.fulfill({status:403,json:{error:"خطأ في الاختبار"}}).catch(()=>{});
+        }
+      });
+      await page.goto(url);
+      await page.locator("[name=username]").fill("fixture");
+      await page.locator("[name=password]").fill("local-fixture");
+      await btn(page,"تسجيل الدخول").click();
+      await page.waitForFunction(()=>typeof startReady!=="undefined"&&startReady&&SalesForms.listing);
+      return page;
+    };
+    const choices=async(page,trigger)=>{
+      await btn(page,trigger).click();
+      const menu=page.locator(".shell-dropdown:popover-open");
+      await menu.locator("button").first().waitFor();
+      const names=await menu.locator("button").allTextContents();
+      await page.keyboard.press("Escape");
+      return names;
+    };
+    const check=async(page,allowContract,allowBook,archiveVisible=true)=>{
+      const contracts=await choices(page,"+ عقد"),books=await choices(page,"+ كتاب");
+      assert.equal(contracts.includes("استبدال"),allowContract,JSON.stringify(contracts));
+      assert.equal(books.includes("تخويل قيادة"),allowBook,JSON.stringify(books));
+      assert(contracts.includes("كاش")&&books.includes("التنازل"));
+      assert.equal(await btn(page,"الأرشيف").isVisible(),archiveVisible);
+    };
+    const [owner,one,two,third]=await Promise.all([login(admin),login(first),login(peer,true),login(outside)]);
+    await check(one,true,true);await check(two,true,true);await check(third,true,true);
+    await archive(first,main,true);await archive(peer,main,true);await archive(outside,other,true);
+    console.log("PASS initial choices, distinct branch archives and desktop/phone sessions");
+    await btn(owner,"الأدوات والإعدادات").click();
+    const settings=owner.locator("#settingsDrawer");
+    await settings.getByText("الفروع",{exact:true}).click();
+    await settings.getByText("صلاحيات الفرع",{exact:true}).click();
+    const group=settings.locator(".branch-option.document-permissions");
+    if(await label(group,"الفرع").inputValue()!==main.id)await label(group,"الفرع").selectOption(main.id);
+    await label(group,"استبدال").uncheck();
+    await label(group,"تخويل قيادة").uncheck();
+    await btn(group,"حفظ").click();
+    await group.getByText("حُفظت الصلاحيات.",{exact:true}).waitFor();
+    const saved=await policy(admin,"document_permissions_get",{branch:main.id});
+    assert.deepEqual(saved.rules,{"contract:exchange":false,"book:4":false});
+    const refresh=async page=>{
+      const ready=page.waitForResponse(r=>r.request().method()==="POST"&&r.request().postDataJSON()?.action==="document_page");
+      await btn(page,"تحديث").click();await ready;
+      await page.waitForFunction(()=>SalesForms.listing);
+    };
+    for(const page of [one,two,third])await refresh(page);
+    await check(one,false,false);await check(two,false,false);await check(third,true,true);
+    await checkAfterArchive(two,main);
+    async function checkAfterArchive(page,branch){
+      await serve.collection(page,"كتب");
+      await btn(page,"كتاب اختبار "+branch.name).waitFor();
+      assert.equal(await page.locator(".document-register tbody tr").count(),1);
+    }
+    for(const actor of [first,peer]){
+      await archive(actor,main,true);
+      for(const doc of [book,contract])await assert.rejects(nextNumber(actor,main,doc),{code:"42501"});
+    }
+    await assert.rejects(policy(peer,"document_permissions_save",{branch:main.id,employee:peer,version:0,rules:{"book:4":true}}),{code:"42501"});
+    console.log("PASS a denied contract and book disappear in one branch only, prior issue stays readable, number reservations denied");
+    await settings.locator("summary:visible").filter({hasText:"المستخدمون والصلاحيات"}).click();
+    const individual=async changes=>{
+      await btn(settings,"صلاحيات موظف أول").click();
+      const dialog=owner.getByRole("dialog",{name:"صلاحيات موظف أول"});
+      await dialog.getByText("إصدار الكتب",{exact:true}).click();
+      for(const [name,value] of Object.entries(changes))await label(dialog,name).selectOption(value);
+      await btn(dialog,"حفظ").click();
+      await dialog.getByText("حُفظت الصلاحيات.",{exact:true}).waitFor();
+      await btn(dialog,"رجوع").click();
+    };
+    await individual({"تخويل قيادة":"allow"});
+    if(process.env.TEST_ACCESS_REFRESH==="1"){
+      const start=Date.now();
+      await one.waitForFunction(()=>Cloud.company.documentAccess["الدورة"].overrides["book:4"]===true&&SalesForms.listing,null,{timeout:100000});
+      console.log("PASS open staff session picked up grant automatically in",Math.round((Date.now()-start)/1000),"s");
+    }else await refresh(one);
+    await refresh(two);
+    await check(one,false,true);await check(two,false,false);
+    await archive(first,main,true);await archive(peer,main,true);
+    assert((await nextNumber(first,main,book)).number);
+    await assert.rejects(nextNumber(first,main,contract),{code:"42501"});
+    await individual({"استبدال":"allow"});
+    await refresh(one);await refresh(two);
+    await check(one,true,true);await check(two,false,false);await check(third,true,true);
+    assert((await nextNumber(first,main,contract)).number);
+    await assert.rejects(nextNumber(peer,main,book),{code:"42501"});
+    await assert.rejects(nextNumber(peer,main,contract),{code:"42501"});
+    await archive(first,main,true);await archive(peer,main,true);
+    for(const [page,expected] of [[one,true],[two,false]]){
+      const allowed=await page.evaluate(branch=>Cloud.brands.map(b=>SalesForms.canOpenContract({
+        kind:"exchange",company:b.id,branch,published:"fixture"})),main.name);
+      assert(allowed.length>=2&&allowed.every(value=>value===expected));
+    }
+    console.log("PASS independent individual exceptions, peer denied and archive preserved");
+    await individual({"عرض الأرشيف":"deny","تخويل قيادة":""});
+    await refresh(one);
+    await check(one,true,false,false);await archive(first,main,false);
+    await individual({"تخويل قيادة":"allow"});
+    await refresh(one);
+    await check(one,true,true,false);await archive(first,main,false);
+    await archive(peer,main,true);
+    await individual({"عرض الأرشيف":"","استبدال":"","تخويل قيادة":""});
+    await one.reload();await one.waitForFunction(()=>typeof startReady!=="undefined"&&startReady&&SalesForms.listing);
+    await check(one,false,false);await archive(first,main,true);
+    assert.deepEqual((await policy(admin,"document_permissions_get",{branch:main.id})).rules,saved.rules);
+    const archiveOff={...saved.rules,archive:false,"book:0":false};
+    await policy(admin,"document_permissions_save",{branch:main.id,version:saved.version,rules:archiveOff});
+    await individual({"تخويل قيادة":"allow","استبدال":"allow"});
+    await refresh(one);await refresh(two);
+    await check(one,true,true,false);await check(two,false,false,false);
+    assert(!(await choices(one,"+ كتاب")).includes("نقل ملكية"));
+    await archive(first,main,false);await archive(peer,main,false);
+    await individual({"عرض الأرشيف":"allow"});
+    await refresh(one);await refresh(two);
+    await check(one,true,true,true);await check(two,false,false,false);
+    await archive(first,main,true);await archive(peer,main,false);
+    await check(third,true,true);await archive(outside,other,true);
+    console.log("PASS branch archive denial and separate per-staff archive grant, including transfer book id zero");
+    assert.deepEqual(errors,[]);
+    console.log("PASS archive denial survives creation grants; restoring inheritance revokes the exceptions after reload");
+  }finally{await browser.close();await db.close();await server?.close();}
+})().catch(e=>{console.error(e.stack,e.where||"");process.exitCode=1;});

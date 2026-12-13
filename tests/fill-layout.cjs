@@ -31,7 +31,10 @@ const serve = require("./server.cjs");
       assert.equal(await id.inputValue(),"123456789");
       assert.equal(await paper.locator('[data-key=formFees]').count(),1);
       assert.equal(await page.locator("#cards").isVisible(),false);
-      const sizes=await paper.evaluate(el=>["buyerId","buyerIdDate"].map(k=>el.querySelector('[data-key='+k+']').getBoundingClientRect().toJSON()));
+      const sizes=await paper.evaluate(el=>["buyerId","buyerIdDate"].map(k=>{
+        const field=el.querySelector('[data-key='+k+']');
+        return (field.closest(".paper-date")||field).getBoundingClientRect().toJSON();
+      }));
       assert(sizes.every(r=>r.width>38&&r.height>8));
       assert(Math.min(sizes[0].right,sizes[1].right)-Math.max(sizes[0].left,sizes[1].left)<2);
     }
