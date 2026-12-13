@@ -2,7 +2,7 @@
 // order and of the document that happened to be opened first on this device.
 const BookEntry = {
   get sections(){return [
-    ["document","بيانات الكتاب",["companyId","number","contractDate","contractTime","bookTitle","transferAddressee"]],
+    ["document","بيانات الكتاب",["companyId","number","contractDate","contractTime","bookTitle","transferAddressee","bankName"]],
     ["parties","الأطراف",["externalSeller","externalBuyer","buyer","buyerPhone","buyerId","buyerIdDate","buyerIdFrom","buyerAddress","district","street","house",...dataDefs.guarantorInputs.map(([key])=>key)]],
     ["oldVehicle","المركبة القديمة",dataDefs.oldVehicleInputs.map(([key])=>key)],
     ["vehicle","المركبة",["car","model","color","plate","mileage","vin","brand","externalKeys","warrantyYears"]],
@@ -16,6 +16,7 @@ const BookEntry = {
     const usage=page?.id===12002||page?.sourcePage===12002;
     const driving=page?.id===4||page?.sourcePage===4;
     const captions={contractDate:"تاريخ الكتاب",contractTime:"وقت الكتاب",car:"نوع المركبة",
+      ...(BookModels.isSettlement(d)?{total:"المبلغ المتبقي"}:{}),
       ...(driving?{buyer:"المخوّل بالقيادة"}:usage?{buyer:"اسم المستخدم",field_5e73409a8a:"تاريخ انتهاء الاستخدام"}:{}),...roles};
     const groups=this.sections.map(([id,title,keys])=>({id,title,keys,fields:[]}));
     const fallback={buyerInputs:"parties",guarantorInputs:"parties",carInputs:"vehicle",oldVehicleInputs:"oldVehicle",
@@ -450,8 +451,7 @@ const Workbench = {
     this.picker("إضافة كتاب",this.bookChoices());
   },
   bookChoices(){
-    const books=[{id:4,name:"تخويل قيادة"},{id:0,name:"نقل ملكية"},...(cfg.letterTemplates||[])];
-    return books.filter(t=>t.id!==0||Cloud.canTransfer(d.companyId)).map(t=>[t.name,()=>
+    return BookModels.available().map(t=>[t.name,()=>
       SalesForms.launchDocument("جارٍ إعداد الكتاب",active=>this.start(t.id,active))]);
   },
   pages(pages, scene) {
@@ -480,12 +480,7 @@ const Workbench = {
     }
   },
   switchBook(id) {
-    const types = [
-      { id: 4, name: "تخويل قيادة" },
-      { id: 0, name: "نقل ملكية" },
-      ...(cfg.letterTemplates || []),
-    ];
-    const type = types.find((t) => t.id === id);
+    const type=BookModels.available().find(t=>t.id===id);
     if (!type) return;
     App.commitText();
     // Keep type-specific free text and all shared/hidden values, including table data.
@@ -498,9 +493,11 @@ const Workbench = {
     d.bookBody = d.bookBodies[id] ?? type.body ?? "";
     d.contractType = id === 0 ? "cash" : "installment";
     d.pages = [id];
+    BookModels.setBrand(d);
     App.page = id;
     App.scene = null;
     render();
+    if(BookModels.isSettlement(d))this.routeSettlement();
     saveDraft();
     $("saveStatus").textContent =
       "تم تغيير الكتاب؛ البيانات الأخرى محفوظة عند الرجوع إليه";
@@ -544,12 +541,7 @@ const Workbench = {
     }
     bookType.closest("label").hidden = !isBook;
     if (isBook) {
-      const types = [
-        { id: 4, name: "تخويل قيادة" },
-        { id: 0, name: "نقل ملكية" },
-        ...(cfg.letterTemplates || []),
-      ];
-      if(!Cloud.canTransfer(d.companyId))types.splice(types.findIndex(t=>t.id===0),1);
+      const types=BookModels.available();
       if (bookType.length !== types.length || types.some((t,i) =>
           bookType.options[i].value !== String(t.id) || bookType.options[i].text !== t.name))
         bookType.replaceChildren(...types.map(t => new Option(t.name, t.id)));
@@ -571,6 +563,7 @@ const Workbench = {
       (p) => p.id === Number(d.standaloneBook),
     );
     const keys = new Set(["number", "contractDate"]);
+    if(BookModels.isSettlement(d))keys.add("total");
     for (const key of new Set([page,...(App.displayPages||[]).filter(p=>p.addedFor)].filter(Boolean).flatMap(p=>[...documentVariables(p)])))
       keys.add(key === "date" ? "contractDate" : key);
     const labels = {};
@@ -585,7 +578,8 @@ const Workbench = {
     for(const [id,spec] of Object.entries(legacy))if(spec?.kind==="field"){keys.add(spec.binding||id);labels[spec.binding||id]=spec.title||labels[spec.binding||id];}
     const fields = [];
     for (const key of FieldStudio.sorted(keys)) {
-      const spec = FieldStudio.fields()[key];
+      const spec=key==="bankName"&&BookModels.isBank(d)
+        ?{label:"المصرف",source:"input",value:BookModels.bankName}:FieldStudio.fields()[key];
       if (!FieldStudio.applies(spec) || spec?.hidden || ["company","vehicle"].includes(spec?.source)) continue;
       const dynamic = !(key in d) && (spec || !(key in values) || Object.hasOwn(d.bookValues || {},key));
       if (
@@ -598,9 +592,10 @@ const Workbench = {
       fields.push({ key, spec, dynamic, label:FieldStudio.label(key,spec?.label||labels[key]) });
     }
     const groups=BookEntry.groups=BookEntry.arrange([{key:"companyId",label:"الشركة"},...fields],page);
-    const schema = JSON.stringify([scope, d.bookTitle, cfg.companies.map(c => [c.id,c.name]),
+    const schema = JSON.stringify([scope, d.bookTitle,
+      BookModels.isSettlement(d)?[BookModels.mode(d),d.extraSlotsShown]:null,cfg.companies.map(c => [c.id,c.name]),
       groups.map(g=>[g.id,g.fields.map(({key,label,spec,dynamic,wide})=>[key,label,spec?.source,dynamic,wide])])]);
-    const fieldValue = ({key,spec,dynamic}) => (key==="number" && d.numberUnconfirmed ? d.numberRequest :
+    const fieldValue = ({key,spec,dynamic}) => key==="total"&&BookModels.isSettlement(d) ? (amount(d.total)>0?money(amount(d.total)):"") : (key==="number" && d.numberUnconfirmed ? d.numberRequest :
       dynamic ? d.bookValues?.[key] ?? spec?.value : d[key]) ?? "";
     if (this.bookPanel === panel && this.bookSchema === schema) {
       if($("bookCompany"))$("bookCompany").value = d.bookNoCompany ? "none" : printedCompany(d);
@@ -610,16 +605,25 @@ const Workbench = {
         if (field.spec?.source === "toggle") input.checked = !!d.bookValues?.[field.key];
         else if (input.value !== String(fieldValue(field))) input.value = fieldValue(field);
       }
+      this.updateSettlement();
       return;
     }
     this.bookPanel=panel; this.bookSchema=schema;
     panel.replaceChildren();
     const company = document.createElement("select");
     company.id="bookCompany";
-    company.add(new Option("بدون شركة", "none"));
-    for (const c of cfg.companies) company.add(new Option(c.name, c.id));
+    if(!BookModels.isBank(d))company.add(new Option("بدون شركة", "none"));
+    for (const c of cfg.companies)if(!BookModels.isBank(d)||c.id==="bakheet")company.add(new Option(c.name,c.id));
+    company.disabled=BookModels.isBank(d);
+    if(BookModels.isSettlement(d))company.add(new Option("الاختيار التلقائي","auto"));
     company.value = d.bookNoCompany ? "none" : printedCompany(d);
-    company.onchange=()=>Services.selectCompany(company.value==="none"?printedCompany(d):company.value,company.value==="none");
+    company.onchange=()=>{
+      if(company.value==="auto"){
+        d.plateCompanyMode="auto";d.bookNoCompany=false;
+        this.routeSettlement();updateInputPreview();return;
+      }
+      return Services.selectCompany(company.value==="none"?printedCompany(d):company.value,company.value==="none");
+    };
     const title = document.createElement("h3");
     title.textContent = d.bookTitle;
     const companyLabel=document.createElement("label"), companyCaption=document.createElement("span");
@@ -638,17 +642,85 @@ const Workbench = {
         input.id = "bookInput-" + key;
         input.value = fieldValue(field);
         if (/Date$/.test(key)) input.type = "date";
+        if(key==="plate")Plate.bind(input);
+        if(key==="total"&&BookModels.isSettlement(d))input.inputMode="numeric";
         if (spec?.source === "toggle") {input.type="checkbox"; input.checked=!!d.bookValues?.[key];}
         input.onchange = () => {
           if (spec?.source === "toggle") (d.bookValues ||= {})[key]=input.checked;
           else if (dynamic) (d.bookValues ||= {})[key] = input.value;
           else d[key] = input.value;
+          if(key==="plate"||key==="model")this.routeSettlement();
           updateInputPreview();
         };
         l.append(input);
         if(key==="number")BranchNumbers.bind(input);
         grid.append(l);
       }
+      if(group.id==="payment"&&BookModels.isSettlement(d))this.settlementControls(grid);
     }
+  },
+  routeSettlement(){
+    if(!BookModels.isSettlement(d))return;
+    const company=Plate.suggestedCompany(d);
+    if(company&&company!==printedCompany(d)&&cfg.companies.some(c=>c.id===company))
+      Services.selectCompany(company,false,true).catch(error=>Feedback.error(error));
+  },
+  updateSettlement(){
+    const output=$("settlementTotals");
+    if(!output)return;
+    const {text,errors}=BookModels.repayment(d,false);
+    output.textContent=errors.length?errors[0]:text;
+  },
+  settlementControls(grid){
+    const make=(tag,label)=>{
+      const node=document.createElement(tag);if(label)node.textContent=label;return node;
+    };
+    const section=make("div");section.className="settlement-controls book-wide";
+    const modes=make("div");modes.className="settlement-modes";
+    const mode=BookModels.mode(d);
+    for(const [value,title] of [["manual","وصف السداد"],["installments","أقساط شهرية"],["payments","دفعات"]]){
+      const button=make("button",title);button.type="button";button.setAttribute("aria-pressed",String(mode===value));
+      button.onclick=()=>{d.bookValues.settlementMode=value;updateInputPreview();};modes.append(button);
+    }
+    const waiverLabel=make("label"),waiver=make("input");
+    waiver.type="checkbox";waiver.checked=!!d.bookValues.settlementWaiver;
+    waiver.onchange=()=>{d.bookValues.settlementWaiver=waiver.checked;updateInputPreview();};
+    waiverLabel.className="settlement-waiver";waiverLabel.append(waiver,make("span","إظهار فقرة التنازل"));
+    modes.append(waiverLabel);section.append(modes);
+    const lines=make("div");lines.className="settlement-inputs";section.append(lines);
+    const field=(parent,title,value,onChange,type="text")=>{
+      const label=make("label"),heading=make("span",title),input=make(type==="textarea"?"textarea":"input");
+      if(type!=="textarea")input.type=type==="money"?"text":type;
+      if(type==="money")input.inputMode="numeric";
+      heading.className="book-row-title";label.append(heading,input);parent.append(label);
+      input.value=type==="money"&&amount(value)>0?money(amount(value)):value||"";
+      input.onchange=()=>{onChange(input.value);if(type==="money"&&amount(input.value)>0)input.value=money(amount(input.value));updateInputPreview();};
+      return label;
+    };
+    if(mode==="installments"){
+      field(lines,"قيمة القسط الاعتيادي",d.payment,value=>{d.payment=value;},"money");
+      field(lines,"عدد الأقساط مع الأخير",d.count,value=>{d.count=normalizeDigits(value);});
+      field(lines,"تاريخ أول قسط",d.firstDate,value=>{d.firstDate=value;},"date");
+    }
+    if(mode==="payments"){
+      const slots=Math.min(4,Math.max(d.extraSlotsShown||0,d.extras.findLastIndex(item=>item.enabled||amount(item.amount)>0)+1));
+      for(let i=0;i<slots;i++){
+        const item=d.extras[i],line=make("div");line.className="settlement-payment";
+        field(line,"قيمة الدفعة "+(i+1),item.amount,value=>{item.amount=value;item.enabled=true;},"money");
+        field(line,"تاريخها",item.date,value=>{item.date=value;item.enabled=true;},"date");
+        const remove=make("button","حذف");remove.type="button";remove.ariaLabel="حذف الدفعة "+(i+1);
+        remove.onclick=()=>{d.extras.splice(i,1);d.extras.push({label:"",amount:"",date:"",enabled:false});d.extraSlotsShown=slots-1;updateInputPreview();};
+        line.append(remove);lines.append(line);
+      }
+      if(slots<4){
+        const add=make("button","إضافة دفعة");add.type="button";add.onclick=()=>{
+          d.extras[slots]={label:"",amount:"",date:d.contractDate||today(),enabled:true};d.extraSlotsShown=slots+1;updateInputPreview();
+        };lines.append(add);
+      }
+    }
+    const notes=field(section,mode==="manual"?"طريقة السداد":"تفاصيل إضافية",d.bookValues.settlementText,value=>{d.bookValues.settlementText=value;},"textarea");
+    notes.classList.add("settlement-note");
+    const output=make("output");output.id="settlementTotals";output.setAttribute("aria-live","polite");section.append(output);
+    grid.append(section);this.updateSettlement();
   },
 };

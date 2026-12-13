@@ -93,7 +93,7 @@ const SalesForms = {
     }
     if(!this.start){this.start=this.el("div");this.start.className="shell-start";this.bar.prepend(this.start);}
     if(keepCommands)this.identity.replaceWith(identity);
-    else this.start.replaceChildren(identity,this.commands);
+    else this.start.replaceChildren(identity,this.commands,...(this.mainNav?[this.mainNav]:[]));
     this.identity=identity;
     this.mainSection=active;
     if(!Cloud.agent){
@@ -109,7 +109,7 @@ const SalesForms = {
         }
         this.formsTab=this.button("الفرومات",()=>this.visit("forms"));
         this.formsTab.insertAdjacentHTML("afterbegin",Archive.icon("grid"));nav.append(this.formsTab);
-        this.bar.append(nav);
+        this.start.append(nav);
       }
       this.archiveTab?.setAttribute("aria-current",String(active==="archive"));
       this.formsTab.setAttribute("aria-current",String(active==="forms"));
@@ -360,6 +360,14 @@ const SalesForms = {
     this.clock??=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Baghdad",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
     const date=new Date(value);return Number.isFinite(date.getTime())?this.clock.format(date):"—";
   },
+  detail(cell,value){
+    if(!value)return;
+    const small=this.el("small",value);small.className="register-detail";small.title=value;cell.append(small);
+  },
+  dateCell(cell,value){
+    const [day,hour]=this.time(value).split(", ");
+    cell.dir="ltr";cell.textContent=day;this.detail(cell,hour);
+  },
   tabs(items,current,change,label){
     const nav=this.el("nav");nav.className="register-tabs";nav.ariaLabel=label;
     for(const [key,title] of items){const btn=this.button(title,()=>change(key));btn.setAttribute("aria-current",String(current===key));nav.append(btn);}
@@ -385,11 +393,6 @@ const SalesForms = {
     for(const control of [...commands.children])if(control!==group)control.remove();
     const saved=this.canCreateForm&&this.recovered();
     if(saved)commands.append(this.button("استعادة المسودة",()=>this.restore(saved)));
-    if(this.managesBranches&&["archive","forms"].includes(tab)){
-      const branches=[...new Set(Cloud.brands.flatMap(c=>c.branches.map(b=>b.name)))];
-      const select=this.select("سجل الفرع",[["","كل الفروع"],...branches.map(b=>[b,b])],this.registerBranch||"");
-      select.onchange=()=>{this.registerBranch=select.value;this.open(tab).catch(e=>this.status.textContent=e.message);};commands.append(select);
-    }
     this.refreshButton=this.tool("تحديث","refresh",()=>{this.registerCache?.clear();return this.open(tab);});
     this.utilities.prepend(this.refreshButton);
   },
@@ -401,9 +404,9 @@ const SalesForms = {
     query.value=state.query=position?.search??state.query;
     const list=this.el("div"),status=this.el("output");
     Archive.enableRowOpen(list);
-    const {period,pick,range}=this.periodControls(state,()=>load());
+    const {month,pick,range}=this.periodControls(state,()=>load(),null,true);
     const branch=this.select("تصفية حسب الفرع",[["","كل الفروع"]],"");
-    this.commands.append(branch);
+    branch.className="register-branch";
     branch.onchange=()=>load();
     this.resetAgentBranch=()=>{
       if(branch.isConnected&&branch.value){branch.value="";load();}
@@ -411,16 +414,16 @@ const SalesForms = {
     Cloud.call("ownership_branches",{},true,ticket).then(names=>{
       if(branch.isConnected)for(const name of names)branch.add(new Option(name,name));
     }).catch(error=>{if(branch.isConnected)branch.title=error.message;});
-    head.append(query,period,pick);section.append(head,range,status,list);
+    head.append(query,branch,month,pick);section.append(head,range,status,list);
     let rows=[];this.agentRows=rows;const draw=()=>{list.replaceChildren();
       const table=this.el("table");table.className="ownership-table";
       const titles=table.createTHead().insertRow();for(const t of ["الزبون / المستند","التاريخ","الحالة"])titles.append(this.el("th",t));
-      const body=table.createTBody();for(const r of rows){
+      const body=table.createTBody();for(const r of state.period==="recent"&&!state.query.trim()?rows.slice(0,25):rows){
         const tr=body.insertRow(),name=r.fields?.find(f=>f.key==="buyer")?.value||r.fields?.[0]?.value||"نقل ملكية";
         const open=this.button(name,()=>this.openOwnership(r));open.className="forms-name archive-open";
         const details=this.el("small",[r.title||"نقل ملكية",r.branch].filter(Boolean).join(" · "));
         details.className="agent-ownership-meta";
-        tr.insertCell().append(open,details);tr.insertCell().textContent=this.time(r.issued_at);tr.insertCell().textContent=r.paper_only?"دون باركود":r.approved?"معتمد":"غير معتمد";
+        tr.insertCell().append(open,details);this.dateCell(tr.insertCell(),r.issued_at);tr.insertCell().textContent=r.paper_only?"دون باركود":r.approved?"معتمد":"غير معتمد";
       }if(body.rows.length)list.append(table);else list.append(this.el("p","لا توجد كتب نقل ملكية مطابقة."));};
     let controller,searchTimer,updated=0;
     const load=async()=>{
@@ -495,7 +498,7 @@ const SalesForms = {
         vin:values.vin||data.vin||"",car:values.car||data.car||""};
       const title=ownership.title||linked?.data.bookTitle||cfg.letterTemplates?.find(t=>t.id===pageId)?.name||"نقل ملكية";
       return {id:ownership.id,ownership,source:linked,entry:linked||OwnershipOutput.uploadEntry(ownership,summary),title,kind:"letter",company:ownership.company,branch:ownership.branch,when:ownership.issued_at,
-        buyer:summary.buyer,number:summary.number,car:summary.car,vin:summary.vin,seller:source?.seller||values.formSellerName,total:data.total,approved:ownership.approved};
+        buyer:summary.buyer,number:summary.number,car:summary.car,vin:summary.vin,seller:source?.seller||values.formSellerName,organizer:values.organizer||source?.organizer||data.organizer,total:data.total,approved:ownership.approved};
   },
   async changeOwnership(row){
     if(!await Feedback.ask((row.approved?"إلغاء اعتماد":"اعتماد")+" كتاب نقل الملكية"+(row.buyer?" باسم "+row.buyer:"")+"؟"))return;
@@ -505,10 +508,10 @@ const SalesForms = {
   },
   periodValue(state){
     const current=new Date(Date.now()+3*3600000).toISOString().slice(0,7),[y,m]=current.split("-").map(Number);
-    return {current,previous:new Date(Date.UTC(y,m-2,1)).toISOString().slice(0,7),custom:state.custom||current,all:"",range:""}[state.period];
+    return {recent:current,current,previous:new Date(Date.UTC(y,m-2,1)).toISOString().slice(0,7),custom:state.custom||current,all:"",range:""}[state.period];
   },
-  periodControls(state,change,openRange){
-    const period=this.select("تاريخ السجل",[["current","الشهر الحالي"],["previous","الشهر السابق"],["all","كل الأشهر"],["custom","اختيار شهر…"],["range","من تاريخ إلى تاريخ"]],state.period);
+  periodControls(state,change,openRange,compact=!!openRange){
+    const period=this.select("تاريخ السجل",[...(compact?[["recent","آخر 25 من الشهر الحالي"]]:[]),["current","الشهر الحالي"],["previous","الشهر السابق"],["all","كل الأشهر"],["custom","اختيار شهر…"],["range","من تاريخ إلى تاريخ"]],state.period);
     const pick=this.el("input");pick.type="month";pick.ariaLabel="الشهر المطلوب";pick.value=state.custom||this.periodValue({period:"current"});pick.hidden=state.period!=="custom";
     pick.onchange=()=>{if(pick.value){state.custom=pick.value;change();}};
     const range=this.el("form");range.className="register-range";
@@ -536,18 +539,24 @@ const SalesForms = {
       change();
     };
     if(!openRange)range.hidden=state.period!=="range";
-    return {period,pick,range,apply};
+    const month=this.el("label");month.className="register-month";
+    if(compact){
+      const caption=this.el("span","الشهر");caption.setAttribute("aria-hidden","true");
+      month.append(caption,period);month.insertAdjacentHTML("beforeend",Archive.icon("down"));
+      month.title=period.selectedOptions[0]?.label||"الشهر";
+    }
+    return {period,pick,range,apply,month:compact?month:period};
   },
   filters(state,reload,paint,tab,salesReport,showPublisher){
     const ownership=tab==="archive"&&state.collection==="ownership";
     const tools=this.el("div");tools.className="forms-actions";
     const search=this.el("input");search.type="search";search.placeholder="بحث بالاسم أو الشاصي أو الرقم";search.ariaLabel="بحث";search.value=state.query;search.oninput=()=>{state.query=search.value;paint();};
     const options=this.el("div");options.className="register-filters";options.id="registerFilters";
-    const toggle=this.el("button","فلترة");toggle.type="button";toggle.setAttribute("aria-controls",options.id);
+    const toggle=this.tool("فلترة","settings",()=>expand(options.hidden));
+    toggle.classList.add("register-filter-toggle");toggle.setAttribute("aria-controls",options.id);
     const expand=open=>{state.filtersOpen=open;options.hidden=!open;toggle.setAttribute("aria-expanded",String(open));};
     expand(!!state.filtersOpen);
-    toggle.onclick=()=>{expand(options.hidden);period.value=state.period;};
-    const {period,pick,range,apply}=this.periodControls(state,()=>Activity.run(reload).catch(e=>this.status.textContent=e.message),()=>expand(true));
+    const {month,pick,range,apply}=this.periodControls(state,()=>Activity.run(reload).catch(e=>this.status.textContent=e.message),()=>expand(true));
     range.id="registerDateRange";apply.setAttribute("form",range.id);
     options.append(range);
     const selectFilter=(key,label,items,all="الكل")=>{
@@ -584,7 +593,7 @@ const SalesForms = {
       if(branch)updateChoices(branch,new Map(rows.filter(r=>r.branch).map(r=>[r.branch,r.branch])),"formBranch","كل الفروع");
       if(publisher){
         const names=new Map();
-        for(const {entry} of rows)if(entry.publisher)names.set(entry.publisher,entry.publisher);
+        for(const {organizer} of rows)if(organizer)names.set(organizer,organizer);
         updateChoices(publisher,names,"publisher","كل الكتّاب");
       }
     };
@@ -599,9 +608,16 @@ const SalesForms = {
     else if(tab!=="forms"){if(tab!=="archive"||!["letters","ownership"].includes(state.collection))add("balance","الرصيد",[["paid","واصل كامل"],["due","متبقي"]]);if(tab==="archive")add("signed","النسخة الموقعة",[["yes","مرفوعة"],["no","تحتاج رفع نسخة موقّعة"]]);}
     const box=this.el("label");box.className="register-search";box.innerHTML=Archive.icon("search");box.append(search);
     tools.append(box);
+    if(this.managesBranches&&["archive","forms"].includes(tab)){
+      const branches=[...new Set(Cloud.brands.flatMap(c=>c.branches.map(b=>b.name)))].sort((a,b)=>a.localeCompare(b,"ar"));
+      const branch=this.select("سجل الفرع",[["","كل الفروع"],...branches.map(b=>[b,b])],this.registerBranch||"");
+      branch.className="register-branch";
+      branch.onchange=()=>{this.registerBranch=branch.value;Activity.run(reload).catch(error=>this.status.textContent=error.message);};
+      tools.append(branch);
+    }
     if(published){seller.className="published-seller";tools.append(seller);}
     tools.append(toggle);
-    options.append(apply);tools.append(period,pick);
+    options.append(apply);tools.append(month,pick);
     if(tab!=="drafts"&&!Cloud.agent)tools.append(this.reportMenu(salesReport));
     return {tools,options,updateFilters};
   },
@@ -733,7 +749,7 @@ const SalesForms = {
   },
   contractRow(entry){
     const d=entry.data;
-    return {id:entry.id,entry,kind:d.standaloneBook!=null&&d.standaloneBook!==""&&d.standaloneBook!==false?"letter":d.contractType,buyer:ContractFiles.customer(d)||d.bookTitle||"مستند",vin:d.vin,car:d.car,total:d.total,branch:d.numberBranch,number:d.number,seller:d.formSellerName||entry.seller,when:entry.updatedAt,company:d.companyId};
+    return {id:entry.id,entry,kind:d.standaloneBook!=null&&d.standaloneBook!==""&&d.standaloneBook!==false?"letter":d.contractType,buyer:ContractFiles.customer(d)||d.bookTitle||"مستند",vin:d.vin,car:d.car,total:d.total,branch:d.numberBranch,number:d.number,seller:entry.seller||d.formSellerName,organizer:entry.organizer||d.organizer||entry.publisher,when:entry.updatedAt,company:d.companyId};
   },
   async loadContracts(tab,useLoaded,ticket,showFirst){
     const drafts=tab==="drafts";
@@ -821,12 +837,16 @@ const SalesForms = {
     }
     this.listUpdated=Date.now();this.rows=[...byId.values()];this.register("forms",this.rows);
   },
-  filterState(key){this.filtersByTab??={};return this.filtersByTab[key]??={period:"current",query:""};},
+  filterState(key){
+    this.filtersByTab??={};
+    return this.filtersByTab[key]??={period:["archive","forms","agent"].includes(key)?"recent":"current",query:""};
+  },
   register(tab,rows,partial=false){
     this.displayedRows=rows;
     const forms=tab==="forms",drafts=tab==="drafts",state=this.filterState(tab),reload=()=>this.open(tab);
     const ownership=tab==="archive"&&state.collection==="ownership";
-    const showPublisher=tab==="archive"&&!ownership&&state.collection!=="letters";
+    const showPrice=tab!=="archive"||!["letters","ownership"].includes(state.collection);
+    const showPublisher=tab==="archive"&&showPrice;
     if(forms&&Cloud.readOnlyForms)this.formTab="published";
     this.formTab??="published";
     const view=JSON.stringify([tab,forms?this.formTab:state.collection||"contracts",this.registerBranch,Cloud.accessScope()]);
@@ -869,10 +889,10 @@ const SalesForms = {
     const paint=()=>{
       this.closeRowMenu?.();
       const period=this.periodValue(state),term=norm(state.query.trim());
-      const visible=scopedRows.filter(r=>{
+      const matches=scopedRows.filter(r=>{
         if(tab==="archive"&&!ownership&&((r.kind==="letter")!==(state.collection==="letters")||DocumentQR.transferBook(r.entry.data)))return false;
         if(state.seller&&(salesReport&&r.seller_login||r.seller)!==state.seller)return false;
-        if(showPublisher&&state.publisher&&r.entry.publisher!==state.publisher)return false;
+        if(showPublisher&&state.publisher&&r.organizer!==state.publisher)return false;
         if(salesReport&&state.formBranch&&r.branch!==state.formBranch)return false;
         if((state.company&&(r.printCompanyId||r.entry?.data.printCompanyId||r.ownership?.printCompanyId||r.company)!==state.company)||(state.kind&&r.kind!==state.kind))return false;
         if(forms&&this.formTab==="published"&&state.approval){
@@ -890,9 +910,11 @@ const SalesForms = {
           const day=new Date(timestamp+3*3600000).toISOString().slice(0,10);
           if(state.period==="range" ? ((state.from&&day<state.from)||(state.to&&day>state.to)) : !day.startsWith(period))return false;
         }
-        return [r.buyer,r.vin,r.total,amount(r.total)||"",r.car,r.title,r.branch,r.seller,r.number,r.approved_by,Cloud.brands.find(c=>c.id===r.company)?.name].some(x=>norm(x).includes(term));
+        return [r.buyer,r.vin,r.total,amount(r.total)||"",r.car,r.title,r.branch,r.seller,r.organizer,r.author_name,r.number,r.approved_by,Cloud.brands.find(c=>c.id===r.company)?.name].some(x=>norm(x).includes(term));
       });
-      if(salesReport)reportRows=visible;
+      if(salesReport)reportRows=matches;
+      const filtered=["seller","publisher","formBranch","company","kind","approval","transferApproval","signed","balance"].some(key=>state[key]);
+      const visible=state.period==="recent"&&!term&&!filtered?matches.slice(0,25):matches;
       const selectable=visible.filter(row=>!row.history_only),ids=new Set(selectable.map(row=>row.id));
       this.selected=new Set([...this.selected].filter(id=>ids.has(id)));
       const sync=()=>{all.checked=!!selectable.length&&selectable.every(r=>this.selected.has(r.id));all.indeterminate=!all.checked&&!!this.selected.size;actions.forEach(b=>{b.disabled=!this.selected.size||b.dataset.deletesIssued==="true"&&chosen().some(r=>!this.canDeleteIssued(r))||this.formTab==="history"&&forms;b.hidden=b.disabled;});};
@@ -901,40 +923,40 @@ const SalesForms = {
       all.onchange=()=>{
         this.selected=new Set(all.checked?selectable.map(r=>r.id):[]);paint();
       };
-      const scroller=this.el("section"),table=this.el("table"),head=table.createTHead().insertRow(),body=table.createTBody();scroller.className="forms-table-scroll";table.className=forms?"sales-register":"document-register";table.ariaLabel=forms?"سجل الاستمارات":"سجل المستندات";
-      const columns=["ت","الزبون","الشاصي","السعر (د.ع)","البائع","التاريخ والوقت",...(forms?["الاعتماد"]:[]),"الإجراء"];
-      for(const title of columns){const th=this.el("th",title);th.scope="col";head.append(th);}
+      const scroller=this.el("section"),table=this.el("table"),head=table.createTHead().insertRow(),body=table.createTBody();scroller.className="forms-table-scroll";table.className=(forms?"sales-register":"document-register")+(showPrice?"":" vehicle-register");table.ariaLabel=forms?"سجل الاستمارات":"سجل المستندات";
+      const columns={select:"ت",buyer:"الزبون",vin:"الشاصي",...(showPrice?{price:"السعر (د.ع)"}:{}),
+        seller:showPrice?"البائع":"المنظّم",date:"التاريخ والوقت",...(forms?{number:"الاعتماد"}:{}),actions:"الإجراء"};
+      for(const title of Object.values(columns)){const th=this.el("th",title);th.scope="col";head.append(th);}
       for(const [idx,r] of visible.entries()){
         const row=body.insertRow();
-        const cell=(i,value)=>{const td=row.insertCell();td.dataset.label=columns[i];if(value!=null){td.textContent=value;td.title=String(value);}return td;};
-        const ck=this.el("input");ck.type="checkbox";ck.checked=this.selected.has(r.id);ck.ariaLabel="تحديد "+r.buyer;ck.onchange=()=>{ck.checked?this.selected.add(r.id):this.selected.delete(r.id);sync();};cell(0).append(...(r.history_only?[]:[ck]),this.el("small",String(idx+1)));
+        const cell=(key,value)=>{const td=row.insertCell();td.dataset.column=key;td.dataset.label=columns[key];if(value!=null){td.textContent=value;td.title=String(value);}return td;};
+        const ck=this.el("input");ck.type="checkbox";ck.checked=this.selected.has(r.id);ck.ariaLabel="تحديد "+r.buyer;ck.onchange=()=>{ck.checked?this.selected.add(r.id):this.selected.delete(r.id);sync();};const index=this.el("span");index.className="register-index";
+        index.append(...(r.history_only?[]:[ck]),this.el("small",String(idx+1)));cell("select").append(index);
         const open=this.button(r.buyer||(forms?"استمارة جديدة":"مستند"),()=>{if(forms)return r.history_only?this.history(r):this.view(r);if(r.ownership)return this.openOwnership(r.ownership,r.source);return this.openRegisterDocument(r.entry,drafts);});open.className="forms-name";
         if(tab==="archive")open.classList.add("archive-open");
         if(r.entry?.foreignDraft||forms&&!r.published&&r.mine===false)open.disabled=true;
-        cell(1).append(open);
+        cell("buyer").append(open);
         if(!forms){
           const caption=r.title||(r.kind==="letter"?r.entry.data.bookTitle||cfg.letterTemplates?.find(t=>String(t.id)===String(r.entry.data.standaloneBook))?.name||"كتاب":(r.entry.data.templateId&&ContractTemplates.find(r.entry.data.templateId,cfg.design)?.name)||this.types[r.kind]);
           if(r.number||caption)open.after(Archive.numberAndType(r.number,caption));
         }
         const vin=String(r.vin??"").trim();
-        cell(2,vin.slice(-9)||"—").dir="ltr";
-        const n=amount(r.total),price=cell(3,String(r.total??"").trim()&&Number.isFinite(n)?n.toLocaleString("en-US"):"—");
-        if(tab==="archive"&&r.car){const detail=this.el("small",r.car);detail.className="register-detail";price.append(detail);}
-        const sellerCell=cell(4,r.seller||"—");
-        if(showPublisher&&r.entry.publisher){
-          const writer=this.el("small","الكاتب · "+r.entry.publisher);
-          writer.className="register-detail";
-          writer.title=writer.textContent;
-          sellerCell.append(writer);
-        }
-        cell(5,this.time(r.when)).dir="ltr";
+        const chassis=cell("vin",vin.slice(-9)||"—");chassis.dir="ltr";
+        if(showPrice){
+          const n=amount(r.total),price=cell("price",String(r.total??"").trim()&&Number.isFinite(n)?n.toLocaleString("en-US"):"—");
+          if(!drafts)this.detail(price,r.car);
+        }else this.detail(chassis,r.car);
+        const organizer=forms?r.author_name:r.organizer;
+        const seller=cell("seller",(showPrice?r.seller:organizer||r.seller)||"—");
+        if(forms||showPublisher)this.detail(seller,organizer);
+        this.dateCell(cell("date"),r.when);
         if(forms){
           const badge=r.history_only?this.historyLabels[r.last_action]:r.removed_at?"محذوفة":r.rejected_at?"مرفوضة":r.approved?"معتمدة":r.published?"بانتظار الاعتماد":"مسودة";
           const st=!r.history_only&&!r.removed_at&&!r.rejected_at&&r.published&&this.canApprove(r)?this.button(badge,()=>this.approval(r)):this.el("span",badge);
           st.className="form-state "+(r.rejected_at?"is-rejected":r.approved?"is-approved":r.published?"is-pending":"");st.title=[r.approved_by,r.approval_note].filter(Boolean).join(" · ");
-          const td=cell(6);td.append(st);
+          const td=cell("number");td.append(st);
         }
-        const td=cell(columns.length-1),rowActions=this.el("div");rowActions.className="register-row-actions";td.append(rowActions);
+        const td=cell("actions"),rowActions=this.el("div");rowActions.className="register-row-actions";td.append(rowActions);
         const menuItems=[];
         const icon=(key,title,fn)=>{
           if(["print","edit","trash","staff"].includes(key)){menuItems.push([key,title,fn]);return;}

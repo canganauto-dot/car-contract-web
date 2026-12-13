@@ -3,7 +3,7 @@ const SheetLibrary = {
   sources(){
     return [...Object.entries(Archive.types).filter(([key])=>["cash","exchange","installment","external"].includes(key)).map(([id,name])=>["contract:"+id,name]),
       ...(cfg.design.contractTemplates||[]).map(t=>["contract:"+t.id,t.name]),
-      ...[{id:0,name:"نقل ملكية"},{id:4,name:"تخويل قيادة"},...(cfg.letterTemplates||[])].map(t=>["book:"+t.id,t.name])];
+      ...BookModels.types().map(t=>["book:"+t.id,t.name])];
   },
   pages(scope,editor){
     if(editor&&scope===ContractTemplates.scopeKey())return editor.displayPages.filter(p=>p.tableParent==null);

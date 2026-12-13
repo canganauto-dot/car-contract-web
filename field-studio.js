@@ -120,7 +120,7 @@ const FieldStudio = {
     q("scope").add(new Option("كل المستندات",""));
     for(const [k,v] of Object.entries(Archive.types))q("scope").add(new Option(v,k));
     ContractTemplates.list(q("scope"));
-    for(const t of [{id:4,name:"تخويل قيادة"},{id:0,name:"نقل ملكية"},...(cfg.letterTemplates||[])])q("scope").add(new Option(t.name,"book:"+t.id));
+    for(const t of BookModels.types())q("scope").add(new Option(t.name,"book:"+t.id));
     for(const [k,v] of Object.entries(this.groups))q("group").add(new Option(v,k));
     for(const [k,v] of Object.entries({native:"قيمة النظام",input:"إدخال نص",company:"حسب الشركة",vehicle:"حسب المركبة",toggle:"خيار تشغيل وإيقاف"}))q("source").add(new Option(v,k));
     const used=[...JSON.stringify(cfg.design).matchAll(/\{\{(\w+)\}\}/g)].map(m=>m[1]);

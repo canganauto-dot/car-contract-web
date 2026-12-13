@@ -145,8 +145,8 @@ async function run(browser, directory, paged, size, verify){
         await page.evaluate(s=>UIPreferences.set("scale",s),scale);
         const faults=await bar.evaluate(b=>{
           const panel=b.getBoundingClientRect(),tabs=b.querySelector(".workspace-navigation").getBoundingClientRect();
-          const delta=tabs.left+tabs.width/2-panel.left-panel.width/2;
-          const issues=Math.abs(delta)>2?["navigation offset "+delta]:[];
+          const tools=b.querySelector(".shell-utilities").getBoundingClientRect();
+          const issues=tabs.right<=tools.right?["navigation is not on the right"]:[];
           const controls=[...b.querySelectorAll("button,select,summary")].filter(el=>el.checkVisibility()&&el.offsetWidth);
           for(const [index,button] of controls.entries()){
             const r=button.getBoundingClientRect(),name=button.ariaLabel||button.textContent.trim();
@@ -164,7 +164,12 @@ async function run(browser, directory, paged, size, verify){
       await page.evaluate(s=>UIPreferences.set("scale",s),initialScale);
       await page.emulateMedia({reducedMotion:"no-preference"});
       await page.setViewportSize(desktop);
-      assert.equal(trace.length,Math.ceil(size/100));assert.equal(await register.locator("tbody tr").count(),size);
+      assert.equal(trace.length,Math.ceil(size/100));assert.equal(await register.locator("tbody tr").count(),25);
+      const rangeChoice=register.getByLabel("تاريخ السجل");
+      await rangeChoice.selectOption("current");
+      await register.getByRole("button",{name:buyer(size-1),exact:true}).waitFor();
+      await rangeChoice.selectOption("recent");
+      await page.waitForFunction(()=>document.querySelectorAll("#salesWorkspace .forms-lists tbody tr").length===25);
       assert.equal(trace[0].p.mode,"archive");
       const search=register.getByRole("searchbox",{name:"بحث",exact:true});
       await search.fill("DUMMY");await page.waitForFunction(n=>document.querySelectorAll("#salesWorkspace .forms-lists tbody tr").length===n,size);

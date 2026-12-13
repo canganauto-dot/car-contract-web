@@ -1,0 +1,99 @@
+const assert=require("node:assert/strict"),path=require("node:path");
+const {chromium}=require("playwright"),serve=require("./server.cjs");
+(async()=>{
+  const web=await serve(path.resolve(process.env.CONTRACT_TEST_BUILD||"dist"));
+  const browser=await chromium.launch({channel:process.env.TEST_BROWSER_CHANNEL||"msedge"});
+  try{
+    const page=await browser.newPage(),errors=[];
+    page.on("pageerror",error=>errors.push(error.message));
+    const accounts=[["bakheet","لؤلؤة البخيت"],["imad","عماد الأرض"]].map(([id,name])=>({id,name,sharedBrand:true,
+      department:"contracts",role:"administrator",branches:[{id:"b-"+id,name:"الدورة"}],branchRoles:{}}));
+    const account={userId:"office-staff",name:"منظّم الفحص",formsWorkspace:true,documentPages:true,companies:accounts};
+    let next=30;
+    await page.route("**/functions/v1/contract-access",route=>{
+      const p=route.request().postDataJSON();
+      const result={login:{account,access_token:"fixture",refresh_token:"fixture",expires_at:Date.now()/1000+3600},
+        session:account,layouts:{revision:"0",layouts:{}},layout_revision:"0",form_sellers:[],alerts:[],agent_directory:[],
+        form_brand_preference:true,number:{number:String(next++)},draft:{version:1},document_page:{rows:[],more:false,scope:"desk"}};
+      return route.fulfill({json:result[p.action]??{}});
+    });
+    await page.goto(web.url);
+    const auth=page.locator("#startupThread form");
+    await auth.locator("[name=username]").fill("office");await auth.locator("[name=password]").fill("fixture");
+    await auth.getByRole("button",{name:"تسجيل الدخول",exact:true}).click();
+    const bar=page.locator("#workspaceHeader"),fields=page.locator("#bookFields");
+    const addBook=async title=>{
+      if(await page.locator("#salesWorkspace").isHidden())await serve.collection(bar,"كتب");
+      await bar.getByRole("button",{name:"+ كتاب",exact:true}).click();
+      const list=bar.locator(".shell-dropdown:popover-open");
+      const items=await list.getByRole("button").allTextContents();
+      assert(items.indexOf("نقل ملكية")<items.indexOf("تخويل قيادة"));
+      assert(items.indexOf("استخدام")<items.indexOf("التنازل"));
+      await list.getByRole("button",{name:title,exact:true}).click();
+      await fields.getByRole("heading",{name:title,exact:true}).waitFor();
+    };
+    const set=async(id,value)=>{const input=fields.locator("#bookInput-"+id);await input.fill(value);await input.press("Tab");};
+    const bookValues=()=>page.evaluate(()=>Object.assign({},ctx));
+    for(const title of ["فتح حساب","غلق حساب"]){
+      await addBook(title);
+      assert.equal(await fields.locator("#bookCompany").inputValue(),"bakheet");
+      assert(await fields.locator("#bookCompany").isDisabled());
+      assert.equal(await fields.locator("#bookInput-bankName").inputValue(),"مصرف نور العراق الإسلامي");
+      await set("bankName","مصرف الاختبار");await set("buyer","عميل الاختبار");await set("notes","ملاحظة للكتاب");
+      await page.waitForFunction(()=>ctx.bankName==="مصرف الاختبار"&&ctx.notes==="ملاحظة للكتاب");
+    }
+    for(const title of ["تعهد استلام مركبة","تعهد تسليم مركبة"]){
+      await addBook(title);
+      assert.equal(await fields.locator("#bookCompany option[value=imad]").count(),1);
+      await set("buyer","عميل الاختبار");await set("vin","DUMMYVIN0123456789");
+      const html=await page.evaluate(()=>App.displayPages[0].nodes.find(n=>n.id.endsWith("-body")).html);
+      assert(html.includes(title.includes("استلام")?"باستلامي":"بتسليمي"));
+      await page.waitForFunction(()=>ctx.vin==="DUMMYVIN0123456789");
+    }
+    await addBook("تسوية");
+    await set("model","2024");await set("plate","١١A12345");
+    await page.waitForFunction(()=>printedCompany(d)==="imad");
+    await set("model","2023");
+    await page.waitForFunction(()=>printedCompany(d)==="bakheet");
+    await fields.locator("#bookCompany").selectOption("imad");
+    await set("plate","٢٢A12345");
+    assert.equal(await fields.locator("#bookCompany").inputValue(),"imad");
+    await set("total","10000000");
+    await fields.getByRole("button",{name:"أقساط شهرية",exact:true}).click();
+    const input=async(label,value)=>{const el=fields.locator(".settlement-controls").getByLabel(label,{exact:true});await el.fill(value);await el.press("Tab");};
+    await input("قيمة القسط الاعتيادي","3000000");await input("عدد الأقساط مع الأخير","3");
+    const due=new Date(Date.now()+3*86400000).toISOString().slice(0,10);
+    await input("تاريخ أول قسط (dd/mm/yyyy)",due.split("-").reverse().join("/"));
+    await fields.getByLabel("إظهار فقرة التنازل").check();
+    await page.waitForFunction(()=>ctx.settlementSummary?.includes("4,000,000")&&ctx.settlementWaiverText&&App.displayPages.some(x=>x.id===-1));
+    const data=await page.evaluate(()=>{
+      const pages=[...$("pages").querySelectorAll(".scene-page")];
+      return {rows:BookModels.repayment(d).rows,duplex:PrintPlan.arrange(pages,d,false,"duplex").map(p=>p.dataset.page),
+        face:PrintPlan.arrange(pages,d,true,"duplex").map(p=>p.dataset.page),errors:BookModels.errors(d),overflow:overflowIssues()};
+    });
+    assert.deepEqual(data.rows.map(r=>r.value),[3000000,3000000,4000000]);
+    assert.deepEqual(data.duplex,["184105","-1"]);assert.deepEqual(data.face,["184105"]);
+    assert.deepEqual(data.errors,[]);assert.deepEqual(data.overflow,[]);
+    await fields.getByLabel("إظهار فقرة التنازل").uncheck();
+    await page.waitForFunction(()=>ctx.settlementWaiverText==="");
+    await fields.getByRole("button",{name:"دفعات",exact:true}).click();
+    await fields.getByRole("button",{name:"إضافة دفعة",exact:true}).click();
+    await input("قيمة الدفعة 1","4000000");
+    await fields.getByRole("button",{name:"إضافة دفعة",exact:true}).click();
+    await input("قيمة الدفعة 2","6000000");
+    await page.waitForFunction(()=>ctx.settlementSummary?.includes("6,000,000"));
+    assert.deepEqual(await page.evaluate(()=>BookModels.errors(d)),[]);
+    assert.equal((await bookValues()).settlementSummary.includes("عددها (2)"),true);
+    await fields.getByRole("button",{name:"حذف الدفعة 1"}).click();
+    await page.waitForFunction(()=>BookModels.errors(d).some(e=>e.includes("مجموع الدفعات")));
+    const dealer=await page.evaluate(()=>{
+      const page={id:12004,name:"نقل ملكية نيم",nodes:[{id:"buyer",x:19,y:105,w:174,html:"{{buyer}}"}]};
+      BookModels.nim(page);BookModels.nim(page);
+      return {parties:DocumentQR.parties(page),nodes:page.nodes.map(n=>n.html)};
+    });
+    assert.deepEqual(dealer.parties,{externalBuyer:"التاجر",buyer:"المشتري"});
+    assert.deepEqual(dealer.nodes,["{{buyer}}","التاجر","{{externalBuyer}}"]);
+    assert.deepEqual(errors,[]);
+    console.log("PASS bank and vehicle letters, editable bank, company routing, settlement payments and installment reverse, dealer field");
+  }finally{await browser.close();await web.close();}
+})().catch(error=>{console.error(error);process.exitCode=1;});

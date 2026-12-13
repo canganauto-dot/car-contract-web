@@ -533,3 +533,16 @@
   dialog.operation-wait .loading-state {color:inherit}
 }
 @media print {dialog.operation-wait {display:none!important}}
+
+@media screen{
+  #bookFields .settlement-controls{display:grid;gap:.4rem}
+  #bookFields .settlement-modes,#bookFields .settlement-inputs{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem}
+  #bookFields .settlement-inputs>label{flex:1 1 12rem}
+  #bookFields .settlement-payment{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;gap:.35rem;width:100%}
+  #bookFields .settlement-modes button[aria-pressed=true]{background:var(--ui-accent);color:var(--ui-accent-ink)}
+  #bookFields .settlement-controls button:hover{filter:brightness(1.1)}
+  :is(#fillPanel,.book-editor-surface) #bookFields .settlement-waiver{display:flex;align-items:center;padding-inline:4px;gap:.4rem}
+  #bookFields .settlement-waiver input{width:1em;align-self:center;accent-color:var(--ui-accent)}
+  #bookFields .settlement-controls output{white-space:pre-line;color:var(--ui-ink)}
+  @container (max-width:25rem){#bookFields .settlement-payment{grid-template-columns:minmax(0,1fr) auto}#bookFields .settlement-payment label:first-child{grid-column:1/-1}}
+}

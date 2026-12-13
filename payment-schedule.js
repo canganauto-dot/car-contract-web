@@ -220,7 +220,8 @@ const Schedule = {
     if (SmartTables.parents.has(id))
       return this.enabled(SmartTables.parents.get(id));
     if (SheetLibrary.isAdded(id)) return !(d.omittedSheets||"").split(",").includes(String(id));
-    if (d.standaloneBook) return id === Number(d.standaloneBook);
+    if (d.standaloneBook) return id === Number(d.standaloneBook) ||
+      (BookModels.isSettlement(d)&&id<0&&!(d.skipSchedule||"").split(",").includes(String(id)));
     const ref = ContractTemplates.find()?.pages.find(p=>p.id===(id<0?-1:id));
     if (ref && ref.source !== d.contractType && id > 0 && !CompanySheets.ids.includes(id))
       return d.pages.includes(id) && !(d.noWarranty && [2,5].includes(id));

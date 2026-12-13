@@ -51,7 +51,7 @@ const Plate={
     return (Cloud.formsReady?Cloud.account.plateCompanyRouting:cfg.plateCompanyRouting)!==false;
   },
   suggestedCompany(data){
-    if(!this.routingEnabled||data.plateCompanyMode!=="auto"||data.standaloneBook||data.repeatFormId)return "";
+    if(!this.routingEnabled||data.plateCompanyMode!=="auto"||data.standaloneBook&&!BookModels.isSettlement(data)||data.repeatFormId)return "";
     const region=this.effective(data);
     if(region==="north")return "bakheet";
     if(region==="other")return "imad";
@@ -124,7 +124,7 @@ function context(r = calculate(d)) {
   const values=FieldStudio.values(Services.enrichContext(result,r));
   values.number=d.number;
   values.plate=Plate.documentValue(d,"plate");values.oldPlate=Plate.documentValue(d,"oldPlate");
-  return values;
+  return Object.assign(values,BookModels.values(d));
 }
 let ctx = {};
 function interpolate(template) {
@@ -451,6 +451,8 @@ function normalizeConfig(c) {
   if (c && typeof c === "object") delete c.pin;
   if (!c || !Array.isArray(c.companies) || !c.companies.length)
     throw Error("إعدادات شركات غير صالحة");
+  const letters=Array.isArray(c.letterTemplates)?c.letterTemplates:[];
+  c.letterTemplates=[...letters,...BookModels.templates.filter(t=>!letters.some(x=>x.id===t.id)).map(t=>({...t}))];
   ContractTemplates.repairInstallmentRows(c.design);
   for (const company of c.companies)
     if (
@@ -1105,7 +1107,8 @@ async function prepareDocumentOutput(issueOnly){
     const r = calculate(d);
     const blockers = [];
     if (!App.displayPages.some(p => Schedule.enabled(p.id))) blockers.push("اختر صفحة واحدة على الأقل");
-    if (!PrintPlan.isBook(d)) {
+    if (PrintPlan.isBook(d))blockers.push(...BookModels.errors(d));
+    else {
       if(!issueOnly&&Cloud.formsReady){
         try{SalesForms.publication(d);}catch(error){blockers.push(error.message);}
       }else{

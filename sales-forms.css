@@ -108,15 +108,10 @@
  #salesWorkspace .forms-lists .document-register tbody tr{grid-template-areas:"select buyer buyer actions" "vin vin seller actions" "price price date actions"}
  #salesWorkspace .forms-lists .document-register td:last-child{display:flex;align-self:stretch;align-items:stretch}
  #salesWorkspace .forms-lists tbody td{border:0;padding:0;white-space:normal;min-width:0;overflow-wrap:anywhere;text-align:start;line-height:1.15}
- #salesWorkspace .forms-lists td:first-child{grid-area:select;display:flex;align-self:start;align-items:center;min-height:var(--row-control-height);gap:4px;padding-inline:0;white-space:nowrap}
- #salesWorkspace .forms-lists td:first-child :is(input,small){margin:0}
- #salesWorkspace .forms-lists td:nth-child(2){grid-area:buyer;align-self:start}
- #salesWorkspace .forms-lists td:nth-child(3){grid-area:vin}
- #salesWorkspace .forms-lists td:nth-child(4){grid-area:price}
- #salesWorkspace .forms-lists td:nth-child(5){grid-area:seller}
- #salesWorkspace .forms-lists td:nth-child(6){grid-area:date}
- #salesWorkspace .forms-lists td:nth-child(7){grid-area:number}
- #salesWorkspace .forms-lists td:last-child{grid-area:actions}
+ #salesWorkspace .forms-lists td[data-column]{grid-area:var(--register-cell)}
+ #salesWorkspace .forms-lists td[data-column=select]{align-self:start;min-height:var(--row-control-height);white-space:nowrap}
+ #salesWorkspace .forms-lists td[data-column=buyer]{align-self:start}
+ #salesWorkspace .forms-lists .vehicle-register tbody tr{grid-template-areas:"select buyer buyer actions" "vin vin seller actions" "date date date actions"}
  #salesWorkspace .register-row-actions{display:grid;justify-items:center;grid-template-columns:repeat(2,minmax(0,32px));gap:2px}
  #salesWorkspace .register-row-actions:has(.form-contract-action){inline-size:max-content;grid-template-columns:repeat(2,minmax(30px,1fr))}
  #salesWorkspace .forms-lists :is(.forms-name,.form-print,.form-contract-action){min-height:var(--row-control-height);padding-block:1px}
@@ -354,4 +349,42 @@
   #workspaceHeader :is(.shell-create,.shell-archive-trigger)>svg:last-child{
     width:12px;height:12px;flex-basis:12px;
   }
+}
+
+#salesWorkspace .register-index{display:inline-flex;align-items:center;gap:5px;min-height:1.5em;white-space:nowrap}
+#salesWorkspace .register-index :is(input,small){margin:0;line-height:1}
+#salesWorkspace [data-column=select]{--register-cell:select}
+#salesWorkspace [data-column=buyer]{--register-cell:buyer}
+#salesWorkspace [data-column=vin]{--register-cell:vin}
+#salesWorkspace [data-column=price]{--register-cell:price}
+#salesWorkspace [data-column=seller]{--register-cell:seller}
+#salesWorkspace [data-column=date]{--register-cell:date}
+#salesWorkspace [data-column=number]{--register-cell:number}
+#salesWorkspace [data-column=actions]{--register-cell:actions}
+#salesWorkspace .forms-actions>.register-branch{flex:0 1 8em;min-inline-size:5em;text-overflow:ellipsis}
+#salesWorkspace .register-filter-toggle{inline-size:34px;block-size:34px;min-height:34px;flex:none;padding:0;background:var(--ui-button)}
+#salesWorkspace .register-filter-toggle[aria-expanded=true]{background:var(--ui-hover)}
+#salesWorkspace .register-month{position:relative;display:grid;place-items:center;min-width:64px;min-height:34px}
+#salesWorkspace .register-month span{position:absolute;inset-inline-start:8px;pointer-events:none;z-index:1}
+#salesWorkspace .register-month select{width:100%;height:100%;padding-inline:6px;appearance:none;color:transparent;font-size:inherit}
+#salesWorkspace .register-month svg{position:absolute;inset-inline-end:6px;width:13px;height:13px;pointer-events:none}
+#salesWorkspace .register-month option{color:var(--reg-ink);background:var(--reg-surface)}
+#salesWorkspace .register-action-list button:is(:hover,:focus-visible){background:var(--ui-hover)}
+@media screen{
+  :is(#salesWorkspace,#toolbar,#settingsDrawer)>#workspaceHeader{
+    grid-template-columns:minmax(0,1fr) max-content;grid-template-areas:"start tools"
+  }
+  #workspaceHeader .workspace-navigation{order:1;flex:0 0 auto}
+  @container workspace-shell (min-width:651px){#workspaceHeader .shell-start{flex-wrap:wrap}}
+  @container workspace-shell (max-width:650px){
+    :is(#salesWorkspace,#toolbar,#settingsDrawer)>#workspaceHeader{
+      grid-template-columns:minmax(0,1fr) auto;
+      grid-template-areas:"identity tools" "tabs tabs" "commands commands"
+    }
+    #workspaceHeader .workspace-navigation{justify-self:start}
+  }
+}
+
+@container workspace-shell (max-width:760px){
+  #salesWorkspace .forms-actions:has(>.register-branch) .register-search{flex-basis:40%;min-inline-size:0}
 }

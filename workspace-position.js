@@ -147,9 +147,10 @@ const WorkspacePosition={
       }
     }
     if(data.standaloneBook){
-      const id=Number(data.standaloneBook),book=cfg.letterTemplates?.find(t=>t.id===id);
-      if(id!==0&&id!==4&&!book)return;
-      Object.assign(data,{pages:[id],bookTitle:book?.name||(id===0?"نقل ملكية":"تخويل قيادة"),bookBody:book?.body||""});
+      const id=Number(data.standaloneBook),book=BookModels.types().find(t=>t.id===id);
+      if(!book)return;
+      Object.assign(data,{pages:[id],bookTitle:book.name,bookBody:book.body||""});
+      BookModels.setBrand(data);
     }
     const cached=await getDB("draft");
     const local=cached?.recordId===ref.id&&cached.companyId===ref.company&&cached.numberBranch===r.numberBranch?cached:null;

@@ -170,7 +170,7 @@ const serve = require("./server.cjs");
     const {rows:[publisher]}=await db.query("select display_name from app.employees where id=$1",[admin]);
     const writer=row.locator('td[data-label="البائع"] small.register-detail');
     await writer.waitFor();
-    assert.equal(await writer.textContent(),"الكاتب · "+publisher.display_name);
+    assert.equal(await writer.textContent(),publisher.display_name);
     assert.equal(await register.getByRole("columnheader",{name:"كاتب العقد",exact:true}).count(),0);
     const viewport=page.viewportSize();
     await page.setViewportSize({width:390,height:844});

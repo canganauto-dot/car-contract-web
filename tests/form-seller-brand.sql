@@ -172,10 +172,20 @@ BEGIN
  result:=public.contract_archive(clerk,'issue',jsonb_build_object(
    'company','bakheet','record',rec,'version',(SELECT w.version FROM contract_private.workspace_records w WHERE w.client_key=rec),
    'data',data||jsonb_build_object('recordId',rec,'number',serial,'companyId','bakheet','numberBranch','الدورة','contractDate','2026-12-09'),
-   'config','{}'::jsonb,'issuedFormData',data,
+   'config','{"fixed":{"organizer":"منظّم الإصدار"}}'::jsonb,'issuedFormData',data,
    'finance','{"mode":"cash","total":500,"deposit":500,"depositDate":"2026-12-09","count":0,"payment":0,"interval":1,"earlyCount":0,"earlyPayment":0,"split":false,"rows":[{"kind":"initial","label":"واصل","amount":500,"date":"2026-12-09"}]}'::jsonb));
  ASSERT result->>'revision' IS NOT NULL AND (SELECT count(*)=1 FROM contract_private.sales_forms f WHERE f.contract_key=rec);
  ASSERT EXISTS(SELECT FROM contract_private.sales_forms f WHERE f.id=form_id AND f.version=v+1 AND f.published IS NOT NULL);
+ DECLARE assigned uuid; display text; archived_seller text; archived_organizer text;
+ BEGIN
+  SELECT h.employee,e.display_name INTO STRICT assigned,display FROM contract_private.handles h
+  JOIN app.employees e ON e.id=h.employee WHERE h.username='testdealer';
+  UPDATE contract_private.sales_forms f SET data=f.data||jsonb_build_object('formSellerId',assigned) WHERE f.id=form_id;
+  SELECT item->>'seller',item->>'organizer' INTO STRICT archived_seller,archived_organizer
+  FROM jsonb_array_elements(public.workspace_documents(clerk,'{"company":"bakheet","mode":"archive","collection":"contracts","size":100}')->'rows') item
+  WHERE item->>'record'=rec;
+  ASSERT archived_seller=display AND archived_organizer='منظّم الإصدار';
+ END;
  SELECT f.contract_key INTO STRICT rec FROM contract_private.sales_forms f WHERE f.contract_key IS NOT NULL AND NOT f.editor_origin AND f.author=clerk LIMIT 1;
  ASSERT public.sales_forms(clerk,'form_read',args||jsonb_build_object('editorRecord',rec))
    @> '{"available":true,"published":true}';

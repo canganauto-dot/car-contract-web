@@ -162,7 +162,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   forms.set(ownDraft.id,ownDraft);
   for(let i=0;i<130;i++){
     const id="seller-page-"+i;
-    forms.set(id,{...ownDraft,id,published:issued,author_name:i<100?"بائع أول":"بائع ثان",data:{buyer:"استمارة "+i}});
+    forms.set(id,{...ownDraft,id,published:issued,seller_name:i<100?"بائع أول":"بائع ثان",author_name:"منظّم الفحص",data:{buyer:"استمارة "+i}});
   }
   firstRegister();
   {
@@ -170,15 +170,16 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     const table=panel.getByRole("table",{name:"سجل الاستمارات"}),search=panel.getByRole("searchbox",{name:"بحث",exact:true});
     await seller.waitFor();
     assert.equal(await panel.locator("#registerFilters").isVisible(),false);
-    assert.equal(await table.locator("tbody tr").count(),130);
+    assert.equal(await table.locator("tbody tr").count(),25);
     assert.deepEqual(await seller.locator("option").allTextContents(),["كل البائعين","بائع أول","بائع ثان"]);
     const viewport=page.viewportSize();await page.setViewportSize({width:390,height:844});
     const box=await seller.boundingBox();assert(box.width>0&&box.x>=0&&box.x+box.width<=390);
     await seller.selectOption({label:"بائع ثان"});
     assert.equal(await table.locator("tbody tr").count(),30);
-    assert.deepEqual([...new Set(await table.locator('td[data-label="البائع"]').allTextContents())],["بائع ثان"]);
+    assert.deepEqual([...new Set(await table.locator('td[data-label="البائع"]').evaluateAll(cells=>cells.map(td=>td.firstChild.textContent)))],["بائع ثان"]);
+    assert.deepEqual([...new Set(await table.locator('td[data-label="البائع"] .register-detail').allTextContents())],["منظّم الفحص"]);
     await search.fill("استمارة 129");assert.equal(await table.locator("tbody tr").count(),1);
-    await search.fill("");await seller.selectOption("");assert.equal(await table.locator("tbody tr").count(),130);
+    await search.fill("");await seller.selectOption("");assert.equal(await table.locator("tbody tr").count(),25);
     await page.setViewportSize(viewport);
   }
   for(let i=0;i<130;i++)forms.delete("seller-page-"+i);
@@ -594,7 +595,11 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   }
   await login(false);await panel.getByRole("heading",{name:"كشف المبيعات"}).waitFor();
   await panel.locator("tbody tr").first().waitFor();
-  assert.equal(await panel.locator("tbody tr").count(),[...forms.values()].filter(f=>f.published).length);
+  assert.equal(await panel.locator("tbody tr").count(),25);
+  await panel.getByLabel("تاريخ السجل").selectOption("current");
+  const publishedCount=[...forms.values()].filter(f=>f.published).length;
+  await panel.locator("tbody tr").nth(publishedCount-1).waitFor();
+  assert.equal(await panel.locator("tbody tr").count(),publishedCount);
   assert.equal(await panel.getByRole("button",{name:/\+ فورمة|مسوداتي|المسودات|الأرشيف/}).count(),0);
   const hrExport=async()=>{
     await panel.getByLabel("خيارات السجل").click();
@@ -822,6 +827,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   console.log("PASS scoped draft cache, slow navigation, cancellation, denial, retry and explicit selection");
   }
   await page.evaluate(()=>{
+    SalesForms.filterState("archive").period="current";
     const fixture=Array.from({length:31},(_,i)=>SalesForms.contractRow({kind:"printed",id:"bulk-"+i,data:{...fresh(),buyer:"تحديد "+i,recordId:"bulk-"+i,number:String(i)},updatedAt:Date.now()}));
     SalesForms.register("archive",fixture);
   });
@@ -1017,7 +1023,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await tabs.getByRole("button",{name:"الأرشيف",exact:true}).click();
   assert.equal(await tabs.locator(".shell-dropdown:popover-open").getByRole("button",{name:"نقل ملكية",exact:true}).getAttribute("aria-current"),"true");
   await page.keyboard.press("Escape");
-  assert.deepEqual(await panel.getByRole("columnheader").allTextContents(),["ت","الزبون","الشاصي","السعر (د.ع)","البائع","التاريخ والوقت","الإجراء"]);
+  assert.deepEqual(await panel.getByRole("columnheader").allTextContents(),["ت","الزبون","الشاصي","المنظّم","التاريخ والوقت","الإجراء"]);
   const link=await page.evaluate(()=>{
     const row=SalesForms.displayedRows.find(r=>r.ownership);
     const source={cloudRevision:"rev",data:{companyId:"bakheet",recordId:"variant",standaloneBook:"12001",bookTitle:"نقل ملكية من زبون لآخر"}};

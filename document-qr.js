@@ -28,6 +28,7 @@ const DocumentQR={
       if(/تجار|تاجر/.test(name))return {externalBuyer:"التاجر",buyer:"المشتري"};
       if(/من\s+(?:ال)?زبون|زبون\s+(?:إلى|الى|ل)[آأا]خر/.test(name))return {externalBuyer:"المشتري القديم",buyer:"الزبون الجديد"};
     }
+    if(page.id===12004||page.sourcePage===12004||page.sheetCode==="sheet-12004nim")return {externalBuyer:"التاجر",buyer:"المشتري"};
     if(page.id===12001||page.sourcePage===12001||page.sheetCode==="ownership-customer-transfer")
       return {externalBuyer:"المشتري القديم",buyer:"الزبون الجديد"};
     return null;

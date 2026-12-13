@@ -35,6 +35,10 @@ const ArchiveOutput = {
       cfg=stored===live.cfg?live.cfg:{...live.cfg,...stored};
       d = normalizeData(entry.data);
       TransferLetter.archivedData=entry.kind==="printed"?d:null;
+      if(printing&&entry.kind==="draft"&&PrintPlan.isBook(d)){
+        const errors=BookModels.errors(d);
+        if(errors.length)throw Error(errors.join("\n"));
+      }
       if (printing && entry.kind === "draft" && !entry.configKey)
         Services.stamp(d);
       // Before cash templates existed, “cash” was an archive tag on the

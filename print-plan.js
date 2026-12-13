@@ -17,7 +17,7 @@ const PrintPlan = {
       if (book) {
         const parent = SmartTables.parents.get(id);
         return id === Number(data.standaloneBook) || (!face &&
-          (SheetLibrary.isAdded(id) || SheetLibrary.isAdded(parent) || parent === Number(data.standaloneBook)));
+          (BookModels.isSettlement(data)&&id<0 || SheetLibrary.isAdded(id) || SheetLibrary.isAdded(parent) || parent === Number(data.standaloneBook)));
       }
       return (!face || id === 1) && (layoutEditor || (!Schedule.requiresGuarantor(id, data) &&
         !(data.noWarranty && id === 2))) && (id !== 0 || includeTransfer && TransferLetter.visibleToIssuer(data));
