@@ -31,6 +31,13 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
       assert(items.indexOf("استخدام")<items.indexOf("التنازل"));
       await list.getByRole("button",{name:title,exact:true}).click();
       await fields.getByRole("heading",{name:title,exact:true}).waitFor();
+      assert.equal(await fields.locator("#bookInput-branch").inputValue(),"الدورة");
+      assert.deepEqual(await page.evaluate(()=>{
+        const sheet=App.displayPages[0];
+        BookModels.branchHeader(sheet);
+        return [ctx.branch,sheet.nodes.filter(n=>n.html?.includes("{{branch}}")).length,
+          $("pages").querySelector(".scene-page").transferValues.branch];
+      }),["الدورة",1,"الدورة"]);
     };
     const set=async(id,value)=>{const input=fields.locator("#bookInput-"+id);await input.fill(value);await input.press("Tab");};
     const bookValues=()=>page.evaluate(()=>Object.assign({},ctx));

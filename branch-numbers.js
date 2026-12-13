@@ -41,7 +41,7 @@ const BranchNumbers = {
     return reply.number;
   },
   async begin(data) {
-    data.numberBranch=Cloud.enabled?Cloud.documentBranch(data.companyId,PrintPlan.isBook(data)):cfg.fixed.branch;
+    data.numberBranch ||= Cloud.enabled?Cloud.documentBranch(data.companyId):cfg.fixed.branch;
     if(seed.offline){data.offlineNumber=true;data.number=(await allocateNumber())+"-F";return;}
     try {data.number=await this.send(data,"claim");}
     catch(error){

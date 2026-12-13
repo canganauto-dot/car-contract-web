@@ -149,7 +149,7 @@ const SalesForms = {
     }
     await this.open(tab);
   },
-  dropdown(title,choices,className,icon){
+  dropdown(title,choices,className,icon,creation=false){
     const trigger=this.el("button"),list=this.el("div");
     trigger.type="button";trigger.className=className;
     if(icon)trigger.innerHTML=Archive.icon(icon);
@@ -173,8 +173,9 @@ const SalesForms = {
         else host?.removeEventListener("resize",place);
       }
     };
-    const focusFirst=()=>list.querySelector("input,button:not([hidden])")?.focus({preventScroll:true});
+    const focusFirst=()=>list.querySelector("select,input,button:not([hidden])")?.focus({preventScroll:true});
     const keys=event=>{
+      if(event.target.tagName==="SELECT")return;
       if(event.key==="Escape"){
         if(list.matches(":popover-open")){event.preventDefault();list.hidePopover();trigger.focus();}
         return;
@@ -190,7 +191,7 @@ const SalesForms = {
     list.onfocusout=event=>{
       if(event.relatedTarget&&event.relatedTarget!==trigger&&!list.contains(event.relatedTarget)&&list.matches(":popover-open"))list.hidePopover();
     };
-    const draw=items=>{
+    const draw=(items,branchRow)=>{
       const nodes=items.map(([name,action,active,color,symbol])=>{
         const item=this.button(name,async()=>{list.hidePopover();trigger.focus({preventScroll:true});await action();});
         if(color)SheetLibrary.markBook(item,color);
@@ -214,7 +215,19 @@ const SalesForms = {
         };
         list.prepend(field);
       }
+      if(branchRow)list.prepend(branchRow);
       list.scrollTop=0;place();
+    };
+    const load=async(branch,branchRow)=>{
+      const token=++generation;
+      list.replaceChildren(Activity.indicator("جارٍ تحميل الخيارات"));
+      try{
+        const items=await choices(branch);
+        if(token===generation&&list.matches(":popover-open"))draw(items,branchRow);
+      }catch(error){
+        if(token!==generation||!list.matches(":popover-open"))return;
+        list.replaceChildren(this.el("p",error.message));place();
+      }
     };
     trigger.onclick=async event=>{
       // Associate the native popover with its trigger so light-dismiss does not reopen it on a second click.
@@ -224,29 +237,32 @@ const SalesForms = {
         trigger.after(list);
         trigger.popoverTargetElement=list;
       }
-      const token=++generation;
-      list.replaceChildren(Activity.indicator("جارٍ تحميل الخيارات"));
-      list.showPopover();place();
-      try{
-        const items=await choices();
-        if(token!==generation||!list.matches(":popover-open"))return;
-        draw(items);
-        if(!event.detail&&(document.activeElement===trigger||list.contains(document.activeElement)))focusFirst();
-      }catch(error){
-        if(token!==generation||!list.matches(":popover-open"))return;
-        list.replaceChildren(this.el("p",error.message));place();
+      const member=creation&&Cloud.account.companies.find(c=>c.id===d?.companyId)||null;
+      const initial=member&&this.defaultFormBranch(member)?.name;
+      let branchRow;
+      if(member?.branches.length>1){
+        branchRow=this.el("label","الفرع");branchRow.className="creation-branch";
+        const select=this.select("فرع الكتابة",member.branches.map(b=>[b.name,b.name]),initial);
+        select.onchange=async()=>{
+          await load(select.value,branchRow);
+          if(select.isConnected&&list.matches(":popover-open"))select.focus({preventScroll:true});
+        };
+        branchRow.append(select);
       }
+      list.showPopover();
+      const pending=load(initial,branchRow);place();await pending;
+      if(!event.detail&&list.matches(":popover-open")&&(document.activeElement===trigger||list.contains(document.activeElement)))focusFirst();
     };
     return trigger;
   },
-  typeChoices(action,includeCustom=false){
+  typeChoices(action,includeCustom=false,branch){
     const choices=()=>{
       const types=[["cash","كاش","cash"],["installment","أقساط","calendar"],["exchange","استبدال","transfer"],["external","خارجي","face"]];
       if(includeCustom)types.push(...(cfg.design.contractTemplates||[]).map(template=>[template.id,template.name]));
       return types.filter(([type])=>{
         if(SheetLibrary.retired("contract:"+type))return false;
         const template=ContractTemplates.find(type);
-        return !includeCustom||Cloud.canCreateDocument({companyId:d?.companyId,contractType:template?.baseType||type,templateId:template?.id});
+        return !includeCustom||Cloud.canCreateDocument({companyId:d?.companyId,numberBranch:branch,contractType:template?.baseType||type,templateId:template?.id});
       }).map(([type,name,icon])=>[name,()=>action(type),false,null,icon||"face"]);
     };
     if(Cloud.restricted)return SheetLibrary.loadCatalog().then(choices);
@@ -473,13 +489,14 @@ const SalesForms = {
     if(group?.dataset.creation!==creation){
       group?.remove();
       group=this.el("div");group.className="shell-create-group";group.dataset.creation=creation;
-      if(!Cloud.restricted)group.append(this.dropdown("+ عقد",()=>this.typeChoices(type=>this.directContract(type),true),"sales-primary shell-create"));
-      if(this.canCreateForm)group.append(this.dropdown("+ فورمة",()=>this.typeChoices(type=>this.create(type)),
-        (Cloud.restricted?"sales-primary":"shell-secondary")+" shell-create"));
-      if(!Cloud.restricted)group.append(this.dropdown("+ كتاب",()=>{
-        const choices=()=>Workbench.bookChoices();
+      const add=(title,choices,primary=false)=>group.append(this.dropdown("+ "+title,choices,
+        (primary?"sales-primary":"shell-secondary")+" shell-create",null,true));
+      if(!Cloud.restricted)add("عقد",branch=>this.typeChoices(type=>this.directContract(type,branch),true,branch),true);
+      if(this.canCreateForm)add("فورمة",branch=>this.typeChoices(type=>this.create(type,branch)),Cloud.restricted);
+      if(!Cloud.restricted)add("كتاب",branch=>{
+        const choices=()=>Workbench.bookChoices(branch);
         return SharedDefaults.initialHost?SharedDefaults.ready().then(choices):choices();
-      },"shell-secondary shell-create"));
+      });
       if(group.childElementCount)commands.prepend(group);
     }
     for(const control of [...commands.children])if(control!==group)control.remove();
@@ -1413,9 +1430,9 @@ const SalesForms = {
     choices.push({name:"رفض",confirm:"تأكيد الرفض",note:"سبب الرفض",apply:note=>Cloud.call("form_reject",{...payload,note})});
     ReviewDialog.open({host:this.panel,title:"مراجعة الاستمارة",subject:[f.buyer||f.data?.buyer,f.branch].filter(Boolean).join(" · "),choices,after:()=>this.list()});
   },
-  async directContract(type){
+  async directContract(type,branch){
     if(Cloud.restricted)return;
-    return this.launchDocument("جارٍ إعداد العقد",active=>Services.createContract(undefined,false,false,undefined,active,type));
+    return this.launchDocument("جارٍ إعداد العقد",active=>Services.createContract(undefined,false,false,undefined,active,type,branch));
   },
   launchDocument(label,open,current=()=>true){
     const launch=this.documentLaunch=Symbol();
@@ -1507,7 +1524,7 @@ const SalesForms = {
       finally{select.disabled=false;}
     };
   },
-  create(type){
+  create(type,branch){
     const signal=this.beginNavigation();
     return Activity.transition("workspace","جارٍ إعداد الاستمارة",async()=>{
       const userId=Cloud.account.userId;
@@ -1515,18 +1532,20 @@ const SalesForms = {
         const [session]=await Promise.all([Cloud.request("session",{},true,signal),this.finishDraft(),SharedDefaults.ready(),WebResources.loadDocumentFont()]);
         if(signal.aborted||userId!==Cloud.account?.userId||session.userId!==userId)return;
         Cloud.setAccount(session);
-        const brands=this.formBrands.filter(member=>this.canWriteForm(member));
+        const brands=this.formBrands.filter(member=>this.canWriteForm(member)&&(!branch||member.branches.some(b=>b.name===branch)));
         if(!this.canCreateForm)throw Error("حسابك لا يملك صلاحية إنشاء فورمة.");
+        if(!brands.length)throw Error("الفرع المختار غير متاح لكتابة الفورمة. أعد اختيار الفرع.");
         if(SheetLibrary.retired("contract:"+type))throw Error("حُذف هذا القالب من خيارات الإضافة.");
-        this.newForm(crypto.randomUUID(),this.preferredBrand(brands),type);
+        this.newForm(crypto.randomUUID(),this.preferredBrand(brands),type,branch);
       }catch(error){if(!signal.aborted)throw error;}
     });
   },
   defaultFormBranch(member){
     const branches=member?.branches||[];
-    if(member?.role==="administrator")return branches.find(b=>b.name.trim()==="الدورة")||branches[0];
+    const dora=b=>b.name.trim().replace(/^فرع\s+/u,"")==="الدورة";
+    if(member?.role==="administrator")return branches.find(dora)||branches[0];
     const managed=branches.filter(b=>member.branchRoles?.[b.id]==="branch_manager");
-    if(managed.length)return managed.find(b=>b.id===member.defaultFormBranch)||managed[0];
+    if(managed.length)return managed.find(b=>b.id===member.defaultFormBranch)||managed.find(dora)||managed[0];
     return branches.find(b=>b.name===cfg.fixed.branch)||branches[0];
   },
   configureBranch(select,f){
@@ -1542,10 +1561,10 @@ const SalesForms = {
     select.value=f.branch;
     select.disabled=available.length<2;
   },
-  newForm(id=crypto.randomUUID(),company=this.preferredBrand(),type){
+  newForm(id=crypto.randomUUID(),company=this.preferredBrand(),type,selectedBranch){
     if(this.recovered())throw Error("استعد الكتابة غير المحفوظة أولاً.");
     const member=Cloud.brands.find(b=>b.id===company);
-    const branch=member?.branches.find(b=>b.name===this.registerBranch)||this.defaultFormBranch(member);
+    const branch=selectedBranch?member?.branches.find(b=>b.name===selectedBranch):this.defaultFormBranch(member);
     if(!branch)throw Error("يحتاج حسابك إلى فرع مسند.");
     if(!this.active)this.formReturn=this.currentTab||"forms";
     this.active={id,branch:branch.name,version:0,data:fresh(),dirty:false};

@@ -228,15 +228,14 @@ const Cloud = {
       for(const key of keys)if(typeof rules[key]==="boolean")return rules[key];
     return fallback;
   },
-  documentBranch(company,book=false){
+  documentBranch(company){
     const member=this.account?.companies.find(c=>c.id===company);
-    const chosen=SalesForms.registerBranch;
-    if(chosen&&member?.branches.some(branch=>branch.name===chosen))return chosen;
-    return book?cfg.fixed.branch:member?SalesForms.defaultFormBranch(member)?.name||"":cfg.fixed.branch;
+    // Browsing a different archive must never change the sequence used for writing.
+    return member?SalesForms.defaultFormBranch(member)?.name||"":cfg.fixed.branch;
   },
   canCreateDocument(data){
     const book=PrintPlan.isBook(data),company=data.companyId||this.company?.id||cfg.companies[0]?.id;
-    const branch=data.numberBranch||this.documentBranch(company,book);
+    const branch=data.numberBranch||this.documentBranch(company);
     let access;
     if(this.formsReady){
       const member=this.account.companies.find(c=>c.id===company);
@@ -526,7 +525,7 @@ const Cloud = {
     cfg.companies=this.brands.map(b=>({...clone(cfg.companies.find(item=>item.id===b.id)||seed.config.companies.find(item=>item.id===b.id)||{}),...b.brandProfile,id:b.id,name:b.name}));
     const options=c.branches.map(b=>new Option(b.name,b.name));
     document.getElementById("setupBranches").replaceChildren(...options);
-    if(!c.branches.some(b=>b.name===cfg.fixed.branch))cfg.fixed.branch=c.branches[0]?.name||"";
+    cfg.fixed.branch=this.documentBranch(c.id);
     cfg.setupComplete=true;cfg.offlineAgentConfigured=false;
     cfg.fixed.organizer=this.account.name;
     cfg.fixed.staffTitle=c.role==="administrator"?"المدير العام":c.branchRoles?.[c.branches.find(b=>b.name===cfg.fixed.branch)?.id]==="branch_manager"?"مسؤول الفرع":({sales:"موظف المبيعات",finance:"موظف المالية",hr:"الموارد البشرية",contracts:"موظف العقود"}[c.department]||"موظف");
@@ -623,7 +622,7 @@ const Cloud = {
     const {fixed,...settings}=printSettings,scope=JSON.stringify([this.account.userId,data.companyId,data.numberBranch]);
     const intent={...(confirmedPrint&&!PrintPlan.isBook(data)?{confirmedPrint:true,printRequest}:{}),...(version!=null?{version}:{})};
     const signature=await PagesTemplates.hash(new TextEncoder().encode(JSON.stringify(settings)));
-    const config={fixed,issuedOwnershipPages:ownershipPages||[],...(bookPages?{issuedBookPages:bookPages}:{})};
+    const config={fixed,issuedBranchOnLetters:true,issuedOwnershipPages:ownershipPages||[],...(bookPages?{issuedBookPages:bookPages}:{})};
     const last=this.issuedLayout;
     let receipt;
     if(last?.scope===scope&&last.signature===signature)

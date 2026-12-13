@@ -94,7 +94,7 @@ const serve = require("./server.cjs");
     await dlg.getByRole("button", { name: "حفظ" }).click();
     await row.getByText("موقوف", { exact: true }).waitFor();
     await panel.getByRole("button", { name: "إضافة مستخدم" }).click();
-    const defaultBranch = dlg.getByLabel("الفرع الافتراضي للاستمارات");
+    const defaultBranch = dlg.getByLabel("الفرع الافتراضي للكتابة");
     assert(await defaultBranch.isHidden());
     await dlg.getByLabel("الدور", { exact: true }).selectOption("branch_manager");
     assert(await defaultBranch.isVisible() && await defaultBranch.isDisabled());

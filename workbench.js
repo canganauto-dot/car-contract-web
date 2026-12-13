@@ -2,7 +2,7 @@
 // order and of the document that happened to be opened first on this device.
 const BookEntry = {
   get sections(){return [
-    ["document","بيانات الكتاب",["companyId","number","contractDate","contractTime","bookTitle","transferAddressee","bankName"]],
+    ["document","بيانات الكتاب",["companyId","branch","number","contractDate","contractTime","bookTitle","transferAddressee","bankName"]],
     ["parties","الأطراف",["externalSeller","externalBuyer","buyer","buyerPhone","buyerId","buyerIdDate","buyerIdFrom","buyerAddress","district","street","house",...dataDefs.guarantorInputs.map(([key])=>key)]],
     ["oldVehicle","المركبة القديمة",dataDefs.oldVehicleInputs.map(([key])=>key)],
     ["vehicle","المركبة",["car","model","color","plate","mileage","vin","brand","externalKeys","warrantyYears"]],
@@ -299,7 +299,7 @@ const Workbench = {
     for (const b of document.querySelectorAll("[data-kind]"))
       b.classList.toggle("active", b.dataset.kind === this.archiveKind);
   },
-  start(id,current) { return Services.createContract(id,false,false,undefined,current); },
+  start(id,current,branch) { return Services.createContract(id,false,false,undefined,current,undefined,branch); },
   picker(title, choices) {
     const dialog=document.createElement("dialog");
     dialog.className="letter-picker";dialog.dir="rtl";dialog.ariaLabel=title;
@@ -451,9 +451,9 @@ const Workbench = {
     if(navigation!==SalesForms.navigationRequest||record!==d)return;
     this.picker("إضافة كتاب",this.bookChoices());
   },
-  bookChoices(){
-    return BookModels.available().filter(t=>Cloud.canCreateDocument({companyId:d.companyId,standaloneBook:t.id})).map(t=>[t.name,()=>
-      SalesForms.launchDocument("جارٍ إعداد الكتاب",active=>this.start(t.id,active)),false,SheetLibrary.bookColor(t.id)]);
+  bookChoices(branch){
+    return BookModels.available().filter(t=>Cloud.canCreateDocument({companyId:d.companyId,numberBranch:branch,standaloneBook:t.id})).map(t=>[t.name,()=>
+      SalesForms.launchDocument("جارٍ إعداد الكتاب",active=>this.start(t.id,active,branch)),false,SheetLibrary.bookColor(t.id)]);
   },
   pages(pages, scene) {
     for (const page of pages) {
@@ -570,7 +570,7 @@ const Workbench = {
     const page = App.displayPages?.find(
       (p) => p.id === Number(d.standaloneBook),
     );
-    const keys = new Set(["number", "contractDate"]);
+    const keys = new Set(["branch", "number", "contractDate"]);
     if(BookModels.isSettlement(d))keys.add("total");
     for (const key of new Set([page,...(App.displayPages||[]).filter(p=>p.addedFor)].filter(Boolean).flatMap(p=>[...documentVariables(p)])))
       keys.add(key === "date" ? "contractDate" : key);
@@ -586,6 +586,8 @@ const Workbench = {
     for(const [id,spec] of Object.entries(legacy))if(spec?.kind==="field"){keys.add(spec.binding||id);labels[spec.binding||id]=spec.title||labels[spec.binding||id];}
     const fields = [];
     for (const key of FieldStudio.sorted(keys)) {
+      if(key==="branch"){fields.push({key,label:"الفرع"});continue;}
+      if(key==="numberBranch")continue;
       const spec=key==="bankName"&&BookModels.isBank(d)
         ?{label:"المصرف",source:"input",value:BookModels.bankName}:FieldStudio.fields()[key];
       if (!FieldStudio.applies(spec) || spec?.hidden || ["company","vehicle"].includes(spec?.source)) continue;
@@ -603,7 +605,7 @@ const Workbench = {
     const schema = JSON.stringify([scope, d.bookTitle,
       BookModels.isSettlement(d)?[BookModels.mode(d),d.extraSlotsShown]:null,cfg.companies.map(c => [c.id,c.name]),
       groups.map(g=>[g.id,g.fields.map(({key,label,spec,dynamic,wide})=>[key,label,spec?.source,dynamic,wide])])]);
-    const fieldValue = ({key,spec,dynamic}) => key==="total"&&BookModels.isSettlement(d) ? (amount(d.total)>0?money(amount(d.total)):"") : (key==="number" && d.numberUnconfirmed ? d.numberRequest :
+    const fieldValue = ({key,spec,dynamic}) => key==="branch"?values.branch:key==="total"&&BookModels.isSettlement(d) ? (amount(d.total)>0?money(amount(d.total)):"") : (key==="number" && d.numberUnconfirmed ? d.numberRequest :
       dynamic ? d.bookValues?.[key] ?? spec?.value : d[key]) ?? "";
     if (this.bookPanel === panel && this.bookSchema === schema) {
       if($("bookCompany"))$("bookCompany").value = d.bookNoCompany ? "none" : printedCompany(d);
@@ -649,6 +651,11 @@ const Workbench = {
         );
         input.id = "bookInput-" + key;
         input.value = fieldValue(field);
+        if(key==="branch"){
+          input.readOnly=true;input.tabIndex=-1;
+          input.title="اختير الفرع عند إنشاء الكتاب وحُجز العدد ضمن تسلسله";
+          l.append(input);grid.append(l);continue;
+        }
         if (/Date$/.test(key)) input.type = "date";
         if(key==="plate")Plate.bind(input);
         if(key==="total"&&BookModels.isSettlement(d))input.inputMode="numeric";

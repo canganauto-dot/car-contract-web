@@ -11,7 +11,8 @@ const serve = require("./server.cjs");
   const pages = process.env.TEST_PUBLIC_PAGES === "1";
   const server = pages ? null : await serve(process.env.CONTRACT_TEST_BUILD||"dist",{staticHost:true});
   const url = server?.url || "https://canganauto-dot.github.io/car-contract-web/";
-  const db = new PGlite(), browser = await chromium.launch();
+  const browser=await chromium.launch({channel:process.env.TEST_BROWSER_CHANNEL||undefined});
+  const db=new PGlite();
   const admin=randomUUID(),company="bakheet",errors=[];
   const run = async(sql,params=[]) => (await db.query(sql,params)).rows[0]?.value;
   const portal = (actor,action,p={})=>run("select public.contract_portal($1,$2,$3) value",[actor,action,{company,...p}]);
@@ -56,6 +57,15 @@ const serve = require("./server.cjs");
       }
     }
     const archives=new Map();
+    const staffNumber=await nextNumber(first,main,contract);
+    const otherNumber=await nextNumber(admin,other,book);
+    const managerNumber=await nextNumber(admin,main,book);
+    const peerNumber=await nextNumber(peer,main,contract);
+    assert.equal(+managerNumber.number,+staffNumber.number+1);
+    assert.equal(+peerNumber.number,+managerNumber.number+1);
+    assert.equal(+otherNumber.number,+staffNumber.number);
+    await assert.rejects(nextNumber(first,other,book),{code:"42501"});
+    console.log("PASS staff and admin share a sequence across letters and contracts, isolated by branch");
     const archive=async(actor,branch,visible)=>{
       const rows=(await documents(actor,{mode:"archive",collection:"letters"})).rows;
       assert.deepEqual(rows.map(row=>row.branch),visible?[branch.name]:[]);
@@ -88,6 +98,8 @@ const serve = require("./server.cjs");
             case "login":
               data={access_token:"local-fixture",refresh_token:"local-fixture",expires_at:Date.now()/1000+3600,account:await session(actor)};break;
             case "session":data=await session(actor);break;
+            case "form_brand_preference":data=(await session(actor)).plateCompanyRouting;break;
+            case "number":data=await run("select public.contract_number($1,$2) value",[actor,p]);break;
             case "members":case "layouts":data=await portal(actor,p.action,p);break;
             case "document_page":data=await documents(actor,p);break;
             case "document_permissions_get":case "document_permissions_save":data=await policy(actor,p.action,p);break;
@@ -127,6 +139,39 @@ const serve = require("./server.cjs");
       assert.equal(await btn(page,"الأرشيف").isVisible(),archiveVisible);
     };
     const [owner,one,two,third]=await Promise.all([login(admin),login(first),login(peer,true),login(outside)]);
+    if(!pages){
+      await label(owner,"سجل الفرع").selectOption(other.name);
+      await owner.waitForFunction(b=>SalesForms.listing&&SalesForms.registerBranch===b,other.name);
+      const picker=owner.locator(".shell-dropdown:popover-open");
+      const branch=label(picker,"فرع الكتابة");
+      for(const title of ["+ عقد","+ فورمة","+ كتاب"]){
+        await btn(owner,title).click();
+        await branch.waitFor();assert.equal(await branch.inputValue(),main.name);
+        if(title!=="+ كتاب")await owner.keyboard.press("Escape");
+      }
+      await branch.selectOption(other.name);
+      await btn(picker,"تخويل قيادة").click();
+      const field=owner.locator("#bookInput-branch");
+      await field.waitFor();
+      assert.equal(await field.inputValue(),other.name);
+      assert(await field.evaluate(i=>i.readOnly));
+      const reserved=await owner.evaluate(()=>[d.numberBranch,ctx.branch,d.number,d.recordId]);
+      assert.deepEqual(reserved.slice(0,3),[other.name,other.name,String(+otherNumber.number+1)]);
+      assert.equal(await run("select branch_name value from contract_private.reservations where client_key=$1",[reserved[3]]),other.name);
+      await btn(owner.locator("#workspaceHeader"),"رجوع").click();
+      await owner.waitForFunction(()=>SalesForms.listing);
+      await btn(owner,"+ عقد").click();
+      await btn(picker,"كاش").click();
+      await owner.waitForFunction(()=>!Services.home&&!d.standaloneBook&&d.contractType==="cash"&&d.number);
+      assert.deepEqual(await owner.evaluate(()=>[d.numberBranch,d.number]),[main.name,String(+peerNumber.number+1)]);
+      await btn(owner.locator("#workspaceHeader"),"رجوع").click();
+      await owner.waitForFunction(()=>SalesForms.listing);
+      await btn(one,"+ كتاب").click();
+      await btn(one.locator(".shell-dropdown:popover-open"),"تخويل قيادة").waitFor();
+      assert.equal(await label(one,"فرع الكتابة").count(),0);
+      await one.keyboard.press("Escape");
+      console.log("PASS branch choice before reservation, Dora default independent of archive and fixed single branch");
+    }
     await check(one,true,true);await check(two,true,true);await check(third,true,true);
     await archive(first,main,true);await archive(peer,main,true);await archive(outside,other,true);
     console.log("PASS initial choices, distinct branch archives and desktop/phone sessions");

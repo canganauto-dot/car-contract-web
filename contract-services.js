@@ -729,7 +729,7 @@ class ContractServices {
     return true;
   }
   startContract(){return Cloud.formsReady?SalesForms.directContract():this.createContract();}
-  async createContract(bookId, copyCurrent=false, salesForm=false, formBrand, current=()=>true, contractType) {
+  async createContract(bookId, copyCurrent=false, salesForm=false, formBrand, current=()=>true, contractType, branch) {
     await Promise.all([SharedDefaults.ready(),DocumentInk.ready()]);
     if(!current())return false;
     commitDocumentInput();
@@ -744,12 +744,14 @@ class ContractServices {
     if(!copyCurrent&&Number.isInteger(bookId)&&SheetLibrary.retired("book:"+bookId))
       throw Error("حُذف هذا القالب من خيارات الإضافة.");
     const isNewContract=!copyCurrent&&!Number.isInteger(bookId);
+    const companyId=formBrand||d?.companyId||cfg.companies[0].id;
+    const numberBranch=Cloud.enabled?(branch||(copyCurrent&&d.numberBranch)||Cloud.documentBranch(companyId)):cfg.fixed.branch;
     if(isNewContract){
       const available=SheetLibrary.sources().filter(([key])=>key.startsWith("contract:"))
         .map(([key])=>key.slice(9)).filter(id=>{
           const template=ContractTemplates.find(id);
           return salesForm?Object.hasOwn(Archive.types,id):
-            Cloud.canCreateDocument({companyId:d.companyId,contractType:template?.baseType||id,templateId:template?.id});
+            Cloud.canCreateDocument({companyId,numberBranch,contractType:template?.baseType||id,templateId:template?.id});
         });
       contractType ||= available.includes("installment")?"installment":available[0];
       if(!contractType||!available.includes(contractType))throw Error("اختر قالب عقد متاحاً من قائمة الإضافة.");
@@ -779,7 +781,8 @@ class ContractServices {
         next[key]=defaults[key];
     }
     next.recordId = "contract-" + crypto.randomUUID();
-    next.companyId = formBrand || d?.companyId || cfg.companies[0].id;
+    next.companyId = companyId;
+    next.numberBranch = numberBranch;
     next.initialCompanyId = next.companyId;
     if(!copyCurrent && Number.isInteger(bookId)){
       const template=cfg.letterTemplates?.find(t=>t.id===bookId);
@@ -788,8 +791,7 @@ class ContractServices {
         bookBody:template?.body||"",contractType:bookId===0?"cash":"installment"});
     }
     BookModels.setBrand(next);
-    if(!salesForm&&!Cloud.canCreateDocument({...next,numberBranch:Cloud.enabled?
-      Cloud.documentBranch(next.companyId,PrintPlan.isBook(next)):cfg.fixed.branch}))
+    if(!salesForm&&!Cloud.canCreateDocument(next))
       throw Error("هذا النموذج غير متاح ضمن صلاحيات الإنشاء في فرعك.");
     await BranchNumbers.begin(next);
     if(!current())return false;

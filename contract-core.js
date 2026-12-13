@@ -123,6 +123,7 @@ function context(r = calculate(d)) {
   };
   const values=FieldStudio.values(Services.enrichContext(result,r));
   values.number=d.number;
+  values.branch=d.numberBranch||f.branch;
   values.plate=Plate.documentValue(d,"plate");values.oldPlate=Plate.documentValue(d,"oldPlate");
   return Object.assign(values,BookModels.values(d));
 }

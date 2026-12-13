@@ -107,6 +107,20 @@ const BookModels = {
   text(id,name,html,x,y,w,h,fontSize=22,style={}){
     return {id,name,html,type:"text",x,y,w,h,fontFamily:CONTRACT_FONT,fontSize,weight:"700",align:"center",verticalAlign:"middle",lineHeight:1.15,color:"#203e55",...style};
   },
+  branchHeader(page){
+    if(page.nodes.some(n=>n.tokenRich?.token==="branch"||/\{\{branch\}\}/.test(n.html||"")))return;
+    const header=page.nodes.filter(n=>n.y<65&&n.h<110);
+    const meta=header.find(n=>/\{\{number\}\}/.test(n.html))||header.find(n=>/\{\{date\}\}/.test(n.html));
+    const aligned=meta&&meta.y>=29&&meta.y<=48?meta.y:33;
+    // Prefer the free side of the number/date row. Custom letterheads may use both sides.
+    for(const y of [aligned,33,41,49,57]){
+      for(const [x,w,align] of [[17,63,"left"],[130,63,"right"],[89,31,"center"]]){
+        if(header.some(n=>n.x<x+w&&n.x+n.w>x&&n.y<y+7&&n.y+n.h>y))continue;
+        page.nodes.push(this.text("book-branch-"+page.id,"فرع الكتاب","الفرع: {{branch}}",x,y,w,7,w<40?16:18,{align}));
+        return;
+      }
+    }
+  },
   columns(text,entries,y){
     return entries.flatMap(([label,key],i)=>{
       const top=y+i*11;

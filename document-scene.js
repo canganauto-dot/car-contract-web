@@ -85,6 +85,10 @@ class DocumentSceneRenderer {
     const phase=design?this.phasePreview??balance.phase:balance.phase&&balance.earlyCount>0&&balance.earlyPayment>0;
     for (const page of displayPages) {
       if(!archived||d.verificationCodes?.[page.id])DocumentQR.ensure(page);
+      if((!archived||cfg.issuedBranchOnLetters)&&page.id>=0&&
+        (String(page.id)===String(d.standaloneBook)||[0,3,4].includes(page.sourcePage??page.id)||
+         cfg.letterTemplates?.some(t=>t.id===(page.sourcePage??page.id))))
+        BookModels.branchHeader(page);
       if (!archived) EditorEnhancements.upgradePage(page);
       if (!archived && page.id >= 0) PaperLayout.apply(page);
       if(page.id===1){

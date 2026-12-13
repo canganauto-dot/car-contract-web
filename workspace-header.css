@@ -138,6 +138,14 @@
     padding:4px 12px;border:0;border-radius:9px;font:inherit;background:var(--ui-zone);color:var(--ui-ink)
   }
   #workspaceHeader .shell-dropdown input[type=search]::placeholder{color:var(--ui-muted);opacity:1}
+  #workspaceHeader .shell-dropdown .creation-branch{
+    display:flex;align-items:center;gap:10px;padding:4px 8px;margin-bottom:3px;
+    background:var(--ui-zone);color:var(--ui-ink);border-radius:9px;font:inherit;
+  }
+  #workspaceHeader .shell-dropdown .creation-branch select{
+    flex:auto;min-width:0;max-width:155px;height:35px;padding-inline:8px;
+    font:inherit;font-weight:700;background:var(--ui-button);color:var(--ui-ink);border:0;border-radius:7px;
+  }
   #workspaceHeader .shell-dropdown:has(input){width:min(245px,calc(100cqi - 20px))}
   #workspaceHeader .shell-dropdown:has(input) button{min-width:0;overflow-wrap:anywhere}
   #workspaceHeader .shell-dropdown p{margin:6px 10px;max-width:18em;font:inherit}

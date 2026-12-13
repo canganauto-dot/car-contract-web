@@ -722,7 +722,7 @@ const StaffConsole = {
       department.addEventListener("change",showScope);role.addEventListener("change",showScope);showScope();
       branches.append(note);
     }
-    const defaultBranchTitle = "الفرع الافتراضي للاستمارات";
+    const defaultBranchTitle = "الفرع الافتراضي للكتابة";
     const defaultBranch = staffSelect(defaultBranchTitle, []);
     const defaultBranchField = staffField(defaultBranchTitle, defaultBranch);
     const assignments = c.branches.map((b) => {
