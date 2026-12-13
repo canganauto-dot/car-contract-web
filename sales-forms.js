@@ -125,6 +125,7 @@ const SalesForms = {
         this.formsTab.insertAdjacentHTML("afterbegin",Archive.icon("clipboard"));nav.append(this.formsTab);
         this.center.append(nav);
       }
+      this.mainNav.hidden=false;
       if(this.archiveTab){
         this.archiveTab.hidden=!Cloud.canBrowseArchive();
         this.archiveTab.setAttribute("aria-current",String(active==="archive"));
@@ -1649,6 +1650,36 @@ const SalesForms = {
     };
     const pending=this.tail.then(write);this.tail=pending.catch(()=>{});return pending;
   },
+  get simplePhone(){
+    const user=Cloud.account?.userId;
+    if(!this.phonePreference||this.phonePreference.user!==user){
+      let simple=false;
+      try{simple=localStorage.getItem("form-simple:"+user)==="1";}catch{}
+      this.phonePreference={user,simple};
+    }
+    return this.phonePreference.simple;
+  },
+  phoneFormControls(f,submit){
+    this.mainNav.hidden=true;
+    submit.className="form-phone-submit";
+    this.utilities.append(submit);
+    const toggle=this.el("button");
+    toggle.type="button";toggle.className="form-mode-toggle";
+    const caption=()=>{
+      const simple=this.simplePhone;
+      toggle.innerHTML=Archive.icon(simple?"grid":"clipboard");
+      toggle.append(simple?"الوضع الكامل":"الوضع المبسّط");
+    };
+    toggle.onclick=()=>{
+      if(this.active!==f)return;
+      const pref=this.phonePreference;
+      pref.simple=!pref.simple;
+      try{localStorage.setItem("form-simple:"+pref.user,pref.simple?"1":"0");}catch{}
+      this.content.replaceChildren(...FormPaper.editor(f,false));
+      caption();
+    };
+    caption();this.commands.prepend(toggle);
+  },
   edit(){
     this.listTicket=null;this.listing=false;const f=this.active,v=f.data,readOnly=!!f.published&&!f.revising;this.shell(readOnly?"استمارة منشورة":"تعبئة استمارة","forms",async()=>{
       if(!f.revising||await Feedback.ask("مغادرة التصحيح قبل حفظه؟"))await this.open(this.formReturn||"forms");
@@ -1692,8 +1723,7 @@ const SalesForms = {
       if(f.revising)submit.textContent="حفظ";
     }
     if(submit&&viewer.phone){
-      submit.className="form-phone-submit";
-      this.utilities.append(submit);
+      this.phoneFormControls(f,submit);
     }else if(submit){
       viewer.classList.add("form-writing");
       submit.className="form-publish-pinned";

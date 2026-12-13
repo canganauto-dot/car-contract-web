@@ -356,6 +356,8 @@ const FormPaper = {
     const brand=SalesForms.formBrands.find(b=>b.id===next);
     if(!brand?.branches?.some(b=>b.name===form.branch))return;
     form.data.printCompanyId=next===form.data.companyId?"":next;
+    const brandName=viewer.querySelector(".simple-brand");
+    if(brandName){brandName.textContent=brand.name;return;}
     // Refresh the printed header under the controls while preserving the focused input.
     const phone=viewer.phone,width=phone?this.phoneWidth:this.width;
     const sheets=this.layout(form,{phone,capture,editing:true});
@@ -373,19 +375,77 @@ const FormPaper = {
     const unit=event.deltaMode===1?16:event.deltaMode===2?height:1;
     return Math.exp(-Math.max(-240,Math.min(240,event.deltaY*unit))*.002);
   },
+  // Use the full form's field definitions and input handlers. Only mount the visible controls.
+  simpleFields(page,sheet,f,scope){
+    const v=f.data,el=SalesForms.el;
+    const fields=new Map(sheet.filter(s=>s.kind==="field").map(s=>[s.key,s])),visible=[];
+    const external=v.contractType==="external",exchange=v.contractType==="exchange";
+    const buyerIsCustomer=v.externalSellerCompany||(!v.externalBuyerCompany&&v.externalBuyer);
+    const customer=!external?"buyer":buyerIsCustomer?"externalBuyer":"externalSeller";
+    page.className="simple-form paper-editable";page.dir="rtl";
+    const meta=el("div"),brand=el("span",SalesForms.formBrands.find(b=>b.id===printedCompany(v))?.name);
+    meta.className="simple-meta";brand.className="simple-brand";
+    meta.append(el("strong",SalesForms.types[v.contractType]),brand,el("span",f.branch));page.append(meta);
+    let group;
+    const section=(title,icon)=>{
+      group=el("section");
+      const heading=el("h2");heading.innerHTML=Archive.icon(icon);heading.append(title);
+      group.append(heading);page.append(group);
+    };
+    const field=(key,title,half=false)=>{
+      const s=fields.get(key);if(!s)return;
+      const mount=el("label");
+      mount.className=half?"simple-half":"";
+      if(s.type==="checkbox")mount.classList.add("simple-check");
+      mount.append(el("span",title));group.append(mount);
+      visible.push({...s,label:title,mount});
+    };
+    const photos=kind=>{
+      const album=FormPhotos.gallery(f,true,scope,{phone:true,only:kind});
+      const camera=title=>FormPhotos.captureButton(f,kind,album.refresh,title);
+      const actions=el("div");actions.className="simple-cameras";
+      if(kind==="identity")actions.append(camera("تصوير الهوية"));
+      else actions.append(camera("تصوير الشاصي"),camera("تصوير اللوحة"));
+      group.append(actions,album);
+    };
+    section("الزبون","staff");
+    field(customer,"اسم الزبون");field(customer+"Phone","رقم الهاتف");field(customer+"Address","العنوان");
+    photos("identity");
+    section(exchange?"المركبة الجديدة":"المركبة","vehicle");
+    field("car","نوع المركبة");field("vin","رقم الشاصي");
+    field("mileage","العداد",true);
+    if(!external)field("warrantyYears","الضمان بالسنوات",true);
+    field("plate","اللوحة (اختياري)",true);
+    if(!external)field("noWarranty","خارج الضمان",true);
+    photos("vin");
+    section("الدفع","cash");
+    field("total","سعر السيارة");field("formFees","الرسوم",true);
+    field(external||v.contractType==="cash"?"cashReceived":"deposit","المقدمة",true);
+    if(fields.has("phasePayment")){
+      field("phasePayment","قسط المرحلة الأولى",true);field("phaseCount","عددها",true);
+      field("payment","قسط المرحلة الثانية",true);field("phaseSecondCount","عددها",true);
+    }else{
+      field("payment","قيمة القسط",true);field("count","عدد الأقساط",true);
+    }
+    field("notes","الملاحظة");
+    if(SalesForms.needsSeller(v))field("formSellerId","موظف المبيعات");
+    return visible;
+  },
   editor(f,readOnly,adapter=null){
     const phone=this.isPhone(),width=phone?this.phoneWidth:this.width;
     const sales=!adapter&&Cloud.formsReady&&SalesForms.active===f;
-    const captured=sales&&!readOnly;
+    const captured=sales&&!readOnly,simple=phone&&captured&&SalesForms.simplePhone;
     const photoScope={id:f.id,get company(){return f.data.companyId;}};
-    const gallery=sales?FormPhotos.gallery(f,captured,photoScope,{phone}):null;
+    const gallery=sales&&!simple?FormPhotos.gallery(f,captured,photoScope,{phone}):null;
     const pages=this.layout(f,{contract:!!adapter,phone,capture:captured,editing:!readOnly}).map((sheet,index)=>{
       const height=phone?Math.ceil(sheet.reduce((edge,s)=>Math.max(edge,s.y+s.h),0))+8:this.height;
       const page=document.createElement("article");page.className="sales-paper";page.ariaLabel="استمارة مبيعات";
-      page.style.aspectRatio=width+" / "+height;
-      page.append(this.screen(sheet,readOnly,width,height));
-      page.classList.toggle("paper-editable",!readOnly);
-      if(!readOnly&&index===0){
+      if(!simple){
+        page.style.aspectRatio=width+" / "+height;
+        page.append(this.screen(sheet,readOnly,width,height));
+        page.classList.toggle("paper-editable",!readOnly);
+      }
+      if(!simple&&!readOnly&&index===0){
         const camera=document.createElement("button");camera.type="button";camera.className="form-portrait";
         Archive.labelButton(camera,"camera","إضافة صورة الزبون");camera.dataset.hasPhoto=String(!!f.data.customerPhoto);
         Object.assign(camera.style,{top:23/height*100+"%",width:46/width*100+"%",height:52/height*100+"%"});
@@ -394,7 +454,7 @@ const FormPaper = {
           else if(SalesForms.active===f){SalesForms.dirty();SalesForms.edit();}
         }).catch(error=>Feedback.error(error));page.append(camera);
       }
-      for(const slot of sheet.filter(s=>s.kind==="capture")){
+      for(const slot of sheet.filter(s=>s.kind==="capture"&&!simple)){
         const row=document.createElement("div");row.className="phone-photo-slot";
         Object.assign(row.style,{left:slot.x/width*100+"%",top:slot.y/height*100+"%",width:slot.w/width*100+"%",height:slot.h/height*100+"%"});
         row.append(FormPhotos.captureButton(f,slot.photo,()=>gallery.refresh()));page.append(row);
@@ -403,7 +463,8 @@ const FormPaper = {
         const button=FormPhotos.button("عرض المرفقات","attachment",()=>FormPhotos.contract(f.data));
         button.className="form-photo-open";button.style.top=25/height*100+"%";page.append(button);
       }
-      for(const s of sheet.filter(s=>s.kind==="field")){
+      const fields=simple?this.simpleFields(page,sheet,f,photoScope):sheet.filter(s=>s.kind==="field");
+      for(const s of fields){
         const input=s.options?SalesForms.select(s.label,s.options,s.value):document.createElement(s.type==="textarea"?"textarea":"input");
         input.setAttribute("aria-label",s.label);input.dataset.key=s.key;
         if(readOnly){const val=s.options?s.options.find(([k])=>k===s.value)?.[1]:s.value;const item=document.createElement("span");item.className="paper-sr";item.textContent=s.label+" "+(val??"");input.disabled=true;input.className="paper-sr";input.value=s.value;page.append(input,item);continue;}
@@ -422,9 +483,16 @@ const FormPaper = {
           else SalesForms.configureBranch(input,f);
         }
         if(s.key==="companyId"&&(f.revising||f.first_release)&&!adapter)input.disabled=true;
-        const wrap=document.createElement(s.type==="date"?"div":"label");
-        wrap.className="paper-field";wrap.style.setProperty("--paper-ink",s.ink);wrap.style.setProperty("--paper-size",s.size/width*100+"cqw");wrap.append(input);page.append(wrap);
-        Object.assign(wrap.style,{left:s.x/width*100+"%",top:s.y/height*100+"%",width:s.w/width*100+"%",height:s.h/height*100+"%"});
+        if(simple){
+          if(s.type==="textarea")input.rows=2;
+          if(s.type==="vin"){input.autocapitalize="characters";input.spellcheck=false;}
+          if(s.key==="warrantyYears")input.disabled=!!f.data.noWarranty;
+          s.mount.append(input);
+        }else{
+          const wrap=document.createElement(s.type==="date"?"div":"label");
+          wrap.className="paper-field";wrap.style.setProperty("--paper-ink",s.ink);wrap.style.setProperty("--paper-size",s.size/width*100+"cqw");wrap.append(input);page.append(wrap);
+          Object.assign(wrap.style,{left:s.x/width*100+"%",top:s.y/height*100+"%",width:s.w/width*100+"%",height:s.h/height*100+"%"});
+        }
         if(adapter)input.onchange=()=>adapter.commit(s,input);
         else if(s.key==="branch")input.onchange=()=>{
           if(SalesForms.active!==f||!page.isConnected||input.disabled||!input.value||input.value===f.branch)return;
@@ -436,6 +504,7 @@ const FormPaper = {
           }).catch(error=>SalesForms.status.textContent=error.message);
         };
         else input.oninput=()=>{
+          if(simple&&s.key==="noWarranty")page.querySelector('[data-key="warrantyYears"]').disabled=input.checked;
           if(s.key==="formSellerId")f.data.formSellerName=f.sellerDisplay=input.value?input.selectedOptions[0].text:"";
           if(s.key==="companyId"){
             const choice=input.value;
@@ -474,7 +543,7 @@ const FormPaper = {
         }
       }return page;
     });
-    const viewer=document.createElement("form-paper-viewer");viewer.setup(pages,f.data,phone,!(phone&&captured));
+    const viewer=document.createElement("form-paper-viewer");viewer.simple=simple;viewer.setup(pages,f.data,phone,!(phone&&captured));
     if(gallery){
       if(phone)viewer.area.append(gallery);else{viewer.classList.add("has-photo-gallery");viewer.append(gallery);}
     }
@@ -512,7 +581,7 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
     const editable=this.area.querySelector(".paper-editable");
     const tablet=editable&&FormPaper.isIPad();
     this.classList.toggle("ipad-paper",!!tablet);
-    this.observer=new ResizeObserver(()=>{
+    if(!this.simple)this.observer=new ResizeObserver(()=>{
       this.resize();
       if(tablet){
         if(!this.tabletFocus&&!this.contains(document.activeElement)){
@@ -522,7 +591,7 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
         this.updateKeyboard();
       }
     });
-    this.observer.observe(this.area);
+    this.observer?.observe(this.area);
     if((tablet||this.phone)&&editable){
       this.phoneFrame=this.phone&&!this.fit?this.closest("#salesWorkspace"):null;
       this.updateKeyboard=()=>{
@@ -660,6 +729,7 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
     }
   }
   resize(){
+    if(this.simple)return;
     const {clientWidth:w,clientHeight:h}=this.area;if(!w||!h)return;
     const width=this.phone?FormPaper.phoneWidth:FormPaper.width;
     const auto=this.phone?Math.min(1.25,(w-8)/width):Math.min((w-8)/width,(h-8)/FormPaper.height);

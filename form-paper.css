@@ -422,6 +422,61 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
     background:var(--ui-accent,#1a615d);color:var(--ui-accent-ink,#fff);font:700 18px/1 Alyamama,sans-serif;
   }
   #salesWorkspace>#workspaceHeader .form-phone-submit:focus-visible{outline:2px solid currentColor;outline-offset:-5px}
+  #salesWorkspace>#workspaceHeader .shell-commands>button.form-mode-toggle{
+    background:var(--ui-button);color:var(--ui-ink);border-radius:20px;
+    padding-inline:13px;font-weight:700!important;white-space:nowrap;
+  }
+  #salesWorkspace .simple-form{
+    width:min(100%,570px);margin:auto;padding:0 10px 14px;display:grid;gap:10px;
+    font:500 18px/1.25 Alyamama,sans-serif;color:var(--ui-ink)
+  }
+  .simple-form .simple-meta{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:5px 10px;color:var(--ui-muted);font-size:16px}
+  .simple-form .simple-meta strong{color:var(--ui-ink)}
+  .simple-form .simple-brand{padding-inline:10px;border-inline:1px solid var(--ui-divider)}
+  #salesWorkspace .simple-form section{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;
+    background:var(--ui-surface);border-radius:15px;gap:10px;padding:12px;min-width:0;
+    box-shadow:0 1px 3px #0001;
+  }
+  #salesWorkspace .simple-form section>:not(.simple-half){grid-column:1/-1}
+  #salesWorkspace .simple-form h2{
+    display:flex;align-items:center;gap:7px;font:700 21px/1.2 Alyamama,sans-serif;
+    border-bottom:1px solid var(--ui-divider);padding-bottom:8px;
+  }
+  .simple-form h2 svg{width:20px;height:20px;color:var(--ui-accent)}
+  #salesWorkspace .simple-form label{display:grid;min-width:0;gap:4px;font:600 17px/1.2 Alyamama,sans-serif;color:var(--ui-secondary)}
+  #salesWorkspace .simple-form label :is(input:not([type=checkbox]),select,textarea){
+    box-sizing:border-box;display:block;margin:0;width:100%;min-width:0;min-height:43px;padding:6px 9px;
+    border:1px solid #c9d2da;border-radius:9px;color:#122739;background:#f8fafc;color-scheme:light;
+    font:700 20px/1.3 Alyamama,sans-serif;box-shadow:none;text-align:start;
+  }
+  #salesWorkspace .simple-form label input[dir=ltr]{direction:ltr;text-align:left}
+  #salesWorkspace .simple-form label input[dir=rtl]{direction:rtl;text-align:right}
+  #salesWorkspace .simple-form label input:disabled{opacity:.65}
+  #salesWorkspace .simple-form label textarea{resize:vertical}
+  #salesWorkspace .simple-form label.simple-check{
+    display:flex;gap:7px;align-items:center;justify-content:center;min-height:43px;
+    background:var(--ui-zone);border-radius:9px;color:inherit;cursor:pointer;
+  }
+  #salesWorkspace .simple-form .simple-check input{order:-1;flex:none;width:24px;height:24px;margin:0}
+  .simple-cameras{display:flex;gap:8px}
+  #salesWorkspace .simple-cameras button.form-photo-add{
+    display:flex;align-items:center;justify-content:center;gap:6px;flex:1;
+    min-height:44px;padding:5px 4px;border-radius:10px;font:600 17px/1.2 Alyamama,sans-serif;
+  }
+  .simple-cameras svg{width:20px;height:20px;flex:none}
+  .simple-form .form-photo-gallery{width:100%;padding:0}
+  #salesWorkspace .simple-form .form-photo-gallery section{
+    display:flex;align-items:center;gap:7px;overflow-x:auto;margin:0;padding:0;
+    background:none;border-radius:0;box-shadow:none;
+  }
+  #salesWorkspace .simple-form .form-photo-tile{flex:none;width:70px}
+  #salesWorkspace .simple-form .form-photo-tile[data-kind=identity]{width:110px}
+  @container workspace-shell (max-width:310px){
+    #salesWorkspace .simple-form section{padding:9px;gap:8px}
+    #salesWorkspace .simple-form .simple-half{grid-column:1/-1}
+    .simple-cameras{flex-direction:column}
+  }
   .form-attachments-dialog{box-sizing:border-box;width:min(460px,94vw);max-height:90dvh;overflow:auto;background:var(--ui-surface);color:var(--ui-ink);padding:12px;border-radius:12px}
   .form-attachments-dialog header,.form-attachments-dialog footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
   .form-attachments-dialog h2{font-size:20px;margin:0}

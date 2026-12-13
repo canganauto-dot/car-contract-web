@@ -29,11 +29,14 @@ const FormPhotos={
     }
     return copy;
   },
-  gallery(f,editable,scope,{phone=false}={}){
+  gallery(f,editable,scope,{phone=false,only}={}){
     const gallery=document.createElement("form-photo-gallery");gallery.className="form-photo-gallery";gallery.ariaLabel="مرفقات الاستمارة";
     const draw=()=>{
       gallery.observer?.disconnect();gallery.replaceChildren();
-      for(const [kind,label] of Object.entries(this.labels)){
+      for(const kind of Object.keys(this.labels)){
+        if(only&&kind!==only)continue;
+        // Chassis and plate captures share the private vehicle attachment group.
+        const label=kind==="vin"?"صورة المركبة":this.labels[kind];
         const refs=(f.data.formPhotos||[]).filter(ref=>ref.kind===kind);
         if(!refs.length&&(!editable||phone))continue;
         const section=document.createElement("section");
@@ -42,7 +45,7 @@ const FormPhotos={
           const title=document.createElement("h3");title.textContent=label;section.append(title);
         }else if(!phone)section.append(this.captureButton(f,kind,draw));
         for(const [index,ref] of refs.entries()){
-          const inspect=()=>this.inspect(f,ref,editable,scope,draw,tile);
+          const inspect=()=>this.inspect(f,ref,editable,scope,draw,tile,label);
           const tile=this.button(editable||refs.length>1?"عرض "+label+" "+(index+1):label,null,inspect);
           tile.className="form-photo-tile";tile.dataset.kind=kind;
           const img=document.createElement("img");img.alt=label;img.decoding="async";
@@ -60,8 +63,8 @@ const FormPhotos={
     };
     gallery.refresh=draw;draw();return gallery;
   },
-  captureButton(f,kind,refresh){
-    const b=this.button(this.labels[kind],"camera",()=>this.capture(f,kind,null,refresh));
+  captureButton(f,kind,refresh,label=this.labels[kind]){
+    const b=this.button(label,"camera",()=>this.capture(f,kind,null,refresh,label));
     b.className="form-photo-add";return b;
   },
   async contract(data){
@@ -75,14 +78,14 @@ const FormPhotos={
     if(!refs.length){const msg=document.createElement("p");msg.textContent="لا توجد صور مرفقة.";dlg.append(msg);}
     dlg.onclose=()=>dlg.remove();document.body.append(dlg);dlg.showModal();
   },
-  async inspect(f,ref,editable,scope,refresh,tile){
+  async inspect(f,ref,editable,scope,refresh,tile,label){
     const image=await this.image(f,ref.id,scope);
     if(!tile.isConnected||(editable&&SalesForms.active!==f))return;
-    const dlg=document.createElement("dialog");dlg.className="form-attachments-dialog form-photo-inspect";dlg.dir="rtl";dlg.ariaLabel=this.labels[ref.kind];
-    const img=document.createElement("img");img.alt=this.labels[ref.kind];img.src="data:image/jpeg;base64,"+image;
+    const dlg=document.createElement("dialog");dlg.className="form-attachments-dialog form-photo-inspect";dlg.dir="rtl";dlg.ariaLabel=label;
+    const img=document.createElement("img");img.alt=label;img.src="data:image/jpeg;base64,"+image;
     const footer=document.createElement("footer");footer.append(this.button("رجوع","close",()=>dlg.close()));
     if(editable){
-      footer.append(this.button("تبديل الصورة","camera",()=>{dlg.close();return this.capture(f,ref.kind,ref.id,refresh);}),
+      footer.append(this.button("تبديل الصورة","camera",()=>{dlg.close();return this.capture(f,ref.kind,ref.id,refresh,label);}),
         this.button("حذف الصورة","trash",async()=>{
           if(!await Feedback.ask("حذف هذه الصورة من الاستمارة؟")||SalesForms.active!==f)return;
           f.data.formPhotos=f.data.formPhotos.filter(r=>r.id!==ref.id);if(f.photoData)delete f.photoData[ref.id];
@@ -103,7 +106,7 @@ const FormPhotos={
       const s=this.session;if(!s)return;
       const still=this.camera.capture(s.ratio,1,1600,1400);if(!still)return;
       if(still.width<120||still.height<100){this.camera.fail("انقطع بث الكاميرا. أعد المحاولة.");return;}
-      this.camera.stop();still.className="capture-still";still.ariaLabel=this.labels[s.kind];this.camera.frame.prepend(still);
+      this.camera.stop();still.className="capture-still";still.ariaLabel=s.label;this.camera.frame.prepend(still);
       dialog.dataset.cameraState="review";dialog.querySelector(".photo-review").hidden=false;
       this.camera.feedback("تم التقاط الصورة");dialog.querySelector("[data-accept]").focus({preventScroll:true});
     };
@@ -129,15 +132,15 @@ const FormPhotos={
     }
     throw Error("الصورة كبيرة. أعد الالتقاط بإضاءة أوضح.");
   },
-  async capture(f,kind,previous,refresh){
+  async capture(f,kind,previous,refresh,label=this.labels[kind]){
     if(SalesForms.active!==f||f.published&&!f.revising)return;
     if(!previous&&(f.data.formPhotos?.length||0)>=24)throw Error("وصلت إلى الحد الأقصى وهو ٢٤ صورة للاستمارة.");
     this.initCamera();const camera=this.camera,dlg=camera.dialog;
     const ratio=kind==="identity"?85.6/53.98:1;
     dlg.querySelector(".capture-still")?.remove();dlg.querySelector(".photo-review").hidden=true;
-    this.session={f,kind,previous,refresh,ratio};
-    camera.frame.style.aspectRatio=String(ratio);dlg.querySelector("h2").textContent=this.labels[kind];
-    const tag=dlg.querySelector(".capture-ratio");tag.textContent=kind==="identity"?"ID":"1:1";tag.ariaLabel=this.labels[kind];
+    this.session={f,kind,previous,refresh,ratio,label};
+    camera.frame.style.aspectRatio=String(ratio);dlg.querySelector("h2").textContent=label;
+    const tag=dlg.querySelector(".capture-ratio");tag.textContent=kind==="identity"?"ID":"1:1";tag.ariaLabel=label;
     dlg.showModal();await camera.start();
   }
 };
@@ -146,11 +149,13 @@ customElements.define("form-photo-gallery",class extends HTMLElement{
   connectedCallback(){this.observeTiles();}
   disconnectedCallback(){this.observer?.disconnect();}
   observeTiles(){
+    const tiles=this.querySelectorAll(".form-photo-tile");
+    if(!tiles.length)return;
     this.observer??=new IntersectionObserver(entries=>{
       for(const {target,isIntersecting} of entries){
         if(isIntersecting&&target.isConnected){this.observer.unobserve(target);target.loadImage();}
       }
     },{rootMargin:"120px"});
-    this.querySelectorAll(".form-photo-tile").forEach(tile=>this.observer.observe(tile));
+    tiles.forEach(tile=>this.observer.observe(tile));
   }
 });

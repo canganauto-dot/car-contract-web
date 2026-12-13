@@ -10,6 +10,7 @@ const Archive = {
     switchCamera:"M2 8h3l2-3h8l2 3h4v11H3v-6 M8 13a4 4 0 0 1 7-2l1 1 M16 9v3h-3 M15 14a4 4 0 0 1-6 1",
     back:"M4 12h15m-6-6 6 6-6 6",
     cash:"M3 5h18v14H3z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M6 12h.5M17.5 12H18",
+    vehicle:"M4 10l2-5h12l2 5M2 9l2 1h16l2-1M4 10l-1 2v5h18v-5l-1-2M5 17v2.5h2V17m10 0v2.5h2V17M6 13.5h2m8 0h2",
     calendar:"M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2 M7 3v4m10-4v4M3 10h18 M8 15l2.5 2.5L16 13",
     documentMark:"M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7M14 3l5 5v2 M14 3v5h5M8 9h2M8 13h4M14 17l2.5 2.5L22 13",
     clipboard:"M9 5H6a2 2 0 0 0-2 2v13a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7a2 2 0 0 0-2-2h-3M9 3h6v4H9z M8 12h8 M8 16h5",
