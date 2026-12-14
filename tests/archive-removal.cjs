@@ -228,7 +228,7 @@ const serve = require("./server.cjs");
     await page.locator("#printResultDialog").waitFor({state:"hidden"});
     assert.deepEqual(await formState(),[published]);
     await page.locator("#viewClose").click();
-    await register.getByRole("button",{name:"الفرومات",exact:true}).click();
+    await register.getByRole("button",{name:"الفورمات",exact:true}).click();
     const publishedRow=register.getByRole("table",{name:"سجل الاستمارات"}).getByRole("row").filter({hasText:"بانتظار الاعتماد"});
     await publishedRow.waitFor();assert.equal(await publishedRow.count(),1);
     assert((await publishedRow.innerText()).includes("مدير تجريبي")||(await publishedRow.innerText()).includes(names[0]));

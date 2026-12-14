@@ -121,7 +121,7 @@ const SalesForms = {
           },"shell-archive-trigger","archiveBox");
           nav.append(this.archiveTab);
         }
-        this.formsTab=this.button("الفرومات",()=>this.visit("forms"));
+        this.formsTab=this.button("الفورمات",()=>this.visit("forms"));
         this.formsTab.insertAdjacentHTML("afterbegin",Archive.icon("clipboard"));nav.append(this.formsTab);
         this.center.append(nav);
       }
@@ -464,7 +464,7 @@ const SalesForms = {
   },
   header(tab){
     const archive={contracts:"أرشيف العقود",letters:"أرشيف الكتب",ownership:"أرشيف نقل الملكية"};
-    const titles={forms:Cloud.hr?"كشف المبيعات":"الفرومات",drafts:"مسودات العقود والكتب",
+    const titles={forms:Cloud.hr?"كشف المبيعات":"الفورمات",drafts:"مسودات العقود والكتب",
       archive:archive[this.filterState("archive").collection]||archive.contracts};
     this.shell(titles[tab],tab,undefined,true);
     const commands=this.commands;
