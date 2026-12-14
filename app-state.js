@@ -125,7 +125,7 @@ function fresh() {
     depositDate: date,
     count: "",
     payment: "",
-    firstDate: date,
+    firstDate: addMonths(date, 1),
     firstAuto: true,
     skipSchedule: "",
     omittedSheets: "",

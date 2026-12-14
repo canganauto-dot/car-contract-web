@@ -524,6 +524,7 @@ function normalizeData(raw) {
     } else if (typeof raw[k] === "string" || typeof raw[k] === "number")
       result[k] = raw[k];
   }
+  if (!("firstDate" in raw)) result.firstDate = addMonths(result.contractDate, 1);
   // Earlier documents only recorded the selected company.
   result.plateCompanyMode=raw.plateCompanyMode==="auto"?"auto":"manual";
   if(Array.isArray(raw.formPhotos)){

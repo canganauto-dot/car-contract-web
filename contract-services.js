@@ -287,7 +287,7 @@ class ContractServices {
     if (key === "firstDate") {
       d.firstAuto = !input.value;
       if (d.firstAuto) {
-        d.firstDate = d.contractDate || today();
+        d.firstDate = addMonths(d.contractDate || today(), 1);
         input.value = d.firstDate;
       }
     }
@@ -311,7 +311,7 @@ class ContractServices {
     const old = d.contractDate;
     d.contractDate = value;
     if (d.firstAuto !== false || !d.firstDate) {
-      d.firstDate = value;
+      d.firstDate = addMonths(value, 1);
       $("firstDate").value = d.firstDate;
     }
     if (d.depositAuto !== false || d.depositDate === old) {
@@ -892,7 +892,7 @@ class ContractServices {
     const time = data.manualContractTime ? data.contractTime : timeNow();
     if (day === data.contractDate && time === data.contractTime) return false;
     if (day !== data.contractDate) {
-      if (data.firstAuto !== false) data.firstDate = day;
+      if (data.firstAuto !== false) data.firstDate = addMonths(day, 1);
       if (data.depositAuto !== false) data.depositDate = day;
     }
     Object.assign(data, { contractDate: day, contractTime: time });

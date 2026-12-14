@@ -453,6 +453,15 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
      assert.equal(await page.evaluate(()=>SalesForms.active.data.depositDate),await page.evaluate(()=>today()));
      const field=key=>panel.locator('[data-key="'+key+'"]');
      const due=field("firstDate").locator("xpath=ancestor::*[@role='group']");
+     const [automaticStart,expectedStart]=await page.evaluate(()=>{
+       const data=SalesForms.active.data;
+       return [data.firstDate,addMonths(data.contractDate,1)];
+     });
+     assert.equal(automaticStart,expectedStart);
+     await due.getByRole("button",{name:"بداية الأقساط · زيادة الشهر"}).click();
+     for(const key of ["dd","mm","yyyy"])await due.locator('[data-date-part="'+key+'"]').fill("");
+     await due.locator('[data-date-part="yyyy"]').press("Tab");
+     assert.equal(await page.evaluate(()=>SalesForms.active.data.firstDate),automaticStart);
      await field("firstDate").fill("01/02/2027");
      await due.locator('[data-date-part="yyyy"]').press("Tab");
      assert.equal(await page.evaluate(()=>SalesForms.active.data.firstDate),"2027-02-01");

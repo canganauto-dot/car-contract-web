@@ -1368,6 +1368,10 @@ const SalesForms = {
         for(const key of ["recordId","number","numberBranch","numberRequest","numberUnconfirmed","offlineNumber",
           "verificationCodes","pendingQr","updatedAt","contractDate","contractTime","manualContractDate","manualContractTime"])
           copy.data[key]=defaults[key];
+        if(copy.data.firstAuto===true||!copy.data.firstDate){
+          copy.data.firstAuto=true;
+          copy.data.firstDate=defaults.firstDate;
+        }
         for(const key of ["repeatFormId","rewriteRevision","offlineSalesForm","editorRecord","editorRevision","formId"])
           delete copy.data[key];
         copy.data.companyId=company;
