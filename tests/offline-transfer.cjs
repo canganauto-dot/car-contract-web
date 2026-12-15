@@ -35,7 +35,8 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
  async function local(ctx,file){
    const page=await ctx.newPage();await page.goto(pathToFileURL(file).href);await page.waitForFunction(()=>typeof startReady!=="undefined"&&startReady);
    await page.locator("#setupBranch").fill("الدورة");await page.locator("#setupOrganizer").fill("موظف تجريبي");await page.locator("#setupTitle").fill("العقود");
-   await page.locator("#setupForm button").click();return page;
+   await page.locator("#setupForm button").click();
+   await page.locator("#setupDialog").waitFor({state:"hidden"});return page;
  }
  async function edit(page,type,name){
    if(type==="form"){
@@ -102,5 +103,46 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
    await legacy.getByRole("heading",{name:"هل توافق على رفع الملف إلى الموقع؟"}).waitFor();
    await approve(legacy);await success(legacy);assert.equal(writes.size,4);
    console.log("PASS previously downloaded offline edition confirms the same JSON import");
+   // Rights can change while the download menu is open. Use the server's current grants.
+   const member=account.companies[0];
+   member.role="employee";
+   member.documentAccess={"الدورة":{archive:false,defaults:{contracts:false,books:false},overrides:{"contract:cash":true,"book:184101":true}}};
+   const [limited]=await Promise.all([site.waitForEvent("download"),site.evaluate(()=>OfflineEdition.download())]);
+   const limitedFile=path.join(temp,"limited.html");await limited.saveAs(limitedFile);
+   const restricted=await local(ctx,limitedFile);
+   assert.deepEqual(await restricted.evaluate(()=>seed.offlineCatalog),["book:184101","contract:cash"]);
+   assert.deepEqual(await restricted.evaluate(()=>Object.keys(seed.config.design.documentLayouts)),["contract:cash"]);
+   assert.deepEqual(await restricted.evaluate(()=>seed.config.extraPages.map(p=>p.id)),[]);
+   assert.deepEqual(await restricted.evaluate(()=>Array.from($("archiveContractType").options,o=>o.value)),["cash"]);
+   assert.deepEqual(await restricted.evaluate(()=>BookModels.types().map(b=>b.id)),[184101]);
+   assert.deepEqual(await restricted.evaluate(()=>Workbench.bookChoices().map(b=>b[0])),["فتح حساب"]);
+   assert.notEqual(await restricted.evaluate(()=>KEY),await off.evaluate(()=>KEY));
+   await restricted.locator("#workNew").click();
+   await restricted.waitForFunction(()=>d.contractType==="cash"&&!Services.home);
+   assert(await restricted.evaluate(()=>App.displayPages.some(p=>p.id===1&&p.nodes.length>10)));
+   assert.deepEqual(await restricted.evaluate(()=>Array.from($("archiveContractType").options).filter(o=>!o.hidden&&!o.disabled).map(o=>o.value)),["cash"]);
+   assert.equal(await restricted.evaluate(()=>Cloud.canCreateDocument({...d,numberBranch:"فرع غير مخول"})),false);
+   await assert.rejects(restricted.evaluate(()=>Services.createContract(4)),/غير متاح/);
+   await assert.rejects(restricted.evaluate(()=>BranchNumbers.verify({...d,offlineSalesForm:true,contractType:"installment"})),/غير متاح/);
+   await restricted.evaluate(()=>Services.createContract(184101));
+   await restricted.locator("#bookInput-bankName").waitFor();
+   assert.equal(await restricted.locator("#bookInput-bankName").inputValue(),"مصرف نور العراق الاسلامي");
+   await restricted.evaluate(()=>Services.createContract(undefined,false,true));
+   await restricted.locator('#contractPaper [data-key="buyer"]').waitFor();
+   assert.equal(await restricted.evaluate(()=>d.contractType),"cash");
+   assert.deepEqual(await restricted.locator('#contractPaper [data-key="contractType"] option').evaluateAll(options=>options.map(o=>o.value)),["cash"]);
+   member.documentAccess["الدورة"].overrides={};
+   await assert.rejects(site.evaluate(()=>OfflineEdition.download()),/لا توجد عقود/);
+   member.documentAccess["الدورة"].overrides={"book:4":true};
+   const [booksOnly]=await Promise.all([site.waitForEvent("download"),site.evaluate(()=>OfflineEdition.download())]);
+   const bookFile=path.join(temp,"books.html");await booksOnly.saveAs(bookFile);
+   const writer=await local(ctx,bookFile);
+   assert(await writer.locator("#workNew").isHidden());
+   assert(await writer.locator("#offlineNewForm").isHidden());
+   assert(await writer.locator("#workLetter").isVisible());
+   await writer.evaluate(()=>Services.createContract(4));
+   assert.equal(await writer.locator("#bookType option").count(),1);
+   assert.deepEqual(await writer.evaluate(()=>[App.displayPages[0].id,d.standaloneBook]),[4,"4"]);
+   console.log("PASS refreshed permissions, employee override, restricted file and forms, isolated drafts, empty grants");
  }finally{await browser.close();server.close();await fs.rm(temp,{recursive:true,force:true});}
 })().catch(error=>{console.error(error);process.exitCode=1;});

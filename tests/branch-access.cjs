@@ -137,6 +137,14 @@ const serve = require("./server.cjs");
       assert.equal(books.includes("تخويل قيادة"),allowBook,JSON.stringify(books));
       assert(contracts.includes("كاش")&&books.includes("التنازل"));
       assert.equal(await btn(page,"الأرشيف").isVisible(),archiveVisible);
+      if(!pages){
+        const offline=await page.evaluate(()=>{
+          const {offlineDocumentAccess}=OfflineEdition.permissions(),company=Cloud.company.id;
+          const grants=offlineDocumentAccess[company][Cloud.documentBranch(company)].allowed;
+          return [grants.includes("contract:exchange"),grants.includes("book:4")];
+        });
+        assert.deepEqual(offline,[allowContract,allowBook]);
+      }
     };
     const [owner,one,two,third]=await Promise.all([login(admin),login(first),login(peer,true),login(outside)]);
     if(!pages){

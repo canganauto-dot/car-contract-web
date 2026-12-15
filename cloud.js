@@ -247,6 +247,11 @@ const Cloud = {
       if(!seed.offlineDocumentAccess)return true;
       access=seed.offlineDocumentAccess[company]?.[branch];
       if(!access)return false;
+      if(seed.offlineCatalog){
+        if(!book&&data.templateId&&ContractTemplates.find(data.templateId)?.baseType!==data.contractType)return false;
+        const scope=book?"book:"+data.standaloneBook:"contract:"+(data.templateId||data.contractType);
+        return access.allowed?.includes(scope)===true;
+      }
     }
     const base="contract:"+data.contractType;
     const keys=book?["book:"+data.standaloneBook,"books"]:[...(data.templateId?["contract:"+data.templateId]:[]),base,"contracts"];

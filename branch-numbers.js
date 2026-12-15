@@ -77,7 +77,7 @@ const BranchNumbers = {
     }
     if(data.numberUnconfirmed || data.numberRequest)throw Error("صحّح العدد المدخل أو امسحه لحجز العدد التالي.");
     if(seed.offline){
-      if(!data.offlineSalesForm&&!Cloud.canCreateDocument(data))throw Error("هذا النموذج غير متاح ضمن الصلاحيات المحفوظة لهذا الفرع.");
+      if(!Cloud.canCreateDocument(data))throw Error("هذا النموذج غير متاح ضمن الصلاحيات المحفوظة لهذا الفرع.");
       if(!data.number)await this.begin(data);
       if(!data.number.endsWith("-F"))data.number+="-F";
       data.offlineNumber=true;

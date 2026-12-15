@@ -457,6 +457,7 @@ function normalizeConfig(c) {
     throw Error("إعدادات شركات غير صالحة");
   const letters=Array.isArray(c.letterTemplates)?c.letterTemplates:[];
   c.letterTemplates=[...letters,...BookModels.templates.filter(t=>!letters.some(x=>x.id===t.id)).map(t=>({...t}))];
+  if(seed.offlineCatalog)c.letterTemplates=c.letterTemplates.filter(t=>seed.offlineCatalog.includes("book:"+t.id));
   ContractTemplates.repairInstallmentRows(c.design);
   for (const company of c.companies)
     if (
@@ -525,6 +526,8 @@ function normalizeData(raw) {
     } else if (typeof raw[k] === "string" || typeof raw[k] === "number")
       result[k] = raw[k];
   }
+  if(!raw.firstDate){result.firstDate=firstInstallmentDate(result.contractDate);result.firstAuto=true;}
+  else if(!Object.hasOwn(raw,"firstAuto"))result.firstAuto=false;
   // Earlier documents only recorded the selected company.
   result.plateCompanyMode=raw.plateCompanyMode==="auto"?"auto":"manual";
   if(Array.isArray(raw.formPhotos)){

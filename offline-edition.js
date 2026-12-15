@@ -12,7 +12,7 @@ const OfflineEdition = {
       home.prepend(panel);
       const form=document.createElement("button");form.id="offlineNewForm";form.textContent="إضافة استمارة";
       form.onclick=()=>Services.createContract(undefined,false,true,SalesForms.preferredBrand()).catch(error=>Feedback.error(error));
-      $("workNew").after(form);OfflineTransfer.installSender();
+      $("workNew").after(form);this.syncButtons();OfflineTransfer.installSender();
       return;
     }
     const button = document.createElement("button");
@@ -34,23 +34,107 @@ const OfflineEdition = {
     if (!response.ok) throw Error("تعذّر تحميل " + path);
     return response;
   },
+  branches(){
+    return [...new Set(Object.values(seed.offlineDocumentAccess||{}).flatMap(byBranch=>Object.keys(byBranch)))];
+  },
+  syncButtons(){
+    if(!seed.offlineDocumentAccess||!$("offlineNewForm"))return;
+    const scopes=seed.offlineDocumentAccess[d.companyId]?.[cfg.fixed.branch]?.allowed||[];
+    $("workNew").hidden=!scopes.some(scope=>scope.startsWith("contract:"));
+    $("workLetter").hidden=!scopes.some(scope=>scope.startsWith("book:"));
+    $("offlineNewForm").hidden=!scopes.some(scope=>scope.startsWith("contract:")&&Object.hasOwn(Archive.types,scope.slice(9)));
+  },
+  permissions(){
+    const scopes=SheetLibrary.sources(),access={},catalog=new Set();
+    for(const member of Cloud.brands){
+      const companyId=member.id;
+      for(const {name:numberBranch} of member.branches){
+        if(member.role!=="administrator"&&!member.documentAccess?.[numberBranch])
+          throw Error("تعذّر التحقق من صلاحيات الفرع. حدّث الصفحة ثم أعد المحاولة.");
+        const allowed=[];
+        for(const [scope,name] of scopes){
+          const book=scope.startsWith("book:"),id=scope.slice(book?5:9);
+          const template=book?null:ContractTemplates.find(id);
+          const data=book?{standaloneBook:id}:{contractType:template?.baseType||id,templateId:template?.id};
+          if(!Cloud.canCreateDocument({...data,companyId,numberBranch}))continue;
+          if(book&&BookModels.transfer({id:Number(id),name})&&!Cloud.canTransfer(companyId))continue;
+          if(book&&BookModels.isBank(data)&&!Cloud.brands.some(b=>b.id==="bakheet"))continue;
+          allowed.push(scope);catalog.add(scope);
+        }
+        if(allowed.length)(access[companyId]??={})[numberBranch]={allowed:allowed.sort()};
+      }
+    }
+    if(!catalog.size)throw Error("لا توجد عقود أو كتب متاحة لهذا الحساب.");
+    return {offlineDocumentAccess:access,offlineCatalog:[...catalog].sort()};
+  },
+  restrict(config,{offlineCatalog,offlineDocumentAccess}){
+    const allowed=new Set(offlineCatalog),design=config.design;
+    config.companies=config.companies.filter(c=>offlineDocumentAccess[c.id]);
+    if(!config.companies.length)throw Error("حدّث بيانات الفروع قبل تنزيل النسخة.");
+    config.letterTemplates=config.letterTemplates.filter(t=>allowed.has("book:"+t.id));
+    const keepPage=p=>p.addedFor?allowed.has(p.addedFor):p.id<12000||allowed.has("book:"+p.id);
+    if(config.extraPages)config.extraPages=config.extraPages.filter(keepPage);
+    const contracts=(design.contractTemplates||[]).filter(t=>allowed.has("contract:"+t.id));
+    // Copied sheets are part of the permitted document even when their standalone source is restricted.
+    const required=new Set(allowed);
+    for(const t of contracts){
+      required.add("contract:"+t.baseType);
+      for(const ref of t.pages||[])if(!ref.page)required.add("contract:"+ref.source);
+    }
+    const heads=ContractTemplates.sheetHeads(cfg.design);
+    for(const key of ["documentLayouts","fillAppearance","printLayouts","fillOrders","bookFillOrders"]){
+      for(const scope of Object.keys(design[key]||{})){
+        if(/^(book|contract):/.test(scope)&&!allowed.has(scope))delete design[key][scope];
+      }
+    }
+    for(const [scope,layout] of [["",design],...Object.entries(design.documentLayouts||{})]){
+      if(layout.contractTemplates)layout.contractTemplates=layout.contractTemplates.filter(t=>allowed.has("contract:"+t.id));
+      if(layout.pages)layout.pages=layout.pages.filter(keepPage);
+      for(const [key,type] of [["externalPages","external"],["cashTemplate","cash"],["exchangeTemplate","exchange"]])
+        if(!required.has("contract:"+type))delete layout[key];
+      delete layout.detachedSheetHeads;
+      for(const {page,code} of ContractTemplates.sheets(layout,scope)){
+        const head=heads.get(code);
+        if(head&&head.sheetVersion>(page.sheetVersion||0))ContractTemplates.applySheet(page,head);
+      }
+      if(!required.has("contract:installment")){
+        // Cash and exchange still use the common header from this sheet.
+        const face=layout.pages?.find(p=>p.id===1);
+        if(face)face.nodes=face.nodes.filter(n=>n.paperHeader||/^hdr-/.test(n.id));
+      }
+    }
+    if(Array.isArray(config.provinceAgents))
+      config.provinceAgents=config.provinceAgents.filter(a=>Object.values(offlineDocumentAccess).some(b=>b[a.branch]));
+  },
   async download() {
-    // Export the settings that actually produced the open form, including its fill layout.
-    if(Cloud.formsReady)await Promise.all([Cloud.loadDirectory(),Plate.refreshPreference()]);
+    let permissions={},offlineScope,offlineBranch;
+    if(Cloud.enabled){
+      const userId=Cloud.account?.userId,session=await Cloud.request("session");
+      if(!userId||session?.userId!==userId||Cloud.account?.userId!==userId||!session.formsWorkspace)
+        throw Error("أعد تسجيل الدخول للتحقق من صلاحيات التنزيل.");
+      Cloud.setAccount(session);
+      if(Cloud.restricted)throw Error("لا تتوفر نسخة دون اتصال لهذا الحساب.");
+      await SharedDefaults.ready();
+      await Promise.all([Cloud.loadDirectory(),Plate.refreshPreference()]);
+      permissions=this.permissions();
+      offlineBranch=Cloud.documentBranch(Cloud.company.id);
+      offlineScope=await PagesTemplates.hash(new TextEncoder().encode(JSON.stringify([userId,permissions.offlineDocumentAccess])));
+    }
     const config = clone(cfg);
+    if(permissions.offlineCatalog)this.restrict(config,permissions);
     config.formBrandPriority=Cloud.formsReady?await Cloud.request("form_brand_preference"):SalesForms.preferredBrand();
     config.plateCompanyRouting=Plate.routingEnabled;
     const workspaceCollapsed = false;
     const appearanceId = crypto.randomUUID();
     const transferCompanies=Cloud.formsReady?Cloud.brands.filter(c=>Cloud.canTransfer(c.id)).map(c=>c.id):undefined;
-    const offlineDocumentAccess=Cloud.formsReady&&Cloud.company.role!=="administrator"?
-      Object.fromEntries(Cloud.brands.map(member=>[member.id,Object.fromEntries(member.branches.map(branch=>[branch.name,
-        member.documentAccess?.[branch.name]||{}]))])):undefined;
     config.fixed = {...cfg.fixed,...contractAgent(), organizer:"", staffTitle:"", prefix:"", branch:"", nextNumber:1};
     config.setupComplete = false;
     config.design.uiDefaults = clone(UIPreferences.value);
     const html = await (await this.resource("index.html")).text();
     const page = new DOMParser().parseFromString(html,"text/html");
+    if(permissions.offlineCatalog)for(const option of page.querySelectorAll("#archiveContractType option")){
+      if(!permissions.offlineCatalog.includes("contract:"+option.value))option.remove();
+    }
     const workspace=page.getElementById("hostedWorkspace"),entry=page.querySelector('script[data-auth]');
     if(workspace&&entry){
       const auth=page.createElement("script");
@@ -73,7 +157,7 @@ const OfflineEdition = {
       const at = code.indexOf("\nconst ContractAssets=");
       if (at < 0) throw Error("تعذرت قراءة موارد القوالب.");
       const uploadSite=Cloud.enabled?new URL("./",location.href).href:"https://canganauto-dot.github.io/car-contract-web/";
-      return "const ContractSeed=" + JSON.stringify({offline:true,appearanceId,workspaceCollapsed,transferCompanies,offlineDocumentAccess,uploadSite,localQr:Cloud.enabled&&new URL(Cloud.endpoint).hostname==="127.0.0.1",config}) + ";" + code.slice(at);
+      return "const ContractSeed=" + JSON.stringify({offline:true,appearanceId,workspaceCollapsed,transferCompanies,...permissions,offlineBranch,offlineScope,uploadSite,localQr:Cloud.enabled&&new URL(Cloud.endpoint).hostname==="127.0.0.1",config}) + ";" + code.slice(at);
     }));
     // Package the same resources used by the running site. Keep executable code
     // intact and resolve its media URLs against the exported asset directory.

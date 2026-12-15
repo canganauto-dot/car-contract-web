@@ -33,7 +33,32 @@ const serve = require("./server.cjs");
       }
       await page.evaluate(() => Services.createContract());
       const defaults = await page.evaluate(() => [today(), d.depositDate, d.extras[0].date, d.firstDate, d.cashPayments[0].date]);
-      assert.deepEqual(defaults, Array(5).fill(defaults[0]));
+      const day=defaults[0];
+      assert.deepEqual(defaults,[day,day,day,await page.evaluate(()=>addMonths(today(),1)),day]);
+      const anchors=await page.evaluate(()=>{
+        const original=d.contractDate,dates=[];
+        for(const date of ["2027-01-31","2028-01-31","2028-12-15"]){
+          Services.dateChanged(date);dates.push(d.firstDate);
+        }
+        const explicit={...d,contractDate:"2027-01-01",firstDate:"2028-03-18",firstAuto:false};
+        Services.stamp(explicit);dates.push(explicit.firstDate);
+        const automatic={...explicit,firstAuto:true,contractDate:"2024-01-01"};
+        Services.stamp(automatic);dates.push(automatic.firstDate===addMonths(today(),1));
+        Services.dateChanged(original);
+        return dates;
+      });
+      assert.deepEqual(anchors,["2027-02-28","2028-02-29","2029-01-15","2028-03-18",true]);
+      assert.equal(await page.evaluate(()=>normalizeData(JSON.parse(ContractFiles.pack(d)).data).firstAuto),true);
+      await setDate("firstDate","18032028");
+      assert.deepEqual(await page.evaluate(()=>{
+        const manual=normalizeData(JSON.parse(ContractFiles.pack(d)).data);
+        const original=d.contractDate;
+        Services.dateChanged("2028-01-01");
+        const result=[manual.firstAuto,d.firstDate];
+        Services.dateChanged(original);
+        const field=$("firstDate");field.value="";field.dispatchEvent(new Event("change"));
+        return [...result,d.firstAuto,d.firstDate===addMonths(original,1)];
+      }),[false,"2028-03-18",true,true]);
       for (const key of ["buyerIdDate", "guarantorIdDate", "depositDate", "extras.0.date", "firstDate"]) {
         assert.deepEqual(await date(key).locator("input[placeholder]").evaluateAll(parts =>
           parts.map(part => part.placeholder)), ["dd", "mm", "yyyy"]);

@@ -42,7 +42,7 @@ const ContractFiles = {
         k !== "signedFile" && k !== "formPhotos" && k !== "rewriteRevision" &&
         k !== "updatedAt" &&
         (JSON.stringify(v) !== JSON.stringify(defaults[k]) ||
-          /Date$|Time$|^companyId$/.test(k) ||
+          /Date$|Time$|^companyId$|^firstAuto$/.test(k) ||
           (seed.offline && (k === "extras" || k === "cashPayments")))
       )
         values[k] = v;

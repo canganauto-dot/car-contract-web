@@ -38,7 +38,11 @@ const FormPaper = {
     const lists={companyId:brands.map(c=>[c.id,c.name]),contractType:Object.entries(types),branch:(brands.find(b=>b.id===selected)?.branches||[{name:cfg.fixed.branch}]).map(b=>[b.name,b.name]),
       brand:[["auto","تلقائي"],["changan","شانجان"],["deepal","ديبال"]],exchangePayer:[["0","الطرف الأول"],["1","الطرف الثاني"]]};
     if(contract)lists.companyId=Array.from($("companySelect").options,o=>[o.value,o.text]);
-    if(contract)lists.contractType=Array.from($("archiveContractType").options,o=>[o.value,o.text]);
+    if(contract)lists.contractType=Array.from($("archiveContractType").options).filter(o=>!o.disabled&&!o.hidden).map(o=>[o.value,o.text]);
+    if(seed.offlineCatalog)lists.contractType=lists.contractType.filter(([id])=>{
+      const template=ContractTemplates.find(id);
+      return Cloud.canCreateDocument({...v,contractType:template?.baseType||id,templateId:template?.id});
+    });
     if(editing&&!f.first_release&&!f.revising&&!v.repeatFormId){
       const automatic=v.plateCompanyMode==="auto";
       lists.companyId.push(automatic?["pin","تثبيت الشركة الحالية"]:["auto","العودة للاختيار التلقائي"]);
@@ -521,7 +525,8 @@ const FormPaper = {
           if(s.key!=="companyId")SalesForms.set(f.data,s.key,s.type==="manual"?(input.checked?"1":"0"):s.type==="checkbox"?input.checked:FormPaper.inputValue(s,input));
           if(s.key==="firstDate")f.data.firstAuto=!input.value;
           if(s.key==="depositDate")f.data.depositAuto=!input.value;
-          if(!input.value&&["firstDate","depositDate"].includes(s.key))f.data[s.key]=input.value=today();
+          if(!input.value&&s.key==="firstDate")f.data.firstDate=input.value=firstInstallmentDate(f.data.contractDate);
+          if(!input.value&&s.key==="depositDate")f.data.depositDate=input.value=f.data.contractDate||today();
           if(!input.value&&s.key==="externalWaiverDate")input.value=External.waiverDate(f.data);
           if(s.key==="phaseEnabled"&&input.checked&&!f.data.phaseSecondCount)
             f.data.phaseSecondCount=String(Math.max(0,amount(f.data.count)-amount(f.data.phaseCount)-1));

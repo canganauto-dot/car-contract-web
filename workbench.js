@@ -589,7 +589,7 @@ const Workbench = {
       if(key==="branch"){fields.push({key,label:"الفرع"});continue;}
       if(key==="numberBranch")continue;
       const spec=key==="bankName"&&BookModels.isBank(d)
-        ?{label:"المصرف",source:"input",value:BookModels.bankName}:FieldStudio.fields()[key];
+        ?{label:"المصرف",source:"input",value:BookModels.defaultBank(d)}:FieldStudio.fields()[key];
       if (!FieldStudio.applies(spec) || spec?.hidden || ["company","vehicle"].includes(spec?.source)) continue;
       const dynamic = !(key in d) && (spec || !(key in values) || Object.hasOwn(d.bookValues || {},key));
       if (
@@ -603,7 +603,7 @@ const Workbench = {
     }
     const groups=BookEntry.groups=BookEntry.arrange([{key:"companyId",label:"الشركة"},...fields],page);
     const schema = JSON.stringify([scope, d.bookTitle,
-      BookModels.isSettlement(d)?[BookModels.mode(d),d.extraSlotsShown]:null,cfg.companies.map(c => [c.id,c.name]),
+      BookModels.isSettlement(d)?[BookModels.mode(d),d.extraSlotsShown,d.contractDate]:null,cfg.companies.map(c => [c.id,c.name]),
       groups.map(g=>[g.id,g.fields.map(({key,label,spec,dynamic,wide})=>[key,label,spec?.source,dynamic,wide])])]);
     const fieldValue = ({key,spec,dynamic}) => key==="branch"?values.branch:key==="total"&&BookModels.isSettlement(d) ? (amount(d.total)>0?money(amount(d.total)):"") : (key==="number" && d.numberUnconfirmed ? d.numberRequest :
       dynamic ? d.bookValues?.[key] ?? spec?.value : d[key]) ?? "";
@@ -661,6 +661,11 @@ const Workbench = {
         if(key==="total"&&BookModels.isSettlement(d))input.inputMode="numeric";
         if (spec?.source === "toggle") {input.type="checkbox"; input.checked=!!d.bookValues?.[key];}
         input.onchange = () => {
+          if(key==="contractDate"){
+            $("contractDate").value=input.value;
+            $("contractDate").onchange();
+            return;
+          }
           if (spec?.source === "toggle") (d.bookValues ||= {})[key]=input.checked;
           else if (dynamic) (d.bookValues ||= {})[key] = input.value;
           else d[key] = input.value;
@@ -715,7 +720,11 @@ const Workbench = {
     if(mode==="installments"){
       field(lines,"قيمة القسط الاعتيادي",d.payment,value=>{d.payment=value;},"money");
       field(lines,"عدد الأقساط مع الأخير",d.count,value=>{d.count=normalizeDigits(value);});
-      field(lines,"تاريخ أول قسط",d.firstDate,value=>{d.firstDate=value;},"date");
+      const first=field(lines,"تاريخ أول قسط",d.firstDate,value=>{
+        d.firstAuto=!value;
+        d.firstDate=value||firstInstallmentDate(d.contractDate);
+        if(!value)first.querySelector("input").value=d.firstDate;
+      },"date");
     }
     if(mode==="payments"){
       const slots=Math.min(4,Math.max(d.extraSlotsShown||0,d.extras.findLastIndex(item=>item.enabled||amount(item.amount)>0)+1));
@@ -735,6 +744,7 @@ const Workbench = {
     }
     const notes=field(section,mode==="manual"?"طريقة السداد":"تفاصيل إضافية",d.bookValues.settlementText,value=>{d.bookValues.settlementText=value;},"textarea");
     notes.classList.add("settlement-note");
+    if(mode==="manual")notes.querySelector("textarea").placeholder=BookModels.defaultTerm;
     const output=make("output");output.id="settlementTotals";output.setAttribute("aria-live","polite");section.append(output);
     grid.append(section);this.updateSettlement();
   },

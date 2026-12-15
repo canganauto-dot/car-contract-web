@@ -14,7 +14,7 @@ const $ = (id) => document.getElementById(id),
         })[c],
     );
 const seed = ContractSeed,
-  KEY = seed.offline ? "car-contract-offline-v1" : "car-contract-suite-v4";
+  KEY = seed.offline ? "car-contract-offline-v1"+(seed.offlineScope?"-"+seed.offlineScope:"") : "car-contract-suite-v4";
 let cfg = clone(seed.config),
   d = null,
   db = null,
@@ -34,6 +34,9 @@ function today() {
 }
 function timeNow() {
   return baghdadTime.format(new Date());
+}
+function firstInstallmentDate(contractDate){
+  return addMonths(contractDate || today(),1);
 }
 function fresh() {
   const date=today(),cash=cashTerms({});
@@ -125,7 +128,7 @@ function fresh() {
     depositDate: date,
     count: "",
     payment: "",
-    firstDate: date,
+    firstDate: firstInstallmentDate(date),
     firstAuto: true,
     skipSchedule: "",
     omittedSheets: "",

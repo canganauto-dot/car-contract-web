@@ -45,7 +45,10 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
       await addBook(title);
       assert.equal(await fields.locator("#bookCompany").inputValue(),"bakheet");
       assert(await fields.locator("#bookCompany").isDisabled());
-      assert.equal(await fields.locator("#bookInput-bankName").inputValue(),"مصرف نور العراق الإسلامي");
+      const opening=title==="فتح حساب";
+      assert.equal(await fields.locator("#bookInput-bankName").inputValue(),opening?"مصرف نور العراق الاسلامي":"مصرف نور العراق الإسلامي");
+      const body=await page.evaluate(()=>App.displayPages[0].nodes.find(n=>n.id.endsWith("-body")).html);
+      assert(body.includes(opening?"مع تزويدهم بدفاتر صكوك":"راجين من مصرفكم الموقر التفضل باتخاذ الإجراءات اللازمة"));
       await set("bankName","مصرف الاختبار");await set("buyer","عميل الاختبار");await set("notes","ملاحظة للكتاب");
       await page.waitForFunction(()=>ctx.bankName==="مصرف الاختبار"&&ctx.notes==="ملاحظة للكتاب");
     }
@@ -54,7 +57,8 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
       assert.equal(await fields.locator("#bookCompany option[value=imad]").count(),1);
       await set("buyer","عميل الاختبار");await set("vin","DUMMYVIN0123456789");
       const html=await page.evaluate(()=>App.displayPages[0].nodes.find(n=>n.id.endsWith("-body")).html);
-      assert(html.includes(title.includes("استلام")?"باستلامي":"بتسليمي"));
+      assert(html.includes(title.includes("استلام")?"بأاستلامي":"بتسليمي"));
+      assert(html.includes("العشائرية"));
       await page.waitForFunction(()=>ctx.vin==="DUMMYVIN0123456789");
     }
     await addBook("تسوية");
@@ -66,7 +70,18 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     await set("plate","٢٢A12345");
     assert.equal(await fields.locator("#bookCompany").inputValue(),"imad");
     await set("total","10000000");
+    await page.waitForFunction(()=>ctx.settlementSummary==="خلال يومين من تاريخ توقيع");
+    assert.deepEqual(await page.evaluate(()=>BookModels.errors(d)),[]);
+    assert((await page.evaluate(()=>App.displayPages[0].nodes.find(n=>n.id.endsWith("-body")).html)).includes("حجز السيارة والتصرف بها"));
     await fields.getByRole("button",{name:"أقساط شهرية",exact:true}).click();
+    await page.evaluate(()=>{
+      const date=$("bookInput-contractDate");date.value="2028-01-31";date.dispatchEvent(new Event("change"));
+    });
+    await page.waitForFunction(()=>d.firstDate==="2028-02-29"&&d.manualContractDate);
+    await page.evaluate(()=>{
+      const date=$("bookInput-contractDate");date.value="";date.dispatchEvent(new Event("change"));
+    });
+    await page.waitForFunction(()=>d.firstDate===addMonths(today(),1)&&!d.manualContractDate);
     const input=async(label,value)=>{const el=fields.locator(".settlement-controls").getByLabel(label,{exact:true});await el.fill(value);await el.press("Tab");};
     await input("قيمة القسط الاعتيادي","3000000");await input("عدد الأقساط مع الأخير","3");
     const due=new Date(Date.now()+3*86400000).toISOString().slice(0,10);

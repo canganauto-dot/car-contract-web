@@ -287,7 +287,7 @@ class ContractServices {
     if (key === "firstDate") {
       d.firstAuto = !input.value;
       if (d.firstAuto) {
-        d.firstDate = d.contractDate || today();
+        d.firstDate = firstInstallmentDate(d.contractDate);
         input.value = d.firstDate;
       }
     }
@@ -311,7 +311,7 @@ class ContractServices {
     const old = d.contractDate;
     d.contractDate = value;
     if (d.firstAuto !== false || !d.firstDate) {
-      d.firstDate = value;
+      d.firstDate = firstInstallmentDate(value);
       $("firstDate").value = d.firstDate;
     }
     if (d.depositAuto !== false || d.depositDate === old) {
@@ -709,6 +709,7 @@ class ContractServices {
   }
   async applyCompanyChange(record,next,withoutBrand,automatic){
     if(!cfg.companies.some(company=>company.id===next))return false;
+    if(seed.offlineCatalog&&!Cloud.canCreateDocument({...record,companyId:next}))return false;
     if(Cloud.enabled&&next!==record.companyId&&!Cloud.brands.some(company=>company.id===next))return false;
     if(Cloud.enabled){
       if(next===record.companyId)delete record.printCompanyId;
@@ -750,8 +751,8 @@ class ContractServices {
       const available=SheetLibrary.sources().filter(([key])=>key.startsWith("contract:"))
         .map(([key])=>key.slice(9)).filter(id=>{
           const template=ContractTemplates.find(id);
-          return salesForm?Object.hasOwn(Archive.types,id):
-            Cloud.canCreateDocument({companyId,numberBranch,contractType:template?.baseType||id,templateId:template?.id});
+          if(salesForm&&!Object.hasOwn(Archive.types,id))return false;
+          return (salesForm&&!seed.offlineCatalog)||Cloud.canCreateDocument({companyId,numberBranch,contractType:template?.baseType||id,templateId:template?.id});
         });
       contractType ||= available.includes("installment")?"installment":available[0];
       if(!contractType||!available.includes(contractType))throw Error("اختر قالب عقد متاحاً من قائمة الإضافة.");
@@ -791,7 +792,7 @@ class ContractServices {
         bookBody:template?.body||"",contractType:bookId===0?"cash":"installment"});
     }
     BookModels.setBrand(next);
-    if(!salesForm&&!Cloud.canCreateDocument(next))
+    if((!salesForm||seed.offlineCatalog)&&!Cloud.canCreateDocument(next))
       throw Error("هذا النموذج غير متاح ضمن صلاحيات الإنشاء في فرعك.");
     await BranchNumbers.begin(next);
     if(!current())return false;
@@ -821,6 +822,7 @@ class ContractServices {
   }
   async openEntry(entry, current=()=>true, empty=false) {
     if(!current())return false;
+    if(seed.offlineCatalog&&!Cloud.canCreateDocument(entry.data))throw Error("هذا المستند غير متاح ضمن صلاحيات هذه النسخة.");
     await Promise.all([SharedDefaults.ready(),DocumentInk.ready()]);
     if(!current())return false;
     commitDocumentInput();
@@ -894,7 +896,7 @@ class ContractServices {
     const time = data.manualContractTime ? data.contractTime : timeNow();
     if (day === data.contractDate && time === data.contractTime) return false;
     if (day !== data.contractDate) {
-      if (data.firstAuto !== false) data.firstDate = day;
+      if (data.firstAuto !== false) data.firstDate = firstInstallmentDate(day);
       if (data.depositAuto !== false) data.depositDate = day;
     }
     Object.assign(data, { contractDate: day, contractTime: time });
@@ -1083,6 +1085,8 @@ class ContractServices {
   }
   async setup() {
     if(Cloud.enabled&&Cloud.account)return;
+    const branches=OfflineEdition.branches();
+    if(branches.length&&!branches.includes(cfg.fixed.branch))cfg.setupComplete=false;
     if (cfg.setupComplete && cfg.fixed.staffTitle && cfg.fixed.organizer && cfg.fixed.branch) {
       cfg.setupComplete = true;
       return;
@@ -1092,6 +1096,10 @@ class ContractServices {
     $("setupTitle").value=f.staffTitle||"";
     $("setupTitle").readOnly=$("setupOrganizer").readOnly=Cloud.enabled;
     $("setupBranch").value = f.branch || "";
+    if(branches.length){
+      $("setupBranches").replaceChildren(...branches.map(name=>new Option(name,name)));
+      $("setupBranch").value=branches.includes(seed.offlineBranch)?seed.offlineBranch:branches[0];
+    }
     $("setupHasAgent").checked = !!f.hasAgent;
     $("setupAgent").value = f.agent || "";
     $("setupAgencyNo").value = f.agencyNo || "";
@@ -1192,6 +1200,12 @@ class ContractServices {
       const staffTitle = $("setupTitle").value.trim(),
         organizer = $("setupOrganizer").value.trim();
       if (!staffTitle || !organizer || !$("setupBranch").value.trim()) return;
+      const branch=$("setupBranch").value.trim();
+      if(seed.offlineCatalog){
+        const company=cfg.companies.find(c=>seed.offlineDocumentAccess[c.id]?.[branch]);
+        if(!company){await Feedback.notice("اختر أحد الفروع المسندة لحسابك.");return;}
+        d.companyId=company.id;
+      }
       if(!Cloud.enabled && organizer.split(/\s+/).length<2){await Feedback.notice("أدخل الاسم الثنائي للموظف.");return;}
       if(Cloud.enabled && !Cloud.company.branches.some(b=>b.name===$("setupBranch").value.trim())){await Feedback.notice("اختر أحد الفروع المسندة لحسابك.");return;}
       Object.assign(cfg.fixed, {
@@ -1207,6 +1221,7 @@ class ContractServices {
       if (seed.offline) cfg.offlineAgentConfigured = true;
       cfg.setupComplete = true;
       await saveConfig();
+      OfflineEdition.syncButtons();
       buildInputs();
       if (!this.home) render();
       $("setupDialog").close();

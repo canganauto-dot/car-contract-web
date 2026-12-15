@@ -77,7 +77,10 @@ class DocumentSceneRenderer {
         if(head&&head.sheetVersion>(page.sheetVersion||0))ContractTemplates.applySheet(page,head);
       }
     }
-    if(!archived)for(const page of displayPages)BookModels.nim(page);
+    if(!archived)for(const page of displayPages){
+      BookModels.upgradeWording(page);
+      BookModels.nim(page);
+    }
     if(BookModels.isSettlement(d))displayPages.splice(1,0,...BookModels.schedule(d,design));
     Workbench.pages(displayPages, scene);
     displayPages = SmartTables.expand(displayPages, design);

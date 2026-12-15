@@ -1387,6 +1387,7 @@ const SalesForms = {
           copy.data[key]=defaults[key];
         for(const key of ["repeatFormId","rewriteRevision","offlineSalesForm","editorRecord","editorRevision","formId"])
           delete copy.data[key];
+        if(copy.data.firstAuto===true||!copy.data.firstDate)copy.data.firstDate=defaults.firstDate;
         copy.data.companyId=company;
         if(!active)this.formReturn=this.currentTab||"forms";
         this.beginNavigation();

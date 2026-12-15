@@ -6,7 +6,10 @@ const BookModels = {
     {id:184104,name:"تعهد تسليم مركبة"},
     {id:184105,name:"تسوية"},
   ],
-  types(config=cfg){return [{id:0,name:"نقل ملكية"},{id:4,name:"تخويل قيادة"},{id:3,name:"التنازل"},...(config.letterTemplates||[])];},
+  types(config=cfg){
+    const books=[{id:0,name:"نقل ملكية"},{id:4,name:"تخويل قيادة"},{id:3,name:"التنازل"},...(config.letterTemplates||[])];
+    return seed.offlineCatalog?books.filter(t=>seed.offlineCatalog.includes("book:"+t.id)):books;
+  },
   model(id){return this.templates.find(model=>model.id===Number(id));},
   isBank(data){return this.model(data.standaloneBook)?.bank===true;},
   isSettlement(data){return String(data.standaloneBook)==="184105";},
@@ -35,6 +38,8 @@ const BookModels = {
     data.bookNoCompany=false;
   },
   bankName:"مصرف نور العراق الإسلامي",
+  defaultBank(data){return Number(data.standaloneBook)===184101?"مصرف نور العراق الاسلامي":this.bankName;},
+  defaultTerm:"خلال يومين من تاريخ توقيع",
   mode(data){const mode=data.bookValues?.settlementMode;return ["installments","payments"].includes(mode)?mode:"manual";},
   repayment(data,withRows=true){
     const mode=this.mode(data),total=amount(data.total),errors=[];
@@ -72,12 +77,12 @@ const BookModels = {
           " وتنتهي بتاريخ "+dateLabel(last.date)+". "+rows.slice(0,-1).map(p=>p.label+" بقيمة "+moneyLabel(p.value)+" بتاريخ "+dateLabel(p.date)+". ").join("")+
           "الدفعة الأخيرة بقيمة "+moneyLabel(last.value)+" بتاريخ "+dateLabel(last.date)+".";
       }
-    }else if(!String(data.bookValues?.settlementText||"").trim())errors.push("اكتب طريقة سداد المبلغ أو اختر الأقساط أو الدفعات.");
+    }else if(!String(data.bookValues?.settlementText||"").trim())text=this.defaultTerm;
     const custom=String(data.bookValues?.settlementText||"").trim();
     return {text:[text,custom].filter(Boolean).join("\n"),rows,errors:[...new Set(errors)]};
   },
   values(data){
-    if(this.isBank(data))return {bankName:String(data.bookValues?.bankName||"").trim()||this.bankName};
+    if(this.isBank(data))return {bankName:String(data.bookValues?.bankName||"").trim()||this.defaultBank(data)};
     if(!this.isSettlement(data))return {};
     return {
       settlementSummary:this.repayment(data,false).text,
@@ -137,33 +142,48 @@ const BookModels = {
       {id:"book-"+id+"-letterhead",type:"image",name:"فورمة الشركة",binding:"company",fit:"fill",x:0,y:0,w:210,h:297,z:-100},
       text("number","عدد الكتاب","العدد: {{number}}",121,32,69,7,18,{align:"right"}),
       text("date","تاريخ الكتاب","التاريخ: {{date}}",19,32,69,7,18,{align:"left"}),
-      text("title","الموضوع","م / "+name,16,bank?59:49,178,12,26),
-      text("manager","توقيع المدير المفوض","المدير المفوض<br>{{manager}}",18,246,81,24),
-      text("organizer","المنظّم","المنظّم<br>{{organizer}}",113,253,78,16,18),
+      text("title","الموضوع",bank?"م / "+name:"م/ تعهد خطي( "+(receive?"استلام":"تسليم")+" سيارة )",16,bank?59:49,178,12,26),
+      text("manager","توقيع المدير المفوض","المدير المفوض<br>{{manager}}",18,244,81,24),
     ];
+    if(!receive)nodes.push(text("organizer","المنظّم","المنظم : {{organizer}}",113,254,78,12,18));
+    const prose={align:"right",verticalAlign:"top",weight:"400",lineHeight:1.25};
     if(bank){
-      nodes.push(text("addressee","المصرف","إلى / {{bankName}} المحترمين",17,44,176,12,23),
-        text("body","نص الكتاب",opening
-          ?"تحية طيبة …<br>نحن {{company}}، نرجو التفضل بفتح حساب جارٍ لزبون شركتنا الموضّحة بياناته أدناه لغرض شراء مركبات من شركتنا حسب متطلباتكم، وتزويده بدفتر صكوك وتقديم التسهيلات المصرفية اللازمة."
-          :"تحية طيبة …<br>نحن {{company}}، نرجو التفضل بغلق الحساب الجاري لزبون شركتنا الموضّحة بياناته أدناه بعد إتمام تسديد المبالغ المترتبة بذمته عن شراء المركبة.",
-          19,77,172,43,22,{align:"right",verticalAlign:"top",weight:"400"}),
-        ...this.columns(text,[["اسم الزبون","buyer"],["العنوان","buyerAddress"],...(opening?[["الهاتف","buyerPhone"]]:[])],124),
-        text("notes","الملاحظة","{{notes}}",19,163,172,35,20,{align:"right",verticalAlign:"top",condition:"book-notes"}),
-        text("regards","الختام","ولكم منا وافر الاحترام والتقدير.",19,208,172,11,22));
+      const company="نحن شركة لؤلؤة البخيت للتجارة العامة والوكالات التجارية المحدودة المسؤولية";
+      const body=opening
+        ?company+" نتقدم بطلبنا هذا راجين فتح حساب جاري لزبون شركتنا الوارد اسمه في الجدول أدناه وذلك بغرض شراء سيارات من شركتنا حسب متطلباتكم، مع تزويدهم بدفاتر صكوك. نأمل من مصرفكم الموقر تقديم كل التسهيلات المصرفية الخاصة بهم."
+        :company+"، نتقدم إلى مصرفكم الموقر بطلب غلق الحسابات الجارية الخاصة بزبائن شركتنا المدرجة أسماؤهم أدناه، وذلك بعد إتمام تسديد كامل المبالغ المترتبة بذمتهم عن شراء السيارات.<br>راجين من مصرفكم الموقر التفضل باتخاذ الإجراءات اللازمة لغلق الحساب المذكورة تفاصيله ادناه وتقديم التسهيلات المصرفية اللازمة له.";
+      nodes.push(text("addressee","المصرف","الى / {{bankName}}",17,44,176,12,23),
+        text("body","نص الكتاب","تحية طيبة ...<br>"+body,19,76,172,opening?56:66,21,prose),
+        ...this.columns(text,opening?[["الاســـــــــم :","buyer"],["العنـــــــوان :","buyerAddress"],["رقم الهاتف :","buyerPhone"]]
+          :[["الاســـــــــم:","buyer"],["العنــــــوان:","buyerAddress"]],opening?135:156),
+        text("notes","الملاحظة","{{notes}}",19,181,172,27,20,{...prose,condition:"book-notes"}),
+        text("regards","الختام",opening?"ولكم منا وافر الاحترام والتقديـــــــــــــــــــــــــر ...":"ولكم منا وافر الاحترام والتقديــــــــــــــــــــــــــــر ...",19,211,172,12,22));
+      if(!opening)nodes.push(text("customer","عنوان بيانات الزبون","اسم الزبون المعني:",19,144,172,10,21,{align:"right"}));
     }else{
-      const body=settle
-        ?"أنا الموقّع أدناه ({{buyer}})، أقرّ بأن المبلغ المتبقي في ذمتي إلى {{company}} هو {{total}} د.ع.، وأتعهد بسداده وفق الآلية الموضّحة أدناه."
-        :receive
-          ?"أنا الموقّع أدناه ({{buyer}})، أقرّ باستلامي من {{company}} المركبة المدرجة تفاصيلها أدناه، وأتعهد بتحمّل كامل المسؤولية وما يترتب على الاستلام من تبعات، ولأجله وقّعت."
-          :"أنا الموقّع أدناه ({{buyer}})، أقرّ بتسليمي المركبة المدرجة تفاصيلها أدناه إلى {{company}} بكامل إرادتي، وأتحمّل كامل المسؤولية وما يترتب على التسليم من تبعات، ولأجله وقّعت.";
-      nodes.push(text("body","نص التعهد",body,19,67,172,32,22,{align:"right",verticalAlign:"top",weight:"400"}));
-      if(settle)nodes.push(
-        text("plan","آلية السداد","{{settlementSummary}}",19,99,172,53,20,{align:"right",verticalAlign:"top"}),
-        text("waiver","التنازل","{{settlementWaiverText}}",19,153,172,15,20,{align:"right",verticalAlign:"top",condition:"book-waiver"}));
-      nodes.push(...this.columns(text,[["نوع المركبة","car"],["الموديل","model"],["اللوحة","plate"],["الشاصي","vin"],["اللون","color"]],settle?170:115),
-        text("signature","توقيع وبصمة المتعهّد","توقيع وبصمة المتعهّد",113,230,78,10,21));
+      const delivery="أني الموقع ادناه ( {{buyer}}) أقر بتسليمي السيارة المدرجه تفاصيلها ادناه الى شركة {{shortCompany}} بكامل ارادتي وبدون اكراه واتحمل كافة التبعات القانونية والعشائرية";
+      const body=receive
+        ?"أني الموقع ادناه ( {{buyer}} ) أقر واتعهد بأاستلامي السيارة المدرجه تفاصيلها ادناه من {{shortCompany}} وعليه اتحمل كافة التبعات القانونية والمالية والعشائرية فور استلامي السيارة.<br>ولائجله وقعت:"
+        :delivery+(settle?" واتعهد بتسديد كامل المبالغ المستحقة بذمتي البالغ {{total}} د.ع. {{settlementSummary}} وخلاف ذلك يحق للشركة حجز السيارة والتصرف بها":"")+" ولاجله وقعت:";
+      nodes.push(text("body","نص التعهد",body,19,67,172,settle?87:50,settle?20:22,prose));
+      if(settle)nodes.push(text("waiver","التنازل","{{settlementWaiverText}}",19,155,172,13,20,{...prose,condition:"book-waiver"}));
+      const labels=receive?["نــوع السيـارة","الـلــــــون","المـــــــــوديــل","اللــــــوحـــــة","الشـــــاصــــي"]
+        :["نــوع السيـارة","الـلـــــــــــــون","المــــــــوديــل","اللـــــــــوحـــة","الشـــــاصــــي"];
+      nodes.push(...this.columns(text,["car","color","model","plate","vin"].map((key,i)=>[(i+1)+"- "+labels[i],key]),settle?170:121),
+        text("signature","توقيع وبصمة المتعهد",settle?"توقيع وبصمه المتعهد:":"توقيع وبصمة المتعهد:",113,settle?230:196,78,10,21));
     }
     return {id,name,sheetCode:"office-book-"+id,nodes};
+  },
+  upgradeWording(page){
+    const id=page.sourcePage??page.id,model=this.model(id);
+    if(!model)return;
+    const prefix="book-"+id+"-",body=page.nodes.find(n=>n.id===prefix+"body");
+    if(!body?.html?.startsWith("تحية طيبة …<br>نحن {{company}}، نرجو التفضل ب")&&
+       !body?.html?.startsWith("أنا الموقّع أدناه ({{buyer}})، أقرّ"))return;
+    // Retain the designer's letterhead and additional elements when upgrading the old factory wording.
+    const next=this.page(id,model).nodes;
+    const generated=new Set([...next.map(n=>n.id),prefix+"plan",prefix+"organizer"]);
+    const keep=page.nodes.filter(n=>!generated.has(n.id)||n.type==="image"||[prefix+"number",prefix+"date",prefix+"manager"].includes(n.id));
+    page.nodes=[...keep,...next.filter(n=>!keep.some(k=>k.id===n.id))];
   },
   nim(page){
     const isNim=page.id===12004||page.sourcePage===12004||page.sheetCode==="sheet-12004nim";

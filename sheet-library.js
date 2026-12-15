@@ -27,7 +27,7 @@ const SheetLibrary = {
       ...BookModels.types().map(t=>["book:"+t.id,t.name])];
   },
   sources(){
-    return this.catalog().filter(([key])=>!this.retired(key));
+    return this.catalog().filter(([key])=>!this.retired(key)&&(!seed.offlineCatalog||seed.offlineCatalog.includes(key)));
   },
   async loadCatalog(){
     const retiredTemplates=await Cloud.request("template_catalog");
