@@ -444,7 +444,15 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
     border-bottom:1px solid var(--ui-divider);padding-bottom:8px;
   }
   .simple-form h2 svg{width:20px;height:20px;color:var(--ui-accent)}
-  #salesWorkspace .simple-form label{display:grid;min-width:0;gap:4px;font:600 17px/1.2 Alyamama,sans-serif;color:var(--ui-secondary)}
+  #salesWorkspace .simple-form section[data-vehicle] h2{
+    background:color-mix(in srgb,var(--vehicle-tint) 14%,var(--ui-surface));color:var(--ui-ink);
+    padding:7px 10px;border:0;border-radius:8px;
+  }
+  .simple-form [data-vehicle=old]{--vehicle-tint:#d45346}
+  .simple-form [data-vehicle=new]{--vehicle-tint:#169965}
+  .simple-form [data-vehicle] h2 svg{color:color-mix(in srgb,var(--vehicle-tint) 75%,var(--ui-ink))}
+  #salesWorkspace .simple-form label{display:grid;min-width:0;gap:4px;font:700 18px/1.2 Alyamama,sans-serif;color:var(--ui-ink)}
+  #salesWorkspace .simple-form .simple-half>span{font-size:17px}
   #salesWorkspace .simple-form label :is(input:not([type=checkbox]),select,textarea){
     box-sizing:border-box;display:block;margin:0;width:100%;min-width:0;min-height:43px;padding:6px 9px;
     border:1px solid #c9d2da;border-radius:9px;color:#122739;background:#f8fafc;color-scheme:light;

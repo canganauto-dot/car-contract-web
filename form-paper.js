@@ -412,27 +412,38 @@ const FormPaper = {
       else actions.append(camera("تصوير الشاصي"),camera("تصوير اللوحة"));
       group.append(actions,album);
     };
-    section("الزبون","staff");
-    field(customer,"اسم الزبون");field(customer+"Phone","رقم الهاتف");field(customer+"Address","العنوان");
+    section(external?(buyerIsCustomer?"الزبون المشتري":"الزبون البائع"):"بيانات الزبون","staff");
+    field(customer,"اسم الزبون");field(customer+"Phone","رقم هاتف الزبون");field(customer+"Address","عنوان الزبون");
     photos("identity");
-    section(exchange?"المركبة الجديدة":"المركبة","vehicle");
-    field("car","نوع المركبة");field("vin","رقم الشاصي");
+    if(exchange){
+      section("المركبة القديمة","vehicle");
+      group.dataset.vehicle="old";
+      field("oldCar","اسم المركبة القديمة");
+      field("oldVin","رقم شاصي المركبة القديمة");
+    }
+    section(exchange?"المركبة الجديدة":"بيانات المركبة","vehicle");
+    if(exchange)group.dataset.vehicle="new";
+    field("car",exchange?"اسم المركبة الجديدة":"اسم المركبة");
+    field("vin",exchange?"رقم شاصي المركبة الجديدة":"رقم شاصي المركبة");
+    photos("vin");
+    section("بيانات القبض بالدينار العراقي","cash");
+    field("total",exchange?"المبلغ الكلي (فرق الاستبدال)":"المبلغ الكلي");
+    field("formFees","الرسوم",true);
+    // Follow the full sheet's receipt field, including manual exchange settlements.
+    field(fields.has("cashReceived")?"cashReceived":"deposit","المبلغ الواصل",true);
+    if(SalesForms.needsSeller(v))field("formSellerId","موظف المبيعات");
+    section("تفاصيل إضافية","clipboard");
     field("mileage","العداد",true);
     if(!external)field("warrantyYears","الضمان بالسنوات",true);
     field("plate","اللوحة (اختياري)",true);
     if(!external)field("noWarranty","خارج الضمان",true);
-    photos("vin");
-    section("الدفع","cash");
-    field("total","سعر السيارة");field("formFees","الرسوم",true);
-    field(external||v.contractType==="cash"?"cashReceived":"deposit","المقدمة",true);
     if(fields.has("phasePayment")){
-      field("phasePayment","قسط المرحلة الأولى",true);field("phaseCount","عددها",true);
-      field("payment","قسط المرحلة الثانية",true);field("phaseSecondCount","عددها",true);
+      field("phasePayment","قسط المرحلة الأولى",true);field("phaseCount","عدد أقساط الأولى",true);
+      field("payment","قسط المرحلة الثانية",true);field("phaseSecondCount","عدد أقساط الثانية",true);
     }else{
       field("payment","قيمة القسط",true);field("count","عدد الأقساط",true);
     }
     field("notes","الملاحظة");
-    if(SalesForms.needsSeller(v))field("formSellerId","موظف المبيعات");
     return visible;
   },
   editor(f,readOnly,adapter=null){
