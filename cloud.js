@@ -281,7 +281,7 @@ const Cloud = {
   },
   get agent(){return this.company?.department==="agent"&&this.company.role==="employee";},
   canEditDocument(entry,options){
-    if(!entry)return false;
+    if(!entry||entry.foreignDraft)return false;
     if(!this.enabled)return true;
     if(!this.canCreateDocument(entry.data,options))return false;
     if(entry.kind==="draft")return true;

@@ -5,7 +5,7 @@ export function projection(d:Record<string,any>){
  const vehicle=(role:string,car:string,vin:string,color:string,plate:string)=>({role,car,vin,color,plate});
  const vehicles=[vehicle(d.contractType==="exchange"?"new":"subject",d.car,d.vin,d.color,d.plate)];
  if(d.contractType==="exchange")vehicles.push(vehicle("old",d.oldCar,d.oldVin,d.oldColor,d.oldPlate));
- if(d.standaloneBook)return {parties,vehicles};
+ if(d.standaloneBook||d.standaloneBook===0)return {parties,vehicles};
  const f=calculate(d);if(f.errors.length)throw Error(f.errors.join(" · "));
  const cashRows="cashRows" in f?f.cashRows:[];
  const inst=d.contractType==="installment" || d.contractType==="exchange" && d.exchangeManual!=="1";

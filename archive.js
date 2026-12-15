@@ -262,7 +262,7 @@ const Archive = {
   refresh() {
     if(Cloud.formsReady)return;
     const entries = Services.library.entries.filter(
-      (e) => !!e.data.standaloneBook === (Workbench.archiveKind === "books"),
+      (e) => PrintPlan.isBook(e.data) === (Workbench.archiveKind === "books"),
     );
     const form = $("archiveFilters"),
       select = form.elements.company,
@@ -397,12 +397,12 @@ const Archive = {
     row.classList.toggle("is-picked", check.checked);
     check.setAttribute("aria-label", "تحديد عقد " + data.number);
     open.textContent = ContractFiles.customer(data) || "عقد غير مكتمل";
-    const type=data.standaloneBook?data.bookTitle||cfg.letterTemplates?.find(t=>String(t.id)===String(data.standaloneBook))?.name||"كتاب":
+    const type=PrintPlan.isBook(data)?data.bookTitle||cfg.letterTemplates?.find(t=>String(t.id)===String(data.standaloneBook))?.name||"كتاب":
       (data.templateId&&ContractTemplates.find(data.templateId,cfg.design)?.name)||this.types[this.type(entry)];
     open.after(this.numberAndType(data.number,type));
     row.querySelector("time").textContent = entry.updatedAt ? SalesForms.time(entry.updatedAt) :
       [dateLabel(data.contractDate),data.contractTime].filter(Boolean).join(" ");
-    row.insertCell().textContent = data.formSellerName || entry.seller || (data.standaloneBook && (data.organizer || entry.config?.fixed?.organizer)) || "—";
+    row.insertCell().textContent = data.formSellerName || entry.seller || (PrintPlan.isBook(data) && (data.organizer || entry.config?.fixed?.organizer)) || "—";
     if (printed) {
       const status = row.querySelector(".statecol");
       const upload = document.createElement("button");

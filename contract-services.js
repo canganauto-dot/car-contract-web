@@ -927,6 +927,16 @@ class ContractServices {
       }
     }
   }
+  rememberIssued(data,result){
+    const previous=this.library.entries.find(e=>e.kind==="printed"&&e.data.recordId===data.recordId);
+    const same=!!previous&&previous.cloudRevision===result.revision;
+    const {rewriteRevision,...issued}=data;
+    const entry={kind:"printed",id:"printed:"+data.recordId,data:result.transferExcluded?{...issued,transferExcluded:true}:issued,
+      cloudRevision:result.revision,cloudVersion:result.version,cloudSigned:result.signed??(same&&!!previous.cloudSigned),
+      seller:data.formSellerName||previous?.seller,updatedAt:Date.parse(result.issuedAt)||(same?previous.updatedAt:Date.now())};
+    this.library.entries=[entry,...this.library.entries.filter(e=>e.data.recordId!==data.recordId)];
+    return entry;
+  }
   async savePrinted(candidate){
     const confirmed=Cloud.enabled && candidate.confirmedPrint && !PrintPlan.isBook(candidate.data);
     let pending;
@@ -954,16 +964,12 @@ class ContractServices {
           return;
         }
       }
-      const previous=this.library.entries.find(e=>e.kind==="printed"&&e.data.recordId===data.recordId);
-      const same=!!previous&&previous.cloudRevision===result.revision;
-      const {rewriteRevision,...issued}=data;
-      const entry={kind:"printed",id:"printed:"+data.recordId,data:result.transferExcluded?{...issued,transferExcluded:true}:issued,
-        cloudRevision:result.revision,cloudVersion:result.version,cloudSigned:result.signed??(same&&!!previous.cloudSigned),
-        seller:data.formSellerName||previous?.seller,updatedAt:Date.parse(result.issuedAt)||(same?previous.updatedAt:Date.now())};
-      this.library.entries=[entry,...this.library.entries.filter(e=>e.data.recordId!==data.recordId)];
+      const entry=this.rememberIssued(data,result);
       if($("printResultDialog").open)$("printResultDialog").close();
       if(printedWaiver&&d.recordId===data.recordId&&d.contractType==="external")d.externalWaiverDate ||= printedWaiver;
-      if(result.revision&&(rewriteRevision||!PrintPlan.isBook(data))&&d.recordId===data.recordId&&d.companyId===data.companyId){
+      // Once a book is issued it is an archived revision too. Never autosave a
+      // change of book type as a second draft under the same printed number.
+      if(result.revision&&d.recordId===data.recordId&&d.companyId===data.companyId){
         if(this.pendingData?.recordId===data.recordId)this.pendingData=null;
         d.rewriteRevision=result.revision;
         Archive.editSource={entry,request:crypto.randomUUID()};
@@ -972,7 +978,7 @@ class ContractServices {
       }
       SalesForms.registerCache?.clear();Workbench.draftCache=null;
       if(candidate.confirmedPrint)SalesForms.editorPublication=null;
-      const status=rewriteRevision?"تم استبدال المستند بنفس العدد وحفظ الإصدار السابق.":"حُفظت بيانات المستند في أرشيف الفرع.";
+      const status=data.rewriteRevision?"تم استبدال المستند بنفس العدد وحفظ الإصدار السابق.":"حُفظت بيانات المستند في أرشيف الفرع.";
       $("saveStatus").textContent=[status,this.publicationStatus(result)].filter(Boolean).join(" ");
       this.archivePanel();
       return;

@@ -64,7 +64,7 @@ const ArchiveOutput = {
       const { papers, displayPages } = App.documentPages(
         scene,
         false,
-        (id) => face ? id === (d.standaloneBook ? Number(d.standaloneBook) : 1) : Schedule.enabled(id),
+        (id) => face ? id === (PrintPlan.isBook(d) ? Number(d.standaloneBook) : 1) : Schedule.enabled(id),
         !!(entry.configKey || entry.config?.design),undefined,entry.kind!=="draft",entry.letterValues,
       );
       if (!papers.childElementCount)
@@ -510,7 +510,7 @@ const ArchiveOutput = {
           await DocumentQR.issue([...sheets.querySelectorAll("[data-qr-payload]")],entry.data);
           if(draft){
             if(entry.data.verificationCodes)draft.data.verificationCodes=clone(entry.data.verificationCodes);
-            jobs.push({draft,printRequest:crypto.randomUUID()});
+            jobs.push({draft,entry,printRequest:crypto.randomUUID()});
           }
         }
         doc.body.append(sheets);
@@ -546,9 +546,27 @@ const ArchiveOutput = {
       const result=draft
         ?await Cloud.issue(draft.data,draft.ownershipPages,draft.bookPages,{confirmedPrint:true,settings:draft.settings,version:draft.version,printRequest:job.printRequest})
         :await Cloud.call("confirm_archive_print",job.archive);
-      if(draft)job.archive={company:draft.data.companyId,record:draft.data.recordId,revision:result.revision};
-      delete job.draft;
       jobs.shift();
+      if(draft){
+        // A second print from this viewer is a reprint, not a fresh issue.
+        // Only a contract can have a linked sales form to publish.
+        const {companyId:company,recordId:record}=draft.data;
+        if(PrintPlan.isBook(draft.data)||result.superseded)
+          this.printJobs=this.printJobs.filter(item=>item!==job);
+        else job.archive={company,record,revision:result.revision};
+        delete job.draft;
+        if(!result.superseded){
+          const printed=Services.rememberIssued(draft.data,result);
+          Object.assign(job.entry,printed);
+          if(this.entry===job.entry)$("viewEdit").hidden=true;
+          if(d.recordId===record&&d.companyId===company&&result.revision){
+            d.rewriteRevision=result.revision;
+            Archive.editSource={entry:printed,request:crypto.randomUUID()};
+          }
+        }
+        if(SalesForms.listing&&SalesForms.currentTab==="drafts"&&!SalesForms.panel.hidden)
+          SalesForms.register("drafts",SalesForms.displayedRows.filter(row=>row.entry.data.recordId!==record));
+      }
       if(result.formPublicationHeld||!message)message=Services.publicationStatus(result);
       SalesForms.editorPublication=null;SalesForms.registerCache?.clear();Workbench.draftCache=null;
     }

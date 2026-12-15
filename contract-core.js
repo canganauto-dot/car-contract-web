@@ -526,6 +526,9 @@ function normalizeData(raw) {
     } else if (typeof raw[k] === "string" || typeof raw[k] === "number")
       result[k] = raw[k];
   }
+  // Older files can use numeric zero for the ownership book. Keep it distinct
+  // from an empty book selector throughout editing, scheduling and printing.
+  if(typeof result.standaloneBook==="number")result.standaloneBook=String(result.standaloneBook);
   if(!raw.firstDate){result.firstDate=firstInstallmentDate(result.contractDate);result.firstAuto=true;}
   else if(!Object.hasOwn(raw,"firstAuto"))result.firstAuto=false;
   // Earlier documents only recorded the selected company.

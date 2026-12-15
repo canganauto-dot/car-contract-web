@@ -1084,6 +1084,7 @@ const SalesForms = {
     const {tools,options,updateFilters}=this.filters(state,reload,()=>{state.shown=25;paint();},tab,salesReport,showPublisher),all=this.el("input");all.type="checkbox";all.ariaLabel=forms?"تحديد كل الاستمارات المعروضة":"تحديد كل المستندات المعروضة";
     if(!forms||this.formTab!=="history")tools.prepend(all);
     const actions=[],chosen=()=>rows.filter(r=>this.selected.has(r.id));
+    const mayOutput=row=>!drafts||Cloud.canEditDocument(row.entry);
     const printSelection=()=>this.formTab==="history"&&forms?null:forms?this.output(0,chosen()):this.documentOutput(chosen(),"print");
     for(const [i,title] of (forms?["طباعة","تنزيل PDF","مشاركة PDF"]:["طباعة","تنزيل PDF","طباعة الوجه"]).entries()){
       const btn=this.tool(title,["print","download",forms?"share":"face"][i],()=>forms?this.output(i,chosen()):this.documentOutput(chosen(),["print","download","face"][i]));actions.push(btn);tools.append(btn);
@@ -1170,7 +1171,15 @@ const SalesForms = {
       const visible=limited?matches.slice(0,state.shown||25):matches;
       const selectable=visible.filter(row=>!row.history_only),ids=new Set(selectable.map(row=>row.id));
       this.selected=new Set([...this.selected].filter(id=>ids.has(id)));
-      const sync=()=>{all.checked=!!selectable.length&&selectable.every(r=>this.selected.has(r.id));all.indeterminate=!all.checked&&!!this.selected.size;actions.forEach(b=>{b.disabled=!this.selected.size||b.dataset.deletesIssued==="true"&&chosen().some(r=>!this.canDeleteIssued(r))||this.formTab==="history"&&forms;b.hidden=b.disabled;});};
+      const sync=()=>{
+        all.checked=!!selectable.length&&selectable.every(r=>this.selected.has(r.id));
+        all.indeterminate=!all.checked&&!!this.selected.size;
+        const picked=chosen(),blocked=drafts&&picked.some(r=>!mayOutput(r));
+        for(const b of actions){
+          const denied=b.dataset.deletesIssued==="true"?picked.some(r=>!this.canDeleteIssued(r)):blocked&&!b.hasAttribute("data-deletes-issued");
+          b.hidden=b.disabled=!picked.length||denied||this.formTab==="history"&&forms;
+        }
+      };
       if(tab==="archive")all.ariaLabel="تحديد جميع نتائج الأرشيف";
       if(salesReport)all.ariaLabel="تحديد جميع نتائج الاستمارات";
       all.onchange=()=>{
@@ -1226,7 +1235,7 @@ const SalesForms = {
           status.className="form-state "+(r.approved?"is-approved":"is-rejected");rowActions.append(status);
         }
         if(r.history_only)icon("history","السجل",()=>this.history(r));
-        else icon("print","طباعة",()=>forms?this.output(0,[r]):this.documentOutput([r],"print"));
+        else if(mayOutput(r))icon("print","طباعة",()=>forms?this.output(0,[r]):this.documentOutput([r],"print"));
         if(forms&&!r.history_only&&!r.removed_at&&Cloud.brands.some(b=>b.id===r.company&&b.role==="administrator"))
           icon("staff","تغيير البائع",()=>this.assignSeller(r));
         if(forms&&!r.history_only&&!r.removed_at&&(r.published?this.canCorrect(r):r.mine!==false&&this.canWriteRow(r)))
@@ -1279,6 +1288,8 @@ const SalesForms = {
     this.registerView.update(rows,partial,feed);
   },
   async documentOutput(rows,action){
+    if(rows.some(r=>r.entry?.kind==="draft"&&!Cloud.canEditDocument(r.entry)))
+      throw Error("يمكنك طباعة وتنزيل مسوداتك فقط ضمن صلاحيات الكتابة الحالية.");
     if(action==="download"){
       const ticket=this.listTicket;
       return ArchiveDownloads.choose(rows,async row=>{

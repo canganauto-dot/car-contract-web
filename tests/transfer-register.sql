@@ -75,6 +75,9 @@ BEGIN
   id:=(public.document_qr(clerk,'issue',q)->>'id')::uuid;
   -- A QR-only transfer accepts a scoped scan before the parent book is finalized.
   file_request:=jsonb_build_object('company','bakheet','id',id,'revision',NULL,'request',gen_random_uuid(),'hash',repeat('a',64),'size',120);
+  ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.workspace_tools(agent,'ownership_list','{"company":"bakheet","includePrinted":true}')) item WHERE item->>'record'=key);
+  ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.workspace_tools(agent,'ownership_list','{"company":"bakheet"}')) item WHERE item->>'id'=id::text);
+  BEGIN PERFORM public.workspace_tools(agent,'ownership_open',file_request);RAISE EXCEPTION 'preview of unconfirmed transfer';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
   ASSERT public.workspace_tools(clerk,'ownership_scan_check',file_request)='true';
   BEGIN PERFORM public.workspace_tools(agent,'ownership_scan_check',file_request);RAISE EXCEPTION 'agent upload allowed';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
   BEGIN PERFORM public.workspace_tools(clerk,'ownership_scan_check',file_request||'{"company":"imad"}');RAISE EXCEPTION 'wrong company upload';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
@@ -83,6 +86,7 @@ BEGIN
   PERFORM public.workspace_tools(clerk,'ownership_scan_publish',file_request);
   PERFORM public.workspace_tools(clerk,'ownership_scan_publish',file_request);
   ASSERT (SELECT count(*) FROM contract_private.transfer_scans WHERE unit_id=id)=1;
+  ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.workspace_tools(agent,'ownership_list','{"company":"bakheet","includePrinted":true}')) item WHERE item->>'record'=key);
   ASSERT public.workspace_tools(agent,'ownership_file',file_request)#>>'{}' LIKE '%/transfers/%';
   file_request:=file_request||jsonb_build_object('request',gen_random_uuid(),'hash',repeat('c',64));
   PERFORM public.workspace_tools(clerk,'ownership_scan_publish',file_request);
