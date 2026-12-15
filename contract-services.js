@@ -1225,7 +1225,7 @@ class ContractServices {
         d.companyId=company.id;
       }
       if(!Cloud.enabled && organizer.split(/\s+/).length<2){await Feedback.notice("أدخل الاسم الثنائي للموظف.");return;}
-      if(Cloud.enabled && !Cloud.company.branches.some(b=>b.name===$("setupBranch").value.trim())){await Feedback.notice("اختر أحد الفروع المسندة لحسابك.");return;}
+      if(Cloud.enabled && !Cloud.writingBranches(Cloud.company).some(b=>b.name===$("setupBranch").value.trim())){await Feedback.notice("اختر أحد فروع الكتابة المخوّلة لحسابك.");return;}
       Object.assign(cfg.fixed, {
         prefix:"",staffTitle,
         organizer,

@@ -202,6 +202,7 @@ def main():
                 db.execute((HERE/'hr-sales.sql').read_text(encoding='utf-8-sig'))
                 db.execute((HERE/'form-seller-brand.sql').read_text(encoding='utf-8-sig'))
                 db.execute((HERE/'form-branches.sql').read_text(encoding='utf-8-sig'))
+                db.execute((HERE/'writing-branches.sql').read_text(encoding='utf-8-sig'))
                 db.execute((HERE/'form-photos.sql').read_text(encoding='utf-8-sig'))
                 db.execute((HERE/'document-qr.sql').read_text(encoding='utf-8-sig'))
                 db.execute((HERE/'dealer-verification.sql').read_text(encoding='utf-8-sig'))

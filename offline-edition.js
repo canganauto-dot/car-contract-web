@@ -52,7 +52,7 @@ const OfflineEdition = {
     const scopes=SheetLibrary.sources(),access={},catalog=new Set();
     for(const member of Cloud.brands){
       const companyId=member.id;
-      for(const {name:numberBranch} of member.branches){
+      for(const {name:numberBranch} of Cloud.writingBranches(member)){
         if(member.role!=="administrator"&&!member.documentAccess?.[numberBranch])
           throw Error("تعذّر التحقق من صلاحيات الفرع. حدّث الصفحة ثم أعد المحاولة.");
         const allowed=[];

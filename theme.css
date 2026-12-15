@@ -348,6 +348,11 @@
   .staff-form fieldset { margin: 0; padding: .4rem; }
   .staff-form fieldset label { display: inline-flex; align-items: center; gap: .25rem; }
   .staff-form fieldset input { margin: 0; }
+  .staff-form .staff-writing { display:grid;grid-template-columns:repeat(auto-fit,minmax(7rem,1fr));gap:.45rem; }
+  .staff-form .staff-writing small { grid-column:1/-1;color:var(--ui-muted); }
+  .staff-form .staff-writing label { padding:.35rem .5rem;background:var(--ui-subtle);border-radius:.4rem;cursor:pointer; }
+  .staff-form .staff-writing label[hidden] { display:none; }
+  .staff-form .staff-writing label:has(:checked) { box-shadow:inset 0 0 0 1px currentColor; }
   .staff-status:empty, .staff-form [role="alert"]:empty, .staff-form > [hidden], #staffSettings[hidden] { display: none; }
 }
 @media screen {

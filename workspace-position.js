@@ -57,7 +57,7 @@ const WorkspacePosition={
       p.previewOnly=document.body.classList.contains("preview-only");
     }
     if(design)p.design={scope:ContractTemplates.scopeKey(),fill:!!FillLayout.panel};
-    if(form)p.form={id:form.id,company:form.company||form.data.companyId,new:!form.version&&!form.published,type:form.data.contractType,revising:!!form.revising,version:form.version,
+    if(form)p.form={id:form.id,company:form.company||form.data.companyId,branch:form.branch,new:!form.version&&!form.published,type:form.data.contractType,revising:!!form.revising,version:form.version,
       returnTab:ui.settingsForm?.tab||design?.form?.tab||ui.formReturn};
     if(form?.revising&&form.correctionDirty){
       p.form.correction={data:form.data,photoData:form.photoData,sellerDisplay:form.sellerDisplay};
@@ -96,8 +96,12 @@ const WorkspacePosition={
     if(!Cloud.brands.some(c=>c.id===ref.company))return;
     const row=ui.rows.find(r=>r.id===ref.id&&r.company===ref.company),saved=ui.recovered();
     if(!row&&ref.new&&!Cloud.readOnlyForms){
+      if(ref.branch&&!ui.canWriteRow(ref)){
+        ui.status.textContent="لم تعد لديك صلاحية الكتابة في فرع هذه الفورمة.";
+        return;
+      }
       if(saved?.id===ref.id&&saved.version===0&&saved.data.companyId===ref.company)await ui.restore(saved);
-      else if(!saved)ui.newForm(ref.id,ref.company,ref.type);
+      else if(!saved)ui.newForm(ref.id,ref.company,ref.type,ref.branch);
       return;
     }
     await ui.view(row||{id:ref.id,company:ref.company});
@@ -119,7 +123,13 @@ const WorkspacePosition={
     const selected=Cloud.documentPages?await Cloud.getDocument(ref.id,undefined,undefined,ticket):null;
     if(ticket!==SalesForms.listTicket||ticket?.aborted)return;
     const draft=Cloud.documentPages?(selected?.kind==="draft"?selected:null):lib.entries.find(e=>e.kind==="draft"&&e.data.recordId===ref.id);
-    if(draft)return SalesForms.launchDocument("جارٍ استعادة المستند",active=>Services.openEntry(draft,active));
+    if(draft){
+      if(Cloud.formsReady&&!Cloud.canEditDocument(draft)){
+        SalesForms.status.textContent="لم تعد لديك صلاحية كتابة هذه المسودة. بقيت محفوظة في فرعها.";
+        return;
+      }
+      return SalesForms.launchDocument("جارٍ استعادة المستند",active=>Services.openEntry(draft,active));
+    }
     const issued=Cloud.documentPages?(selected?.kind==="printed"?selected:null):lib.entries.find(e=>e.kind==="printed"&&e.data.recordId===ref.id);
     if(issued){
       if(!Cloud.canEditDocument(issued))return ArchiveOutput.view(issued);
@@ -133,7 +143,7 @@ const WorkspacePosition={
     }
     // An untouched document has a reservation but deliberately has no draft row.
     const r=ref.reservation;
-    if(!r?.number||Cloud.enabled&&!Cloud.brands.some(c=>c.id===ref.company&&c.branches.some(b=>b.name===r.numberBranch))){
+    if(!r?.number||Cloud.enabled&&!Cloud.brands.some(c=>c.id===ref.company&&Cloud.writingBranches(c).some(b=>b.name===r.numberBranch))){
       if(Cloud.formsReady)SalesForms.status.textContent="المستند السابق لم يعد متاحاً في سجلك.";
       return;
     }

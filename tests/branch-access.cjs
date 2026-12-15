@@ -41,6 +41,7 @@ const serve = require("./server.cjs");
     const first=await create("fixturea","موظف أول",main);
     const peer=await create("fixtureb","موظف ثان",main);
     const outside=await create("fixturec","موظف ثالث",other);
+    const multi=await create("multitest","موظف متعدد",main);
     const writingBranch=(actor,brand,branch,expected)=>run("select public.set_writing_branch($1,$2,$3,$4) value",[actor,brand,branch,expected]);
     const adminBefore=await session(admin);
     assert.equal(adminBefore.companies.find(c=>c.id===company).defaultFormBranch,main.id);
@@ -117,6 +118,7 @@ const serve = require("./server.cjs");
               data={access_token:"local-fixture",refresh_token:"local-fixture",expires_at:Date.now()/1000+3600,account:await session(actor)};break;
             case "session":data=await session(actor);break;
             case "writing_branch":data=await writingBranch(actor,p.company,p.defaultFormBranch,p.expected);break;
+            case "update":data=await run("select public.contract_staff_assignment($1,'update',$2) value",[actor,p]);break;
             case "form_brand_preference":data=(await session(actor)).plateCompanyRouting;break;
             case "number":data=await run("select public.contract_number($1,$2) value",[actor,p]);break;
             case "members":case "layouts":data=await portal(actor,p.action,p);break;
@@ -205,9 +207,84 @@ const serve = require("./server.cjs");
       const staffSettings=owner.locator("#settingsDrawer");
       await staffSettings.locator("summary:visible").filter({hasText:"المستخدمون والصلاحيات"}).click();
       const me=staffSettings.locator("tbody tr").filter({has:owner.getByText("admin",{exact:true})});
-      await btn(me,"تعديل").click();
       const dialog=owner.locator("dialog.staff-dialog[open]");
       const pref=label(dialog,"الفرع الافتراضي للكتابة");
+      const worker=staffSettings.locator("tbody tr").filter({has:owner.getByText("multitest",{exact:true})});
+      const editWorker=()=>btn(worker,"تعديل").click();
+      const saveWorker=async()=>{
+        await btn(dialog,"حفظ").click();
+        await dialog.waitFor({state:"hidden"});
+        await worker.waitFor();
+      };
+      await editWorker();
+      const writeMain=label(dialog,"السماح بالكتابة في "+main.name);
+      const writeOther=label(dialog,"السماح بالكتابة في "+other.name);
+      assert(await writeMain.isChecked());
+      assert(!await writeOther.isVisible());
+      await dialog.locator("fieldset:not(.staff-writing) input[value='"+other.id+"']").check();
+      assert(await writeOther.isVisible());
+      assert(!await writeOther.isChecked());
+      assert.match(await pref.locator("option:checked").innerText(),/الدورة/);
+      await writeMain.uncheck();
+      await btn(dialog,"حفظ").click();
+      await dialog.getByText(/اختر فرعاً واحداً على الأقل لصلاحية الكتابة/).waitFor();
+      await writeMain.check();
+      await saveWorker();
+      const bothArchives=async()=>{
+        const {rows}=await documents(multi,{mode:"archive",collection:"letters"});
+        assert.deepEqual(new Set(rows.map(r=>r.branch)),new Set([main.name,other.name]));
+      };
+      await bothArchives();
+      const employee=await login(multi,true);
+      const checkMenus=async(writable,expected)=>{
+        for(const name of ["+ عقد","+ كتاب","+ فورمة"]){
+          await btn(employee,name).click();
+          const menu=employee.locator(".shell-dropdown:popover-open");
+          await menu.locator("button").first().waitFor();
+          const choice=label(menu,"فرع الكتابة");
+          if(writable.length===1)assert.equal(await choice.count(),0);
+          else {
+            assert.equal(await choice.inputValue(),expected);
+            assert.deepEqual(new Set(await choice.locator("option").allTextContents()),new Set(writable));
+          }
+          await employee.keyboard.press("Escape");
+        }
+        const grants=await employee.evaluate(()=>{
+          const {offlineDocumentAccess}=OfflineEdition.permissions();
+          return Cloud.brands.map(c=>[Cloud.documentBranch(c.id),Object.keys(offlineDocumentAccess[c.id])]);
+        });
+        for(const [branch,names] of grants){
+          assert.equal(branch,expected);
+          assert.deepEqual(new Set(names),new Set(writable));
+        }
+      };
+      await checkMenus([main.name],main.name);
+      assert(await employee.evaluate(branch=>{
+        SalesForms.keep({id:"unsynced",branch,version:0,data:{companyId:Cloud.company.id,buyer:"تجربة مسودة"}});
+        return SalesForms.recovered()===null;
+      },other.name));
+      await assert.rejects(nextNumber(multi,other,contract),{code:"42501"});
+      await editWorker();
+      await writeOther.check();
+      assert.match(await pref.locator("option:checked").innerText(),/الدورة/);
+      await saveWorker();
+      const reloadEmployee=async()=>{
+        await employee.reload();
+        await employee.waitForFunction(()=>typeof startReady!=="undefined"&&startReady&&SalesForms.listing);
+      };
+      await reloadEmployee();
+      await checkMenus([main.name,other.name],main.name);
+      assert.equal(await employee.evaluate(()=>SalesForms.recovered()?.branch),other.name);
+      await employee.evaluate(()=>sessionStorage.removeItem(SalesForms.recoveryKey));
+      await editWorker();
+      await pref.selectOption(other.id);
+      await saveWorker();
+      await reloadEmployee();
+      await checkMenus([main.name,other.name],other.name);
+      await bothArchives();
+      await employee.context().close();
+      console.log("PASS staff writing subset, independent archive, three menus, offline grants, automatic Dora and explicit default after reload");
+      await btn(me,"تعديل").click();
       assert.equal(await pref.inputValue(),main.id);
       await pref.selectOption(other.id);
       assert.equal(await label(dialog,"كلمة المرور الحالية").isVisible(),false);

@@ -83,7 +83,7 @@ const OfflineTransfer={
   },
   async store(upload){
     const raw=this.validate(upload),company=Cloud.account.companies.find(c=>c.id===raw.companyId);
-    if(!company||!company.branches.some(b=>b.name===raw.numberBranch))throw Error("لا يملك الحساب صلاحية الحفظ في شركة المستند وفرعه.");
+    if(!Cloud.writingBranches(company).some(b=>b.name===raw.numberBranch))throw Error("لا يملك الحساب صلاحية الكتابة في فرع المستند.");
     const restricted=company.role==="employee"&&["agent","finance","sales","hr"].includes(company.department);
     if(restricted&&(upload.kind!=="form"||company.department!=="sales"))throw Error("لا يملك الحساب صلاحية حفظ هذا النوع من المستندات.");
     const data=normalizeData(raw);

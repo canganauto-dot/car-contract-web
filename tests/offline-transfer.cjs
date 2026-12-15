@@ -109,6 +109,8 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
    try{
      const editor=await recovery.newPage(),offline=await local(recovery,file);
      const draft={recordId:"from-form",companyId:"bakheet",numberBranch:"الدورة",number:"327",
+       // Compare snapshots of the same document, even across a minute boundary.
+       contractTime:"10:00",manualContractTime:true,contractDate:"2026-12-16",manualContractDate:true,
        contractType:"installment",buyer:"مسودة من فورمة",vin:"DUMMYVIN123",total:"22000000",deposit:"10000000",
        payment:"500000",count:"24",formSellerName:"البائع التجريبي",formSellerId:"employee",
        firstDate:"2027-01-16",firstAuto:false,plateCompanyMode:"auto"};

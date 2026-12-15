@@ -99,6 +99,7 @@ class StaffPreview {
                 role: member.role,
                 branchIds: member.branchIds,
                 branchRoles: member.branchRoles,
+                writingBranchIds: member.writingBranchIds,
                 defaultFormBranch: member.defaultFormBranch || null,
                 memberId: member.id,
                 branches:
@@ -526,9 +527,12 @@ const StaffConsole = {
         identity.className="staff-identity";identity.append(staffElement("strong",m.name),account);
         row.insertCell().append(identity);
         const roleCell=row.insertCell(),branchCell=row.insertCell();roleCell.textContent=item.role;branchCell.textContent=item.branch;
-        if(Cloud.formsReady&&m.role==="administrator"){
-          const writing=SalesForms.defaultFormBranch({...c,role:m.role,defaultFormBranch:m.defaultFormBranch});
-          if(writing)branchCell.append(staffElement("small","الكتابة في "+writing.name));
+        if(Cloud.formsReady&&(m.role!=="employee"||["contracts","sales"].includes(m.department))){
+          const user={...m,branches:c.branches.filter(b=>m.role==="administrator"||m.branchIds.includes(b.id))};
+          const writing=SalesForms.defaultFormBranch(user);
+          const count=Cloud.writingBranches(user).length;
+          const summary=writing?"الكتابة في "+writing.name+(count>1?" و"+(count-1)+" أخرى":""):"لا توجد فروع للكتابة";
+          branchCell.append(staffElement("small",summary));
         }
         roleCell.dataset.label="الدور";branchCell.dataset.label="الفرع";
         const badge=staffElement("span",item.status);badge.className="staff-state";badge.dataset.active=String(m.active);
@@ -730,6 +734,10 @@ const StaffConsole = {
     const defaultBranch = staffSelect(defaultBranchTitle, []);
     const defaultBranchField = staffField(defaultBranchTitle, defaultBranch);
     defaultBranchField.append(staffElement("small","للعقود والكتب والفورمات الجديدة فقط. لا يغيّر صلاحيات الفروع أو عرض الأرشيف."));
+    const writing = staffElement("fieldset"),hint=staffElement("small");
+    writing.className="staff-writing";
+    writing.append(staffElement("legend","صلاحية الكتابة"),hint);
+    let preferredId=member?.defaultFormBranch||"";
     const assignments = c.branches.map((b) => {
       const input = staffElement("input");
       input.type = "checkbox";
@@ -748,32 +756,54 @@ const StaffConsole = {
       const group = staffElement("div");
       group.append(label, branchRole);
       branches.append(group);
+      const write=staffElement("input"),writeLabel=staffElement("label");
+      write.type="checkbox";
+      write.value=b.id;
+      write.checked=input.checked&&(member.writingBranchIds==null||member.writingBranchIds.includes(b.id));
+      write.setAttribute("aria-label","السماح بالكتابة في "+b.name);
+      writeLabel.append(write,b.name);
+      writing.append(writeLabel);
       const update = () => {
         branchRole.hidden = !input.checked || role.value !== "branch_manager";
+        writeLabel.hidden = write.disabled = !input.checked;
       };
-      input.onchange = update;
-      return { input, branchRole, update, branch: b };
+      input.onchange = () => {
+        // Grant the first membership for a new writer. Additional memberships
+        // are independent of writing privileges until explicitly selected.
+        write.checked=input.checked&&!assignments.some(a=>a.input.checked&&a.write.checked);
+        update();
+      };
+      return { input, branchRole, write, update, branch: b };
     });
-    function refreshDefaultBranch(preferredId) {
+    function refreshDefaultBranch() {
       const admin = role.value === "administrator";
-      const assigned = admin ? assignments : assignments.filter(({input}) => input.checked);
-      defaultBranchField.hidden = !admin && role.value !== "branch_manager";
+      const writer=role.value==="branch_manager"||["sales","contracts"].includes(department.value);
+      writing.hidden=admin||!Cloud.formsReady||!writer;
+      const assigned=admin?assignments:assignments.filter(a=>a.input.checked&&(writing.hidden||a.write.checked));
+      hint.textContent=assignments.some(a=>a.input.checked)
+        ?"اختر فرعاً أو أكثر للعقود والكتب والفورمات. لا يتغيّر عرض الأرشيف."
+        :"اختر الفروع المسندة أولاً.";
+      defaultBranchField.hidden = !admin && writing.hidden && role.value!=="branch_manager";
       defaultBranch.disabled = defaultBranchField.hidden || !assigned.length;
       defaultBranch.replaceChildren();
-      if(admin) preferredId = SalesForms.defaultFormBranch({...c,role:role.value,defaultFormBranch:preferredId})?.id;
-      else defaultBranch.add(new Option("تلقائي", ""));
+      const branches=assigned.map(a=>a.branch);
+      const branchRoles=Object.fromEntries(assigned.map(a=>[a.branch.id,role.value==="branch_manager"?a.branchRole.value:"employee"]));
+      const auto=SalesForms.defaultFormBranch({role:role.value,branches,branchRoles});
+      if(!admin)defaultBranch.add(new Option(auto?"تلقائي · "+auto.name:"اختر فرعاً للكتابة",""));
       for (const {branch} of assigned) defaultBranch.add(new Option(branch.name, branch.id));
-      if (assigned.some(({branch}) => branch.id === preferredId)) defaultBranch.value = preferredId;
+      if(!branches.some(b=>b.id===preferredId))preferredId="";
+      defaultBranch.value=preferredId||(admin&&auto?auto.id:"");
     }
-    branches.addEventListener("change", () => refreshDefaultBranch(defaultBranch.value));
+    defaultBranch.onchange=()=>{preferredId=defaultBranch.value;};
+    branches.addEventListener("change",refreshDefaultBranch);
+    writing.addEventListener("change",refreshDefaultBranch);
     role.onchange = () => {
       branches.hidden = role.value === "administrator" || role.value === "employee"&&department.value==="agent";
       assignments.forEach((a) => a.update());
-      refreshDefaultBranch(defaultBranch.value);
+      refreshDefaultBranch();
     };
     department.addEventListener("change",role.onchange);
     role.onchange();
-    if (member?.defaultFormBranch) refreshDefaultBranch(member.defaultFormBranch);
     const msg = staffElement("p");
     msg.setAttribute("role", "alert");
     const save = staffElement("button", "حفظ"),
@@ -793,6 +823,7 @@ const StaffConsole = {
       ...(Cloud.formsReady ? [staffField("القسم",department),...(c.sharedBrand?[]:[scopes])] : []),
       staffField("حالة العضوية", status),
       branches,
+      writing,
       defaultBranchField,
       msg,
       actions,
@@ -812,6 +843,7 @@ const StaffConsole = {
         ? []
         : assignments.filter((a) => a.input.checked);
       const branchIds = selected.map((a) => a.input.value);
+      const writingBranchIds=selected.filter(a=>a.write.checked).map(a=>a.branch.id);
       const branchRoles = Object.fromEntries(
         selected.map((a) => [
           a.input.value,
@@ -824,6 +856,11 @@ const StaffConsole = {
       }
       if (!name.value.trim() || (!branches.hidden && !branchIds.length)) {
         msg.textContent = "أدخل الاسم واختر فرعاً واحداً على الأقل.";
+        return;
+      }
+      if(!writing.hidden&&!writingBranchIds.length){
+        msg.textContent="اختر فرعاً واحداً على الأقل لصلاحية الكتابة.";
+        selected[0]?.write.focus();
         return;
       }
       if (
@@ -856,6 +893,7 @@ const StaffConsole = {
           role: role.value,
           branchIds,
           branchRoles,
+          ...(!writing.hidden?{writingBranchIds}:{}),
           defaultFormBranch: defaultBranch.disabled ? null : defaultBranch.value || null,
           active: status.value === "active",
         });
