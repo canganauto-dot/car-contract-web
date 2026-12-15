@@ -599,40 +599,29 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
   }
   connectedCallback(){
     const editable=this.area.querySelector(".paper-editable");
-    const tablet=editable&&FormPaper.isIPad();
-    this.classList.toggle("ipad-paper",!!tablet);
+    // A phone in desktop mode and many Android tablets receive the A4 layout
+    // too. Their software keyboard can resize either viewport.
+    const mobileDevice=FormPaper.isIPad()||/Android|Tablet|Silk\//i.test(navigator.userAgent)||navigator.userAgentData?.platform==="Android";
+    const tablet=!!editable&&!this.phone&&(mobileDevice||navigator.maxTouchPoints>0||matchMedia("(pointer: coarse)").matches);
+    this.classList.toggle("touch-paper",tablet);
     if(!this.simple)this.observer=new ResizeObserver(()=>{
-      this.resize();
-      if(tablet){
-        if(!this.tabletFocus&&!this.contains(document.activeElement)){
-          this.restHeight=window.visualViewport?.height??innerHeight;
-          this.restAreaHeight=this.area.clientHeight;
-        }
-        this.updateKeyboard();
-      }
+      if(tablet)this.updateKeyboard();
+      else this.resize();
     });
     this.observer?.observe(this.area);
     if((tablet||this.phone)&&editable){
-      this.phoneFrame=this.phone&&!this.fit?this.closest("#salesWorkspace"):null;
+      this.restHeight=window.visualViewport?.height??innerHeight;
+      this.restAreaHeight=this.clientHeight;
+      this.salesFrame=(this.phone&&!this.fit||tablet&&this.classList.contains("form-writing"))?this.closest("#salesWorkspace"):null;
       this.updateKeyboard=()=>{
         cancelAnimationFrame(this.keyboardFrame);
         this.keyboardFrame=requestAnimationFrame(()=>{
           const viewport=window.visualViewport,field=document.activeElement;
           const editing=field?.matches("input,textarea,select")&&this.contains(field);
-          if(tablet){
-            const toolbar=this.querySelector(":scope>nav:has(.form-publish-pinned)");
-            if(toolbar){
-              const factor=toolbar.offsetWidth?toolbar.getBoundingClientRect().width/toolbar.offsetWidth:1;
-              const offset=viewport?Math.max(0,viewport.offsetTop-this.getBoundingClientRect().top):0;
-              toolbar.style.translate="0 "+offset/(factor||1)+"px";
-            }
-            const bounds=toolbar?.getBoundingClientRect();
-            return this.focusTabletField(bounds&&bounds.right>this.area.getBoundingClientRect().left?bounds.bottom:0);
-          }
-          // Some phone keyboards pan the visual viewport. Keep the header and
-          // the scrolling paper in the same visible frame; never translate the button.
-          if(this.phoneFrame){
-            const frame=this.phoneFrame.style;
+          // Keep the header, actions and scrolling paper in the same visible
+          // frame when the browser pans to the caret. Only the scrollport shrinks.
+          if(this.salesFrame){
+            const frame=this.salesFrame.style;
             if(viewport?.scale===1){
               frame.setProperty("--form-view-top",viewport.offsetTop+"px");
               frame.setProperty("--form-view-height",viewport.height+"px");
@@ -640,19 +629,21 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
               frame.removeProperty("--form-view-top");frame.removeProperty("--form-view-height");
             }
           }
-          const covered=!this.phoneFrame&&editing&&viewport&&viewport.scale===1?Math.max(0,document.documentElement.clientHeight-viewport.height):0;
+          if(tablet)return this.focusTabletField(mobileDevice);
+          const covered=!this.salesFrame&&editing&&viewport&&viewport.scale===1?Math.max(0,document.documentElement.clientHeight-viewport.height):0;
           this.style.setProperty("--keyboard-cover",covered+"px");
           if(!editing||!viewport||viewport.scale!==1)return;
           const scroller=this.scrollHost,box=field.getBoundingClientRect(),bounds=scroller.getBoundingClientRect();
+          const factor=bounds.width/scroller.offsetWidth||1;
           const top=Math.max(bounds.top,viewport.offsetTop)+6;
           const bottom=Math.min(bounds.bottom,viewport.offsetTop+viewport.height)-8;
-          if(bottom>top&&box.bottom>bottom)scroller.scrollBy(0,box.bottom-bottom);
-          else if(bottom>top&&box.top<top)scroller.scrollBy(0,box.top-top);
+          if(bottom>top&&box.bottom>bottom)scroller.scrollBy(0,(box.bottom-bottom)/factor);
+          else if(bottom>top&&box.top<top)scroller.scrollBy(0,(box.top-top)/factor);
         });
       };
       for(const event of ["focusin","focusout"])this.addEventListener(event,this.updateKeyboard);
       for(const event of ["resize","scroll"])window.visualViewport?.addEventListener(event,this.updateKeyboard);
-      if(this.phoneFrame)this.updateKeyboard();
+      this.updateKeyboard();
     }
     this.resize();
   }
@@ -661,37 +652,47 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
     cancelAnimationFrame(this.zoomFrame);this.zoomFrame=0;this.wheelFactor=1;
     this.zoomEffect?.cancel();
     if(!this.updateKeyboard)return;
-    if(this.phoneFrame){
-      this.phoneFrame.style.removeProperty("--form-view-top");this.phoneFrame.style.removeProperty("--form-view-height");
+    if(this.salesFrame){
+      this.salesFrame.style.removeProperty("--form-view-top");this.salesFrame.style.removeProperty("--form-view-height");
     }
     cancelAnimationFrame(this.keyboardFrame);
     for(const event of ["focusin","focusout"])this.removeEventListener(event,this.updateKeyboard);
     for(const event of ["resize","scroll"])window.visualViewport?.removeEventListener(event,this.updateKeyboard);
   }
-  focusTabletField(toolbarBottom){
+  focusTabletField(mobileDevice){
     const area=this.area,viewport=window.visualViewport;
     const field=document.activeElement;
     const typing=field?.matches("textarea:not([readonly]),input:not([type=checkbox]):not([readonly])")&&
-      field.closest(".paper-editable")&&this.contains(field);
+      field.closest(".paper-field")&&this.area.contains(field);
     const landscape=window.matchMedia("(orientation: landscape)").matches;
     const height=viewport?.height??window.innerHeight;
     const state=this.tabletFocus;
+    const lost=Math.max((state?.height??this.restHeight)-height,(state?.areaHeight??this.restAreaHeight)-this.clientHeight);
+    // Focus can leave the field before the keyboard finishes closing.
+    if(!typing&&landscape&&state?.keyboardOpen&&lost>50)return;
     if(!typing||!landscape){
+      this.restHeight=height;
+      this.restAreaHeight=this.clientHeight;
       if(state){
         this.tabletFocus=null;
         this.style.removeProperty("--keyboard-cover");
-        this.resize();
-        area.scrollTo(state.left,state.top);
       }
+      this.resize();
+      if(state)area.scrollTo(state.left,state.top);
+      return;
+    }
+    // With a desktop user agent, wait for the keyboard before changing scale
+    // or scroll position. Touch-enabled laptops may have a physical keyboard.
+    if(!mobileDevice&&!state&&lost<=100){
+      this.resize();
       return;
     }
     const session=this.tabletFocus??={
-      height:this.restHeight||height,areaHeight:this.restAreaHeight||area.clientHeight,
+      height:this.restHeight||height,areaHeight:this.restAreaHeight||this.clientHeight,
       left:area.scrollLeft,top:area.scrollTop,
       baseScale:this.scale||1,keyboardOpen:false,dismissed:false
     };
     if(field!==session.field)session.dismissed=false;
-    const lost=Math.max(session.height-height,session.areaHeight-area.clientHeight);
     if(lost>100){session.keyboardOpen=true;session.dismissed=false;}
     else if(lost<50&&session.keyboardOpen){
       session.keyboardOpen=false;session.dismissed=true;
@@ -704,13 +705,14 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
       return;
     }
 
-    const bounds=area.getBoundingClientRect(),factor=bounds.width/area.offsetWidth||1;
+    const factor=this.getBoundingClientRect().width/this.offsetWidth||1;
     const designFont=parseFloat(field.closest(".paper-field").style.getPropertyValue("--paper-size"))*FormPaper.width/100;
     session.scale=Math.min(3,Math.max(session.baseScale,1.2,20/((designFont||18)*factor)));
-    const top=Math.max(bounds.top,viewport?.offsetTop??0,toolbarBottom);
+    this.resize();
+    const bounds=area.getBoundingClientRect();
+    const top=Math.max(bounds.top,viewport?.offsetTop??0);
     const bottom=Math.min(bounds.bottom,(viewport?.offsetTop??0)+height);
     this.style.setProperty("--keyboard-cover",Math.max(0,(bounds.bottom-bottom)/factor)+"px");
-    this.resize();
     if(bottom<=top)return;
     const rect=field.getBoundingClientRect(),left=Math.max(bounds.left,viewport?.offsetLeft??0);
     const right=Math.min(bounds.right,(viewport?.offsetLeft??0)+(viewport?.width??innerWidth));
@@ -750,11 +752,22 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
   }
   resize(){
     if(this.simple)return;
-    const {clientWidth:w,clientHeight:h}=this.area;if(!w||!h)return;
+    const w=this.area.clientWidth;
+    if(!w||!this.clientHeight)return;
     const width=this.phone?FormPaper.phoneWidth:FormPaper.width;
+    const manual=this.tabletFocus?.scale??(this.fit?FormPaper.scales.get(this.data):undefined);
+    if(this.classList.contains("form-writing")){
+      // Measure against the whole viewer, not a row whose height changes when
+      // the tools move. This avoids oscillating between the two arrangements.
+      const projected=manual??Math.min((w-8)/width,(this.clientHeight-8)/FormPaper.height);
+      const cornerSpace=208+8; // Photo controls and clearance on each side.
+      this.classList.toggle("inline-tools",this.clientWidth-width*projected<2*cornerSpace);
+    }
+    const h=this.area.clientHeight;
+    if(!h)return;
     const auto=this.phone?Math.min(1.25,(w-8)/width):Math.min((w-8)/width,(h-8)/FormPaper.height);
-    if(auto<=0)return;
-    const scale=this.tabletFocus?.scale??(this.fit?FormPaper.scales.get(this.data):undefined)??auto;
+    if(auto<=0&&!manual)return;
+    const scale=manual??auto;
     if(scale===this.scale&&auto===this.fitScale)return;
     this.scale=scale;this.fitScale=auto;
     if(this.phone)this.style.setProperty("--paper-input-min",16*scale/auto+"px");

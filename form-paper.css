@@ -62,9 +62,9 @@ form-paper-viewer>nav{display:flex;flex:none;gap:4px;align-items:center;justify-
 #contractPaper .sales-paper{width:100%;height:auto}
 
 @media screen{
-  .ipad-paper .form-paper-area{box-sizing:border-box;padding-bottom:var(--keyboard-cover,0px)}
+  .touch-paper .form-paper-area{box-sizing:border-box;padding-bottom:var(--keyboard-cover,0px)}
   @media (orientation:landscape){
-    :is(#salesWorkspace,#contractPaper) .ipad-paper .paper-field :is(input,textarea):focus{font-size:max(16px,var(--paper-size))}
+    :is(#salesWorkspace,#contractPaper) .touch-paper .paper-field :is(input,textarea):focus{font-size:max(16px,var(--paper-size))}
   }
   .phone-paper .form-paper-area{box-sizing:border-box;padding-bottom:calc(10px + var(--keyboard-cover,0px) + env(safe-area-inset-bottom,0px));scroll-padding-block:8px}
   :is(#salesWorkspace,#contractPaper) .phone-paper .paper-field :is(input,select,textarea){font-size:max(var(--paper-input-min,16px),var(--paper-size))}
@@ -372,13 +372,18 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
   .form-photo-tile[data-kind="vin"] img{aspect-ratio:1}
   #contractPaper .form-photo-open{position:absolute;right:54%;display:flex;align-items:center;gap:3px;color:#173748;background:#e1ebef;border-radius:5px;font:600 clamp(10px,1.8cqw,16px)/1.2 Alyamama,sans-serif;padding:3px 4px;min-height:24px}
   .form-photo-open svg{width:1em;height:1em}
-  /* Keep the floating actions outside the scrollable sheet, even at manual zoom. */
+  /* All three share the viewport. The controls occupy only their own corners. */
   #salesWorkspace form-paper-viewer.form-writing.has-photo-gallery{
-    grid-template-columns:clamp(145px,19%,250px) minmax(0,1fr) auto;
-    grid-template-rows:minmax(0,1fr);grid-template-areas:"attachments form tools";
+    display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);
+    grid-template-areas:"form";gap:0;
   }
+  #salesWorkspace .form-writing>.form-photo-gallery{
+    grid-area:form;place-self:start;position:relative;z-index:1;
+    width:208px;max-height:100%;padding:6px 8px;background:transparent;
+  }
+  #salesWorkspace .form-writing>.form-photo-gallery section:last-child{margin-bottom:0}
   #salesWorkspace .form-writing>nav{
-    position:relative;place-self:start end;z-index:2;direction:ltr;gap:2px;
+    grid-area:form;position:relative;place-self:start end;z-index:2;direction:ltr;gap:2px;
     padding:6px 0 6px max(10px,env(safe-area-inset-left));background:transparent;
   }
   #salesWorkspace .form-writing>nav button:not(.form-publish-pinned){
@@ -397,19 +402,27 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
   }
   #salesWorkspace .form-writing>nav .form-publish-pinned:hover:enabled{background:color-mix(in srgb,var(--ui-accent) 90%,var(--ui-accent-ink))}
   #salesWorkspace .form-writing>nav .form-publish-pinned:focus-visible{outline:2px solid currentColor;outline-offset:-5px}
-  @container workspace-shell (max-width:960px){
-    #salesWorkspace .form-writing>nav{flex-direction:column;padding-left:6px}
-    #salesWorkspace .form-writing>nav button.form-publish-pinned{margin:0 0 4px}
+  /* At larger zoom the controls fit in one short row, outside the paper. */
+  #salesWorkspace form-paper-viewer.form-writing.inline-tools{
+    grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto minmax(0,1fr);
+    grid-template-areas:"attachments tools" "form form";
   }
-  @container workspace-shell (max-width:590px){
-    #salesWorkspace form-paper-viewer.form-writing.has-photo-gallery{
-      grid-template-columns:145px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);
-      grid-template-areas:"attachments tools" "attachments form"
-    }
-    #salesWorkspace .form-writing>nav{flex-direction:row;flex-wrap:wrap}
-    #salesWorkspace .form-writing>nav button.form-publish-pinned{margin:0}
+  #salesWorkspace .inline-tools>nav{grid-area:tools;align-self:center;padding-block:3px}
+  #salesWorkspace .inline-tools>.form-photo-gallery{
+    grid-area:attachments;align-self:center;display:flex;align-items:center;gap:8px;
+    width:max-content;max-width:100%;overflow:auto hidden;padding:3px 8px;
   }
-  #salesWorkspace:has(>#workspaceHeader .form-phone-submit){
+  #salesWorkspace .inline-tools>.form-photo-gallery section{display:flex;align-items:center;flex:none;margin:0}
+  #salesWorkspace .inline-tools .form-photo-gallery .form-photo-add{flex:none;width:auto;white-space:nowrap}
+  #salesWorkspace .inline-tools .form-photo-gallery .form-photo-tile{flex:none;width:auto}
+  #salesWorkspace .inline-tools .form-photo-tile img{height:40px;width:auto}
+  @container workspace-shell (max-width:570px){
+    #salesWorkspace .inline-tools>nav{padding-left:4px}
+    #salesWorkspace .inline-tools>nav button.form-publish-pinned{margin:0;width:40px;height:40px}
+    #salesWorkspace .inline-tools .form-photo-gallery .form-photo-add{font-size:14px;min-height:38px}
+    #salesWorkspace .inline-tools .form-photo-gallery .form-photo-add svg{width:16px;height:16px}
+  }
+  #salesWorkspace:has(>#workspaceHeader .form-phone-submit,>div>form-paper-viewer.form-writing.touch-paper){
     top:calc(var(--form-view-top,0px) / var(--ui-scale,1));bottom:auto;
     height:calc(var(--form-view-height,100dvh) / var(--ui-scale,1));
   }

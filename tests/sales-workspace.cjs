@@ -260,6 +260,18 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     assert(original.x<20&&original.y<20&&original.width===original.height&&original.width>=44&&original.radius>=22&&original.aboveFields);
     assert.equal(await view.locator(":scope > nav").count(),0);
     assert.equal(await sales.getByRole("button",{name:/تكبير الاستمارة|تصغير الاستمارة|ملاءمة الورقة/}).count(),0);
+    await mobile.setViewportSize({width:844,height:390});
+    await mobile.waitForFunction(v=>v.area.clientWidth>700,await view.elementHandle());
+    const phoneWidth=await view.locator(".sales-paper").evaluate(el=>el.offsetWidth);
+    await buyer.focus();
+    await mobile.setViewportSize({width:844,height:198});
+    await checkPublishControl(sales);
+    await view.locator('[data-key="payment"]').focus();
+    await mobile.waitForFunction(v=>{
+      const r=v.querySelector('[data-key="payment"]').getBoundingClientRect();
+      return r.top>=v.area.getBoundingClientRect().top-1&&r.bottom<=visualViewport.height+1;
+    },await view.elementHandle(),{timeout:5000});
+    assert.equal(await view.locator(".sales-paper").evaluate(el=>el.offsetWidth),phoneWidth);
     await buyer.focus();
     await mobile.setViewportSize({width:393,height:435});
     await mobile.waitForFunction(v=>{
@@ -374,25 +386,52 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     console.log("PASS mobile pinned publish, two camera shapes, multiple photo acceptance, replacement and removal");
     console.log("PASS phone sales form scrolls by touch while editing and the last section is reachable");
   }finally{await phoneContext.close();}
-  const ipadContext=await browser.newContext({...devices["iPad (gen 7)"],viewport:{width:1080,height:810}});
-  try{
-    await ipadContext.route("**/functions/v1/contract-access",contractAccess);
-    const ipad=await ipadContext.newPage();await ipad.goto(server.url);
-    const auth=ipad.locator("#startupThread form");
-    await auth.locator("[name=username]").fill(dept);await auth.locator("[name=password]").fill("fixture");
-    await auth.getByRole("button",{name:"تسجيل الدخول"}).click();
-    const sales=ipad.locator("#salesWorkspace");
-    await sales.getByRole("button",{name:"+ فورمة",exact:true}).click(); await sales.locator(".shell-dropdown:popover-open").getByRole("button",{name:"أقساط",exact:true}).click();
-    await sales.locator('[data-key="notes"]').focus();
-    assert.equal(await sales.locator(".form-mode-toggle,.simple-form").count(),0);
-    await ipad.evaluate(()=>{
-      Object.defineProperty(visualViewport,"height",{value:420,configurable:true});
-      Object.defineProperty(visualViewport,"offsetTop",{value:96,configurable:true});
-      visualViewport.dispatchEvent(new Event("resize"));
-    });
-    await checkPublishControl(sales);
-    console.log("PASS single outlined publish action remains visible while editing on a landscape tablet");
-  }finally{await ipadContext.close();}
+  async function landscapeForm(device,options,viewport,keyboardHeight){
+    const touchContext=await browser.newContext({...options,viewport});
+    try{
+      await touchContext.route("**/functions/v1/contract-access",contractAccess);
+      const touchPage=await touchContext.newPage();await touchPage.goto(server.url);
+      const auth=touchPage.locator("#startupThread form");
+      await auth.locator("[name=username]").fill(dept);await auth.locator("[name=password]").fill("fixture");
+      await auth.getByRole("button",{name:"تسجيل الدخول"}).click();
+      const sales=touchPage.locator("#salesWorkspace");
+      await sales.getByRole("button",{name:"+ فورمة",exact:true}).click(); await sales.locator(".shell-dropdown:popover-open").getByRole("button",{name:"أقساط",exact:true}).click();
+      const sheet=sales.locator("form-paper-viewer");
+      const base=await sheet.evaluate(v=>v.scale);
+      await sales.locator('[data-key="notes"]').focus();
+      assert.equal(await sales.locator(".form-mode-toggle,.simple-form").count(),0);
+      await touchPage.evaluate(height=>{
+        Object.defineProperty(visualViewport,"height",{value:height,configurable:true});
+        Object.defineProperty(visualViewport,"offsetTop",{value:96,configurable:true});
+        visualViewport.dispatchEvent(new Event("resize"));
+      },keyboardHeight);
+      await checkPublishControl(sales);
+      const visible=async key=>{
+        await sales.locator('[data-key="'+key+'"]').focus();
+        await touchPage.waitForFunction(([v,k,b])=>{
+          const target=v.querySelector('[data-key="'+k+'"]'),field=target.getBoundingClientRect();
+          const area=v.area.getBoundingClientRect(),vp=visualViewport;
+          return v.scale>b&&field.top>=area.top-1&&field.bottom<=vp.offsetTop+vp.height+1&&
+            v.area.clientWidth>=v.clientWidth-1&&document.elementFromPoint(field.x+field.width/2,field.y+field.height/2)===target;
+        },[await sheet.elementHandle(),key,base],{timeout:5000});
+      };
+      await visible("payment");
+      await touchPage.evaluate(()=>{
+        delete visualViewport.height;delete visualViewport.offsetTop;
+        visualViewport.dispatchEvent(new Event("resize"));
+      });
+      await sales.locator('[data-key="payment"]').blur();
+      await touchPage.waitForFunction(([v,b])=>Math.abs(v.scale-b)<.01,[await sheet.elementHandle(),base],{timeout:5000});
+      await sales.locator('[data-key="buyer"]').focus();
+      await touchPage.setViewportSize({...viewport,height:keyboardHeight});
+      await visible("buyer");await visible("vin");await visible("payment");
+      await checkPublishControl(sales);
+      console.log("PASS",device,"landscape keyboard overlay, resized viewport, active fields and publish action");
+    }finally{await touchContext.close();}
+  }
+  await landscapeForm("iPad",devices["iPad (gen 7)"],{width:1080,height:810},420);
+  await landscapeForm("Android tablet",{...devices["Pixel 7"],userAgent:"Mozilla/5.0 (Linux; Android 14; Tablet) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"},{width:1080,height:720},365);
+  await landscapeForm("Phone in desktop mode",{hasTouch:true},{width:860,height:414},224);
 
   {
     staleForm=ownDraft.id;
@@ -480,13 +519,16 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
      await page.waitForFunction(()=>SalesForms.active.data.customerPhoto?.startsWith("data:image/jpeg;"));await page.locator("#closeCamera").click();
      await page.evaluate(fakePhotoCamera);
      const deskGallery=panel.locator("form-photo-gallery");
-     assert(await deskGallery.evaluate(el=>el.getBoundingClientRect().left>=el.parentElement.querySelector(".form-paper-area").getBoundingClientRect().right-1));
      const viewer=panel.locator("form-paper-viewer.form-writing");
      const floatLayout=()=>viewer.evaluate(view=>{
        const publish=view.querySelector(".form-publish-pinned"),r=publish.getBoundingClientRect();
-       const tools=view.querySelector("nav"),paper=view.area.getBoundingClientRect();
+       const tools=view.querySelector("nav"),paper=view.querySelector(".sales-paper").getBoundingClientRect();
+       const gallery=view.querySelector(".form-photo-gallery").getBoundingClientRect();
+       const bar=tools.getBoundingClientRect(),area=view.area.getBoundingClientRect();
        return r.width===r.height&&getComputedStyle(publish).borderRadius==="50%"&&
-         tools.getBoundingClientRect().right<=paper.left+1&&
+         view.area.clientWidth>=view.clientWidth-1&&gallery.height<view.clientHeight/2&&
+         (bar.right<=paper.left+1||bar.bottom<=area.top+1)&&
+         (gallery.left>=paper.right-1||gallery.bottom<=area.top+1)&&
          [tools,view.plus,view.minus,view.fit].every(node=>getComputedStyle(node).backgroundColor==="rgba(0, 0, 0, 0)");
      });
      await page.mouse.move(0,0);
@@ -1337,6 +1379,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await checkWheel(page.locator("#contractPaper form-paper-viewer"));
   async function copyCurrent(book){
     const oldNumber=await page.evaluate(()=>d.number);
+    const original=await page.evaluate(()=>({issued:!!d.rewriteRevision,vin:d.vin}));
     const source=await page.evaluate(async()=>{
       d.vin="ORIGINAL-VIN";d.tableData={sample:[{qty:"2"}]};d.notes="تفاصيل تجريبية";
       await Services.flush();return d.recordId;
@@ -1345,7 +1388,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     assert.equal(await page.locator("#feedbackDialog[open]").count(),0,
       await page.locator("#feedbackDialog").textContent());
     await toggle.click();
-    assert(await page.locator("#documentActions #issueDocument").isVisible());
+    assert.equal(await page.locator("#documentActions #issueDocument").isVisible(),!original.issued);
     assert.equal(await page.locator("#documentActions").getByRole("button",{name:"تكبير الاستمارة"}).count(),0);
     assert.equal(await page.locator("#paperActionDock").isVisible(),!book);
     assert.equal(await page.locator("#contractPaper form-paper-viewer > nav").count(),0);
@@ -1353,9 +1396,11 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     await page.locator("#copyDocument").click();
     await page.waitForFunction(id=>d.recordId!==id&&!Workbench.switching,source);
     assert.notEqual(await page.evaluate(()=>d.number),oldNumber);
+    assert(await page.evaluate(()=>!d.rewriteRevision&&!$("issueDocument").hidden));
     assert.deepEqual(await page.evaluate(()=>[d.standaloneBook,d.notes,d.vin,d.tableData.sample[0].qty,Object.keys(d.verificationCodes).length,d.pendingQr.length]),[book,"تفاصيل تجريبية","ORIGINAL-VIN","2",0,0]);
     await page.evaluate(()=>{d.vin="COPY-VIN";Services.saveCurrent(d);return Services.flush();});
-    assert(await page.evaluate(id=>Services.library.entries.some(e=>e.data.recordId===id&&e.data.vin==="ORIGINAL-VIN"),source));
+    const retained=await page.evaluate(id=>Services.library.entries.filter(e=>e.data.recordId===id).map(e=>[e.kind,e.data.vin]),source);
+    assert.deepEqual(retained,original.issued?[["printed",original.vin]]:[["draft","ORIGINAL-VIN"]]);
   }
   assert(await page.evaluate(()=>{
     const originalRows=cfg.provinceAgents,branch=d.numberBranch;
@@ -1579,6 +1624,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   assert.deepEqual(await page.evaluate(()=>[d.recordId,d.number]),reservation);
   await page.evaluate(()=>{window.printedId=null;});
   await page.locator("#printShortcut").click();
+  await page.locator("#archiveRewriteActions").getByRole("button",{name:"طباعة واستبدال",exact:true}).click();
   await page.waitForFunction(()=>window.printedId===d.recordId);
   await page.locator("#bookCompany").selectOption("none");
   await page.waitForFunction(()=>!Services.changingCompany&&d.bookNoCompany);
