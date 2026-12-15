@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <title>عقود السيارات</title>
+  <defs>
+    <linearGradient id="ink" x2=".87" y2="1">
+      <stop stop-color="#214d61"/><stop offset=".55" stop-color="#102f45"/><stop offset="1" stop-color="#081a2e"/>
+    </linearGradient>
+    <linearGradient id="paper" x2=".5" y2="1">
+      <stop stop-color="#ffffff"/><stop offset=".64" stop-color="#f0f7ff"/><stop offset="1" stop-color="#bad5e5"/>
+    </linearGradient>
+    <linearGradient id="seal" x2=".7" y2=".9">
+      <stop stop-color="#52e1c4"/><stop offset="1" stop-color="#00a39f"/>
+    </linearGradient>
+  </defs>
+  <style>
+    @media (max-width:64px) {
+      #tile { rx:25px; ry:25px }
+      #mark { transform:translate(-12px,-12px) scale(1.1875) }
+      #lines { display:none }
+    }
+  </style>
+  <rect id="tile" width="128" height="128" fill="url(#ink)"/>
+  <g id="mark">
+    <path fill="#041b2b" opacity=".5" d="M32 36a11 11 0 0 1 11-11h28l24 24v48a11 11 0 0 1-11 11H43a11 11 0 0 1-11-11z"/>
+    <path fill="url(#paper)" d="M30 32a11 11 0 0 1 11-11h29l24 24v48a11 11 0 0 1-11 11H41a11 11 0 0 1-11-11z"/>
+    <path fill="#80a9be" d="M70 21v15a9 9 0 0 0 9 9h15z"/>
+    <path id="lines" d="M43 34h15M43 86h16M43 94h10" stroke="#7ca1b5" stroke-width="4" stroke-linecap="round"/>
+    <g fill="#13374c">
+      <path fill-rule="evenodd" d="M40 63l4-3 4-10q1-4 6-4h15q5 0 6 4l4 10 4 3v12q0 3-3 3h-3q-3 0-3-3v-2H49v2q0 3-3 3h-3q-3 0-3-3zM50 59h23l-3-8H53z"/>
+      <path d="M47 65l4 1m25-1-4 1" stroke="#e4f6ff" stroke-width="4" stroke-linecap="round"/>
+    </g>
+    <circle cx="89" cy="88" r="22" fill="url(#seal)" stroke="#0b2639" stroke-width="4"/>
+    <path d="M78 88l7 7 14-15" fill="none" stroke="white" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

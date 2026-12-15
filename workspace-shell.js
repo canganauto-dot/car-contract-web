@@ -44,6 +44,10 @@ const WorkspaceShell={
     const types={document:"مستند",form:"استمارة",draft:"مسودة",revision:"إصدار سابق",transfer:"نقل ملكية"};
     const ui=SalesForms,state=ui.filterState("trash"),status=ui.el("output");
     const {period,pick,range}=ui.periodControls(state,()=>draw());
+    state.oldest=false;
+    const order=ui.dateSortButton("تاريخ الحذف",state,()=>{
+      state.oldest=!state.oldest;ui.syncDateSort(order,state);draw();
+    });
     let retained=[],changed=false,request,expiryTimer;
     const draw=()=>{
       items.replaceChildren();
@@ -54,7 +58,7 @@ const WorkspaceShell={
       if(Number.isFinite(expiry))expiryTimer=setTimeout(draw,expiry-now+10);
       const dates=ui.registerDates(state),from=dates.from?Date.parse(dates.from):-Infinity,until=dates.until?Date.parse(dates.until):Infinity;
       const rows=retained.filter(row=>{const t=Date.parse(row.removed_at);return t>=from&&t<until;});
-      for(const row of rows){
+      for(const row of ui.orderByDate(rows,state,"removed_at")){
         const line=document.createElement("div"),name=document.createElement("strong"),details=document.createElement("small");
         line.className="recycle-item";name.textContent=row.caption;
         details.textContent=[types[row.kind],row.branch,SalesForms.time(row.removed_at)].join(" · ");
@@ -85,7 +89,7 @@ const WorkspaceShell={
         retained=[];items.replaceChildren();status.replaceChildren(document.createTextNode(error.message),ui.button("إعادة المحاولة",load));
       }
     };
-    const filters=ui.el("div");filters.className="trash-period";filters.append(period,pick);
+    const filters=ui.el("div");filters.className="trash-period";filters.append(period,pick,order);
     dlg.append(heading,hint,filters,range,status,items,close);document.body.append(dlg);
     dlg.onclose=()=>{clearTimeout(expiryTimer);request?.abort();dlg.remove();if(changed){SalesForms.registerCache?.clear();Workbench.draftCache=null;
       if(SalesForms.listing&&!SalesForms.panel.hidden)SalesForms.open(SalesForms.currentTab).catch(e=>Feedback.error(e));

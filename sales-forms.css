@@ -203,6 +203,7 @@
   .inbox-list nav button,.inbox-list .inbox-entry{background:var(--ui-button);border:0;border-radius:6px;padding:5px 10px}
   .inbox-list .inbox-entry{display:grid;text-align:start;gap:4px;width:100%;box-sizing:border-box;margin-block:5px;padding:8px 11px;border-radius:9px;background:linear-gradient(115deg,color-mix(in srgb,var(--ui-accent,#3883a8) 17%,var(--ui-surface,#fff)),color-mix(in srgb,var(--ui-accent,#3883a8) 7%,var(--ui-surface,#fff)) 54%,var(--ui-surface,#fff))}
   .inbox-entry>div{display:flex;align-items:baseline;column-gap:.6em;flex-wrap:wrap}
+  .inbox-list .inbox-entry[data-event="updated"]{background:linear-gradient(115deg,color-mix(in srgb,#cc9132 21%,var(--ui-surface)),color-mix(in srgb,#cc9132 9%,var(--ui-surface)) 54%,var(--ui-surface))}
   .inbox-list .inbox-entry time{font-size:.9em;color:var(--ui-muted)}
   .inbox-list .inbox-entry small{font:inherit;display:flex;align-items:baseline;flex-wrap:wrap;gap:.25em .65em}.inbox-list .inbox-entry small bdi+bdi{border-inline-start:1px solid var(--ui-border);padding-inline-start:.65em}.inbox-list output:empty{display:none}
   .province-create label{display:grid;gap:3px}
@@ -227,6 +228,17 @@
 #salesWorkspace .forms-actions>.register-branch{flex:0 1 8em;min-inline-size:5em;text-overflow:ellipsis}
 #salesWorkspace .register-filter-toggle{inline-size:34px;block-size:34px;min-height:34px;flex:none;padding:0;background:var(--ui-button)}
 #salesWorkspace .register-filter-toggle[aria-expanded=true]{background:var(--ui-hover)}
+#salesWorkspace th .date-order{display:inline-flex;align-items:center;justify-content:center;gap:.32em;color:inherit;background:transparent;font:inherit;padding:0;min-height:0;height:auto;max-width:100%;white-space:normal;line-height:1.3;vertical-align:middle}
+#salesWorkspace th .date-order:hover{color:var(--ui-accent);background:var(--ui-hover)}
+#salesWorkspace .date-order svg{flex:none;width:1.05em;height:1.05em}
+.trash-period .date-order{display:inline-flex;align-items:center;gap:.4em}
+.trash-period .date-order[data-direction="asc"] svg,#salesWorkspace .date-order[data-direction="asc"] svg{transform:scaleY(-1)}
+#salesWorkspace .forms-actions .compact-order{display:none}
+@container workspace-shell (max-width:760px){
+  #salesWorkspace .forms-lists th .date-order{display:none}
+  #salesWorkspace .forms-actions .compact-order{display:inline-grid;place-items:center;flex:none;width:34px;height:34px;padding:0}
+  #salesWorkspace .forms-actions .compact-order[data-direction="asc"]{background:var(--ui-hover);color:var(--ui-ink)}
+}
 #salesWorkspace .register-month{font:inherit;position:relative;display:grid;place-items:center;inline-size:5em;min-width:74px;min-height:34px}
 #salesWorkspace .register-month span{position:absolute;inset-inline-start:8px;pointer-events:none;z-index:1}
 #salesWorkspace .register-month select{position:absolute;inset:0;width:100%;height:100%;padding-inline:6px;appearance:none;color:transparent;font-size:inherit}

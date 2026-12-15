@@ -194,9 +194,19 @@ def build(output):
             version = hashlib.sha256(files['reader/'+name]).hexdigest()[:12]
             reader = reader.replace('"'+name+'"','"'+name+'?v='+version+'"')
         files['reader/index.html'] = reader.encode('utf-8')
-        for name in ['manifest.webmanifest','sw.js','icon-192.png','icon-512.png']:
+        for name in ['manifest.webmanifest','sw.js','contracts.svg','icon-192.png','icon-512.png']:
             files[name] = (SOURCE / 'pwa' / name).read_bytes()
-        files['index.html'] = files['index.html'].replace(b'</head>', b'<link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon-192.png"><meta name="theme-color" content="#193b49"></head>')
+        mark = hashlib.sha256(files['contracts.svg']).hexdigest()[:12]
+        for prefix in ('','reader/'):
+            base = '../' if prefix else './'
+            links = (f'<link rel="icon" type="image/svg+xml" sizes="any" href="{base}contracts.svg?v={mark}">'
+                     f'<link rel="apple-touch-icon" href="{base}icon-192.png?v={mark}">')
+            if not prefix:
+                links += '<link rel="manifest" href="./manifest.webmanifest"><meta name="theme-color" content="#193b49">'
+            files[prefix+'index.html'] = files[prefix+'index.html'].replace(b'</head>', links.encode()+b'</head>')
+            manifest = prefix+'manifest.webmanifest'
+            files[manifest] = files[manifest].replace(b'.png"', f'.png?v={mark}"'.encode())
+        files['sw.js'] = files['sw.js'].replace(b'./icon-192.png', f'./icon-192.png?v={mark}'.encode())
         release = hashlib.sha256(files['index.html']).hexdigest()[:16].encode()
         files['sw.js'] = files['sw.js'].replace(b'__CONTRACT_SHELL_RELEASE__',release)
     for image in sorted((SOURCE / 'assets' / 'media').iterdir()):

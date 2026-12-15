@@ -144,7 +144,7 @@ const SalesForms = {
     if(!await this.allowFormExit())return;
     this.closeSettingsForNavigation();
     if(changingCollection){
-      state.collection=target;state.kind="";state.balance="";state.publisher="";
+      state.collection=target;state.kind="";state.balance="";state.publisher="";state.oldest=false;
       if(target!=="ownership")state.transferApproval="";
     }
     await this.open(tab);
@@ -503,6 +503,7 @@ const SalesForms = {
     const saved=this.canCreateForm&&this.recovered();
     if(saved)commands.append(this.button("استعادة المسودة",()=>this.restore(saved)));
     this.refreshButton=this.tool("تحديث","refresh",async()=>{
+      this.filterState(tab).oldest=false;
       this.registerCache?.clear();
       const ticket=this.listTicket;
       if(Cloud.documentPages&&!Cloud.restricted&&Cloud.company?.role!=="administrator")await Cloud.refreshStaffSession();
@@ -531,8 +532,14 @@ const SalesForms = {
     head.append(query,branch,month,pick);section.append(head,range,status,list);
     let rows=[];this.agentRows=rows;const draw=()=>{list.replaceChildren();
       const table=this.el("table");table.className="ownership-table";
-      const titles=table.createTHead().insertRow();for(const t of ["الزبون / المستند","التاريخ","الحالة"])titles.append(this.el("th",t));
-      const visible=state.period==="recent"&&!state.query.trim()?rows.slice(0,state.shown||25):rows;
+      const titles=table.createTHead().insertRow();
+      const toggle=async()=>{
+        state.oldest=!state.oldest;
+        if(state.oldest&&next)await load(false,true);else draw();
+      };
+      titles.append(this.el("th","الزبون / المستند"),this.dateHeader("التاريخ",state,toggle),this.el("th","الحالة"));
+      const sorted=this.orderByDate(rows,state,"issued_at");
+      const visible=state.period==="recent"&&!state.query.trim()?sorted.slice(0,state.shown||25):sorted;
       const body=table.createTBody();for(const r of visible){
         const tr=body.insertRow(),name=r.fields?.find(f=>f.key==="buyer")?.value||r.fields?.[0]?.value||"نقل ملكية";
         const open=this.button(name,()=>this.openOwnership(r));open.className="forms-name archive-open";
@@ -540,7 +547,10 @@ const SalesForms = {
         details.className="agent-ownership-meta";
         tr.insertCell().append(open,details);this.dateCell(tr.insertCell(),r.issued_at);tr.insertCell().textContent=r.paper_only?"دون باركود":r.approved?"معتمد":"غير معتمد";
       }if(body.rows.length)list.append(table);else list.append(this.el("p","لا توجد كتب نقل ملكية مطابقة."));
-      if(visible.length<rows.length||next)list.append(this.moreButton(()=>load(true)));
+      if(visible.length<rows.length||next)list.append(this.moreButton(()=>{
+        if(visible.length<rows.length){state.shown=(state.shown||25)+25;draw();return;}
+        return load(true);
+      }));
     };
     let controller,searchTimer,updated=0,next=null;
     const load=async(more=false,refresh=false)=>{
@@ -552,7 +562,7 @@ const SalesForms = {
       try{
         const dates=this.registerDates(state);
         const read=cursor=>this.ownershipBatch(cursor,signal,dates,state.query.trim(),branch.value);
-        const limited=state.period==="recent"&&!state.query.trim();
+        const limited=state.period==="recent"&&!state.query.trim()&&!state.oldest;
         const target=more?(state.shown||25)+25:refresh?state.shown||25:25;
         const items=limited?(more?[...rows]:[]):await this.collectPages(read,signal);
         let cursor=more?next:null;
@@ -792,7 +802,12 @@ const SalesForms = {
       document.addEventListener("pointerdown",outside,{...options,capture:true});
       document.addEventListener("focusin",outside,options);
       window.addEventListener("resize",()=>close(),options);
-      document.addEventListener("scroll",e=>{if(!menu.contains(e.target))close();},{...options,capture:true,passive:true});
+      document.addEventListener("scroll",e=>{
+        if(menu.contains(e.target))return;
+        // A queued scroll that brought this row into view can arrive after the click.
+        const now=trigger.getBoundingClientRect();
+        if(!trigger.isConnected||Math.abs(now.top-anchor.top)>1||Math.abs(now.left-anchor.left)>1)close();
+      },{...options,capture:true,passive:true});
     };
     return trigger;
   },
@@ -904,10 +919,10 @@ const SalesForms = {
   async pagedArchive(tab,read,ticket){
     const state=this.filterState(tab);
     const limited=()=>state.period==="recent"&&!this.hasRegisterFilter(state);
-    if(!limited()){
+    if(!limited()||state.oldest){
       const rows=await this.collectPages(cursor=>read(cursor,100),ticket,undefined,first=>{
         // Never replace an already populated register with a partial background refresh.
-        if(ticket===this.listTicket&&!this.content.querySelector(":scope > .forms-register"))
+        if(!state.oldest&&ticket===this.listTicket&&!this.content.querySelector(":scope > .forms-register"))
           this.register(tab,first,true);
       });
       if(ticket===this.listTicket)this.register(tab,rows);
@@ -1012,6 +1027,31 @@ const SalesForms = {
     this.filtersByTab??={};
     return this.filtersByTab[key]??={period:["archive","forms","agent"].includes(key)?"recent":"current",query:""};
   },
+  orderByDate(rows,state,key="when"){
+    // Do not reorder the server's cursor buffer. Keep ties stable and undated rows last.
+    const stamps=new Map(rows.map(row=>[row,row[key]==null?NaN:+new Date(row[key])]));
+    const sign=state.oldest?1:-1;
+    return rows.slice().sort((a,b)=>{
+      const x=stamps.get(a),y=stamps.get(b);
+      return Number.isNaN(x)||Number.isNaN(y)?Number.isNaN(x)-Number.isNaN(y):sign*(x-y);
+    });
+  },
+  dateSortButton(text,state,toggle){
+    const button=this.button(text,toggle);
+    button.className=text?"date-order":"date-order compact-order";
+    this.syncDateSort(button,state);
+    button.insertAdjacentHTML("beforeend",'<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h7M3 9h5M3 14h3"/><path d="M14 3v14m-3-3 3 3 3-3"/></svg>');
+    return button;
+  },
+  syncDateSort(button,state){
+    button.title=button.ariaLabel=state.oldest?"ترتيب حسب التاريخ، الأحدث أولاً":"ترتيب حسب التاريخ، الأقدم أولاً";
+    button.dataset.direction=state.oldest?"asc":"desc";
+  },
+  dateHeader(text,state,toggle){
+    const th=this.el("th");th.scope="col";
+    th.setAttribute("aria-sort",state.oldest?"ascending":"descending");
+    th.append(this.dateSortButton(text,state,toggle));return th;
+  },
   register(tab,rows,partial=false,feed=null){
     this.displayedRows=rows;
     const forms=tab==="forms",drafts=tab==="drafts",state=this.filterState(tab),reload=()=>this.open(tab);
@@ -1033,7 +1073,7 @@ const SalesForms = {
       const tabs=[["published","الاستمارات المنشورة"],["drafts","مسوداتي"]];
       if(this.managesBranches)tabs.push(["history","سجل التغييرات"]);
       register.append(this.tabs(tabs,this.formTab,key=>{
-        const refetch=!this.listing||key==="history"||this.formTab==="history";this.formTab=key;
+        const refetch=!this.listing||key==="history"||this.formTab==="history";this.formTab=key;state.oldest=false;
         return refetch?this.list():Activity.transition("workspace","جارٍ فتح السجل",()=>this.register(tab,rows));
       },"حالة الاستمارة"));
     }
@@ -1081,8 +1121,24 @@ const SalesForms = {
         if(feed===source){loadingMore=false;all.disabled=false;}
       }
     };
+    const toggleDate=async()=>{
+      if(loadingMore||all.disabled)return;
+      // Server pages arrive newest first. Fetch the rest before showing the oldest 25.
+      if(!state.oldest&&feed?.more){
+        await append(true);
+        if(!register.isConnected||feed?.more)return;
+      }
+      state.oldest=!state.oldest;
+      scopedRows=this.orderByDate(scopedRows,state);
+      paint();
+      const focused=order.offsetWidth?order:list.querySelector("thead .date-order");
+      focused?.focus({preventScroll:true});
+    };
+    const order=this.dateSortButton("",state,toggleDate);
+    tools.querySelector(".register-filter-toggle").after(order);
     const paint=()=>{
       this.closeRowMenu?.();
+      this.syncDateSort(order,state);
       const period=this.periodValue(state),term=norm(state.query.trim());
       const matches=scopedRows.filter(r=>{
         if(tab==="archive"&&!ownership&&((r.kind==="letter")!==(state.collection==="letters")||DocumentQR.transferBook(r.entry.data)))return false;
@@ -1122,7 +1178,10 @@ const SalesForms = {
       const scroller=this.el("section"),table=this.el("table"),head=table.createTHead().insertRow(),body=table.createTBody();scroller.className="forms-table-scroll";table.className=(forms?"sales-register":"document-register")+(showPrice?"":" vehicle-register");table.ariaLabel=forms?"سجل الاستمارات":"سجل المستندات";
       const columns={select:"ت",buyer:"الزبون",vin:"الشاصي",...(showPrice?{price:"السعر (د.ع)"}:{}),
         seller:showPrice?"البائع":"المنظّم",date:"التاريخ والوقت",...(forms?{number:"الاعتماد"}:{}),actions:"الإجراء"};
-      for(const title of Object.values(columns)){const th=this.el("th",title);th.scope="col";head.append(th);}
+      for(const [key,title] of Object.entries(columns)){
+        const th=key==="date"?this.dateHeader(title,state,toggleDate):this.el("th",title);
+        th.scope="col";head.append(th);
+      }
       for(const [idx,r] of visible.entries()){
         const row=body.insertRow();
         const cell=(key,value)=>{const td=row.insertCell();td.dataset.column=key;td.dataset.label=columns[key];if(value!=null){td.textContent=value;td.title=String(value);}return td;};
@@ -1213,7 +1272,8 @@ const SalesForms = {
       feed=nextFeed;
       all.disabled=loading;
       this.registerView.partial=loading;
-      rows=nextRows;scopedRows=rows.filter(inScope);this.printSelection=printSelection;updateFilters(scopedRows);paint();
+      rows=nextRows;scopedRows=this.orderByDate(rows.filter(inScope),state);
+      this.printSelection=printSelection;updateFilters(scopedRows);paint();
     }};
     this.registerView.update(rows,partial,feed);
   },
@@ -1914,7 +1974,8 @@ const SalesForms = {
     if(!entry?.state?.available||entry.source!==source||source.companyId!==entry.company)return;
     commitDocumentInput();
     const data=this.publication(source);
-    if(entry.state.published&&!await Feedback.ask("تحديث الفورمة المنشورة بهذه البيانات وإرسالها للاعتماد من جديد؟"))return;
+    const updating=!!entry.state.published;
+    if(updating&&!await Feedback.ask("تحديث الفورمة المنشورة بهذه البيانات وإرسالها للاعتماد من جديد؟"))return;
     await Activity.blocking(entry.state.published?"جارٍ تحديث الفورمة":"جارٍ نشر الفورمة",async()=>{
       while(Services.changingCompany)await Services.changingCompany;
       if(d!==source||source.companyId!==entry.company||source.recordId!==entry.record)return;
@@ -1931,7 +1992,8 @@ const SalesForms = {
       }
       if(!result?.published)throw Error("تعذّر تأكيد نشر الفورمة.");
       entry.state=result;this.registerCache?.clear();
-      if(d===source)$("saveStatus").textContent=result.unchanged?"الفورمة المنشورة مطابقة للبيانات الحالية":"تم نشر الفورمة وهي بانتظار الاعتماد";
+      if(d===source)$("saveStatus").textContent=result.unchanged?"الفورمة المنشورة مطابقة للبيانات الحالية":
+        updating?"تم تعديل الفورمة وهي بانتظار الاعتماد":"تم نشر الفورمة وهي بانتظار الاعتماد";
     });
   },
   async printEditorForm(){

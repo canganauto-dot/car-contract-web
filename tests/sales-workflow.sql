@@ -13,10 +13,12 @@ BEGIN
  ASSERT jsonb_array_length(public.contract_portal(money,'session','{}')->'companies')=2;
  p:=jsonb_build_object('company','bakheet','branch','الدورة','id',id,'version',0,'data',jsonb_build_object('contractType','cash','buyer','زبون اختبار','total','300','formFees','50','formInstallmentNote','اختبار'));
  x:=public.sales_forms(sales,'form_save',p);ASSERT x->>'version'='1';
+ ASSERT public.sales_forms(money,'alerts',p)='[]', 'A private draft cannot send a notification';
  ASSERT public.sales_forms(boss,'forms_list',p)->0->>'id'=id::text AND public.sales_forms(money,'forms_list',p)='[]';
  BEGIN PERFORM public.sales_forms(boss,'form_read',p);RAISE EXCEPTION 'admin read another draft';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  BEGIN PERFORM public.sales_forms(sales,'form_publish',p);RAISE EXCEPTION 'stale publication';EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL;END;
  x:=public.sales_forms(sales,'form_publish',p||'{"version":1}');ASSERT x->>'version'='2';
+ ASSERT public.sales_forms(money,'alerts',p)#>>'{0,kind}'='published';
  ASSERT jsonb_array_length(public.sales_forms(money,'forms_list',p))=1;
  BEGIN PERFORM public.sales_forms(money,'form_convert',p||'{"version":2}');RAISE EXCEPTION 'finance converted';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  BEGIN PERFORM public.sales_forms(sales,'form_approve',p||'{"version":2}');RAISE EXCEPTION 'sales approved';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
@@ -41,6 +43,7 @@ BEGIN
  UPDATE contract_private.sales_forms SET first_release=now() WHERE sales_forms.id=(p->>'id')::uuid;
  UPDATE contract_private.sales_forms SET data=data||'{"notes":"private unsent text"}' WHERE sales_forms.id=(p->>'id')::uuid;
  PERFORM public.sales_forms(sales,'form_publish',p||'{"version":5}');
+ ASSERT public.sales_forms(money,'alerts',p)#>>'{0,kind}'='updated', 'Republishing a withdrawn form is an edit';
  ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(boss,'form_history',p)) h WHERE h->>'action'='form_republish');
  ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(boss,'form_history',p)) h WHERE h#>>'{snapshot,data,notes}'='private unsent text');
  UPDATE contract_private.sales_forms SET first_release=now()-interval '121 minutes' WHERE sales_forms.id=(p->>'id')::uuid;
@@ -51,6 +54,9 @@ BEGIN
  BEGIN PERFORM public.sales_forms(boss,'form_correct',p||'{"version":7}');RAISE EXCEPTION 'manager corrected without a seller';EXCEPTION WHEN SQLSTATE 'P3003' THEN NULL;END;
  p:=jsonb_set(p,'{data,formSellerId}',to_jsonb(sales));
  PERFORM public.sales_forms(boss,'form_correct',p||'{"version":7}');
+ x:=public.sales_forms(money,'alerts',p);
+ ASSERT x#>>'{0,kind}'='updated' AND x#>>'{0,details,publisher}'=(SELECT display_name FROM app.employees WHERE employees.id=boss);
+ ASSERT (SELECT count(*) FROM jsonb_array_elements(x) n WHERE n->>'kind'='published')=1;
  x:=public.sales_forms(clerk,'form_read',p);ASSERT x->>'rejected_at' IS NULL AND x->>'approved' IS NULL;
  x:=public.sales_forms(clerk,'form_convert',p||'{"version":8}');key:=x->>'record';
  ASSERT NOT(public.sales_forms(money,'form_read',p)?'contract_key');
@@ -117,6 +123,7 @@ BEGIN
   ASSERT (public.sales_forms(sales,'form_read',sample)->>'can_edit_own')::boolean;
   BEGIN PERFORM public.sales_forms(money,'form_correct',sample||'{"version":3}');RAISE EXCEPTION 'unrelated staff edited';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
   PERFORM public.sales_forms(sales,'form_correct',jsonb_set(sample,'{data,buyer}','"الاسم المصحح"')||'{"version":3}');
+  ASSERT public.sales_forms(money,'alerts',sample)#>>'{0,kind}'='updated';
   edited:=public.sales_forms(sales,'form_read',sample);
   ASSERT edited->>'version'='4' AND edited->>'approved' IS NULL AND edited#>>'{data,buyer}'='الاسم المصحح';
   ASSERT EXISTS (SELECT FROM jsonb_array_elements(public.sales_forms(boss,'form_history',sample)) h WHERE h->>'version'='3' AND h#>>'{snapshot,data,buyer}'=sample#>>'{data,buyer}');
@@ -152,6 +159,9 @@ BEGIN
  ASSERT jsonb_array_length(public.sales_forms(clerk,'form_history',p))=3;
  x:=public.form_devices(NULL,'claim','{}');
  ASSERT jsonb_array_length(x)=3 AND public.form_devices(NULL,'claim','{}')='[]';
+ ASSERT (SELECT count(*) FROM jsonb_array_elements(x) n WHERE n->>'kind'='published')=1;
+ ASSERT EXISTS(SELECT FROM jsonb_array_elements(x) n WHERE n->>'kind'='updated' AND n#>>'{details,publisher}'='مسؤول تجريبي');
+ ASSERT EXISTS(SELECT FROM jsonb_array_elements(x) n WHERE n->>'kind'='approved');
  PERFORM public.form_devices(NULL,'finish',(x->0)||'{"outcome":"sent"}');
  PERFORM public.form_devices(NULL,'finish',(x->1)||'{"outcome":"retry"}');
  PERFORM public.form_devices(NULL,'finish',(x->2)||'{"outcome":"gone"}');

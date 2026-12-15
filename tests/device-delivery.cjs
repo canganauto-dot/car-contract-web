@@ -39,5 +39,31 @@ const serve=require("./server.cjs");
     await start();await page.waitForFunction(()=>typeof window.confirmed==="string");
     assert.match(await page.evaluate(()=>window.confirmed),/لم يصل/);
     console.log("PASS device confirmation requires its own displayed push, provider acceptance alone times out");
+    // The OS can dismiss a notification before the page asks for it. Record the
+    // options in the worker, only after the browser has accepted the display.
+    const worker=context.serviceWorkers().find(w=>new URL(w.url()).pathname.endsWith("/sw.js"));
+    await worker.evaluate(()=>{
+      const show=self.registration.showNotification.bind(self.registration);
+      self.displayed=new Map();
+      self.registration.showNotification=async(title,options)=>{
+        await show(title,options);
+        self.displayed.set(options.tag,{body:options.body,icon:options.icon});
+      };
+    });
+    for(const [kind,id,label] of [["published",81,"تم نشر فورمة"],["updated",82,"تم تعديل الفورمة"]]){
+      const payload={kind,id,details:{publisher:"موظف تجريبي",branch:"الدورة"}};
+      await session.send("ServiceWorker.deliverPushMessage",{origin:new URL(server.url).origin,registrationId:registration,data:JSON.stringify(payload)});
+      const tag="form-alert-"+id;
+      const notice=await worker.evaluate(async tag=>{
+        for(let i=0;i<100;i++){
+          if(self.displayed.has(tag))return self.displayed.get(tag);
+          await new Promise(resolve=>setTimeout(resolve,50));
+        }
+        throw Error("Missing notification "+tag);
+      },tag);
+      assert(notice.body.startsWith(label+" · موظف تجريبي"),notice.body);
+      assert.match(notice.icon,/icon-192\.png\?v=[a-f0-9]{12}$/);
+    }
+    console.log("PASS new publication and correction have different device messages and a versioned application icon");
   }finally{await browser.close();await server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
