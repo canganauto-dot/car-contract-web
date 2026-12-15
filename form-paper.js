@@ -534,10 +534,14 @@ const FormPaper = {
             f.data.printCompanyId=input.value===f.data.companyId?"":input.value;
           }
           if(s.key!=="companyId")SalesForms.set(f.data,s.key,s.type==="manual"?(input.checked?"1":"0"):s.type==="checkbox"?input.checked:FormPaper.inputValue(s,input));
-          if(s.key==="firstDate")f.data.firstAuto=!input.value;
-          if(s.key==="depositDate")f.data.depositAuto=!input.value;
-          if(!input.value&&s.key==="firstDate")f.data.firstDate=input.value=firstInstallmentDate(f.data.contractDate);
-          if(!input.value&&s.key==="depositDate")f.data.depositDate=input.value=f.data.contractDate||today();
+          if(s.key==="firstDate"){
+            f.data.firstAuto=!input.value;
+            if(f.data.firstAuto)f.data.firstDate=input.value=firstInstallmentDate(f.data.contractDate);
+          }
+          if(s.key==="depositDate"){
+            f.data.depositAuto=!input.value;
+            if(f.data.depositAuto)f.data.depositDate=input.value=f.data.contractDate||today();
+          }
           if(!input.value&&s.key==="externalWaiverDate")input.value=External.waiverDate(f.data);
           if(s.key==="phaseEnabled"&&input.checked&&!f.data.phaseSecondCount)
             f.data.phaseSecondCount=String(Math.max(0,amount(f.data.count)-amount(f.data.phaseCount)-1));

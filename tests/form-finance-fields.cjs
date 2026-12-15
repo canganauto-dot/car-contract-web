@@ -32,9 +32,12 @@ const serve = require("./server.cjs");
         await page.locator("#setupForm button").click();
       }
       await page.evaluate(() => Services.createContract());
-      const defaults = await page.evaluate(() => [today(), d.depositDate, d.extras[0].date, d.firstDate, d.cashPayments[0].date]);
-      const day=defaults[0];
-      assert.deepEqual(defaults,[day,day,day,await page.evaluate(()=>addMonths(today(),1)),day]);
+      const defaults = await page.evaluate(() => ({
+        issued: d.contractDate, first: d.firstDate, expectedFirst: addMonths(d.contractDate, 1),
+        otherDates: [d.depositDate, d.extras[0].date, d.cashPayments[0].date],
+      }));
+      assert.equal(defaults.first, defaults.expectedFirst);
+      assert.deepEqual(defaults.otherDates, Array(3).fill(defaults.issued));
       const anchors=await page.evaluate(()=>{
         const original=d.contractDate,dates=[];
         for(const date of ["2027-01-31","2028-01-31","2028-12-15"]){
@@ -76,6 +79,28 @@ const serve = require("./server.cjs");
           });
         }), key + " stays within its original form cell");
       }
+      const setIssueDate = value => page.evaluate(value => {
+        const input = document.getElementById("contractDate");
+        input.value = value;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      }, value);
+      await setIssueDate("2027-01-31");
+      assert.deepEqual(await date("firstDate").locator("input[placeholder]").evaluateAll(parts =>
+        parts.map(input => input.value)), ["28", "02", "2027"]);
+      await setDate("firstDate", "05/04/2027");
+      await setIssueDate("2027-02-15");
+      assert.equal(await page.evaluate(() => d.firstDate), "2027-04-05");
+      const first = date("firstDate");
+      for (const key of ["dd", "mm", "yyyy"]) await part(first, key).fill("");
+      await part(first, "yyyy").press("Tab");
+      assert.equal(await page.evaluate(() => d.firstDate), "2027-03-15");
+      assert.equal(await page.evaluate(() =>
+        normalizeData({ contractDate: "2028-01-31" }).firstDate), "2028-02-29");
+      assert.equal(await page.evaluate(() => {
+        const oldDraft = {contractDate:"2000-01-01", firstDate:"2000-02-01", firstAuto:true};
+        Services.stamp(oldDraft);
+        return oldDraft.firstDate;
+      }), defaults.expectedFirst);
       const identity = date("buyerIdDate");
       await field("buyerIdDate").pressSequentially("٣١");
       assert(await part(identity, "mm").evaluate(input => document.activeElement === input));

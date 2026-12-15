@@ -135,7 +135,7 @@ async function run(browser, directory, paged, size, verify){
       assert.deepEqual(await archive.getByRole("button").allTextContents(),["عقود","نقل ملكية","كتب"]);
       assert.equal(await archive.getByRole("button",{name:"عقود",exact:true}).getAttribute("aria-current"),"true");
       await page.keyboard.press("Escape");
-      assert.deepEqual(await scope.locator(":scope > button").allTextContents(),["الأرشيف","الفرومات"]);
+      assert.deepEqual(await scope.locator(":scope > button").allTextContents(),["الأرشيف","الفورمات"]);
       assert.deepEqual(await bar.locator(".shell-commands .shell-create").allTextContents(),["+ عقد","+ فورمة","+ كتاب"]);
       const addBook=bar.getByRole("button",{name:"+ كتاب",exact:true});
       await addBook.click();

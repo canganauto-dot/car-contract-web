@@ -121,7 +121,7 @@ const SalesForms = {
           },"shell-archive-trigger","archiveBox");
           nav.append(this.archiveTab);
         }
-        this.formsTab=this.button("الفرومات",()=>this.visit("forms"));
+        this.formsTab=this.button("الفورمات",()=>this.visit("forms"));
         this.formsTab.insertAdjacentHTML("afterbegin",Archive.icon("clipboard"));nav.append(this.formsTab);
         this.center.append(nav);
       }
@@ -480,7 +480,7 @@ const SalesForms = {
   },
   header(tab){
     const archive={contracts:"أرشيف العقود",letters:"أرشيف الكتب",ownership:"أرشيف نقل الملكية"};
-    const titles={forms:Cloud.hr?"كشف المبيعات":"الفرومات",drafts:"مسودات العقود والكتب",
+    const titles={forms:Cloud.hr?"كشف المبيعات":"الفورمات",drafts:"مسودات العقود والكتب",
       archive:archive[this.filterState("archive").collection]||archive.contracts};
     this.shell(titles[tab],tab,undefined,true);
     const commands=this.commands;
@@ -1385,9 +1385,12 @@ const SalesForms = {
         for(const key of ["recordId","number","numberBranch","numberRequest","numberUnconfirmed","offlineNumber",
           "verificationCodes","pendingQr","updatedAt","contractDate","contractTime","manualContractDate","manualContractTime"])
           copy.data[key]=defaults[key];
+        if(copy.data.firstAuto===true||!copy.data.firstDate){
+          copy.data.firstAuto=true;
+          copy.data.firstDate=defaults.firstDate;
+        }
         for(const key of ["repeatFormId","rewriteRevision","offlineSalesForm","editorRecord","editorRevision","formId"])
           delete copy.data[key];
-        if(copy.data.firstAuto===true||!copy.data.firstDate)copy.data.firstDate=defaults.firstDate;
         copy.data.companyId=company;
         if(!active)this.formReturn=this.currentTab||"forms";
         this.beginNavigation();

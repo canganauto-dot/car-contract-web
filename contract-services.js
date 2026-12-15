@@ -877,7 +877,7 @@ class ContractServices {
       ?candidate.archiveJobs.some(job=>job.archive||!PrintPlan.isBook(job.draft.data))
       :candidate.confirmedPrint&&!PrintPlan.isBook(candidate.data);
     dialog.querySelector("p").textContent=Cloud.enabled&&publishesForm
-      ?"عند التأكيد تُحفظ بيانات العقد وتظهر فورمته في الفرومات المنشورة. تحتفظ الفورمة المنشورة باعتمادها."
+      ?"عند التأكيد تُحفظ بيانات العقد وتظهر فورمته في الفورمات المنشورة. تحتفظ الفورمة المنشورة باعتمادها."
       :"عند التأكيد تُحفظ بيانات المستند في الأرشيف. يمكنك رفع النسخة الموقّعة بعد التوقيع.";
     if(!dialog.open)dialog.showModal();
   }
@@ -994,8 +994,8 @@ class ContractServices {
     this.archivePanel();
   }
   publicationStatus(result){
-    if(result.formPublishedNow)return "نُشرت الفورمة في الفرومات المنشورة.";
-    if(result.formPublished)return "الفورمة موجودة في الفرومات المنشورة.";
+    if(result.formPublishedNow)return "نُشرت الفورمة في الفورمات المنشورة.";
+    if(result.formPublished)return "الفورمة موجودة في الفورمات المنشورة.";
     if(result.formPublicationHeld)return "حُفظ العقد، وبقيت الفورمة المرتبطة بحالتها السابقة.";
     return result.formSaved?"حُفظت الفورمة كمسودة.":"";
   }
