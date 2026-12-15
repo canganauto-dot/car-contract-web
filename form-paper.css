@@ -272,6 +272,7 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
   .staff-table th:not([aria-sort]){font-size:.92em}
   .staff-identity{display:grid;justify-content:start;align-items:center;gap:0 .4rem;text-align:start;overflow-wrap:anywhere}
   .staff-identity small{color:var(--ui-muted);text-align:right}
+  .staff-table td[data-label] small{display:block;color:var(--ui-muted);line-height:1.45}
   .staff-selectable{grid-template-columns:auto 1fr}
   #staffSettings .staff-selectable input{grid-row:span 2;width:1rem;height:1rem;min-height:0;margin:0;padding:0}
   .staff-state{display:inline-block;white-space:nowrap;font-size:.88em;padding:.08rem .5rem;border-radius:2rem;background:var(--ui-subtle)}

@@ -41,6 +41,24 @@ const serve = require("./server.cjs");
     const first=await create("fixturea","موظف أول",main);
     const peer=await create("fixtureb","موظف ثان",main);
     const outside=await create("fixturec","موظف ثالث",other);
+    const writingBranch=(actor,brand,branch,expected)=>run("select public.set_writing_branch($1,$2,$3,$4) value",[actor,brand,branch,expected]);
+    const adminBefore=await session(admin);
+    assert.equal(adminBefore.companies.find(c=>c.id===company).defaultFormBranch,main.id);
+    assert.equal(await run("select has_function_privilege('authenticated','public.set_writing_branch(uuid,text,uuid,uuid)','EXECUTE') value"),false);
+    await assert.rejects(writingBranch(first,company,other.id,null),{code:"42501"});
+    await assert.rejects(writingBranch(admin,company,randomUUID(),main.id),{code:"22023"});
+    const secondAdmin=randomUUID();
+    await db.query("insert into auth.users(id,email) values($1,'secondadmin@test.invalid')",[secondAdmin]);
+    const staff={company,target:secondAdmin,username:"secondadmin",role:"administrator",name:"مدير ثان",active:true,department:"contracts",branchRoles:{}};
+    await db.query("select public.contract_staff_assignment($1,'create',$2)",[admin,staff]);
+    const readSecond=async()=>(await portal(admin,"members")).find(m=>m.id===secondAdmin);
+    const initialAdmin=await readSecond();
+    assert.equal(initialAdmin.defaultFormBranch,main.id);
+    await db.query("select public.contract_staff_assignment($1,'update',$2)",[admin,{...staff,version:initialAdmin.version,defaultFormBranch:other.id}]);
+    assert.equal((await readSecond()).defaultFormBranch,other.id);
+    for(const c of (await session(secondAdmin)).companies)assert.equal(c.defaultFormBranch,c.branches.find(b=>b.name===other.name).id);
+    assert.equal((await session(admin)).companies.find(c=>c.id===company).defaultFormBranch,main.id);
+    console.log("PASS independent administrator writing preferences and staff editor, unauthorized and invalid selections rejected");
     const book={standaloneBook:"4",contractType:"installment"},contract={contractType:"exchange"};
     const nextNumber=(actor,branch,document,record=randomUUID())=>run("select public.contract_number($1,$2) value",
       [actor,{company,branch:branch.name,record,mode:"claim",document}]);
@@ -98,6 +116,7 @@ const serve = require("./server.cjs");
             case "login":
               data={access_token:"local-fixture",refresh_token:"local-fixture",expires_at:Date.now()/1000+3600,account:await session(actor)};break;
             case "session":data=await session(actor);break;
+            case "writing_branch":data=await writingBranch(actor,p.company,p.defaultFormBranch,p.expected);break;
             case "form_brand_preference":data=(await session(actor)).plateCompanyRouting;break;
             case "number":data=await run("select public.contract_number($1,$2) value",[actor,p]);break;
             case "members":case "layouts":data=await portal(actor,p.action,p);break;
@@ -120,7 +139,10 @@ const serve = require("./server.cjs");
       await page.locator("[name=username]").fill("fixture");
       await page.locator("[name=password]").fill("local-fixture");
       await btn(page,"تسجيل الدخول").click();
-      await page.waitForFunction(()=>typeof startReady!=="undefined"&&startReady&&SalesForms.listing);
+      await page.waitForFunction(()=>typeof startReady!=="undefined"&&startReady&&SalesForms.listing).catch(async error=>{
+        console.error("Login fixture",errors,(await page.locator("body").innerText()).slice(0,400));
+        throw error;
+      });
       return page;
     };
     const choices=async(page,trigger)=>{
@@ -179,6 +201,41 @@ const serve = require("./server.cjs");
       assert.equal(await label(one,"فرع الكتابة").count(),0);
       await one.keyboard.press("Escape");
       console.log("PASS branch choice before reservation, Dora default independent of archive and fixed single branch");
+      await btn(owner,"الأدوات والإعدادات").click();
+      const staffSettings=owner.locator("#settingsDrawer");
+      await staffSettings.locator("summary:visible").filter({hasText:"المستخدمون والصلاحيات"}).click();
+      const me=staffSettings.locator("tbody tr").filter({has:owner.getByText("admin",{exact:true})});
+      await btn(me,"تعديل").click();
+      const dialog=owner.locator("dialog.staff-dialog[open]");
+      const pref=label(dialog,"الفرع الافتراضي للكتابة");
+      assert.equal(await pref.inputValue(),main.id);
+      await pref.selectOption(other.id);
+      assert.equal(await label(dialog,"كلمة المرور الحالية").isVisible(),false);
+      await btn(dialog,"حفظ").click();
+      await dialog.waitFor({state:"hidden"});
+      await owner.waitForFunction(name=>cfg.fixed.branch===name,other.name);
+      const savedAdmin=await session(admin);
+      for(const c of savedAdmin.companies){
+        const before=adminBefore.companies.find(b=>b.id===c.id);
+        assert.equal(c.defaultFormBranch,c.branches.find(b=>b.name===other.name).id);
+        assert.deepEqual(c.branchRoles,before.branchRoles);
+        assert.deepEqual(c.documentAccess,before.documentAccess);
+      }
+      await assert.rejects(writingBranch(admin,company,main.id,main.id),{code:"PT409"});
+      await owner.locator("#closeSettings").click();
+      await owner.reload();
+      await owner.waitForFunction(()=>typeof startReady!=="undefined"&&startReady&&SalesForms.listing);
+      for(const title of ["+ فورمة","+ كتاب","+ عقد"]){
+        await btn(owner,title).click();
+        await branch.waitFor();assert.equal(await branch.inputValue(),other.name);
+        if(title!=="+ عقد")await owner.keyboard.press("Escape");
+      }
+      await btn(picker,"كاش").click();
+      await owner.waitForFunction(()=>!Services.home&&!d.standaloneBook&&d.contractType==="cash"&&d.number);
+      assert.deepEqual(await owner.evaluate(()=>[d.numberBranch,d.number]),[other.name,String(+reserved[2]+1)]);
+      await btn(owner.locator("#workspaceHeader"),"رجوع").click();
+      await owner.waitForFunction(()=>SalesForms.listing);
+      console.log("PASS own writing branch survives reload across brands and all three creation menus, reserved number matches branch, access unchanged");
     }
     await check(one,true,true);await check(two,true,true);await check(third,true,true);
     await archive(first,main,true);await archive(peer,main,true);await archive(outside,other,true);

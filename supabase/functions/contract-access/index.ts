@@ -386,6 +386,9 @@ Deno.serve(async(req)=>{
    if(!file.ok)throw new Failure(503,"تعذّر استرجاع الملف.");
    return new Response(file.body,{headers:{...downloadHeaders,"Content-Type":"application/pdf"}});
   }
+  if(action==="writing_branch"){
+   return reply(200,await rpc("set_writing_branch",{actor:user.id,brand:p.company,branch:p.defaultFormBranch,expected:p.expected??null}));
+  }
   if(action==="rename_self"){
    await confirmPassword(user,p.current);
    return reply(200,await rpc("contract_staff_assignment",{actor:user.id,action,p:{company:p.company,target:user.id,username:username(p.username),name:p.name,version:p.version}}));

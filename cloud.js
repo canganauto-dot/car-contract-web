@@ -319,6 +319,9 @@ const Cloud = {
   setAccount(value){
     const previous=this.documentPages&&this.company?this.accessScope():null;
     this.account=this.profile(value);Diagnostics.schedule();
+    // Initial authentication runs before the workspace loads. prepare() sets its first branch.
+    if(typeof startReady!=="undefined"&&startReady&&this.formsReady&&this.company&&cfg?.fixed)
+      cfg.fixed.branch=this.documentBranch(this.company.id);
     if(value.passwordRotation)this.watchPasswordDeadline(value.passwordChangeAt,value.passwordClock);
     if(previous&&previous!==this.accessScope())this.clearRegisterAccess();
     return this.account;

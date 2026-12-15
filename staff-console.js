@@ -526,6 +526,10 @@ const StaffConsole = {
         identity.className="staff-identity";identity.append(staffElement("strong",m.name),account);
         row.insertCell().append(identity);
         const roleCell=row.insertCell(),branchCell=row.insertCell();roleCell.textContent=item.role;branchCell.textContent=item.branch;
+        if(Cloud.formsReady&&m.role==="administrator"){
+          const writing=SalesForms.defaultFormBranch({...c,role:m.role,defaultFormBranch:m.defaultFormBranch});
+          if(writing)branchCell.append(staffElement("small","الكتابة في "+writing.name));
+        }
         roleCell.dataset.label="الدور";branchCell.dataset.label="الفرع";
         const badge=staffElement("span",item.status);badge.className="staff-state";badge.dataset.active=String(m.active);
         row.insertCell().append(badge);
@@ -725,6 +729,7 @@ const StaffConsole = {
     const defaultBranchTitle = "الفرع الافتراضي للكتابة";
     const defaultBranch = staffSelect(defaultBranchTitle, []);
     const defaultBranchField = staffField(defaultBranchTitle, defaultBranch);
+    defaultBranchField.append(staffElement("small","للعقود والكتب والفورمات الجديدة فقط. لا يغيّر صلاحيات الفروع أو عرض الأرشيف."));
     const assignments = c.branches.map((b) => {
       const input = staffElement("input");
       input.type = "checkbox";
@@ -750,10 +755,13 @@ const StaffConsole = {
       return { input, branchRole, update, branch: b };
     });
     function refreshDefaultBranch(preferredId) {
-      const assigned = assignments.filter(({input}) => input.checked);
-      defaultBranchField.hidden = role.value !== "branch_manager";
+      const admin = role.value === "administrator";
+      const assigned = admin ? assignments : assignments.filter(({input}) => input.checked);
+      defaultBranchField.hidden = !admin && role.value !== "branch_manager";
       defaultBranch.disabled = defaultBranchField.hidden || !assigned.length;
-      defaultBranch.replaceChildren(new Option("تلقائي", ""));
+      defaultBranch.replaceChildren();
+      if(admin) preferredId = SalesForms.defaultFormBranch({...c,role:role.value,defaultFormBranch:preferredId})?.id;
+      else defaultBranch.add(new Option("تلقائي", ""));
       for (const {branch} of assigned) defaultBranch.add(new Option(branch.name, branch.id));
       if (assigned.some(({branch}) => branch.id === preferredId)) defaultBranch.value = preferredId;
     }
@@ -789,9 +797,14 @@ const StaffConsole = {
       msg,
       actions,
     );
+    const identityChanged=()=>name.value.trim()!==name.defaultValue.trim()||email.value.trim()!==email.defaultValue.trim();
     if(self){
-      pass.required=true;pass.minLength=1;pass.autocomplete="current-password";
-      form.replaceChildren(staffElement("h3","تعديل بيانات حسابي"),nameCaption,staffField("اسم المستخدم",email),staffField("كلمة المرور الحالية",pass),msg,actions);
+      name.defaultValue=name.value;email.defaultValue=email.value;
+      pass.minLength=1;pass.autocomplete="current-password";
+      const confirm=staffField("كلمة المرور الحالية",pass);
+      const syncPassword=()=>{pass.required=identityChanged();confirm.hidden=!pass.required;pass.disabled=confirm.hidden;};
+      name.addEventListener("input",syncPassword);email.addEventListener("input",syncPassword);syncPassword();
+      form.replaceChildren(staffElement("h3","تعديل بيانات حسابي"),nameCaption,staffField("اسم المستخدم",email),defaultBranchField,confirm,msg,actions);
     }
     form.onsubmit = async (e) => {
       e.preventDefault();
@@ -805,7 +818,8 @@ const StaffConsole = {
           role.value === "employee" ? "employee" : a.branchRole.value,
         ]),
       );
-      if((!member||status.value==="active")&&(department.value==="sales"||["administrator","branch_manager"].includes(role.value))&&!/^[^\s0-9٠-٩]+(?:\s+[^\s0-9٠-٩]+)+$/u.test(name.value.trim())){
+      const branchOnly=self&&!identityChanged();
+      if(!branchOnly&&(!member||status.value==="active")&&(department.value==="sales"||["administrator","branch_manager"].includes(role.value))&&!/^[^\s0-9٠-٩]+(?:\s+[^\s0-9٠-٩]+)+$/u.test(name.value.trim())){
         msg.textContent="أدخل الاسم الأول واسم الأب أو العائلة حتى يظهر الاسم على الاستمارة.";name.focus();return;
       }
       if (!name.value.trim() || (!branches.hidden && !branchIds.length)) {
@@ -822,8 +836,18 @@ const StaffConsole = {
       save.disabled = cancel.disabled = true;
       try {
         if(self){
-          await Cloud.call("rename_self",{company:c.id,name:name.value.trim(),username:email.value.trim(),version:member.version,current:pass.value});
-          dialog.close();await this.refresh("حُفظ اسم الحساب.");cfg.fixed.organizer=Cloud.account.name;return;
+          if(!branchOnly)await Cloud.call("rename_self",{company:c.id,name:name.value.trim(),username:email.value.trim(),version:member.version,current:pass.value});
+          if(defaultBranch.value&&defaultBranch.value!==member.defaultFormBranch){
+            try{
+              await Cloud.call("writing_branch",{company:c.id,defaultFormBranch:defaultBranch.value,expected:member.defaultFormBranch||null});
+            }catch(error){
+              if(!branchOnly||error.status===409){
+                dialog.close();await this.refresh((branchOnly?"":"حُفظ الاسم. ")+"تعذّر حفظ فرع الكتابة. "+error.message);cfg.fixed.organizer=Cloud.account.name;return;
+              }
+              throw error;
+            }
+          }
+          dialog.close();await this.refresh(branchOnly?"حُفظ فرع الكتابة.":"حُفظت بيانات الحساب.");cfg.fixed.organizer=Cloud.account.name;return;
         }
         await this.api.save(c, member, {
           name: name.value.trim(),
@@ -832,7 +856,7 @@ const StaffConsole = {
           role: role.value,
           branchIds,
           branchRoles,
-          defaultFormBranch: role.value === "branch_manager" ? defaultBranch.value || null : null,
+          defaultFormBranch: defaultBranch.disabled ? null : defaultBranch.value || null,
           active: status.value === "active",
         });
         dialog.close();

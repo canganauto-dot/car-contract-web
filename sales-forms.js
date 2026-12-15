@@ -237,11 +237,11 @@ const SalesForms = {
         trigger.after(list);
         trigger.popoverTargetElement=list;
       }
-      const member=creation&&Cloud.account.companies.find(c=>c.id===d?.companyId)||null;
+      const member=creation?(Cloud.account.companies.find(c=>c.id===d?.companyId)||Cloud.company):null;
       const initial=member&&this.defaultFormBranch(member)?.name;
       let branchRow;
       if(member?.branches.length>1){
-        branchRow=this.el("label","الفرع");branchRow.className="creation-branch";
+        branchRow=this.el("label","فرع الكتابة");branchRow.className="creation-branch";
         const select=this.select("فرع الكتابة",member.branches.map(b=>[b.name,b.name]),initial);
         select.onchange=async()=>{
           await load(select.value,branchRow);
@@ -1543,10 +1543,11 @@ const SalesForms = {
   },
   defaultFormBranch(member){
     const branches=member?.branches||[];
-    const dora=b=>b.name.trim().replace(/^فرع\s+/u,"")==="الدورة";
-    if(member?.role==="administrator")return branches.find(dora)||branches[0];
+    const dora=b=>/^(?:فرع\s+)?الدور[ةه]$/u.test(b.name.trim());
+    const preferred=b=>b.id===member?.defaultFormBranch;
+    if(member?.role==="administrator")return branches.find(preferred)||branches.find(dora)||branches[0];
     const managed=branches.filter(b=>member.branchRoles?.[b.id]==="branch_manager");
-    if(managed.length)return managed.find(b=>b.id===member.defaultFormBranch)||managed.find(dora)||managed[0];
+    if(managed.length)return managed.find(preferred)||managed.find(dora)||managed[0];
     return branches.find(b=>b.name===cfg.fixed.branch)||branches[0];
   },
   configureBranch(select,f){
