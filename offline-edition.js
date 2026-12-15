@@ -9,6 +9,10 @@ const OfflineEdition = {
       const panel = document.createElement("section");
       panel.className = "offline-home";
       panel.append(title,$("workNew").parentElement,$("homeDraft"));
+      const openFile=document.createElement("button");
+      openFile.type="button";openFile.id="offlineOpenJSON";openFile.textContent="فتح ملف JSON";
+      openFile.onclick=()=>$("contractJSON").click();
+      panel.append(openFile);
       home.prepend(panel);
       const form=document.createElement("button");form.id="offlineNewForm";form.textContent="إضافة استمارة";
       form.onclick=()=>Services.createContract(undefined,false,true,SalesForms.preferredBrand()).catch(error=>Feedback.error(error));

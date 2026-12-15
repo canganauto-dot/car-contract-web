@@ -103,6 +103,84 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
    await legacy.getByRole("heading",{name:"هل توافق على رفع الملف إلى الموقع؟"}).waitFor();
    await approve(legacy);await success(legacy);assert.equal(writes.size,4);
    console.log("PASS previously downloaded offline edition confirms the same JSON import");
+   // An employee reopens a converted draft and loses connectivity while printing.
+   // Exercise the actual download buttons and the generated standalone HTML.
+   const recovery=await context();
+   try{
+     const editor=await recovery.newPage(),offline=await local(recovery,file);
+     const draft={recordId:"from-form",companyId:"bakheet",numberBranch:"الدورة",number:"327",
+       contractType:"installment",buyer:"مسودة من فورمة",vin:"DUMMYVIN123",total:"22000000",deposit:"10000000",
+       payment:"500000",count:"24",formSellerName:"البائع التجريبي",formSellerId:"employee",
+       firstDate:"2027-01-16",firstAuto:false,plateCompanyMode:"auto"};
+     let release,started,requests=0,receipt;
+     const sending=new Promise(resolve=>started=resolve);
+     const stalled=new Promise(resolve=>release=resolve);
+     await editor.route("**/functions/v1/contract-access",async route=>{
+       const p=route.request().postDataJSON();
+       if(p.action==="list")return route.fulfill({json:[{record:draft.recordId,draft,changed:new Date().toISOString(),version:1}]});
+       if(p.action==="form_convert")return route.fulfill({json:{record:draft.recordId,state:"draft"}});
+       if(p.action==="draft")return route.fulfill({json:{version:p.version+1}});
+       if(p.action==="issue"){
+         requests++;started();await stalled;
+         assert(p.printRequest&&p.confirmedPrint);
+         receipt??=p.printRequest;assert.equal(p.printRequest,receipt);assert.equal(p.data.number,"327");
+         return route.fulfill({status:requests===1?503:504,json:{}});
+       }
+       return route.fallback();
+     });
+     await editor.goto(server.url);await login(editor);await editor.waitForFunction(()=>typeof startReady!=="undefined"&&startReady);
+     await editor.evaluate(()=>SalesForms.openConverted({id:"f1",company:"bakheet",version:1}));
+     await editor.evaluate(()=>SalesForms.open("drafts"));
+     await editor.locator("#salesWorkspace .forms-name").filter({hasText:draft.buyer}).click();
+     const customer=editor.locator('#contractPaper [data-key="buyer"]');
+     await customer.fill("آخر تعديل قبل الطباعة");
+     const downloadFrom=async parent=>{
+       const [file]=await Promise.all([editor.waitForEvent("download",{timeout:4000}),parent.getByRole("button",{name:"تنزيل JSON",exact:true}).click({timeout:3500})]);
+       return JSON.parse(await fs.readFile(await file.path(),"utf8"));
+     };
+     await editor.locator("#documentActionsToggle").click();
+     const fromMenu=await downloadFrom(editor.locator("#documentActions"));
+     assert.equal(fromMenu.data.buyer,"آخر تعديل قبل الطباعة");
+     await editor.evaluate(()=>{Services.beforePrint();Services.afterPrint();});
+     const result=editor.locator("#printResultDialog");
+     assert.deepEqual(await downloadFrom(result),fromMenu);
+     await result.locator("#confirmPrinted").click();
+     await Promise.race([sending,new Promise((_,reject)=>{setTimeout(()=>reject(Error("Issue did not start")),10000).unref();})]);
+     const pending=await downloadFrom(editor.locator(".operation-wait:modal"));
+     assert.deepEqual(pending,fromMenu);assert.equal(requests,1);
+     release();
+     const error=editor.locator("#feedbackDialog:modal");
+     await error.waitFor();assert.match(await error.innerText(),/الخدمة غير متاحة/);
+     await recovery.setOffline(true);
+     const failed=await downloadFrom(error);
+     assert.deepEqual(failed,pending);assert.equal(requests,1);
+     await recovery.setOffline(false);
+     await error.getByRole("button",{name:"إعادة المحاولة",exact:true}).click();
+     await error.getByText(/انتهت المهلة قبل تأكيد الأرشفة/).waitFor();
+     assert.equal(requests,2);
+     await error.locator("#feedbackCancel").click();
+     await recovery.setOffline(true);
+     await result.locator("#cancelPrinted").click();
+     await customer.fill("آخر تعديل دون اتصال");
+     await editor.locator("#documentActionsToggle").click();
+     const copy=await downloadFrom(editor.locator("#documentActions"));
+     assert.equal(copy.data.buyer,"آخر تعديل دون اتصال");
+     const chooser=offline.waitForEvent("filechooser");
+     await offline.locator("#offlineOpenJSON").click();
+     await (await chooser).setFiles({name:"export.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(copy))});
+     await offline.waitForFunction(()=>!Services.home&&d.number==="327-F",{},{timeout:5000});
+     const imported=await offline.evaluate(async()=>{
+       let printed=false;
+       window.print=()=>{printed=true;};Feedback.ask=async()=>true;Feedback.notice=async msg=>{throw Error(msg);};
+       await prepareDocumentOutput(false);
+       return {data:d,ready:BranchNumbers.readyToPrint(d),printed};
+     });
+     assert(imported.printed);
+     assert(imported.ready);assert.notEqual(imported.data.recordId,draft.recordId);
+     for(const [key,v] of Object.entries(draft))if(!["recordId","number","buyer"].includes(key))assert.equal(imported.data[key],v,key);
+     assert.equal(imported.data.buyer,copy.data.buyer);
+     console.log("PASS converted draft downloads during stalled confirmation, retries the same receipt after 503, handles 504 and prints offline with -F");
+   }finally{await recovery.close();}
    // Rights can change while the download menu is open. Use the server's current grants.
    const member=account.companies[0];
    member.role="employee";

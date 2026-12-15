@@ -1101,7 +1101,7 @@ async function prepareDocumentOutput(issueOnly){
     const record=selected.recordId, company=printedCompany(selected), noCompany=!!selected.bookNoCompany;
     const current=()=>d===selected && d.recordId===record && printedCompany(d)===company && !!d.bookNoCompany===noCompany && !Services.changingCompany;
     if(Cloud.formsReady&&!Cloud.restricted){
-      try{await Cloud.loadDirectory();}catch(error){await Feedback.notice("تعذّر تحميل بيانات الوكالة. "+error.message);return;}
+      try{await Cloud.loadDirectory();}catch(error){if(current())await ContractFiles.outputError(error,selected);return;}
     }
     await Activity.documentReady();
     if(!current())return Feedback.notice("تغيّر المستند أو الشركة. اختر الطباعة من المستند المطلوب.");
@@ -1181,7 +1181,7 @@ async function prepareDocumentOutput(issueOnly){
         BranchNumbers.printing=BranchNumbers.signature(d);
         window.print();
       }
-    }catch(error){await Feedback.error(error);}
+    }catch(error){if(current())await ContractFiles.outputError(error,selected);}
     finally{if(!App.printing)BranchNumbers.printing=null;}
     $("pagePreview").value = old;
     applyPageVisibility();

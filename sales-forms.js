@@ -1994,7 +1994,7 @@ const SalesForms = {
       entry.state=result;this.registerCache?.clear();
       if(d===source)$("saveStatus").textContent=result.unchanged?"الفورمة المنشورة مطابقة للبيانات الحالية":
         updating?"تم تعديل الفورمة وهي بانتظار الاعتماد":"تم نشر الفورمة وهي بانتظار الاعتماد";
-    });
+    },ContractFiles.downloadButton(source));
   },
   async printEditorForm(){
     commitDocumentInput();

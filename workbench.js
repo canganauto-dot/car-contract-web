@@ -200,7 +200,8 @@ const Workbench = {
       if(this.switching||Services.home||d.standaloneBook||publish.disabled)return;
       if(!SalesForms.editorPublication?.state){SalesForms.editorPublicationOptions();return;}
       menu.hidePopover();
-      SalesForms.publishEditorForm().catch(error=>Feedback.error(error));
+      const source=d;
+      SalesForms.publishEditorForm().catch(error=>ContractFiles.outputError(error,source,"form_publish"));
     };
   },
   documentMenu(rail){
@@ -226,7 +227,7 @@ const Workbench = {
     menu.addEventListener("click",e=>{
       if(e.target.closest("button")&&menu.matches(":popover-open"))menu.hidePopover();
     },true);
-    menu.append(rail);
+    menu.append(ContractFiles.downloadButton(),rail);
     const item=(id,label,run)=>{
       const b=document.createElement("button");b.type="button";b.id=id;b.textContent=label;
       b.onclick=()=>run().catch(error=>Feedback.error(error));menu.append(b);return b;

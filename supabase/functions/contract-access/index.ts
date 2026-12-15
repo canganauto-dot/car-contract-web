@@ -40,6 +40,8 @@ async function upstream(path:string,method:string,key:string,body?:unknown,beare
   if(code==="PT410")throw new Failure(410,"انتهت مهلة استعادة القالب. حدّث قائمة القوالب.");
   if(code==="PT409")throw new Failure(409,"تغيّرت البيانات أو الاسم مستخدم. حدّث القائمة ثم راجع تعديلاتك.");
   console.error("Upstream error",path.split("?")[0],response.status,code);
+  if(code==="57014" && path==="/rest/v1/rpc/contract_archive" && /statement timeout/i.test(data?.message||""))
+    throw new Failure(504,"انتهت مهلة طلب الأرشيف. أعد المحاولة.");
   if(code==="P3002")throw new Failure(409,"انتهت مهلة تعديل الاستمارة وهي ساعتان من أول نشر.");
   if(code==="P3003"||data?.message==="Choose an active salesperson in this branch")throw new Failure(400,"اختر موظف مبيعات نشطاً من الفرع.");
   if(code==="P3001")throw new Failure(409,"انتهت مهلة إعادة النشر. بقيت تعديلاتك محفوظة في المسودة.");

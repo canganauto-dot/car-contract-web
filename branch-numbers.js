@@ -95,7 +95,25 @@ const BranchNumbers = {
       data.offlineNumber=true;
       if(data.number)data.number=String(data.number).replace(/-F$/i,"")+"-F";
     }
-    if(seed.offline){await this.verify(data);reserveNumber(data.number);return;}
+    if(seed.offline){
+      if(!Cloud.canCreateDocument(data))throw Error("هذا النموذج غير متاح ضمن الصلاحيات المحفوظة لهذا الفرع.");
+      if(!data.offlineNumber){
+        // An imported online reservation belongs to the server. Use a distinct
+        // local draft, never its pending number change or its issued QR codes.
+        data.recordId="offline-"+await PagesTemplates.hash(new TextEncoder().encode(data.recordId));
+        data.numberRequest="";data.numberUnconfirmed=false;
+        data.verificationCodes={};data.pendingQr=[];
+        delete data.rewriteRevision;
+        const label=normalizeDigits(String(data.number||"").trim());
+        const taken=thisRecord=>thisRecord.recordId!==data.recordId&&thisRecord.numberBranch===data.numberBranch&&thisRecord.number===label+"-F";
+        data.number=label&&!Services.library.entries.some(e=>taken(e.data))?label+"-F":"";
+        data.offlineNumber=true;
+      }
+      if(!data.number)await this.begin(data);
+      // A repeat request can be edited offline, but still needs online approval
+      // before it can be printed. Keep the repeat link and the print guard.
+      reserveNumber(data.number);return;
+    }
     try{data.number=await this.send(data,"claim",String(data.number || ""));}
     catch(error){
       if(!data.offlineNumber || error.status!==409)throw error;

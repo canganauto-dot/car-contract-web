@@ -43,7 +43,7 @@ const ContractFiles = {
         k !== "updatedAt" &&
         (JSON.stringify(v) !== JSON.stringify(defaults[k]) ||
           /Date$|Time$|^companyId$|^firstAuto$/.test(k) ||
-          (seed.offline && (k === "extras" || k === "cashPayments")))
+          k === "plateCompanyMode" || k === "extras" || k === "cashPayments")
       )
         values[k] = v;
     return JSON.stringify({
@@ -58,10 +58,29 @@ const ContractFiles = {
     if(action)action.hidden=App.mode!=="fill"||!DocumentQR.needsIssue();
   },
   async save(data = d) {
-    if (data === d) commitDocumentInput();
-    App.commitText();
-    // Export the open editor snapshot even while its cloud save is pending.
+    // Keep this entire path inside the click. No cloud draft, number or QR request
+    // is required to download the editor contents or a captured print snapshot.
+    if (data === d) { commitDocumentInput(); App.commitText(); }
     download(this.name(data, "json"), this.pack(data), "application/json");
+  },
+  downloadButton(data) {
+    const button=document.createElement("button");
+    button.type="button";button.className="document-json";
+    button.innerHTML=Archive.icon("download")+"<span>تنزيل JSON</span>";
+    button.ariaLabel="تنزيل JSON";
+    button.title="حفظ نسخة على الجهاز للعمل دون اتصال";
+    button.onclick=()=>this.save(data).catch(error=>Feedback.error(error,"download"));
+    return button;
+  },
+  async outputError(error,data,stage="print",retry=false){
+    if(!data||!Cloud.enabled||error?.name==="AbortError"){await Feedback.error(error,stage);return false;}
+    const failure=Diagnostics.failure(error,stage);
+    const again=retry&&["offline","network","timeout","server","response"].includes(failure.diagnostic);
+    const reason=stage==="issue"&&failure.diagnostic==="timeout"?"انتهت المهلة قبل تأكيد الأرشفة.":failure.message;
+    const message=[reason,again?"يمكنك إعادة تأكيد الأرشفة بنفس العدد دون تكرار الطباعة.":"",
+      "يمكنك تنزيل بيانات المستند الآن وفتحها في النسخة دون اتصال."].filter(Boolean).join("\n");
+    const accepted=await Feedback.open(message,again,again?"إعادة المحاولة":null,this.downloadButton(data));
+    return again&&accepted;
   },
   async load(file) {
     try {

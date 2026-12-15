@@ -53,11 +53,13 @@ const Activity = {
       ["workbench","open-document","design","contract-type","conversion"].some(key=>this.foreground.has(key)&&!this.foreground.get(key).departing));
     host.setAttribute("aria-label",label||"جارٍ تنفيذ الطلب");
   },
-  lock(label){
+  lock(label,action){
     const dialog=document.createElement("dialog");
     dialog.className="operation-wait";dialog.dir="rtl";dialog.ariaLabel=label;
     dialog.append(this.indicator(label));dialog.oncancel=event=>event.preventDefault();
+    if(action)dialog.append(action);
     const trap=event=>{
+      if(action&&event.target===action&&["Tab","Enter"," "].includes(event.key))return;
       // Allow an authorization dialog opened above the wait screen to receive input.
       if(!dialog.contains(event.target)&&event.target.closest?.("dialog[open]"))return;
       event.stopImmediatePropagation();if(["Escape","Tab","Enter"," "].includes(event.key))event.preventDefault();
@@ -66,8 +68,8 @@ const Activity = {
     document.body.append(dialog);dialog.showModal();
     return ()=>{window.removeEventListener("keydown",trap,true);dialog.close();dialog.remove();};
   },
-  async blocking(label,work){
-    const release=this.lock(label);
+  async blocking(label,work,action){
+    const release=this.lock(label,action);
     try{await this.afterPaint();return await work();}finally{release();}
   },
   async transition(scope,label,work){

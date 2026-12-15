@@ -73,7 +73,7 @@ function arithmetic(expression, resolve) {
 }
 const Feedback = {
   queue: Promise.resolve(),
-  open(message, confirm, acceptLabel) {
+  open(message, confirm, acceptLabel, action) {
     const display = () =>
       new Promise((resolve) => {
         const dialog = $("feedbackDialog");
@@ -81,10 +81,11 @@ const Feedback = {
         $("feedbackMessage").textContent = String(message);
         $("feedbackAccept").textContent = acceptLabel || (confirm ? "تأكيد" : "موافق");
         $("feedbackCancel").hidden = !confirm;
+        if(action)$("feedbackCancel").after(action);
         dialog.returnValue = "";
         dialog.addEventListener(
           "close",
-          () => resolve(dialog.returnValue === "yes"),
+          () => {action?.remove();resolve(dialog.returnValue === "yes");},
           { once: true },
         );
         dialog.showModal();
@@ -873,6 +874,9 @@ class ContractServices {
     const candidate=this.printCandidate;
     if(!candidate)return;
     const dialog=$("printResultDialog");
+    dialog.querySelector(".document-json")?.remove();
+    if(Cloud.enabled&&candidate.data&&!candidate.archiveJobs)
+      dialog.querySelector(".row-buttons").append(ContractFiles.downloadButton(candidate.data));
     const publishesForm=candidate.archiveJobs
       ?candidate.archiveJobs.some(job=>job.archive||!PrintPlan.isBook(job.draft.data))
       :candidate.confirmedPrint&&!PrintPlan.isBook(candidate.data);
@@ -906,11 +910,22 @@ class ContractServices {
     if (!this.printCandidate) return;
     const candidate = this.printCandidate;
     this.printCandidate = null;
-    try{
-      await Activity.blocking("جارٍ تأكيد الطباعة",()=>candidate.archiveJobs?ArchiveOutput.confirmJobs(candidate.archiveJobs):this.savePrinted(candidate));
-      if($("printResultDialog").open)$("printResultDialog").close();
+    const snapshot=Cloud.enabled&&!candidate.archiveJobs?candidate.data:null;
+    for(;;){
+      try{
+        await Activity.blocking("جارٍ تأكيد الطباعة",()=>candidate.archiveJobs?ArchiveOutput.confirmJobs(candidate.archiveJobs):this.savePrinted(candidate),
+          snapshot?ContractFiles.downloadButton(snapshot):null);
+        if($("printResultDialog").open)$("printResultDialog").close();
+        return;
+      }catch(error){
+        // Only confirmed contracts have a server-side idempotency receipt.
+        // Reuse the original data and request ID even if the response was lost.
+        const retry=!!candidate.printRequest&&$("printResultDialog").open;
+        if(await ContractFiles.outputError(error,snapshot,"issue",retry))continue;
+        this.printCandidate=candidate;
+        return;
+      }
     }
-    catch(error){this.printCandidate=candidate;await Feedback.error(error);}
   }
   async savePrinted(candidate){
     const confirmed=Cloud.enabled && candidate.confirmedPrint && !PrintPlan.isBook(candidate.data);
@@ -1184,6 +1199,9 @@ class ContractServices {
     $("addCompanyField").onclick = () => this.addCompanyField();
     $("addFormula").onclick = () => this.saveFormula();
     $("confirmPrinted").onclick = () => this.confirmPrint();
+    $("printResultDialog").addEventListener("close",e=>{
+      if(!e.target.open)e.target.querySelector(".document-json")?.remove();
+    });
     $("cancelPrinted").onclick = () => {
       this.printCandidate = null;
       $("printResultDialog").close();

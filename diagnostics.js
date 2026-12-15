@@ -6,7 +6,7 @@ const Diagnostics={
     if(e?.diagnostic==="storage")return "storage";
     if(navigator.onLine===false&&(typeof seed==="undefined"||!seed.offline))return "offline";
     if(e?.diagnostic)return e.diagnostic;
-    if(e?.name==="TimeoutError")return "timeout";
+    if(e?.name==="TimeoutError"||e?.status===504)return "timeout";
     const code=e?.status;
     if(code===401)return stage==="login"?"request":"session";if(code===403)return "denied";if(code===409)return "conflict";
     if(code>=500)return "server";if(code>=400)return "request";
