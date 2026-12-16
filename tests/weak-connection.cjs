@@ -7,7 +7,8 @@ const gate=()=>{let open;const wait=new Promise(resolve=>{open=resolve;});return
 (async()=>{
   const upstream=await serve(path.resolve(process.env.CONTRACT_TEST_BUILD||"dist"),{staticHost:true});
   const scripts=gate(),layouts=gate(),navigation=gate();
-  const calls=[],assets=[],errors=[];
+  const calls=[],assets=[],errors=[],issues=[];
+  let forgetLayout=false;
   let holdNavigation=false,navigationHeld=false,sessionStatus=200,failEngine=false,dropFirstTheme=true;
   const account={userId:"dummy",name:"موظف الاختبار",formsWorkspace:true,documentPages:true,
     companies:[{id:"bakheet",name:"شركة تجريبية",role:"administrator",department:"contracts",branches:[{id:"b",name:"الدورة"}]}]};
@@ -19,6 +20,12 @@ const gate=()=>{let open;const wait=new Promise(resolve=>{open=resolve;});return
         const p=JSON.parse(Buffer.concat(chunks));calls.push(p.action);
         const send=(status,data)=>res.writeHead(status,{"Content-Type":"application/json","Cache-Control":"no-store"}).end(JSON.stringify(data));
         if(p.action==="session"&&sessionStatus!==200)return send(sessionStatus,{});
+        if(p.action==="issue"){
+          issues.push({source:p.layoutFrom,bytes:Buffer.byteLength(JSON.stringify(p)),organizer:p.config.fixed.organizer,
+            design:!!p.config.design,request:p.printRequest});
+          if(forgetLayout&&p.layoutFrom){forgetLayout=false;return send(200,{needsLayout:true});}
+          return send(200,{revision:require("node:crypto").randomUUID(),layoutShared:true});
+        }
         if(p.action==="layouts")await layouts.wait;
         const answers={login:{account,access_token:"fixture",refresh_token:"fixture",expires_at:Date.now()/1000+3600},
           session:account,layouts:{revision:"1",layouts:{}},layout_revision:"1",agent_directory:[],form_sellers:[],alerts:[],
@@ -75,6 +82,12 @@ const gate=()=>{let open;const wait=new Promise(resolve=>{open=resolve;});return
     await page.waitForFunction(()=>!SharedDefaults.initialHost);
     await cdp.send("Network.emulateNetworkConditions",{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
     await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+    const issue=(name,branch="الدورة",layout=1)=>page.evaluate(({name,branch,layout})=>{
+      const settings={fixed:{organizer:name},design:{layout,artwork:"a".repeat(3700000)}};
+      return Cloud.issue({companyId:"bakheet",numberBranch:branch,recordId:name,contractType:"cash"},[],null,
+        {settings,confirmedPrint:true,printRequest:crypto.randomUUID()});
+    },{name,branch,layout});
+    const first=await issue("first");
     holdNavigation=true;sessionStatus=503;
     await page.reload({waitUntil:"commit",timeout:12000});
     assert(navigationHeld,"the server received the stalled navigation");
@@ -88,6 +101,22 @@ const gate=()=>{let open;const wait=new Promise(resolve=>{open=resolve;});return
     assert.equal(assets.filter(x=>x==="/").length,viewCount);
     assert.equal(calls.filter(x=>x==="login").length,1);
     console.log("PASS warm shell opens during a stalled navigation; saved session retries in place and private register waits for verification");
+    await issue("second");
+    console.log("Print upload bytes before and after reload",issues[0].bytes,issues[1].bytes);
+    assert.equal(issues[1].source,first.revision);
+    assert(issues[0].design&&issues[0].bytes>3700000&&!issues[1].design&&issues[1].bytes<1000);
+    assert.equal(issues[1].organizer,"second");
+    const saved=await page.evaluate(()=>JSON.parse(sessionStorage.getItem("contract-print-layout")));
+    assert.deepEqual(Object.keys(saved).sort(),["revision","signature"]);
+    assert.match(saved.signature,/^[a-f0-9]{64}$/);
+    forgetLayout=true;
+    await issue("retry");
+    assert(issues[2].source&&!issues[2].design&&issues[3].design&&!issues[3].source);
+    assert.equal(issues[2].request,issues[3].request);
+    await issue("other","النجف");
+    await issue("changed","النجف",2);
+    assert(issues[4].design&&issues[5].design);
+    console.log("PASS scoped layout reuse after reload, stale reference fallback and changed print settings");
     failEngine=true;
     const failed=await page.evaluate(async()=>{try{await Services.createContract(4);return "";}catch(e){return e.diagnostic;}});
     assert.equal(failed,"server");assert(!calls.includes("number"));
@@ -101,6 +130,7 @@ const gate=()=>{let open;const wait=new Promise(resolve=>{open=resolve;});return
     await page.reload({waitUntil:"commit"});
     await login.locator("[name=username]").waitFor();
     assert.equal(await page.evaluate(()=>localStorage.getItem("contract-auth")),null);
+    assert.equal(await page.evaluate(()=>sessionStorage.getItem("contract-print-layout")),null);
     assert.equal(await page.locator("#salesWorkspace").count(),0);
     const cached=await page.evaluate(async()=>{
       const cache=(await caches.keys()).find(name=>name.startsWith("contracts-shell:"));

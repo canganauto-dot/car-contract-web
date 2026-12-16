@@ -165,7 +165,7 @@ const Cloud = {
     if(token&&(action==="list"||action==="forms_list"||action==="document_page"))return this.sharedList(body,token,signal);
     const changes=/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|repeat_create|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|confirm_archive_print|update|move_contract|qr_change|logout)$/.test(action);
     if(changes)this.pendingLists.clear();
-    const result=await this.send(body,token,authenticated,signal);
+    const result=await this.send(body,token,authenticated,signal,action);
     if(changes){
       this.pendingLists.clear();
       if(typeof SalesForms!=="undefined")SalesForms.registerCache?.clear();
@@ -175,8 +175,7 @@ const Cloud = {
   },
   // The server sends no-store for responses. A request cache bypass would also
   // disable Chromium preflight reuse.
-  async send(body,token,authenticated,signal){
-    const action=JSON.parse(body).action;
+  async send(body,token,authenticated,signal,action=JSON.parse(body).action){
     try{
       const response=await fetch(this.endpoint,{method:"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},
         credentials:"omit",redirect:"error",signal:this.readTimeout(signal,30000),body});
@@ -301,6 +300,8 @@ const Cloud = {
   get restricted(){return ["agent","sales","finance","hr"].includes(this.company?.department) && this.company?.role==="employee";},
   clearLogin(){
     clearTimeout(this.passwordTimer);
+    this.issuedLayout=null;
+    sessionStorage.removeItem("contract-print-layout");
     this.pendingLists.clear();
     this.clearRegisterAccess();
     if(typeof WorkspacePosition!=="undefined")WorkspacePosition.forget();
@@ -638,16 +639,24 @@ const Cloud = {
     return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(file);});
   },
   async issue(data,ownershipPages,bookPages,{confirmedPrint=false,settings:printSettings=cfg,version,printRequest}={}){
-    const {fixed,...settings}=printSettings,scope=JSON.stringify([this.account.userId,data.companyId,data.numberBranch]);
+    const {fixed,...settings}=printSettings;
     const intent={...(confirmedPrint&&!PrintPlan.isBook(data)?{confirmedPrint:true,printRequest}:{}),...(version!=null?{version}:{})};
-    const signature=await PagesTemplates.hash(new TextEncoder().encode(JSON.stringify(settings)));
+    // A reload in this tab can reuse the last verified layout. Only a scoped
+    // fingerprint and revision ID go into session storage. Send fresh print
+    // metadata on every request, including retries.
+    const scope=[this.endpoint,this.account.userId,data.companyId,data.numberBranch];
+    const signature=await PagesTemplates.hash(new TextEncoder().encode(JSON.stringify([...scope,settings])));
     const config={fixed,issuedBranchOnLetters:true,issuedOwnershipPages:ownershipPages||[],...(bookPages?{issuedBookPages:bookPages}:{})};
-    const last=this.issuedLayout;
+    let last=this.issuedLayout;
+    if(!last)try{last=JSON.parse(sessionStorage.getItem("contract-print-layout"));}catch{}
     let receipt;
-    if(last?.scope===scope&&last.signature===signature)
+    if(last?.signature===signature&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(last.revision))
       receipt=await this.write("issue",data,{...intent,config,layoutFrom:last.revision});
     if(!receipt||receipt.needsLayout)receipt=await this.write("issue",data,{...intent,config:{...settings,...config}});
-    if(receipt.revision&&receipt.layoutShared)this.issuedLayout={scope,signature,revision:receipt.revision};
+    if(receipt.revision&&receipt.layoutShared){
+      this.issuedLayout={signature,revision:receipt.revision};
+      try{sessionStorage.setItem("contract-print-layout",JSON.stringify(this.issuedLayout));}catch{}
+    }
     return receipt;
   },
   staff(){
