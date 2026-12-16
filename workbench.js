@@ -250,8 +250,8 @@ const Workbench = {
     title.textContent="تعديل المستند المؤرشف · "+source.number;
     dlg.setAttribute("aria-labelledby",title.id);dlg.append(title);
     for(const [label,run] of [
-      ["طباعة بعدد جديد",()=>Archive.printAsNew()],
       ["طباعة واستبدال",()=>prepareDocumentOutput(false)],
+      ["طباعة بعدد جديد",()=>Archive.printAsNew()],
       ["استبدال فقط",()=>prepareDocumentOutput(true)],
       ["تصدير JSON",()=>ContractFiles.save(source)],
       ["رجوع",null]

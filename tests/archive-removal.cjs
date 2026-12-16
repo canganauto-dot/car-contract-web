@@ -258,7 +258,11 @@ const serve = require("./server.cjs");
     assert.equal((await db.query("select draft from contract_private.workspace_records where client_key=$1",[key])).rows[0].draft,null);
     const choose=async label=>{
       await page.locator("#printShortcut").click();
-      await page.locator("#archiveRewriteActions").getByRole("button",{name:label,exact:true}).click();
+      const options=page.locator("#archiveRewriteActions");
+      await options.waitFor();
+      assert.deepEqual((await options.getByRole("button").allTextContents()).slice(0,2),
+        ["طباعة واستبدال","طباعة بعدد جديد"]);
+      await options.getByRole("button",{name:label,exact:true}).click();
     };
     const exported=page.waitForEvent("download");await choose("تصدير JSON");await exported;
     assert.equal((await revisions()).length,1);
