@@ -190,9 +190,9 @@ const Cloud = {
   },
   // The server sends no-store for responses. A request cache bypass would also
   // disable Chromium preflight reuse.
-  async send(body,token,authenticated,signal,action){
+  async send(body,token,authenticated,signal,action=JSON.parse(body).action){
     // Large snapshots and photographs may need minutes to upload. Keep list
-    // lookups responsive and never parse the full snapshot again for its action.
+    // lookups responsive. Only direct callers omit the precomputed action.
     const timeout=this.requestTimeout(action);
     try{
       const response=await fetch(this.endpoint,{method:"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},
