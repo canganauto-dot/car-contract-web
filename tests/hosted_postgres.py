@@ -37,6 +37,11 @@ def check_postgrest(db, dsn, password, directory, executable):
       LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
       BEGIN
        IF current_setting('request.path', true)='/rpc/contract_archive' THEN
+        -- Verify the timeout is already active before PostgREST parses the
+        -- request. Checking it inside the function would be too late.
+        IF current_setting('statement_timeout')::interval <> interval '20 seconds' THEN
+         RAISE EXCEPTION 'Archive timeout missing before RPC execution';
+        END IF;
         PERFORM nextval('public.fixture_archive_attempts');
        END IF;
       END $$;
@@ -146,12 +151,18 @@ def check_postgrest(db, dsn, password, directory, executable):
             print('PASS genuine PostgreSQL serialization failure remains SQLSTATE 40001', flush=True)
 
             # A deliberate HTTP 409 must still commit the manager's pending review.
-            fields = {**data, 'buyer': 'Dummy', 'vin': 'DEMO123', 'total': '500'}
+            seller = db.execute("select employee::text from contract_private.handles where username='testdealer'").fetchone()[0]
+            fields = {**data, 'buyer': 'Dummy', 'vin': 'DEMO123', 'total': '500', 'formSellerId': seller}
+            config = {'design': {'pages': [{'id': i, 'label': 'test', 'field': 'x' * 100} for i in range(25000)]},
+                      'fixed': {'organizer': 'HTTP fixture'}, 'issuedOwnershipPages': []}
             finance = dict(mode='cash', total=500, deposit=0, count=0, payment=0, interval=1,
                            earlyCount=0, earlyPayment=0, split=False, rows=[])
             status, receipt = post_rpc('contract_archive', {'actor': admin, 'action': 'issue', 'p': {
-                'company': company, 'record': record, 'data': fields, 'version': 3, 'config': {}, 'finance': finance}})
-            assert status == 200, receipt
+                'company': company, 'record': record, 'data': fields, 'version': 3, 'config': config, 'finance': finance}})
+            assert status == 200 and receipt['layoutShared'], receipt
+            assert db.execute("""SELECT contract_private.print_config(r)=%s::jsonb FROM app.revisions r WHERE r.id=%s""",
+                              (json.dumps(config), receipt['revision'])).fetchone()[0]
+            print(f'PASS {version}: archive timeout active before RPC and full layout round trip', flush=True)
             form = db.execute("""
                 insert into contract_private.sales_forms(id,company_id,branch_id,author,contract_key,data,published,approved)
                 select gen_random_uuid(),company_id,branch_id,assigned_by,client_key,%s::jsonb,now(),now()
