@@ -83,7 +83,10 @@ function fixture(trace) {
     if (url.pathname === "/auth/v1/admin/users/"+actor && request.method==="PUT") return json(response,200,{id:actor});
     if (operation.startsWith("staff_password_state:")) return json(response,200,{status:"ok",cacheUntil:new Date(Date.now()+86400000).toISOString()});
     if (operation === "contract_portal:session") return json(response, 200, profile);
-    if (operation === "workspace_tools:agent_gate") return json(response, 200, payload.actor === "agent");
+    if (operation === "workspace_tools:agent_gate") {
+      if (Object.keys(payload.p).some(key=>key!=="company")) return json(response,400,{error:"Unexpected gate payload"});
+      return json(response, 200, payload.actor === "agent");
+    }
     if (operation.startsWith("sales_forms:") || operation.startsWith("contract_archive:") || operation.startsWith("contract_number:")) {
       if (payload.actor === "agent" || payload.p.record === "other-branch")
         return json(response, 403, { code: "42501" });
@@ -269,14 +272,15 @@ async function run(browser, ref) {
       assert.equal((await request({action:"rename_self",current:"wrong-current"},"staff")).status,400);
       const issueStart=trace.length;
       await page.evaluate(async()=>{
-        window.cfg={};
+        window.cfg={design:{artwork:"x".repeat(3300000)}};
         return Cloud.issue({companyId:"dummy",recordId:"issue-test"});
       });
+      assert.equal(trace.slice(issueStart).filter(op=>op==="workspace_tools:agent_gate").length,1);
       assert.equal(trace.slice(issueStart).filter(op=>op==="contract_archive:issue").length,1);
       assert.ok(!trace.slice(issueStart).some(op=>op.includes("file")||op.includes("download")||op.includes("/storage/")||op==="contract_archive:list"));
       for (const [action, token, record, httpStatus] of [
         ["list", "staff", "", 200], ["list", undefined, "", 401], ["list", "revoked", "", 401], ["list", "agent", "", 403],
-        ["forms_list", "agent", "", 403], ["number", "agent", "", 403],
+        ["forms_list", "agent", "", 403], ["number", "agent", "", 403], ["issue", "agent", "", 403],
         ["file", "staff", "other-branch", 403],
       ]) {
         const old = trace.length;

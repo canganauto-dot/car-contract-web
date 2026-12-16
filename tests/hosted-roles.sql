@@ -1,5 +1,5 @@
 DO $$
-DECLARE admin uuid:=gen_random_uuid(); worker uuid:=gen_random_uuid(); seller_id uuid:=gen_random_uuid(); branch uuid; x jsonb; n jsonb;
+DECLARE admin uuid:=gen_random_uuid(); worker uuid:=gen_random_uuid(); seller_id uuid:=gen_random_uuid(); branch uuid; x jsonb; n jsonb; cached jsonb; delta jsonb;
 BEGIN
  INSERT INTO auth.users(id,email) VALUES(admin,'admin@dummy.invalid'),(worker,'test@dummy.invalid');
  INSERT INTO contract_private.initial_access(singleton,digest,companies,expires_at)
@@ -14,6 +14,16 @@ BEGIN
  BEGIN PERFORM public.contract_portal(worker,'layouts','{"company":"unrelated"}'); RAISE EXCEPTION 'company scope failed'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  x:=public.contract_portal(admin,'publish',jsonb_build_object('company','bakheet','expected','0','scope','contract:cash','baseHash',repeat('1',64),'layout','{"pages":[]}'::jsonb));
  ASSERT public.contract_portal(worker,'layouts','{"company":"bakheet"}')->>'revision'=x->>'revision';
+ cached:=public.contract_portal(worker,'layouts','{"company":"imad","layoutVersions":{}}');
+ ASSERT cached-'versions'=public.contract_portal(worker,'layouts','{"company":"bakheet"}');
+ ASSERT cached->'versions'?'contract:cash';
+ ASSERT NOT has_function_privilege('service_role','contract_private.published_layouts(uuid,boolean,jsonb)','EXECUTE');
+ delta:=public.contract_portal(worker,'layouts',jsonb_build_object('company','bakheet','layoutVersions',cached->'versions'));
+ ASSERT delta->'layouts'='{}' AND delta->'versions'=cached->'versions';
+ BEGIN
+  PERFORM public.contract_portal(worker,'layouts',jsonb_build_object('company','unrelated','layoutVersions',cached->'versions'));
+  RAISE EXCEPTION 'cached template scope failed';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM public.contract_portal(worker,'publish','{"company":"bakheet"}'); RAISE EXCEPTION 'employee approved'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM public.contract_portal(admin,'publish','{"company":"bakheet","expected":"0"}'); RAISE EXCEPTION 'stale approval'; EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
  ASSERT public.document_template_catalog(worker,'imad')='[]'::jsonb;
@@ -21,6 +31,10 @@ BEGIN
  x:=public.contract_portal(admin,'publish',jsonb_build_object('company','imad','expected',x->>'revision',
   'scope','contract:template-catalog','baseHash',repeat('1',64),'layout','{"pages":[],"retiredTemplates":["contract:cash"]}'::jsonb));
  ASSERT public.document_template_catalog(worker,'imad')='["contract:cash"]'::jsonb;
+ delta:=public.contract_portal(worker,'layouts',jsonb_build_object('company','imad','layoutVersions',cached->'versions'));
+ ASSERT delta->'layouts'?'contract:template-catalog' AND NOT delta->'layouts'?'contract:cash';
+ ASSERT delta#>'{layouts,contract:template-catalog,layout,retiredAt}'?'contract:cash';
+ ASSERT (cached->'layouts')||(delta->'layouts')=public.contract_portal(worker,'layouts','{"company":"bakheet"}')->'layouts';
  ASSERT public.document_template_catalog(worker,'bakheet')=public.document_template_catalog(worker,'imad');
  ASSERT NOT has_function_privilege('authenticated','public.document_template_catalog(uuid,text)','EXECUTE');
  ASSERT has_function_privilege('service_role','public.document_template_catalog(uuid,text)','EXECUTE');

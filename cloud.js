@@ -663,14 +663,15 @@ const Cloud = {
   async issue(data,ownershipPages,bookPages,{confirmedPrint=false,settings:printSettings=cfg,version,printRequest}={}){
     const {fixed,...settings}=printSettings;
     const intent={...(confirmedPrint?{printRequest}:{}),...(confirmedPrint&&!PrintPlan.isBook(data)?{confirmedPrint:true}:{}),...(version!=null?{version}:{})};
-    // A reload in this tab can reuse the last verified layout. Only a scoped
-    // fingerprint and revision ID go into session storage. Send fresh print
-    // metadata on every request, including retries.
+    // Keep one verified pointer per issuing branch in the account's database.
+    // Neither the print settings nor the customer data belong in this cache.
     const scope=[this.endpoint,this.account.userId,data.companyId,data.numberBranch];
+    const cacheKey="print-layout:"+JSON.stringify(scope);
     const signature=await PagesTemplates.hash(new TextEncoder().encode(JSON.stringify([...scope,settings])));
     const config={fixed,issuedBranchOnLetters:true,issuedOwnershipPages:ownershipPages||[],...(bookPages?{issuedBookPages:bookPages}:{})};
     let last=this.issuedLayout;
     if(!last)try{last=JSON.parse(sessionStorage.getItem("contract-print-layout"));}catch{}
+    if(last?.signature!==signature && typeof getDB==="function")last=await getDB(cacheKey).catch(()=>null);
     let receipt;
     if(last?.signature===signature&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(last.revision))
       receipt=await this.write("issue",data,{...intent,config,layoutFrom:last.revision});
@@ -679,6 +680,7 @@ const Cloud = {
     if(receipt.layoutShared&&!receipt.superseded){
       this.issuedLayout={signature,revision:receipt.revision};
       try{sessionStorage.setItem("contract-print-layout",JSON.stringify(this.issuedLayout));}catch{}
+      if(typeof putDB==="function")putDB(cacheKey,this.issuedLayout).catch(()=>{});
     }
     return receipt;
   },

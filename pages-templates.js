@@ -30,6 +30,39 @@ const PagesTemplates = {
     }
     return {build,endpoint:Cloud.enabled ? Cloud.endpoint : endpoint};
   },
+  approvedKey(){
+    return "approved-layouts:"+JSON.stringify([Cloud.endpoint,Cloud.storageKey()]);
+  },
+  async approvedLayouts(key) {
+    // Only send opaque version IDs. Authorization and the set of available
+    // scopes are checked by the server on every load, including a warm start.
+    let cached=this.latest;
+    if(!cached?.versions){
+      try{
+        const saved=await getDB(key);
+        if(saved?.json && await this.hash(new TextEncoder().encode(saved.json))===saved.hash)
+          cached=JSON.parse(saved.json);
+      }catch{} // Private browsing or an unreadable cache uses a full fetch.
+    }
+    const known=cached?.versions||{};
+    const response=await Cloud.call("layouts",{layoutVersions:known});
+    if(!response?.versions)return response; // Older deployments return the full set.
+    const entries=[];
+    for(const [scope,id] of Object.entries(response.versions)){
+      const record=response.layouts[scope] ?? (known[scope]===id && cached?.layouts?.[scope]);
+      if(!record?.layout)return Cloud.call("layouts");
+      entries.push([scope,record]);
+    }
+    const result={...response,layouts:Object.fromEntries(entries)};
+    const changed=cached?.revision!==result.revision || Object.keys(response.layouts).length ||
+      Object.keys(known).length!==entries.length;
+    if(changed && typeof putDB==="function"){
+      const json=JSON.stringify(result);
+      const hash=await this.hash(new TextEncoder().encode(json));
+      if(key===this.approvedKey())putDB(key,{json,hash}).catch(()=>{});
+    }
+    return result;
+  },
   async read(previous) {
     const initial=Cloud.enabled&&!this.build&&document.querySelector('meta[name="contract-seed-build"]')?.content;
     const {build,endpoint}=initial?{build:initial,endpoint:Cloud.endpoint}:await this.descriptor();
@@ -55,10 +88,15 @@ const PagesTemplates = {
     }
     if(this.endpoint!==endpoint){this.endpoint=endpoint;this.latest=null;}
     if(Cloud.enabled){
+      const key=this.approvedKey();
+      if(this.cacheKey!==key){this.cacheKey=key;this.latest=null;previous=null;}
       if(previous&&this.latest&&previous===build+":"+this.latest.revision){
         const head=await Cloud.request("layout_revision");if(String(head)===String(this.latest.revision))return null;
       }
-      this.latest=await Cloud.call("layouts");
+      const layouts=await this.approvedLayouts(key);
+      if(this.cacheKey!==key || key!==this.approvedKey())
+        throw Error("تغيّرت صلاحيات الحساب. أعد تحميل القوالب.");
+      this.latest=layouts;
     }else if(endpoint){
       const headers=this.latest?{"If-None-Match":'"'+this.latest.revision+'"'}:{};
       const response=await this.request(endpoint,{headers});

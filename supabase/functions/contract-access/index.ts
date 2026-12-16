@@ -208,7 +208,7 @@ async function upload(req:Request){
  if(bytes.byteLength>15000000||new TextDecoder().decode(bytes.slice(0,5))!=="%PDF-")throw new Failure(400,"اختر PDF بحجم لا يتجاوز ١٥ ميغابايت.");
  try{if(!(await PDFDocument.load(bytes)).getPageCount())throw Error();}catch{throw new Failure(400,"تعذّرت قراءة صفحات PDF.");}
  const meta={...p,hash:await digest(bytes),size:bytes.byteLength};
- if(await rpc("workspace_tools",{actor:user.id,action:"agent_gate",p:meta}))throw new Failure(403,"رفع المستندات غير متاح للوكيل.");
+ if(await rpc("workspace_tools",{actor:user.id,action:"agent_gate",p:{company:p.company}}))throw new Failure(403,"رفع المستندات غير متاح للوكيل.");
  const job=transfer?await scan("ownership_scan_reserve",meta):await archive(user.id,"reserve_file",meta);
  if(!job.done){
   const result=await fetch(storage(job.path),{method:"POST",headers:{...fileHeaders,"Content-Type":"application/pdf","x-upsert":"false"},body:bytes});
@@ -344,7 +344,9 @@ Deno.serve(async(req)=>{
   // The sales RPC runs the same agent gate. Archive listing and numbering require
   // a contracts/management membership. Keep the Edge gate for other operations.
   const checkedByRpc=["list","number","forms_list","form_read","form_history","alerts","alerts_seen"].includes(action);
-  if(!checkedByRpc&&!["session","logout"].includes(action)&&await workspace("agent_gate"))throw new Failure(403,"تقتصر صلاحية الوكيل على أرشيف نقل الملكية والتحقق من الباركود.");
+  // The gate checks company membership for this actor. Keep multi-MB print
+  // settings out of its RPC, and send them only to the operation that needs them.
+  if(!checkedByRpc&&!["session","logout"].includes(action)&&await workspace("agent_gate",{company:p.company}))throw new Failure(403,"تقتصر صلاحية الوكيل على أرشيف نقل الملكية والتحقق من الباركود.");
   if(action==="logout"){await fetch(root+"/auth/v1/logout?scope=local",{method:"POST",headers:{apikey:anon,Authorization:"Bearer "+bearer}});return reply(200,true);}
   if(action==="create")return reply(200,await createAccount(user.id,"create",p));
   if(action==="reset"||action==="password"){
