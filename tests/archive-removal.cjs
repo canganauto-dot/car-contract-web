@@ -3,7 +3,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { randomUUID } = require("node:crypto");
+const { createHash, randomUUID } = require("node:crypto");
 const { PGlite } = require("@electric-sql/pglite");
 const { chromium } = require("playwright");
 const serve = require("./server.cjs");
@@ -14,7 +14,8 @@ const serve = require("./server.cjs");
     admin = randomUUID(),
     company = "bakheet",
     branch = "الدورة";
-  const server = await serve(process.env.CONTRACT_TEST_BUILD || path.resolve(__dirname, "../dist"), { staticHost: true });
+  const build = process.env.CONTRACT_TEST_BUILD || path.resolve(__dirname, "../dist");
+  const server = await serve(build, { staticHost: true });
   const browser = await chromium.launch(
     process.env.TEST_BROWSER_CHANNEL ? { channel: process.env.TEST_BROWSER_CHANNEL } : {},
   );
@@ -106,6 +107,13 @@ const serve = require("./server.cjs");
       [admin,{company,mode:"archive",collection:"contracts"}])).rows[0].page.rows.find(r=>r.record==="archive-test-0").data;
     assert.equal(summary.externalBuyerCompany,company);assert.equal(summary.externalSellerCompany,"");
     actor=staff;
+    // This temporary database has no overrides. Register its bundled pages
+    // before login so archive replacements use the real version lookup.
+    const seed = fs.readFileSync(path.join(build, "assets/js/seed.js"), "utf8");
+    const printBuild = createHash("sha256").update(seed).digest("hex");
+    const {config} = JSON.parse(seed.slice("const ContractSeed=".length, seed.indexOf(";\nconst ContractAssets=")));
+    delete config.fixed;
+    await db.query("insert into contract_private.print_seeds(build,settings) values ($1,$2)", [printBuild,{config,hashes:{}}]);
     const account = {
       ...(await db.query("select public.contract_portal($1,'session','{}') as result", [actor])).rows[0]
         .result,
@@ -127,13 +135,20 @@ const serve = require("./server.cjs");
             account,
           },
           session: account,
-          layout_revision: "0",
-          layouts: { revision: "0", layouts: {} },
           paper_fields: {},
           agent_directory: [],
           alerts: [],
           form_sellers: [],
         };
+        if(p.action==="layouts"||p.action==="layout_revision"){
+          const {rows:[{v}]}=await db.query("select public.contract_portal($1,$2,$3) v",[actor,p.action,p]);
+          if(p.action==="layouts")assert.equal(v.printAvailable,true);
+          return route.fulfill({json:v});
+        }
+        if(p.action==="issue"){
+          assert(p.designVersion.startsWith(printBuild+":"));
+          assert(!p.config.design&&!p.layoutFrom);
+        }
         if(p.action==="issue"&&p.record==="draft-print"){
           const {contractType,buyer,formSellerId,total,cashReceived,contractDate}=p.data;
           p.issuedFormData={contractType,buyer,formSellerId,total,cashReceived,contractDate};
