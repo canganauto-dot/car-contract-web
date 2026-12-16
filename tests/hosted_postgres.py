@@ -212,6 +212,8 @@ def main():
                 db.execute((HERE/'print-companies.sql').read_text(encoding='utf-8-sig'))
                 db.execute((HERE/'transfer-register.sql').read_text(encoding='utf-8-sig'))
                 db.execute((HERE/'confirmed-print-conflicts.sql').read_text(encoding='utf-8-sig'))
+                db.execute((HERE/'shared-print-layouts.sql').read_text(encoding='utf-8-sig'))
+                print('PASS shared print layouts, linked form publication and print receipts',flush=True)
                 print('PASS company switching, issuing letters and private draft isolation',flush=True)
                 print('PASS document paging, exact revisions, private drafts and branch-scope invalidation',flush=True)
                 print('PASS ownership agent isolation, clerk approval within assigned branch, private letter fields, deletion, corrections and provincial representatives',flush=True)

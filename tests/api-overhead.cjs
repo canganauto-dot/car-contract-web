@@ -93,6 +93,7 @@ function fixture(trace) {
         return json(response, 200, record === "missing" || (record !== "signed" && purpose === "signed_pdf") ? null : purpose);
       }
       if (operation === "contract_archive:draft") return json(response, 200, { version: 1 });
+      if (operation === "contract_archive:issue") return json(response, 200, { version: 2,revision:"00000000-0000-4000-8000-000000000002" });
       if (operation === "contract_number:number") return json(response, 200, { number: "DUMMY" });
       return json(response, 200, [{ record: "fixture" }]);
     }

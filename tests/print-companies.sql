@@ -24,9 +24,17 @@ BEGIN
     'fields',jsonb_build_array(jsonb_build_object('key','buyer','label','المشتري','value','تجربة'))));
    ASSERT qr->>'id' IS NOT NULL;
    output:=jsonb_build_object('company',z,'record',issued_key,'version',r->'version','data',original,'config','{"test":true}'::jsonb);
+   output:=output||jsonb_build_object('printRequest',gen_random_uuid());
    revision:=(public.contract_archive(employee,'issue',output)->>'revision')::uuid;
    ASSERT revision IS NOT NULL;
    ASSERT (public.contract_archive(employee,'issue',output)->>'revision')::uuid=revision;
+   ASSERT (public.contract_archive(employee,'issue',output-'printRequest')->>'revision')::uuid=revision;
+   ASSERT EXISTS(SELECT FROM contract_private.print_confirmations pc WHERE pc.request_id=(output->>'printRequest')::uuid
+     AND pc.record=issued_key AND pc.actor=employee AND (pc.result->>'revision')::uuid=revision);
+   BEGIN
+     PERFORM public.contract_archive(employee,'issue',jsonb_set(output,'{data,buyer}','"مشتري آخر"'));
+     RAISE EXCEPTION 'receipt accepted changed book';
+   EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
    m:=m||jsonb_build_object('company',z,'destination',a,'changeId',gen_random_uuid(),'data',original);
    r:=public.sales_forms(employee,'move_contract',m);
    ASSERT (r->>'copied')::boolean AND r->>'record'<>issued_key AND r->>'number'<>original->>'number';

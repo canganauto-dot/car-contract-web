@@ -73,13 +73,13 @@ const ContractFiles = {
     return button;
   },
   async outputError(error,data,stage="print",retry=false){
-    if(!data||!Cloud.enabled||error?.name==="AbortError"){await Feedback.error(error,stage);return false;}
+    if((!data&&!retry)||!Cloud.enabled||error?.name==="AbortError"){await Feedback.error(error,stage);return false;}
     const failure=Diagnostics.failure(error,stage);
     const again=retry&&["offline","network","timeout","server","response"].includes(failure.diagnostic);
     const reason=stage==="issue"&&failure.diagnostic==="timeout"?"انتهت المهلة قبل تأكيد الأرشفة.":failure.message;
     const message=[reason,again?"يمكنك إعادة تأكيد الأرشفة بنفس العدد دون تكرار الطباعة.":"",
-      "يمكنك تنزيل بيانات المستند الآن وفتحها في النسخة دون اتصال."].filter(Boolean).join("\n");
-    const accepted=await Feedback.open(message,again,again?"إعادة المحاولة":null,this.downloadButton(data));
+      data&&"يمكنك تنزيل بيانات المستند الآن وفتحها في النسخة دون اتصال."].filter(Boolean).join("\n");
+    const accepted=await Feedback.open(message,again,again?"إعادة المحاولة":null,data?this.downloadButton(data):null);
     return again&&accepted;
   },
   async load(file) {

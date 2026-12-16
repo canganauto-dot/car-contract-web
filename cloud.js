@@ -53,24 +53,25 @@ const Activity = {
       ["workbench","open-document","design","contract-type","conversion"].some(key=>this.foreground.has(key)&&!this.foreground.get(key).departing));
     host.setAttribute("aria-label",label||"جارٍ تنفيذ الطلب");
   },
-  lock(label,action){
+  lock(label){
     const dialog=document.createElement("dialog");
     dialog.className="operation-wait";dialog.dir="rtl";dialog.ariaLabel=label;
-    dialog.append(this.indicator(label));dialog.oncancel=event=>event.preventDefault();
-    if(action)dialog.append(action);
+    const indicator=this.indicator(label);
+    dialog.append(indicator);dialog.oncancel=event=>event.preventDefault();
     const trap=event=>{
-      if(action&&event.target===action&&["Tab","Enter"," "].includes(event.key))return;
       // Allow an authorization dialog opened above the wait screen to receive input.
       if(!dialog.contains(event.target)&&event.target.closest?.("dialog[open]"))return;
       event.stopImmediatePropagation();if(["Escape","Tab","Enter"," "].includes(event.key))event.preventDefault();
     };
     window.addEventListener("keydown",trap,true);
     document.body.append(dialog);dialog.showModal();
-    return ()=>{window.removeEventListener("keydown",trap,true);dialog.close();dialog.remove();};
+    const release=()=>{window.removeEventListener("keydown",trap,true);dialog.close();dialog.remove();};
+    release.update=text=>{indicator.lastChild.textContent=text;dialog.ariaLabel=text;};
+    return release;
   },
-  async blocking(label,work,action){
-    const release=this.lock(label,action);
-    try{await this.afterPaint();return await work();}finally{release();}
+  async blocking(label,work){
+    const release=this.lock(label);
+    try{await this.afterPaint();return await work(release.update);}finally{release();}
   },
   async transition(scope,label,work){
     const navigates=["workspace","workbench","open-document","design","contract-type","conversion","home","settings"].includes(scope);
@@ -132,6 +133,9 @@ const Cloud = {
   get brands(){return this.company?.sharedBrand?this.account.companies.filter(c=>c.sharedBrand):[this.company];},
   async saveBrand(brand){await this.call("brand_save",{brand});this.setAccount(await this.call("session"));},
   call(action,data={},authenticated=true,signal){return Activity.run(()=>this.request(action,data,authenticated,signal));},
+  requestTimeout(action){
+    return ["issue","draft","confirm_archive_print","form_save","form_publish","form_correct"].includes(action)?180000:30000;
+  },
   readTimeout(signal,ms){
     if(typeof AbortSignal.timeout!=="function")return signal;
     const timeout=AbortSignal.timeout(ms);
@@ -158,14 +162,25 @@ const Cloud = {
     setInterval(tick,45000);
   },
   async request(action,data={},authenticated=true,signal){
-    if(authenticated && this.tokens && this.tokens.expires_at*1000 < Date.now()+60000)await this.renew();
+    const lifetime=this.requestTimeout(action)+30000;
+    if(authenticated && this.tokens && this.tokens.expires_at*1000 < Date.now()+lifetime)await this.renew(lifetime);
     signal?.throwIfAborted();
     const token=authenticated?this.tokens?.access_token:undefined;
     const body=JSON.stringify({...data,company:data.company || this.company?.id,action});
-    if(token&&(action==="list"||action==="forms_list"||action==="document_page"))return this.sharedList(body,token,signal);
+    if(token&&(action==="list"||action==="forms_list"||action==="document_page"))return this.sharedList(body,token,signal,action);
     const changes=/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|repeat_create|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|confirm_archive_print|update|move_contract|qr_change|logout)$/.test(action);
     if(changes)this.pendingLists.clear();
-    const result=await this.send(body,token,authenticated,signal);
+    let result;
+    try{result=await this.send(body,token,authenticated,signal,action);}
+    catch(error){
+      // Only an issue with a server receipt can safely retry a lost reply.
+      // Keep the very same request (including the version and number).
+      if(action!=="issue"||!data.printRequest||signal?.aborted||navigator.onLine===false||
+        !["network","response"].includes(error.diagnostic))throw error;
+      await new Promise(resolve=>setTimeout(resolve,1500));
+      if(navigator.onLine===false||token!==this.tokens?.access_token)throw error;
+      result=await this.send(body,token,authenticated,signal,action);
+    }
     if(changes){
       this.pendingLists.clear();
       if(typeof SalesForms!=="undefined")SalesForms.registerCache?.clear();
@@ -175,13 +190,18 @@ const Cloud = {
   },
   // The server sends no-store for responses. A request cache bypass would also
   // disable Chromium preflight reuse.
-  async send(body,token,authenticated,signal){
-    const action=JSON.parse(body).action;
+  async send(body,token,authenticated,signal,action){
+    // Large snapshots and photographs may need minutes to upload. Keep list
+    // lookups responsive and never parse the full snapshot again for its action.
+    const timeout=this.requestTimeout(action);
     try{
       const response=await fetch(this.endpoint,{method:"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},
-        credentials:"omit",redirect:"error",signal:this.readTimeout(signal,30000),body});
+        credentials:"omit",redirect:"error",signal:this.readTimeout(signal,timeout),body});
       let result;
-      try{result=await response.json();}catch{if(response.ok)throw Object.assign(Error(),{diagnostic:"response"});}
+      try{result=await response.json();}catch(error){
+        if(error.name==="TimeoutError"||error.name==="AbortError")throw error;
+        if(response.ok)throw Object.assign(Error(),{diagnostic:"response"});
+      }
       if(!response.ok){
         if(response.status===409&&Number.isSafeInteger(result?.archiveDraftVersion))
           throw Object.assign(Error(result.error),{status:409,archiveDraftVersion:result.archiveDraftVersion,reported:true});
@@ -195,12 +215,12 @@ const Cloud = {
       throw Diagnostics.failure(e,action);
     }
   },
-  async sharedList(body,token,signal){
+  async sharedList(body,token,signal,action){
     const key=JSON.stringify([this.endpoint,token,body]);
     let pending=this.pendingLists.get(key);
     if(!pending){
       const controller=new AbortController();
-      pending={controller,readers:0,result:this.send(body,token,true,controller.signal)};
+      pending={controller,readers:0,result:this.send(body,token,true,controller.signal,action)};
       this.pendingLists.set(key,pending);
       const forget=()=>{if(this.pendingLists.get(key)===pending)this.pendingLists.delete(key);};
       pending.result.then(forget,forget);
@@ -399,14 +419,14 @@ const Cloud = {
     (this.remember?localStorage:sessionStorage).setItem("contract-auth",JSON.stringify(this.tokens));
     this.setAccount(s.account);
   },
-  renew(){
+  renew(lifetime=60000){
     if(!this.refreshing){
       const refresh=async()=>{
         if(this.remember){
           const saved=JSON.parse(localStorage.getItem("contract-auth")||"null");
           if(!saved)throw Error("انتهت جلسة الدخول.");
           this.tokens=saved;
-          if(this.tokens.expires_at*1000>Date.now()+60000)return;
+          if(this.tokens.expires_at*1000>Date.now()+lifetime)return;
         }
         try{this.accept(await this.call("refresh",{refresh_token:this.tokens.refresh_token},false));}
         catch(error){if([400,401,403].includes(error.status)){this.clearLogin();location.reload();}throw error;}
@@ -603,7 +623,8 @@ const Cloud = {
     });
   },
   async fileResponse(entry,purpose,blob,signal){
-    if(this.tokens.expires_at*1000<Date.now()+60000)await this.renew();
+    const lifetime=blob?210000:120000;
+    if(this.tokens.expires_at*1000<Date.now()+lifetime)await this.renew(lifetime);
     const meta={company:entry.data.companyId,record:entry.data.recordId,revision:entry.cloudRevision||"",purpose,...(entry.transferId?{transfer:entry.transferId}:{})};
     const url=new URL(this.endpoint);
     if(blob){if(blob.size>15000000)throw Error("حجم النسخة يتجاوز ١٥ ميغابايت.");url.search=new URLSearchParams({...meta,request:crypto.randomUUID()});}
@@ -639,15 +660,24 @@ const Cloud = {
   },
   async issue(data,ownershipPages,bookPages,{confirmedPrint=false,settings:printSettings=cfg,version,printRequest}={}){
     const {fixed,...settings}=printSettings,scope=JSON.stringify([this.account.userId,data.companyId,data.numberBranch]);
-    const intent={...(confirmedPrint&&!PrintPlan.isBook(data)?{confirmedPrint:true,printRequest}:{}),...(version!=null?{version}:{})};
+    const intent={...(confirmedPrint?{printRequest}:{}),...(confirmedPrint&&!PrintPlan.isBook(data)?{confirmedPrint:true}:{}),...(version!=null?{version}:{})};
     const signature=await PagesTemplates.hash(new TextEncoder().encode(JSON.stringify(settings)));
     const config={fixed,issuedBranchOnLetters:true,issuedOwnershipPages:ownershipPages||[],...(bookPages?{issuedBookPages:bookPages}:{})};
-    const last=this.issuedLayout;
+    // Reuse the server-validated layout after a refresh, too. Store only a
+    // digest and revision pointer, never a document, customer or photo.
+    const cacheKey="print-layout:"+JSON.stringify([this.endpoint,scope]);
+    let last=this.issuedLayout?.scope===scope?this.issuedLayout:null;
+    if(!last)try{last=JSON.parse(sessionStorage.getItem(cacheKey));}catch{}
     let receipt;
-    if(last?.scope===scope&&last.signature===signature)
+    const reuse=last?.signature===signature&&!!last.revision;
+    if(reuse)
       receipt=await this.write("issue",data,{...intent,config,layoutFrom:last.revision});
-    if(!receipt||receipt.needsLayout)receipt=await this.write("issue",data,{...intent,config:{...settings,...config}});
-    if(receipt.revision&&receipt.layoutShared)this.issuedLayout={scope,signature,revision:receipt.revision};
+    if(!reuse||receipt?.needsLayout)receipt=await this.write("issue",data,{...intent,config:{...settings,...config}});
+    if(!receipt?.revision)throw Object.assign(Error("لم يصل تأكيد حفظ المستند في الأرشيف."),{diagnostic:"response"});
+    if(receipt.layoutShared&&!receipt.superseded){
+      this.issuedLayout={scope,signature,revision:receipt.revision};
+      try{sessionStorage.setItem(cacheKey,JSON.stringify({signature,revision:receipt.revision}));}catch{}
+    }
     return receipt;
   },
   staff(){

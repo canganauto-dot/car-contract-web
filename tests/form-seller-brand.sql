@@ -27,6 +27,10 @@ BEGIN
  ASSERT public.sales_forms(clerk,'form_read',args)->>'seller_name'='موظف المبيعات';
  PERFORM public.sales_forms(clerk,'form_publish',args||'{"version":1}');
  ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(boss,'forms_list',args)) r WHERE r->>'id'=buyer_form::text AND r->>'seller_name'='موظف المبيعات');
+ ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(seller,'forms_list',args)) r
+   WHERE r->>'id'=buyer_form::text AND r->>'seller_name'='موظف المبيعات'
+   AND r->>'organizer_name'=(SELECT display_name FROM app.employees WHERE id=clerk)
+   AND r->>'organizer_name' IS DISTINCT FROM r->>'seller_name');
  rec:=public.sales_forms(clerk,'form_convert',args||'{"version":2}')->>'record';
  SELECT public.workspace_documents(clerk,jsonb_build_object('mode','entry','company','bakheet','record',rec))#>'{rows,0}' INTO data;
  ASSERT data#>>'{data,plateRegionOverride}'='baghdad' AND data#>>'{data,plateCompanyMode}'='manual';
@@ -73,6 +77,14 @@ BEGIN
  SELECT employee INTO STRICT boss FROM contract_private.handles WHERE username='admin';
  SELECT employee INTO STRICT finance FROM contract_private.handles WHERE username='finance';
  SELECT employee INTO STRICT clerk FROM contract_private.handles WHERE username='newuser';
+ -- Transferring a draft changes the editor, not the original organizer.
+ args:=jsonb_build_object('company','bakheet','branch','الدورة','version',0,'id',gen_random_uuid(),
+   'data',jsonb_build_object('contractType','cash','buyer','اختبار المنظّم','formSellerId',peer));
+ PERFORM public.sales_forms(clerk,'form_save',args);
+ PERFORM public.assign_form_seller(boss,args||jsonb_build_object('seller',author_id,'version',1));
+ ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(author_id,'forms_list',args)) r
+   WHERE r->>'id'=args->>'id' AND r->>'organizer_name'=(SELECT display_name FROM app.employees WHERE id=clerk)
+    AND r->>'seller_name'=(SELECT display_name FROM app.employees WHERE id=author_id));
  args:=jsonb_build_object('company','bakheet','branch','الدورة','version',0,'id',form_id,
    'data',jsonb_build_object('contractType','cash','buyer','اختبار تغيير البائع','formSellerId',author_id));
  PERFORM public.sales_forms(author_id,'form_save',jsonb_set(args,'{data,formSellerId}',to_jsonb(peer)));

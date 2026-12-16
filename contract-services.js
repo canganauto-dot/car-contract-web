@@ -799,17 +799,30 @@ class ContractServices {
     if (!this.printCandidate) return;
     const candidate = this.printCandidate;
     this.printCandidate = null;
-    const snapshot=Cloud.enabled&&!candidate.archiveJobs?candidate.data:null;
+    const jobs=candidate.archiveJobs;
+    const total=candidate.jobCount??=jobs?.length||1;
     for(;;){
       try{
-        await Activity.blocking("جارٍ تأكيد الطباعة",()=>candidate.archiveJobs?ArchiveOutput.confirmJobs(candidate.archiveJobs):this.savePrinted(candidate),
-          snapshot?ContractFiles.downloadButton(snapshot):null);
+        await Activity.blocking("جارٍ تأكيد الطباعة",async update=>{
+          let timer;
+          const progress=()=>{
+            const position=total>1?" · "+(total-jobs.length+1)+" من "+total:"";
+            update("جارٍ تأكيد الطباعة"+position);
+            clearTimeout(timer);
+            timer=setTimeout(()=>update("ما زلنا ننتظر تأكيد الأرشفة. أبقِ الصفحة مفتوحة"+position),10000);
+          };
+          try{
+            if(jobs)await ArchiveOutput.confirmJobs(jobs,progress);
+            else{progress();await this.savePrinted(candidate);}
+          }finally{clearTimeout(timer);}
+        });
         if($("printResultDialog").open)$("printResultDialog").close();
         return;
       }catch(error){
-        // Only confirmed contracts have a server-side idempotency receipt.
-        // Reuse the original data and request ID even if the response was lost.
-        const retry=!!candidate.printRequest&&$("printResultDialog").open;
+        // Completed jobs have already left the queue. Retry only the current
+        // snapshot, with its original print ID, even when the reply was lost.
+        const snapshot=Cloud.enabled?(jobs?jobs[0]?.draft?.data:candidate.data):null;
+        const retry=!!(candidate.printRequest||jobs?.length)&&$("printResultDialog").open;
         if(await ContractFiles.outputError(error,snapshot,"issue",retry))continue;
         this.printCandidate=candidate;
         return;
@@ -822,12 +835,14 @@ class ContractServices {
     const {rewriteRevision,...issued}=data;
     const entry={kind:"printed",id:"printed:"+data.recordId,data:result.transferExcluded?{...issued,transferExcluded:true}:issued,
       cloudRevision:result.revision,cloudVersion:result.version,cloudSigned:result.signed??(same&&!!previous.cloudSigned),
-      seller:data.formSellerName||previous?.seller,updatedAt:Date.parse(result.issuedAt)||(same?previous.updatedAt:Date.now())};
+      seller:data.formSellerName||previous?.seller,
+      organizer:(same&&previous.organizer)||Cloud.account?.name||data.organizer,
+      updatedAt:Date.parse(result.issuedAt)||(same?previous.updatedAt:Date.now())};
     this.library.entries=[entry,...this.library.entries.filter(e=>e.data.recordId!==data.recordId)];
     return entry;
   }
   async savePrinted(candidate){
-    const confirmed=Cloud.enabled && candidate.confirmedPrint && !PrintPlan.isBook(candidate.data);
+    const confirmed=Cloud.enabled && candidate.confirmedPrint;
     let pending;
     if(confirmed){
       flushInputPreview();
@@ -868,7 +883,7 @@ class ContractServices {
       SalesForms.registerCache?.clear();Workbench.draftCache=null;
       if(candidate.confirmedPrint)SalesForms.editorPublication=null;
       const status=data.rewriteRevision?"تم استبدال المستند بنفس العدد وحفظ الإصدار السابق.":"حُفظت بيانات المستند في أرشيف الفرع.";
-      $("saveStatus").textContent=[status,this.publicationStatus(result)].filter(Boolean).join(" ");
+      $("saveStatus").textContent=[status,!PrintPlan.isBook(data)&&this.publicationStatus(result)].filter(Boolean).join(" ");
       this.archivePanel();
       return;
     }

@@ -60,7 +60,9 @@ const {chromium}=require("playwright"),{PGlite}=require("@electric-sql/pglite"),
     let attempts=0;
     Cloud.issue=async(snapshot,_pages,_bookPages,options)=>{
       if(++attempts===1)throw Error("simulated interruption");
-      return write(clerk,"issue",{record,data:snapshot,config:options.settings,version:options.version,...projection(snapshot)});
+      const receipt=await write(clerk,"issue",{record,data:snapshot,config:options.settings,version:options.version,printRequest:options.printRequest,...projection(snapshot)});
+      if(attempts===2)throw Error("lost reply");
+      return receipt;
     };
     let confirmations=0;
     Services.afterPrint=()=>{confirmations++;};
@@ -76,6 +78,9 @@ const {chromium}=require("playwright"),{PGlite}=require("@electric-sql/pglite"),
     assert.equal(queue.length,1);
     assert.equal(entry.kind,"draft");
     assert((await documents(clerk,"drafts")).some(owns));
+    await assert.rejects(ArchiveOutput.confirmJobs(queue),/lost reply/);
+    assert.equal(queue.length,1);
+    assert(!(await documents(clerk,"drafts")).some(owns));
     await ArchiveOutput.confirmJobs(queue);
     assert.equal(queue.length,0);
     assert.equal(entry.kind,"printed");

@@ -543,13 +543,16 @@ const ArchiveOutput = {
     printer.focus();
     printer.print();
   },
-  async confirmJobs(jobs){
+  async confirmJobs(jobs,progress){
     let message="";
     while(jobs.length){
+      progress?.();
       const job=jobs[0],draft=job.draft;
       const result=draft
         ?await Cloud.issue(draft.data,draft.ownershipPages,draft.bookPages,{confirmedPrint:true,settings:draft.settings,version:draft.version,printRequest:job.printRequest})
         :await Cloud.call("confirm_archive_print",job.archive);
+      if(!result||typeof result!=="object"||Array.isArray(result))
+        throw Object.assign(Error("لم يصل تأكيد الأرشفة."),{diagnostic:"response"});
       jobs.shift();
       if(draft){
         // A second print from this viewer is a reprint, not a fresh issue.
@@ -571,7 +574,10 @@ const ArchiveOutput = {
         if(SalesForms.listing&&SalesForms.currentTab==="drafts"&&!SalesForms.panel.hidden)
           SalesForms.register("drafts",SalesForms.displayedRows.filter(row=>row.entry.data.recordId!==record));
       }
-      if(result.formPublicationHeld||!message)message=Services.publicationStatus(result);
+      if(result.superseded)message="توجد طبعة أحدث في الأرشيف.";
+      else if(draft&&PrintPlan.isBook(draft.data)){
+        if(!message)message="حُفظ الكتاب في أرشيف الفرع.";
+      }else if(result.formPublicationHeld||!message)message=Services.publicationStatus(result);
       SalesForms.editorPublication=null;SalesForms.registerCache?.clear();Workbench.draftCache=null;
     }
     $("archiveStatus").textContent=message;

@@ -171,31 +171,29 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   forms.set(ownDraft.id,ownDraft);
   for(let i=0;i<130;i++){
     const id="seller-page-"+i;
-    forms.set(id,{...ownDraft,id,published:issued,seller_name:i<100?"بائع أول":"بائع ثان",author_name:"منظّم الفحص",data:{buyer:"استمارة "+i}});
+    forms.set(id,{...ownDraft,id,published:issued,seller_name:"بائع أول",author_name:"بائع أول",organizer_name:"منظّم الفحص",data:{buyer:"استمارة "+i}});
   }
   firstRegister();
   {
     const seller=panel.locator(".forms-actions").getByRole("combobox",{name:"البائع",exact:true});
     const table=panel.getByRole("table",{name:"سجل الاستمارات"}),search=panel.getByRole("searchbox",{name:"بحث",exact:true});
-    await seller.waitFor();
+    await table.locator("tbody tr").first().waitFor();
+    assert.equal(await seller.count(),0);
     assert.equal(await panel.locator("#registerFilters").isVisible(),false);
     assert.equal(await table.locator("tbody tr").count(),25);
     const more=panel.getByRole("button",{name:"إظهار المزيد",exact:true});
     await more.click();assert.equal(await table.locator("tbody tr").count(),50);
     await more.click();assert.equal(await table.locator("tbody tr").count(),75);
-    assert.deepEqual(await seller.locator("option").allTextContents(),["كل البائعين","بائع أول","بائع ثان"]);
     const viewport=page.viewportSize();await page.setViewportSize({width:390,height:844});
-    const box=await seller.boundingBox();assert(box.width>0&&box.x>=0&&box.x+box.width<=390);
-    await seller.selectOption({label:"بائع ثان"});
-    assert.equal(await table.locator("tbody tr").count(),30);
-    assert.deepEqual([...new Set(await table.locator('td[data-label="البائع"]').evaluateAll(cells=>cells.map(td=>td.firstChild.textContent)))],["بائع ثان"]);
+    assert.equal(await seller.count(),0);
+    assert.deepEqual([...new Set(await table.locator('td[data-label="البائع"]').evaluateAll(cells=>cells.map(td=>td.firstChild.textContent)))],["بائع أول"]);
     assert.deepEqual([...new Set(await table.locator('td[data-label="البائع"] .register-detail').allTextContents())],["منظّم الفحص"]);
     await search.fill("استمارة 129");assert.equal(await table.locator("tbody tr").count(),1);
-    await search.fill("");await seller.selectOption("");assert.equal(await table.locator("tbody tr").count(),25);
+    await search.fill("");assert.equal(await table.locator("tbody tr").count(),25);
     await page.setViewportSize(viewport);
   }
   for(let i=0;i<130;i++)forms.delete("seller-page-"+i);
-  console.log("PASS published seller filter is visible, excludes draft sellers, searches every page and resets");
+  console.log("PASS sales staff have no seller filter, see the actual organizer and can search all pages");
   await panel.getByRole("button",{name:"مسوداتي",exact:true}).click();
   await panel.getByRole("button",{name:ownDraft.data.buyer,exact:true}).click();
   await page.waitForFunction(()=>SalesForms.active?.id==="sales-private");
@@ -679,6 +677,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   const pdf=await PDFDocument.load(fs.readFileSync(await file.path()));assert.ok(pdf.getPageCount()>=2);
   await panel.locator(".workspace-menu summary").click();await panel.getByRole("button",{name:"تسجيل الخروج",exact:true}).click();await page.locator("#startupThread form").waitFor();
   dept="finance";await login(false);
+  await panel.locator(".forms-actions").getByRole("combobox",{name:"البائع",exact:true}).waitFor();
   const releaseForm=hold("form_read");
   const started=page.waitForRequest(req=>req.method()==="POST"&&req.postDataJSON()?.action==="form_read");
   await panel.getByRole("button",{name:"زبون أول",exact:true}).click();await started;

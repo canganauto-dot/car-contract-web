@@ -148,14 +148,15 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
      assert.deepEqual(await downloadFrom(result),fromMenu);
      await result.locator("#confirmPrinted").click();
      await Promise.race([sending,new Promise((_,reject)=>{setTimeout(()=>reject(Error("Issue did not start")),10000).unref();})]);
-     const pending=await downloadFrom(editor.locator(".operation-wait:modal"));
-     assert.deepEqual(pending,fromMenu);assert.equal(requests,1);
+     const pending=editor.locator(".operation-wait:modal");
+     assert(await pending.isVisible());assert.equal(await pending.locator(".document-json").count(),0);
+     assert.equal(requests,1);
      release();
      const error=editor.locator("#feedbackDialog:modal");
      await error.waitFor();assert.match(await error.innerText(),/الخدمة غير متاحة/);
      await recovery.setOffline(true);
      const failed=await downloadFrom(error);
-     assert.deepEqual(failed,pending);assert.equal(requests,1);
+     assert.deepEqual(failed,fromMenu);assert.equal(requests,1);
      await recovery.setOffline(false);
      await error.getByRole("button",{name:"إعادة المحاولة",exact:true}).click();
      await error.getByText(/انتهت المهلة قبل تأكيد الأرشفة/).waitFor();
@@ -181,7 +182,7 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
      assert(imported.ready);assert.notEqual(imported.data.recordId,draft.recordId);
      for(const [key,v] of Object.entries(draft))if(!["recordId","number","buyer"].includes(key))assert.equal(imported.data[key],v,key);
      assert.equal(imported.data.buyer,copy.data.buyer);
-     console.log("PASS converted draft downloads during stalled confirmation, retries the same receipt after 503, handles 504 and prints offline with -F");
+     console.log("PASS clean waiting screen, JSON available after failure, same receipt after 503, 504 and offline -F printing");
    }finally{await recovery.close();}
    // Rights can change while the download menu is open. Use the server's current grants.
    const member=account.companies[0];
