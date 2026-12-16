@@ -1,0 +1,354 @@
+// One editor for stored inputs, composite text, per-item values and numeric rules.
+const VariableStudio={
+  markup:`
+    <header><div><h2 id="vsTitle">المتغيرات والمعادلات</h2><small data-place="scope"></small></div>
+      <button type="button" name="new">＋ متغير جديد</button><button type="button" name="close" aria-label="إغلاق">×</button></header>
+    <div class="vs-body">
+      <aside>
+        <input name="search" type="search" placeholder="ابحث بالاسم أو الرمز" aria-label="بحث">
+        <div class="vs-filters"><select name="filter" aria-label="تصفية المتغيرات"></select><small data-place="count"></small></div>
+        <div class="vs-list" data-place="list" aria-label="المتغيرات"></div>
+      </aside>
+      <main>
+        <fieldset>
+          <div class="vs-id">
+            <label>اسم المتغير<input name="label" maxlength="90" required></label>
+            <label>الرمز<input name="key" dir="ltr" maxlength="64" required></label>
+            <label>مصدر القيمة<select name="source"></select></label>
+          </div>
+          <div data-place="rows" class="vs-rows"></div>
+          <div class="vs-expression" data-place="math">
+            <div class="vs-line"><strong>معادلة الحساب</strong><bdi data-place="computed" dir="auto"></bdi><select name="format" aria-label="تنسيق النتيجة"><option value="number">رقم</option><option value="money">مبلغ بفواصل</option><option value="words">المبلغ كتابةً</option></select></div>
+            <textarea dir="ltr" rows="2" name="expression" spellcheck="false" maxlength="500" aria-label="معادلة الحساب" placeholder="total - deposit - extras"></textarea>
+            <div class="vs-line vs-functions" data-place="functions"></div>
+            <small>مثال <bdi dir="ltr">MAX(0, total - deposit - extras)</bdi> · أدخل الرمز دون أقواس مزدوجة. معادلة العرض لا تغيّر رصيد الأرشيف أو جدول السداد.</small>
+          </div>
+          <div class="vs-text">
+            <div class="vs-line"><strong>النص المعروض</strong>
+              <button name="bold" type="button" aria-label="عريض" title="عريض" aria-pressed="false"><b>B</b></button>
+              <span data-place="palette"></span>
+              <input type="color" name="color" value="#aa2434" aria-label="لون مخصص" title="لون مخصص">
+              <button name="clear" type="button">مسح التنسيق</button>
+            </div>
+            <textarea name="text" dir="rtl" rows="4" spellcheck="false" maxlength="6000" aria-label="النص المعروض"></textarea>
+            <div class="vs-line vs-insert"><select name="insert" aria-label="اختر متغيراً للإدراج"></select>
+              <button type="button" name="add">إدراج</button><small data-place="selection">اللون والعريض للنص كله أو للجزء المحدد</small></div>
+          </div>
+          <div data-place="fill" class="vs-fill">
+            <label>يظهر في<select name="scope"></select></label>
+            <label data-place="group">مجموعة الملء<select name="group"></select></label>
+            <label data-place="order">الترتيب<input name="order" type="number" min="1" max="999" step="1"></label>
+            <label data-place="hidden"><input type="checkbox" name="hidden"> إخفاء الخانة</label>
+          </div>
+          <div class="vs-links"><strong>المتغيرات المستخدمة</strong><div data-place="deps"></div></div>
+          <div class="vs-preview"><div class="vs-line"><strong>المعاينة</strong><small data-place="condition"></small></div>
+            <div data-place="output" dir="auto"></div></div>
+          <details class="vs-code"><summary>مصدر القيمة وطريقة الحساب</summary><p data-place="hint"></p><pre dir="ltr" data-place="code"></pre></details>
+        </fieldset>
+      </main>
+    </div>
+    <footer><button name="remove" type="button"></button><output name="status" role="status"></output><button type="button" class="primary" name="save">حفظ التعديلات</button></footer>`,
+  types:{native:"قيمة النظام",input:"خانة ملء",text:"نص مركّب",formula:"معادلة",company:"حسب الشركة",vehicle:"حسب المركبة",toggle:"تشغيل وإيقاف"},
+  // Editing a word shifts the following ranges. Tokens are indivisible, even in RTL text.
+  style(text,marks,start,end,change){
+    if(start===end){start=0;end=text.length;}
+    for(const token of text.matchAll(/\{\{\w+\}\}/g)){
+      const tail=token.index+token[0].length;
+      if(start<tail&&end>token.index){start=Math.min(start,token.index);end=Math.max(end,tail);}
+    }
+    const edges=[...new Set([start,end,...marks.flatMap(m=>[m.start,m.end])])].sort((a,b)=>a-b);
+    const out=[];
+    for(let i=1;i<edges.length;i++){
+      const a=edges[i-1],b=edges[i],old=marks.find(m=>m.start<=a&&a<m.end);
+      const mark={...old,...(a>=start&&b<=end?change:{}),start:a,end:b};
+      if(!mark.bold)delete mark.bold;
+      if(!mark.color)delete mark.color;
+      if(!mark.bold&&!mark.color)continue;
+      const last=out.at(-1);
+      if(last?.end===a&&last.bold===mark.bold&&last.color===mark.color)last.end=b;
+      else out.push(mark);
+    }
+    return out;
+  },
+  moveMarks(before,after,marks){
+    let pos=0,tail=0;
+    while(pos<before.length&&before[pos]===after[pos])pos++;
+    while(tail<Math.min(before.length,after.length)-pos&&before.at(-1-tail)===after.at(-1-tail))tail++;
+    const stop=before.length-tail,delta=after.length-before.length;
+    return marks.map(m=>({...m,start:m.start>=stop?m.start+delta:Math.min(m.start,pos),
+      end:m.end<=pos?m.end:m.end>=stop?m.end+delta:pos})).filter(m=>m.end>m.start);
+  },
+  async open(initial){
+    if(seed.offline||$("variableStudio"))return;
+    await SharedDefaults.ready();
+    if($("variableStudio"))return;
+    const dialog=document.createElement("dialog");
+    dialog.id="variableStudio";dialog.dir="rtl";dialog.setAttribute("aria-labelledby","vsTitle");
+    dialog.innerHTML=this.markup;
+    const q=name=>dialog.querySelector('[name="'+name+'"]'),slot=name=>dialog.querySelector('[data-place="'+name+'"]');
+    const button=(host,text,action)=>{
+      const b=document.createElement("button");b.type="button";b.textContent=text;b.onclick=action;host.append(b);return b;
+    };
+    const admin=SheetLibrary.canManage();
+    const shared=SharedDefaults.enabled&&(!SharedDefaults.pages||!!PagesTemplates.endpoint||Cloud.enabled);
+    slot("scope").textContent=admin?(shared?"إعدادات مشتركة للعقود والكتب":"إعدادات محفوظة على هذا الجهاز"):"عرض فقط · الحفظ لمدير النظام";
+    const balance=calculate(d),base=variableBase(balance);
+    if(Schedule.entries?.length)Object.assign(base,Schedule.values({id:-1}));
+    const native=new Set([...Object.keys(base).filter(k=>typeof base[k]!=="object"&&!Object.hasOwn(d.bookValues||{},k)),...Object.keys(VariableRules.templates),"warrantyService","extras",
+      ...Object.values(dataDefs).flat().map(([k])=>k),...fixedDefs.map(([k])=>k)]);
+    const used=new Set();
+    for(const [,layout] of [["",cfg.design],...Object.entries(cfg.design.documentLayouts||{})]){
+      for(const {page} of ContractTemplates.sheets(layout,""))for(const key of documentVariables(page))used.add(key);
+    }
+    const protectedKeys=new Set(["branch","number","numberBranch"]);
+    const omit=new Set("customerPhoto updatedAt recordId formSellerId templateId printCompanyId numberRequest numberUnconfirmed companyId".split(" "));
+    let rules=VariableRules.rules(),current="",dirty=false,saving=false,marks=[],original="",target=q("text");
+    const title=key=>rules[key]?.label||FieldStudio.label(key);
+    for(const key of used)if(VariableRules.systemKey(key))native.add(key);
+    const kind=key=>VariableRules.companyKey(key)?"company":rules[key]?.source||(native.has(key)?"native":"input");
+    const keys=()=>[...new Set([...Object.keys(rules),...used,...native])].filter(k=>VariableRules.validKey(k)&&!omit.has(k));
+    const status=(msg="",bad=false)=>{q("status").textContent=msg;q("status").classList.toggle("is-error",bad);};
+    const allowed=async()=>!saving&&(!dirty||await Feedback.ask("لديك تعديلات غير محفوظة. هل تريد تجاهلها؟","تجاهل التعديلات"));
+    const close=async()=>{if(await allowed())dialog.close();};
+    dialog.onclose=()=>dialog.remove();
+    dialog.oncancel=e=>{e.preventDefault();close();};
+    q("close").onclick=close;
+    q("new").hidden=q("save").hidden=!admin;
+    dialog.querySelector("fieldset").disabled=!admin;
+    q("filter").add(new Option("كل المتغيرات",""));
+    q("filter").add(new Option("المعدّلة والمضافة","changed"));
+    q("filter").add(new Option("تحتوي على متغيرات","nested"));
+    q("filter").add(new Option("جدول الأقساط","schedule"));
+    for(const [key,label] of Object.entries(this.types))q("filter").add(new Option(label,key));
+    q("scope").add(new Option("كل المستندات",""));
+    for(const [scope,label] of SheetLibrary.sources())q("scope").add(new Option(label,scope));
+    for(const [key,label] of Object.entries(FieldStudio.groups))q("group").add(new Option(label,key));
+    const select=async key=>{if((current!==key||!key)&&await allowed())load(key);};
+    const list=()=>{
+      const filter=q("filter").value,term=q("search").value.toLowerCase().trim();
+      const matches=k=>!filter||(filter==="changed"?!!rules[k]:filter==="nested"?VariableRules.dependencies(k,rules[k]).length>0:
+        filter==="schedule"?VariableRules.scheduleKey(k):kind(k)===filter);
+      const visible=keys().filter(k=>matches(k)&&
+        (k+" "+title(k)).toLowerCase().includes(term)).sort((a,b)=>title(a).localeCompare(title(b),"ar"));
+      slot("count").textContent=visible.length;
+      const fragment=document.createDocumentFragment();
+      for(const key of visible){
+        const b=button(fragment,title(key),()=>select(key));
+        b.dataset.key=key;b.setAttribute("aria-current",String(key===current));
+        const code=document.createElement("bdi");code.dir="ltr";code.textContent=key;b.append(code);
+        b.title=this.types[kind(key)];
+      }
+      slot("list").replaceChildren(fragment);
+      if(!visible.length)slot("list").textContent="لا توجد نتائج";
+    };
+    q("filter").onchange=q("search").oninput=list;
+    const displaySource=()=>{
+      const type=q("source").value,spec=rules[current]||{},input=["input","toggle"].includes(type);
+      const math=type==="formula"||type==="computed"||Object.hasOwn(VariableRules.outputs,current);
+      slot("math").hidden=!math;
+      slot("fill").hidden=["native","computed"].includes(type)||VariableRules.companyKey(current);
+      for(const name of ["order","hidden","group"])slot(name).hidden=!input;
+      slot("rows").replaceChildren();
+      const items=type==="company"?cfg.companies:type==="vehicle"?cfg.cars:type==="toggle"?[{id:"on",name:"عند التفعيل"},{id:"off",name:"عند الإلغاء"}]:type==="input"?[{id:"value",name:"القيمة الافتراضية"}]:[];
+      for(const item of items){
+        const row=document.createElement("label"),input=document.createElement("input");
+        row.textContent=item.name;input.dataset.value=item.id;input.maxLength=2000;
+        const prop=VariableRules.company[current];
+        const actual=prop?item[prop]:item.values?.[current];
+        input.value=["toggle","input"].includes(type)?spec[item.id]??"":spec.values?.[item.id]??actual??"";
+        input.placeholder="قيمة نصية";row.append(input);slot("rows").append(row);
+      }
+      const calculation=["total","deposit","remaining","last","balancingLast","extras","count","payment","lastDate","phaseCount","phaseSecondCount","duration"].includes(current);
+      const code=calculation?(["cash","external"].includes(d.contractType)?calculateCash:calculate):
+        current.endsWith("Words")?words:current.startsWith("bill")?splitBills:
+        current==="warrantyService"?selectedBrand:type==="formula"?arithmetic:
+        current.startsWith("exchange")?EditorEnhancements.exchangeContext:
+        current.startsWith("cash")?Cash.context:current.startsWith("external")?External.context:
+        current.startsWith("settlement")?BookModels.repayment:VariableRules.scheduleKey(current)?Schedule.values:
+        current in VariableRules.templates?null:current.endsWith("Date")||current==="date"?dateLabel:type==="native"?variableBase:null;
+      slot("code").textContent=code?String(code):VariableRules.templates[current]||"";
+      slot("code").hidden=!slot("code").textContent;
+      slot("hint").textContent=(math?"عدّل معادلة العرض في الأعلى. الحسابات المالية في الأرشيف وجدول السداد تبقى وفق حساب النظام. ":"")+
+        (type==="text"?"اكتب النص مع الرموز بين أقواس مزدوجة. ":type==="native"?"يعني {{value}} القيمة الأصلية لهذا المتغير. ":"تُقرأ القيمة حسب المصدر المحدد في الأعلى. ")+
+        (code?"الكود الأصلي للقراءة فقط.":"");
+    };
+    const specFor=()=>{
+      const source=q("source").value,label=q("label").value.trim();
+      const spec={source:source==="computed"?"native":source,label};
+      if(!slot("fill").hidden)spec.scope=q("scope").value;
+      const vals=Object.fromEntries([...slot("rows").querySelectorAll("input")].map(input=>[input.dataset.value,input.value]));
+      if(["input","toggle"].includes(source)){
+        Object.assign(spec,vals,{group:q("group").value,order:Number(q("order").value),hidden:q("hidden").checked});
+      }else if(["company","vehicle"].includes(source))spec.values=vals;
+      if(!slot("math").hidden){
+        const expr=q("expression").value.trim(),format=q("format").value;
+        if(source==="formula"||source==="computed"||expr!==VariableRules.outputs[current]||format!==(current.endsWith("Words")?"words":"money")){
+          spec.expression=expr;spec.format=format;
+        }
+      }
+      if(q("text").value!==VariableRules.defaultText(current)||source==="text")spec.text=q("text").value;
+      if(marks.length)spec.marks=marks;
+      return spec;
+    };
+    const preview=()=>{
+      const key=q("key").value.trim(),spec=specFor(),area=slot("output");
+      area.replaceChildren();slot("deps").replaceChildren();
+      slot("computed").textContent="";
+      q("text").classList.toggle("vs-compact",q("text").value.length<65&&!q("text").value.includes("\n"));
+      const fail=message=>{status(message,true);q("save").disabled=true;return false;};
+      status();q("save").disabled=false;
+      if(!VariableRules.validKey(key)||(!current&&(keys().includes(key)||$(key)||key in base)))return fail("اختر رمزاً فريداً يبدأ بحرف إنجليزي ويحتوي على حروف وأرقام وشرطة سفلية فقط.");
+      if(!slot("math").hidden&&!q("expression").value.trim())return fail("أدخل معادلة الحساب.");
+      if(spec.source==="text"&&!spec.text.trim())return fail("أدخل نص المتغير.");
+      if(spec.order!==undefined&&!q("order").checkValidity())return fail("الترتيب من ١ إلى ٩٩٩.");
+      if(protectedKeys.has(key)&&spec.text!==undefined)return fail("العدد والفرع محجوزان للنظام. يمكنك تنسيق القيمة الأصلية.");
+      if(!q("text").value.trim())return fail("اكتب النص أو أدرج القيمة الأصلية.");
+      if(marks.length>256)return fail("عدد أجزاء التنسيق كبير. امسح بعض التنسيقات.");
+      const proposed={...rules,[key]:spec},result=VariableRules.resolve(base,balance,proposed,key);
+      const deps=VariableRules.dependencies(key,spec);
+      const choices=new Set(keys());
+      for(const id of deps){
+        const chip=button(slot("deps"),title(id),()=>select(id)),v=result.cache.get(id)?.raw??result.values[id]??"";
+        const code=document.createElement("bdi");code.dir="ltr";code.textContent=id;chip.append(code);
+        chip.disabled=!choices.has(id);chip.title=String(v).slice(0,300)||"لا توجد قيمة حالية";
+        if(String(v).length&&String(v).length<=28){
+          const value=document.createElement("span");value.textContent=String(v);chip.append(value);
+        }
+      }
+      if(!deps.length)slot("deps").textContent="قيمة مباشرة";
+      const problem=result.errors.get(key);
+      if(problem)return fail(problem.message);
+      const dependent=[...result.errors].find(([other])=>VariableRules.fieldsFor([other],proposed).has(key));
+      if(dependent)return fail(title(dependent[0])+" · "+dependent[1].message);
+      const item=result.cache.get(key);
+      if(item){
+        VariableRules.paint(area,item.runs);
+        if(!slot("math").hidden)slot("computed").textContent=String(item.formatted??"");
+      }
+      if(!area.textContent)area.textContent="لا توجد قيمة في المستند الحالي";
+      if(!spec.label)return fail("أدخل اسم المتغير.");
+      return true;
+    };
+    const load=key=>{
+      current=key;dirty=false;target=q("text");
+      const spec=rules[key]||{},type=key?kind(key):"text";
+      q("key").readOnly=!!key;q("key").value=key;q("label").value=key?title(key):"";
+      q("source").replaceChildren();
+      const locked=type==="native"||VariableRules.companyKey(key);
+      for(const [k,name] of Object.entries(this.types))if(locked?k===type:k!=="native")q("source").add(new Option(name,k));
+      const customCalc=type==="native"&&!Object.hasOwn(VariableRules.outputs,key)&&!protectedKeys.has(key);
+      if(customCalc)q("source").add(new Option("معادلة بديلة","computed"));
+      q("source").value=customCalc&&spec.expression?"computed":type;
+      q("source").disabled=!!locked&&!customCalc;
+      q("text").readOnly=protectedKeys.has(key);
+      q("add").disabled=q("insert").disabled=protectedKeys.has(key);
+      q("scope").value=spec.scope&&!spec.scope.includes(":")?"contract:"+spec.scope:spec.scope||"";
+      if(q("scope").selectedIndex<0)q("scope").add(new Option("نموذج غير متاح",spec.scope,true,true));
+      q("group").value=spec.group||"buyerInputs";q("order").value=spec.order||1;q("hidden").checked=!!spec.hidden;
+      q("expression").value=spec.expression??VariableRules.outputs[key]??"";
+      q("format").value=spec.format||(key.endsWith("Words")?"words":type==="formula"?"number":"money");
+      original=q("text").value=spec.text??(type==="text"?"":VariableRules.defaultText(key));
+      marks=clone(spec.marks||[]);
+      q("insert").replaceChildren(new Option("القيمة الأصلية · value","value"));
+      for(const id of keys().filter(k=>k!==key).sort((a,b)=>title(a).localeCompare(title(b),"ar")))
+        q("insert").add(new Option(title(id)+" · "+id,id));
+      q("remove").hidden=!admin||!rules[key];
+      q("remove").textContent=native.has(key)||VariableRules.companyKey(key)?"استعادة الأصل":"حذف المتغير";
+      slot("condition").textContent=key==="warrantyText"?"يُخفى خارج الضمان":key==="warrantyService"?"حسب علامة المركبة":key.startsWith("phase")?"حسب مرحلتي الأقساط":VariableRules.scheduleKey(key)?"تختلف القيمة حسب صفحة الجدول":"";
+      dialog.querySelector("details").open=false;
+      dialog.querySelector("main").scrollTop=0;
+      displaySource();list();preview();selection();
+      const selected=slot("list").querySelector('[aria-current=true]');
+      if(selected)selected.scrollIntoView({block:"nearest",inline:"nearest"});
+      if(!key){status();q("label").focus();}
+    };
+    function selection(){
+      const t=q("text"),a=t.selectionStart,b=t.selectionEnd;
+      q("bold").setAttribute("aria-pressed",String(marks.some(m=>m.bold&&m.start<=(a===b?0:a)&&m.end>=(a===b?t.value.length:b))));
+      slot("selection").textContent=a===b?"التنسيق للنص كله أو للجزء المحدد":"التنسيق للجزء المحدد";
+    }
+    const apply=change=>{
+      const t=q("text"),a=t.selectionStart,b=t.selectionEnd;
+      marks=this.style(t.value,marks,a,b,change);
+      dirty=true;preview();selection();t.focus();t.setSelectionRange(a,b);
+    };
+    const insert=(field,text,offset=0)=>{
+      field.setRangeText(text,field.selectionStart,field.selectionEnd,"end");
+      field.focus();field.selectionStart=field.selectionEnd-=offset;
+      field.dispatchEvent(new Event("input",{bubbles:true}));
+    };
+    q("text").onselect=q("text").onclick=q("text").onkeyup=selection;
+    q("expression").onfocus=q("text").onfocus=e=>{target=e.target;};
+    q("bold").onclick=()=>apply({bold:q("bold").getAttribute("aria-pressed")!=="true"});
+    q("clear").onclick=()=>apply({bold:false,color:""});
+    q("color").onchange=e=>apply({color:e.target.value});
+    for(const [color,label] of [["#203449","كحلي"],["#aa2434","أحمر"],["#116547","أخضر"],["#195dba","أزرق"]]){
+      const b=button(slot("palette"),"",()=>apply({color}));b.style.setProperty("--swatch",color);b.title=label;b.ariaLabel=label;
+    }
+    q("add").onclick=()=>insert(target,target===q("expression")?q("insert").value:"{{"+q("insert").value+"}}");
+    const help={SUM:"المجموع",MIN:"أصغر قيمة",MAX:"أكبر قيمة",ABS:"القيمة المطلقة",ROUND:"التقريب إلى عدد من المنازل العشرية",
+      FLOOR:"التقريب لأسفل",CEIL:"التقريب لأعلى",POS:"واحد إن كان العدد موجباً، وصفر فيما عدا ذلك",IF:"الشرط، النتيجة عند تحققه، النتيجة عند عدم تحققه"};
+    for(const [id,caption] of Object.entries(help))button(slot("functions"),id,()=>insert(q("expression"),id+"()",1)).title=caption;
+    dialog.querySelector("fieldset").oninput=e=>{
+      if(["color","insert"].includes(e.target.name))return;
+      if(e.target===q("source")){
+        const before=original;
+        if(q("source").value==="text"&&q("text").value==="{{value}}")original=q("text").value="";
+        else if(q("source").value!=="text"&&!q("text").value)original=q("text").value="{{value}}";
+        if(q("source").value==="computed"){
+          if(!q("expression").value)q("expression").value="value";
+          if(original===VariableRules.defaultText(current))original=q("text").value="{{value}}";
+        }
+        if(before!==original)marks=[];
+        displaySource();target=q("text");
+      }
+      if(e.target===q("text")){
+        marks=this.moveMarks(original,e.target.value,marks);original=e.target.value;selection();
+      }
+      dirty=true;preview();
+    };
+    const persist=async(next,key,message)=>{
+      if(saving||!admin)return;
+      if(!validVariableRules(next))return status("راجع القيم وطول النص ونطاقات تنسيق المتغيرات قبل الحفظ.",true);
+      saving=true;dialog.querySelector(".vs-body").inert=true;
+      q("save").disabled=q("remove").disabled=q("new").disabled=true;status("جارٍ الحفظ…");
+      try{
+        if(shared)await SheetLibrary.changeCatalog(layout=>{layout.variableRules=next;});
+        else{
+          const old=cfg.design,formulas=cfg.formulas;
+          cfg.design={...old,fieldRegistry:next};cfg.formulas=[];
+          try{await saveConfig();}catch(err){cfg.design=old;cfg.formulas=formulas;throw err;}
+        }
+        rules=VariableRules.rules();dirty=false;
+        App.scene=null;Workbench.bookSchema=null;ContractPaper.data=null;buildInputs();render();
+        q("search").value="";q("filter").value="";load(key);status(message);
+      }catch(error){status(error.message,true);}
+      finally{
+        saving=false;dialog.querySelector(".vs-body").inert=false;
+        q("save").disabled=q("remove").disabled=q("new").disabled=false;
+      }
+    };
+    q("save").onclick=()=>{
+      if(!preview())return;
+      const key=q("key").value.trim();
+      return persist({...rules,[key]:specFor()},key,"حُفظ المتغير {{"+key+"}}");
+    };
+    q("remove").onclick=async()=>{
+      const key=current,reset=native.has(key)||VariableRules.companyKey(key);
+      if(!reset){
+        const link=Object.keys(rules).find(k=>k!==key&&VariableRules.dependencies(k,rules[k]).includes(key));
+        if(link||used.has(key))return status(link?"يستخدمه المتغير «"+title(link)+"». عدّل المرجع أولاً.":"المتغير مستخدم في قالب. احذف مرجعه أولاً.",true);
+      }
+      if(!await Feedback.ask(reset?"استعادة القيمة والتنسيق الأصليين؟":"حذف المتغير «"+title(key)+"»؟"))return;
+      const next={...rules};delete next[key];
+      return persist(next,reset?key:"warrantyText",reset?"استُعيد الأصل":"حُذف المتغير");
+    };
+    q("new").onclick=()=>select("");
+    dialog.addEventListener("keydown",e=>{
+      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="s"){e.preventDefault();q("save").click();}
+      if(e.target===q("text")&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="b"){e.preventDefault();q("bold").click();}
+    });
+    document.body.append(dialog);dialog.showModal();load(keys().includes(initial)?initial:"warrantyText");
+    q("search").focus();
+  }
+};

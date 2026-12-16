@@ -131,6 +131,22 @@ const {chromium} = require("playwright");
     assert(await reader.evaluate(id=>cfg.design.documentLayouts["contract:installment"].pages.some(p=>p.nodes.some(n=>n.id===id)),id));
     console.log("PASS revision persistence across service restart, stale browser cache, signature, origin and conflict checks");
 
+    await editor.evaluate(()=>FieldStudio.open("warrantyText"));
+    const studio=editor.locator("#variableStudio");
+    await studio.locator('[name=text]').fill("الضمان التجريبي {{warrantyYears}} سنوات");
+    await studio.locator('[name=save]').click();
+    await editor.locator("dialog[open] input[type=password]").fill(key);
+    await editor.locator('dialog[open] button[value="publish"]').click();
+    await editor.waitForFunction(()=>document.querySelector("#variableStudio output")?.textContent.includes("حُفظ"));
+    await studio.locator('[name=close]').click();
+    await reader.waitForFunction(()=>context().warrantyText.startsWith("الضمان التجريبي"),null,{timeout:20000});
+    const published=await (await fetch(endpoint)).json();
+    const rules=published.layouts["contract:template-catalog"].layout.variableRules;
+    assert.equal(rules.warrantyText.text,"الضمان التجريبي {{warrantyYears}} سنوات");
+    assert(!JSON.stringify(rules).includes("اسم خاص بمحرر القالب"));
+    assert.equal(await reader.evaluate(()=>{d.warrantyYears="8";return context().warrantyText;}),"الضمان التجريبي 8 سنوات");
+    console.log("PASS approved rules reach a second browser without sharing the first user's values");
+
     await editor.evaluate(async()=>{await Workbench.start(0);await App.enter();});
     const letterId=await editor.evaluate(()=>{const n=App.create("text");n.html="اختبار كتاب نقل الملكية";App.render();App.persist();return n.id;});
     await editor.locator('[data-action="approve"]').click();

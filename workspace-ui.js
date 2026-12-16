@@ -422,7 +422,6 @@ class WorkspaceUI {
       .append($("customerPhotoTools"));
     $("companyInputs").parentElement.append($("companyDynamic"));
     $("templateActions").append($("openDesign"));
-    $("fillSettings").append($("formulaDetails"));
     $("vehicleSettings").append($("vehicleImageSettings"));
     for (const button of document.querySelectorAll("[data-settings-tab]"))
       button.onclick = () => this.tab(button.dataset.settingsTab);
@@ -445,7 +444,7 @@ class WorkspaceUI {
     $("validation").tabIndex = 0;
     $("validation").title = "اضغط لعرض الملاحظات كاملة";
     $("validation").onclick = () => {
-      const errors = d.standaloneBook ? [] : [...calculate(d).errors, ...Services.formulaErrors];
+      const errors = [...(d.standaloneBook ? [] : calculate(d).errors), ...Services.formulaErrors];
       if (errors.length) Feedback.notice(errors.join("\n"));
     };
     $("validation").onkeydown = (e) => {

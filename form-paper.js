@@ -75,7 +75,8 @@ const FormPaper = {
       if(spec&&Number.isFinite(spec.band))band=w*Math.max(0,Math.min(60,spec.band))/100;
       if(key==="total")totalBand=band;
       if((key==="deposit"||key==="cashReceived")&&totalBand!=null&&!Number.isFinite(spec?.band))band=Math.min(w*.6,totalBand);
-      const raw=key==="branch"?f.branch:key==="contractType"&&contract?(v.templateId||v.contractType):key==="companyId"?selected:
+      const raw=key.startsWith("bookValues.")&&SalesForms.value(v,key)==null?FieldStudio.fields()[key.slice(11)]?.value:
+        key==="branch"?f.branch:key==="contractType"&&contract?(v.templateId||v.contractType):key==="companyId"?selected:
         type==="date"?this.dateValue(v,key,!editing):SalesForms.value(v,key);
       const size=Math.min(26,Math.max(12,Number(spec?.size)||18));
       const ink=/^#[a-f0-9]{6}$/i.test(spec?.ink)?spec.ink:this.ink;
@@ -207,6 +208,15 @@ const FormPaper = {
       const key=spec.binding||id;
       if(spec.kind==="field"&&!spec.hidden&&!used.has(key)&&!terms.some(d=>d[0]===key)&&key!=="number"&&/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(key)&&!Object.hasOwn(Object.prototype,key))
         terms.push(["bookValues."+key,spec.title||key,spec.type||"text"]);
+    }
+    if(contract){
+      const rules=FieldStudio.fields();
+      for(const key of FieldStudio.sorted(Object.keys(rules))){
+        const spec=rules[key];
+        if(!["input","toggle"].includes(spec.source)||spec.hidden||!VariableRules.validKey(key)||
+          spec.scope&&spec.scope!==scope&&"contract:"+spec.scope!==scope||used.has(key)||terms.some(t=>t[0]==="bookValues."+key))continue;
+        terms.push(["bookValues."+key,spec.label,spec.source==="toggle"?"checkbox":"text"]);
+      }
     }
     if(terms.length){lane("تفاصيل إضافية",left,y,wide);y+=headingHeight;}
     const columns=phone?2:3;
@@ -895,7 +905,8 @@ const ContractPaper={
     for(const el of this.host.querySelectorAll("[data-key]")){
       const k=el.dataset.key;
       if((el!==input && el===document.activeElement)||el.type==="checkbox"||el.dataset.datePart||["contractType","companyId","branch","formSellerId"].includes(k))continue;
-      const value=SalesForms.value(d,k)??"",next=Object.hasOwn(el.dataset,"groupedNumber")?FormPaper.formattedNumber(value):String(value);
+      const value=SalesForms.value(d,k)??(k.startsWith("bookValues.")?FieldStudio.fields()[k.slice(11)]?.value:"")??"";
+      const next=Object.hasOwn(el.dataset,"groupedNumber")?FormPaper.formattedNumber(value):String(value);
       if(next!==el.value)el.value=next;
     }
   }

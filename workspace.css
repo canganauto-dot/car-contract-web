@@ -300,17 +300,6 @@
   font-size: 14px;
   margin-bottom: 10px;
 }
-#formulaDetails {
-  border: 0;
-  margin: 0;
-  padding: 0;
-}
-#formulaDetails > summary {
-  display: none;
-}
-#formulaSettings {
-  padding: 0;
-}
 #imageTypeDialog {
   width: min(600px, 94vw);
 }
@@ -444,7 +433,6 @@
   #homeScreen,
   #customerPhotoTools,
   #companyDynamic,
-  #formulaSettings,
   #settingsTabs,
   #settingsContent,
   #vehicleImageSettings {

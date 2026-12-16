@@ -70,7 +70,7 @@ const Plate={
     apply();input.addEventListener("input",apply,true);
   }
 };
-function context(r = calculate(d)) {
+function variableBase(r = calculate(d),compact=false) {
   const c = co(),
     f = {...cfg.fixed,...contractAgent()};
   const result = {
@@ -111,21 +111,38 @@ function context(r = calculate(d)) {
     remainingWords: words(r.remaining),
     duration: r.duration,
     count: r.count || "",
-    warrantyText: d.noWarranty
-      ? ""
-      : "الضمان والصيانة: يتحمل الزبون كلفة الفحص عند عدم وجود عطل مشمول بالضمان، ويلتزم بإجراء الصيانة الدورية حصراً في ورش الشركة وفق جدول الصيانات المرفق. " +
-        (selectedBrand() === "deepal"
-          ? "لمركبات ديبال: فحص دوري كل 5,000 كم أو 3 أشهر، وتبديل الزيت والفلتر كل 10,000 كم أو 6 أشهر، أيهما أسبق. "
-          : "لمركبات شانجان: تبديل الزيت والفلتر كل 5,000 كم أو 6 أشهر، أيهما أسبق. ") +
-        "يشمل الضمان الأعطال المصنعية لمدة " +
-        d.warrantyYears +
-        " سنوات من تاريخ تصنيع المركبة، ويُلغى في حالات سوء الاستخدام أو التعديلات غير المصرح بها أو الصيانة خارج ورش الشركة، ولا يشمل أضرار الوقود الرديء أو الحوادث.",
   };
-  const values=FieldStudio.values(Services.enrichContext(result,r));
+  const values=Services.enrichContext(result,r);
   values.number=d.number;
   values.branch=d.numberBranch||f.branch;
   values.plate=Plate.documentValue(d,"plate");values.oldPlate=Plate.documentValue(d,"oldPlate");
-  return Object.assign(values,BookModels.values(d));
+  Object.assign(values,BookModels.values(d));
+  PaperLayout.companyLines(c).forEach((line,i)=>values["headerCompany"+i]=line);
+  if(External.active())External.context(values);
+  if(d.contractType==="cash")Cash.context(values,r,compact);
+  values.balancingLast=money(r.remaining-r.earlyCount*r.earlyPayment-r.secondCount*r.payment);
+  if(d.contractType==="exchange"){
+    values.phaseFirstLine=Services.installmentStageLine(r.earlyCount,r.earlyPayment,d.firstDate)+values.phaseInterval;
+    values.phaseSecondLine=Services.installmentStageLine(r.secondCount,r.payment,r.secondDate);
+    Exchange.context(values,r);
+  }
+  d.extras.forEach((x,i)=>{
+    values["extraLabel"+i]=x.label;
+    values["extraMoney"+i]=money(amount(x.amount));
+    values["extraWords"+i]=words(amount(x.amount));
+    values["extraDate"+i]=dateLabel(x.date);
+  });
+  splitBills(r.outstanding??r.remaining).forEach((n,i)=>{
+    values["bill"+i]=money(n);
+    values["billWords"+i]=words(n);
+  });
+  return values;
+}
+function context(r=calculate(d),compact=false) {
+  const base=variableBase(r,compact);
+  const result=VariableRules.resolve(base,r);
+  Services.formulaErrors=VariableRules.errors(result.values,App.displayPages);
+  return result.values;
 }
 let ctx = {};
 function interpolate(template) {
@@ -453,6 +470,8 @@ function renderCatalog() {
 
 function normalizeConfig(c) {
   if (c && typeof c === "object") delete c.pin;
+  const rules=c?.design?.documentLayouts?.["contract:template-catalog"]?.variableRules;
+  if(rules!==undefined&&!validVariableRules(rules))throw Error("تعريفات المتغيرات في القالب غير صالحة.");
   if (!c || !Array.isArray(c.companies) || !c.companies.length)
     throw Error("إعدادات شركات غير صالحة");
   const letters=Array.isArray(c.letterTemplates)?c.letterTemplates:[];
@@ -1115,7 +1134,7 @@ async function prepareDocumentOutput(issueOnly){
     const unchanged = unchangedPrintFields();
     const reminder = unchanged.length ? "الحقول التي لم تتغيّر:\n• " + unchanged.join("\n• ") : "";
     const r = calculate(d);
-    const blockers = [];
+    const blockers = VariableRules.errors(context(r),App.displayPages.filter(p=>Schedule.enabled(p.id)));
     if (!App.displayPages.some(p => Schedule.enabled(p.id))) blockers.push("اختر صفحة واحدة على الأقل");
     if (PrintPlan.isBook(d))blockers.push(...BookModels.errors(d));
     else {
@@ -1135,7 +1154,7 @@ async function prepareDocumentOutput(issueOnly){
           blockers.push("أكمل الخانات الأساسية: " + [...labels].join("، "));
         }
       }
-      blockers.push(...r.errors, ...Services.formulaErrors);
+      blockers.push(...r.errors);
       if (d.car && d.brand === "auto" && !detectBrand(d.car)) blockers.push("حدد تصنيف السيارة قبل الطباعة");
     }
     if (blockers.length) return Feedback.notice([reminder, blockers.join("\n")].filter(Boolean).join("\n\n"));

@@ -88,28 +88,6 @@
 #companyDynamic h3 {
   margin-top: 16px;
 }
-#formulaSettings {
-  padding: 12px;
-}
-.formula-row {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 7px 0;
-  border-bottom: 1px solid #e4eaee;
-}
-.formula-row span {
-  flex: 1;
-  font-size: 11px;
-  overflow-wrap: anywhere;
-}
-.formula-row button {
-  font-size: 10px;
-}
-#formulaMessage {
-  font-size: 11px;
-  color: #337664;
-}
 #fontSize {
   width: 55px;
 }

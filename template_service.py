@@ -95,7 +95,7 @@ class Templates(BaseHTTPRequestHandler):
             scope, layout, base_hash = data["scope"], data["layout"], data["baseHash"]
             allowed_keys = LAYOUT_KEYS
             if scope == "contract:template-catalog":
-                allowed_keys = {"pages", "approvedLayout", "retiredTemplates"}
+                allowed_keys = {"pages", "approvedLayout", "retiredTemplates", "retiredAt", "bookColors", "variableRules"}
                 retired = layout.get("retiredTemplates") if isinstance(layout, dict) else None
                 if (not isinstance(retired, list) or layout.get("pages") != []
                         or any(not isinstance(key, str) or key == scope

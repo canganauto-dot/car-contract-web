@@ -575,6 +575,7 @@ const Workbench = {
     if(BookModels.isSettlement(d))keys.add("total");
     for (const key of new Set([page,...(App.displayPages||[]).filter(p=>p.addedFor)].filter(Boolean).flatMap(p=>[...documentVariables(p)])))
       keys.add(key === "date" ? "contractDate" : key);
+    for(const key of VariableRules.fieldsFor(keys))keys.add(key);
     const labels = {};
     for (const defs of Object.values(dataDefs))
       for (const [key, label] of defs) labels[key] = label;
@@ -591,8 +592,8 @@ const Workbench = {
       if(key==="numberBranch")continue;
       const spec=key==="bankName"&&BookModels.isBank(d)
         ?{label:"المصرف",source:"input",value:BookModels.defaultBank(d)}:FieldStudio.fields()[key];
-      if (!FieldStudio.applies(spec) || spec?.hidden || ["company","vehicle"].includes(spec?.source)) continue;
-      const dynamic = !(key in d) && (spec || !(key in values) || Object.hasOwn(d.bookValues || {},key));
+      if (!FieldStudio.applies(spec) || spec?.hidden || ["company","vehicle","formula","text"].includes(spec?.source)) continue;
+      const dynamic = !(key in d) && (spec?.source==="input" || spec?.source==="toggle" || !(key in values) || Object.hasOwn(d.bookValues || {},key));
       if (
         (!(key in d) && !dynamic) ||
         typeof d[key] === "object" ||

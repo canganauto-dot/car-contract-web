@@ -85,6 +85,8 @@ const OfflineEdition = {
       required.add("contract:"+t.baseType);
       for(const ref of t.pages||[])if(!ref.page)required.add("contract:"+ref.source);
     }
+    design.fieldRegistry=Object.fromEntries(Object.entries(VariableRules.rules(config)).filter(([,f])=>!f.scope||allowed.has(f.scope)||allowed.has("contract:"+f.scope)));
+    config.formulas=[];
     const heads=ContractTemplates.sheetHeads(cfg.design);
     for(const key of ["documentLayouts","fillAppearance","printLayouts","fillOrders","bookFillOrders"]){
       for(const scope of Object.keys(design[key]||{})){

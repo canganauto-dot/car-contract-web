@@ -1,0 +1,126 @@
+const assert=require("node:assert/strict");
+const path=require("node:path");
+const {chromium}=require("playwright");
+const serve=require("./server.cjs");
+
+(async()=>{
+  const web=await serve(process.env.CONTRACT_TEST_BUILD||"work/local",{sampleFaces:true});
+  const browser=await chromium.launch({channel:process.env.TEST_BROWSER_CHANNEL||"msedge"});
+  try{
+    const page=await browser.newPage({viewport:{width:1366,height:865}}),errors=[];
+    page.on("pageerror",e=>{errors.push(e.message);console.error(e.stack);});
+    page.setDefaultTimeout(6500);
+    await page.goto(web.url);await page.waitForFunction(()=>startReady);
+    await page.evaluate(async()=>{
+      if($("setupDialog").open)$("setupDialog").close();
+      await Services.createContract();
+      Object.assign(d,{total:"1000000",deposit:"200000",payment:"100000",count:"7",warrantyYears:"5",brand:"deepal"});
+      d.extras[0].amount="100000";render();
+    });
+    await page.locator("#settingsShortcut").click();
+    await page.locator(".settings-option > summary").filter({hasText:/^المتغيرات$/}).click();
+    await page.getByRole("button",{name:"تحرير المتغيرات والمعادلات"}).click();
+    const root=page.locator("#variableStudio"),field=name=>root.locator('[name="'+name+'"]');
+    const output=root.locator('[data-place=output]');
+    const save=async()=>{
+      assert.equal(await field("save").isEnabled(),true,await field("status").textContent());
+      await field("save").click();
+      await page.waitForFunction(()=>!document.querySelector("#variableStudio .vs-body").inert);
+      assert.match(await field("status").textContent(),/حُفظ/);
+    };
+    const select=async key=>{
+      await field("search").fill(key);
+      await root.locator('[data-key="'+key+'"]').click();
+      assert.equal(await field("key").inputValue(),key);
+    };
+    assert.match(await output.textContent(),/ديبال/);
+    assert.match(await field("text").inputValue(),/\{\{warrantyYears\}\}/);
+    assert.equal(await root.locator("[data-place=deps] button").count(),2);
+    await field("text").evaluate(t=>{t.focus();const i=t.value.indexOf("warrantyYears");t.setSelectionRange(i,i+5);});
+    await field("bold").click();await root.getByRole("button",{name:"أحمر",exact:true}).click();
+    const preview=await output.locator("span").evaluateAll(nodes=>nodes.map(n=>[n.textContent,n.style.color,n.style.fontWeight,n.style.fontSize]));
+    assert.deepEqual(preview,[["5","rgb(170, 36, 52)","700",""]]);
+    if(process.env.STUDIO_SCREENSHOT)await page.screenshot({path:path.resolve("work/variables-desktop.png")});
+    await save();
+    const paper=await page.evaluate(()=>{
+      d.warrantyYears="7";d.brand="changan";
+      const ctx=context();
+      const n={id:"warranty",fontSize:18,html:"قبل {{warrantyText}} بعد"};
+      const el=documentTextContent(n,ctx);
+      const rich=documentTextContent({...n,html:"<b>قبل {{warr</b>antyText}} بعد"},ctx);
+      const token=documentTextContent({...n,html:"",tokenRich:{token:"warrantyText",runs:[{length:5},{length:4}]}},ctx);
+      const ink=DocumentInk.runs(el,{size:18,weight:"400",color:"black"}).find(r=>r.text==="7");
+      d.noWarranty=true;const empty=context().warrantyText;d.noWarranty=false;
+      return {a:el.textContent,b:rich.textContent,ink,empty,token:token.querySelector("span span")?.textContent};
+    });
+    assert.match(paper.a,/شانجان/);assert.equal(paper.a,paper.b);assert.equal(paper.empty,"");
+    assert.equal(paper.token,"7");assert.equal(paper.ink.style.size,18);assert.equal(paper.ink.style.weight,"700");
+    console.log("PASS warranty, nested references, partial bold/color, unchanged size in paper ink and split tokens");
+    await field("new").click();await field("label").fill("رسوم إضافية");await field("key").fill("testFees");
+    await field("source").selectOption("input");await root.locator('[data-value=value]').fill("٢٠٬٠٠٠");await save();
+    assert.equal(await page.locator('#contractPaper [data-key="bookValues.testFees"]').inputValue(),"٢٠٬٠٠٠");
+    await field("new").click();await field("label").fill("الرصيد");await field("key").fill("net_value");
+    await field("source").selectOption("formula");await field("format").selectOption("money");
+    for(const invalid of ["total / 0","SUM(total,)","testFees + missingKey","window.alert(1)","net_value","ROUND(1,2,3)"]){
+      await field("expression").fill(invalid);assert.equal(await field("save").isEnabled(),false,invalid);
+    }
+    await field("expression").fill("total - deposit - extras + testFees");
+    assert.equal(await output.textContent(),"720,000");await save();
+    await field("new").click();await field("label").fill("وصف المبلغ");await field("key").fill("testLine");
+    await field("text").fill("المبلغ {{net_value}} {{buyer}}");await save();
+    await select("testFees");await field("text").fill("{{testLine}}");
+    assert.match(await field("status").textContent(),/دائري/);
+    await field("text").fill("{{value}}");await save();
+    const dynamic=await page.evaluate(()=>{
+      d.bookValues.testFees="10,000";d.buyer="<b>{{net_value}}</b>";
+      const values=context(),body=documentTextContent({html:"{{testLine}}"},values);
+      return [body.textContent,body.children.length];
+    });
+    assert.deepEqual(dynamic,["المبلغ 710,000 <b>{{net_value}}</b>",0]);
+    await select("remaining");
+    assert.equal(await field("expression").inputValue(),"total - deposit - extras");
+    if(process.env.STUDIO_SCREENSHOT)await page.screenshot({path:path.resolve("work/variables-formula.png")});
+    await field("expression").fill("total - deposit - extras + testFees");await save();
+    assert.deepEqual(await page.evaluate(()=>[context().remainingWords===words(710000),calculate(d).remaining,context().remaining]),[true,700000,"710,000"]);
+    await field("remove").click();await page.locator("#feedbackAccept").click();
+    await page.waitForFunction(()=>context().remaining==="700,000");
+    console.log("PASS editable formulas, chained form inputs, cycle and syntax checks, literal data, protected account balance, reset");
+    await page.setViewportSize({width:390,height:760});await select("warrantyText");
+    if(process.env.STUDIO_SCREENSHOT)await page.screenshot({path:path.resolve("work/variables-mobile.png")});
+    assert.equal(await root.evaluate(el=>[el,el.querySelector("main"),el.querySelector("fieldset")].every(n=>n.scrollWidth<=n.clientWidth+1)),true);
+    await field("close").click();await page.reload();await page.waitForFunction(()=>startReady);
+    assert.equal(await page.evaluate(()=>FieldStudio.fields().net_value?.expression),"total - deposit - extras + testFees");
+    assert.deepEqual(errors,[]);
+    console.log("PASS mobile fit and persistent settings after reload");
+    const rules=await page.evaluate(()=>{
+      const data={...d,total:"5500000",deposit:"300000",extras:[],phaseEnabled:true,phaseCount:"2",
+        phasePayment:"600000",phaseSecondCount:"4",payment:"750000",firstDate:"2027-01-01",intervalMonths:"1"};
+      d=data;
+      const r=calculate(d),base=variableBase(r);
+      const first=VariableRules.resolve(base,r,{
+        fee:{source:"input",value:"500",scope:"contract:installment"},
+        net:{source:"formula",expression:"remaining + fee",format:"money"},
+        letters:{source:"formula",expression:"net",format:"words"},
+        last:{source:"native",expression:VariableRules.outputs.last,format:"money"},
+        greeting:{source:"toggle",on:"نعم",off:"لا"},
+        brandName:{source:"company",values:{[printedCompany(d)]:"علامة تجريبية"}},
+        sample:{source:"text",text:"{{brandName}} {{greeting}} {{net}}"},
+        broken:{source:"formula",expression:"1/0"}
+      });
+      return [first.values.last===money(r.last),first.values.sample,first.values.letters===words(5200500),
+        VariableRules.errors(first.values,[{nodes:[{html:"{{net}}"}]}]).length,
+        VariableRules.errors(first.values,[{nodes:[{html:"{{broken}}"}]}]).length,
+        arithmetic("IF(count, total / count, 0)",k=>k==="count"?0:1),
+        validVariableRules({x:{source:"native",label:"أ",marks:[{start:0,end:1,fontSize:18}]}}),
+        validVariableRules({x:{source:"native",label:"أ",marks:[{start:0,end:1,color:"#ffa500",bold:true}]}})];
+    });
+    assert.deepEqual(rules,[true,"علامة تجريبية لا 5,200,500",true,0,1,0,false,true]);
+    console.log("PASS stage and linked math, company and toggle values, relevant print validation, restricted formatting");
+    assert.deepEqual(await page.evaluate(()=>{
+      const r=calculate(d),base=variableBase(r);
+      const a=VariableRules.resolve(base,r,{total:{source:"native",expression:"value + 100000",format:"money"}});
+      return [a.values.total,a.values.remaining,a.values.last,a.values.totalWords===words(5600000),a.values.lastWords===words(1100000),r.total];
+    }),["5,600,000","5,300,000","1,100,000",true,true,5500000]);
+    console.log("PASS downstream changes propagate once from totals to balances, final installments and words");
+  }finally{await browser.close();web.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

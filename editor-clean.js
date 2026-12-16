@@ -314,7 +314,7 @@ class ContractEditor extends DocumentSceneRenderer {
     $("contractNumber").placeholder=d.recordId && !d.number?"بانتظار الحجز":"تلقائي";
     $("contractNumber").toggleAttribute("readonly",!d.recordId || this.mode==="design");
     if(!d.numberUnconfirmed)$("contractNumber").removeAttribute("aria-invalid");
-    $("validation").textContent = d.standaloneBook ? "" : [...balance.errors, ...Services.formulaErrors].join(
+    $("validation").textContent = [...(d.standaloneBook ? [] : balance.errors), ...Services.formulaErrors].join(
       "\n",
     );
     $("canvas").scrollTop = scroll;

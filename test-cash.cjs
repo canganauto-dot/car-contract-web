@@ -275,15 +275,19 @@ const assert = require("node:assert/strict");
       await p.locator('[data-node="transfer-note"]').textContent(),
       "تراجع معاملة نقل الملكية لدى الفرع.",
     );
-    assert(
-      await p.evaluate(() =>
-        [3, 6].every(
-          (id) =>
-            JSON.stringify(App.scene.pages.find((p) => p.id === id).nodes) ===
-            JSON.stringify(ContractTemplates.scoped(cfg.design,"contract:exchange").pages.find((p) => p.id === id).nodes),
-        ),
-      ),
-    );
+    const linkedSheets=await p.evaluate(()=>{
+      const expected=ContractTemplates.scoped(cfg.design,"contract:exchange");
+      const waiver=expected.pages.find(page=>page.id===3);
+      // The live letter includes the branch header even on older saved templates.
+      BookModels.branchHeader(waiver);
+      return [3,6].map(id=>{
+        const live=App.scene.pages.find(page=>page.id===id);
+        const original=expected.pages.find(page=>page.id===id);
+        return {id,matches:JSON.stringify(live.nodes)===JSON.stringify(original.nodes),branch:documentVariables(live).has("branch")};
+      });
+    });
+    assert(linkedSheets[0].branch,"The waiver must identify its issuing branch");
+    assert(linkedSheets.every(row=>row.matches),JSON.stringify(linkedSheets));
     await p.locator('#contractPaper [data-key="cashTransferNote"]').fill("");
     await p.locator('#contractPaper [data-key="cashTransferNote"]').blur();
     assert.equal(await p.locator('[data-node="transfer-note"]').count(), 0);

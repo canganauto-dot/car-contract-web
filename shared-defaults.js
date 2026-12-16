@@ -62,8 +62,11 @@ const SharedDefaults = {
       // Site settings still belong to this browser. Published page layouts always come from the host.
       source={...local,...Object.fromEntries(["sharedRevision","design","extraPages","letterTemplates"].map(k=>[k,base[k]]))};
       source.design={...base.design};
-      for(const k of ["fillOrders","fillAppearance","uiDefaults","fillGeometryVersion"])
+      for(const k of ["fillOrders","fillAppearance","uiDefaults","fillGeometryVersion","fieldRegistry"])
         if(local.design?.[k]!==undefined)source.design[k]=local.design[k];
+      if(!PagesTemplates.endpoint&&!Cloud.enabled&&local.design?.documentLayouts?.[SheetLibrary.catalogScope]?.variableRules){
+        source.design.documentLayouts={...source.design.documentLayouts,[SheetLibrary.catalogScope]:local.design.documentLayouts[SheetLibrary.catalogScope]};
+      }
       for(const [target,key,items] of [[source.design,"contractTemplates",local.design?.contractTemplates],[source,"letterTemplates",local.letterTemplates]]){
         if(items?.length)target[key]=[...(target[key] || []),...items.filter(item=>!(target[key] || []).some(t=>t.id===item.id))];
       }

@@ -78,7 +78,7 @@ const PagesTemplates = {
       // The catalog controls visibility, independently of changes to bundled designs.
       if(scope===SheetLibrary.catalogScope){
         if(Array.isArray(layout?.retiredTemplates))(base.design.documentLayouts ||= {})[scope]={
-          pages:[],retiredTemplates:layout.retiredTemplates,retiredAt:layout.retiredAt||{},bookColors:layout.bookColors||{},
+          pages:[],retiredTemplates:layout.retiredTemplates,retiredAt:layout.retiredAt||{},bookColors:layout.bookColors||{},variableRules:layout.variableRules,
         };
         continue;
       }

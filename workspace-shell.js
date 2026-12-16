@@ -190,7 +190,7 @@ const WorkspaceShell={
     add(general,"appearance","المظهر",[$("appearanceSettings")]);
     add(general,"storage","الحفظ والنسخ السابقة",[$("storageSettings")],()=>refreshBackups());
     const variable=$("fieldActions")?.querySelector("button");
-    add(templates,"fill","المتغيرات",[variable,$("formulaDetails"),$("requiredChoices")?.closest("details")],()=>Workspace.requiredSettings());
+    add(templates,"fill","المتغيرات",[variable,$("requiredChoices")?.closest("details")],()=>Workspace.requiredSettings());
     const action=(title,fn)=>{const b=document.createElement("button");b.textContent=title;b.onclick=()=>Promise.resolve().then(fn).catch(e=>Feedback.error(e));return b;};
     const designActions=document.createElement("div");designActions.className="design-settings-actions";
     designActions.append($("openDesign"),action("تعديل خانات الملء",()=>this.chooseDesign(true)),

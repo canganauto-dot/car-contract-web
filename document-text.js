@@ -85,6 +85,11 @@ function forEachTextBlock(root, process) {
   visit(root);
   flush();
 }
+function variableInk(values,key) {
+  const runs=values[VariableRules.ink]?.[key];
+  // Archived snapshots and per-page values take precedence over live formatting.
+  return runs&&runs.map(r=>r.text).join("")===String(values[key]??"")?runs:null;
+}
 function resolveRichVariables(root, values) {
   forEachTextBlock(root,(text,nodes)=>{
     const matches = [...text.matchAll(/\{\{(\w+)\}\}/g)];
@@ -96,7 +101,13 @@ function resolveRichVariables(root, values) {
         const part = nodes[i], offset = start - part.start;
         const tail = part.node.data.slice(Math.max(0, end - part.start));
         if (offset >= 0) {
-          part.node.data = part.node.data.slice(0, offset) + String(values[match[1]] ?? "") + tail;
+          const runs=variableInk(values,match[1]),head=part.node.data.slice(0,offset);
+          if(runs){
+            const fragment=document.createDocumentFragment();
+            VariableRules.paint(fragment,runs);
+            part.node.data=head;
+            part.node.after(fragment,document.createTextNode(tail));
+          }else part.node.data=head+String(values[match[1]]??"")+tail;
           index = i;
           break;
         }
@@ -114,16 +125,25 @@ function documentTextContent(node, values) {
     if(node.id==="installmentIntro" && /^\s*\{\{count\}\}\s*$/.test(html))html="{{scheduleIntro}}";
     html=html.replace(/(?:تدفع\s+)?\{\{scheduleIntro\}\}(?:\s+كما يلي\s*[:：]?)?/g,"{{scheduleIntro}}");
     renderMarkup(content, html, false, values);
-    emphasizePaperValues(content,node);
+    emphasizePaperValues(content,node,values);
     return content;
   }
   const value = String(values[rich.token] ?? "");
+  const styled=variableInk(values,rich.token);
   let at = 0;
   for (const [i, run] of rich.runs.entries()) {
     const span = document.createElement("span");
     const count = Math.max(0, Math.trunc(Number(run?.length)) || 0);
     const end = i === rich.runs.length - 1 ? value.length : Math.min(at + count, value.length);
-    span.textContent = value.slice(at, end);
+    if(!styled)span.textContent=value.slice(at,end);
+    else {
+      let offset=0;
+      for(const piece of styled){
+        const from=Math.max(0,at-offset),to=Math.min(piece.text.length,end-offset);
+        if(to>from)VariableRules.paint(span,[{...piece,text:piece.text.slice(from,to)}]);
+        offset+=piece.text.length;
+      }
+    }
     for (const key of ["fontSize", "fontWeight", "fontStyle", "textDecoration", "textDecorationColor", "color", "backgroundColor"]) {
       const style = run?.style?.[key];
       if (style) span.style[key] = key === "fontSize" ? EditorSettings.inlineFontSize(style) : style;
@@ -131,7 +151,7 @@ function documentTextContent(node, values) {
     content.append(span);
     at = end;
   }
-  emphasizePaperValues(content,node);
+  emphasizePaperValues(content,node,values);
   return content;
 }
 // Work on resolved text ranges so a saved rich-text span cannot split a semantic value.
@@ -152,7 +172,9 @@ function mapPaperRanges(root, pattern, replacement) {
     range.deleteContents();range.insertNode(value);
   }
 }
-function emphasizePaperValues(content,node) {
+function emphasizePaperValues(content,node,values) {
+  if(values?.[VariableRules.ink]&&["scheduleIntro","warrantyText","warrantyYears"].some(key=>
+    variableInk(values,key)&&(node.tokenRich?.token===key||node.html?.includes("{{"+key+"}}")||key==="scheduleIntro"&&node.id==="installmentIntro")))return;
   if(!/scheduleIntro|warrantyText|warrantyYears|installmentIntro/.test((node.html || "")+" "+(node.tokenRich?.token || "")+" "+node.id))return;
   const span=text=>{
     const value=document.createElement("span");
@@ -177,6 +199,11 @@ function renderMarkup(target, value, table = false, values = ctx) {
   const html = String(value || "");
   const substitute = text => text.replace(/\{\{(\w+)\}\}/g, (_, key) => String(values[key] ?? ""));
   if (!/[<&\0]/.test(html)) {
+    if(values[VariableRules.ink]&&html.includes("{{")){
+      target.textContent=html;
+      resolveRichVariables(target,values);
+      return;
+    }
     target.textContent = substitute(html);
     return;
   }

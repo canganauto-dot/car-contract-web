@@ -1,5 +1,6 @@
 import webpush from "npm:web-push@3.6.7";
 import {projection} from "./finance.ts";
+import {validVariableRules} from "./variable-schema.js";
 import {PDFDocument} from "npm:pdf-lib@1.17.1";
 // All privileged operations derive the actor from Supabase Auth on this server.
 const root = Deno.env.get("SUPABASE_URL")!;
@@ -104,13 +105,15 @@ function formFields(source:Record<string,unknown>,strictPhoto=true){
 function cleanLayout(p:Record<string,any>){
  const allowed=new Set("approvedLayout pages cashTemplate exchangeTemplate externalPages transferLetter scheduleTemplate companySheets printLayouts contractTemplates variableLabels paperFields bookFieldsLayout detachedSheetHeads".split(" "));
  if(p.scope==="contract:template-catalog"){
+  if(p.layout?.variableRules!==undefined&&!validVariableRules(p.layout.variableRules))
+    throw new Failure(400,"راجع تعريفات المتغيرات ونطاقات التنسيق قبل الحفظ.");
   const retired=p.layout?.retiredTemplates,colors=p.layout?.bookColors??{};
   if(!colors||typeof colors!=="object"||Array.isArray(colors)||Object.entries(colors).some(([key,color])=>
     !/^book:[0-9]{1,16}$/.test(key)||typeof color!=="string"||!/^#[a-f0-9]{6}$/i.test(color)))
     throw new Failure(400,"لون الكتاب غير صالح.");
   if(p.action!=="publish"||!Array.isArray(retired)||!Array.isArray(p.layout.pages)||p.layout.pages.length||
     retired.some((scope:unknown)=>typeof scope!=="string"||!(/^(?:contract:[A-Za-z0-9_-]{1,128}|book:\d{1,16})$/.test(scope))||scope===p.scope)||
-    Object.keys(p.layout).some(key=>!["pages","retiredTemplates","approvedLayout","retiredAt","bookColors"].includes(key)))
+    Object.keys(p.layout).some(key=>!["pages","retiredTemplates","approvedLayout","retiredAt","bookColors","variableRules"].includes(key)))
     throw new Failure(400,"قائمة القوالب المحذوفة غير صالحة.");
   return;
  }

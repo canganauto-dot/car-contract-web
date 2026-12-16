@@ -1,15 +1,15 @@
 const FieldStudio = {
   label(key,preferred,config=cfg,scene=App.scene){
     this.baseLabels??=Object.fromEntries([...Object.values(dataDefs).flat(),...fixedDefs].map(([k,title])=>[k,title]));
-    const named=[preferred,scene?.variableLabels?.[key],config.variableLabels?.[key],config.design?.fieldRegistry?.[key]?.label,
-      config.companyFields?.find(f=>f.key===key)?.label,config.formulas?.find(f=>f.key===key)?.label,this.baseLabels[key],this.titles[key]];
+    const named=[preferred,scene?.variableLabels?.[key],VariableRules.rules(config)[key]?.label,config.variableLabels?.[key],
+      config.companyFields?.find(f=>f.key===key)?.label,config.formulas?.find(f=>f.key===key)?.label,this.baseLabels[key],this.titles[key],VariableRules.titles[key]];
     const title=named.find(value=>typeof value==="string"&&value.trim()&&value.trim().toLowerCase()!==String(key).toLowerCase());
     if(title)return title;
     const parts=/^(.+?)(\d+)$/.exec(key);
     return parts&&this.titles[parts[1]]?this.titles[parts[1]]+" "+(Number(parts[2])+1):"حقل إضافي";
   },
   titles:{cashTransferNote:"ملاحظة نقل الملكية",transferAddressee:"الوكيل المخاطب",number:"العدد",date:"التاريخ",day:"اليوم",contractDate:"تاريخ العقد",contractTime:"وقت العقد",bookBody:"محتوى الكتاب",bookTitle:"عنوان الكتاب",cashStatus:"حالة السداد",cashReceived:"المبلغ الواصل",cashDueDate:"تاريخ السداد",exchangePaymentText:"تفاصيل دفع الفرق",company:"اسم الشركة",shortCompany:"الشركة",manager:"المدير المفوض",phone:"هاتف الشركة",address:"عنوان الشركة",headerCompany:"اسم الشركة في الترويسة",remainingWords:"المتبقي كتابةً",depositWords:"الواصل كتابةً",totalWords:"المبلغ الكلي كتابةً",paymentWords:"القسط كتابةً",lastWords:"القسط الأخير كتابةً",last:"القسط الأخير",remaining:"المبلغ المتبقي",duration:"مدة الأقساط",firstDate:"تاريخ أول قسط",lastDate:"تاريخ آخر قسط",phaseFirstLine:"أقساط المرحلة الأولى",phaseSecondLine:"أقساط المرحلة الثانية",externalKeys:"بصمة / مفتاح",externalPurchaseDate:"تاريخ الشراء",externalWaiverDate:"تاريخ التنازل",externalWaiverPerson:"المتنازل",externalBuyer:"المشتري",externalBuyerName:"اسم المشتري",externalBuyerAddress:"عنوان المشتري",externalBuyerIdentity:"هوية المشتري",externalBuyerPhone:"هاتف المشتري",externalSeller:"البائع",externalSellerName:"اسم البائع",externalSellerAddress:"عنوان البائع",externalSellerIdentity:"هوية البائع",externalSellerPhone:"هاتف البائع",oldCar:"المركبة القديمة",oldColor:"لون المركبة القديمة",oldMileage:"عداد المركبة القديمة",oldModel:"موديل المركبة القديمة",oldPlate:"لوحة المركبة القديمة",oldVin:"شاصي المركبة القديمة",note:"الملاحظة",warrantyText:"الضمان والصيانة",bill:"مبلغ الكمبيالة",billWords:"مبلغ الكمبيالة كتابةً",cashDate:"تاريخ الدفعة",cashValue:"مبلغ الدفعة",cashWords:"الدفعة كتابةً",extraDate:"تاريخ الدفعة",extraMoney:"مبلغ الدفعة",extraWords:"الدفعة كتابةً",scheduleLabel:"تسلسل القسط",scheduleDate:"تاريخ القسط",scheduleValue:"مبلغ القسط",scheduleCheck:"تأشير التسديد",schedulePage:"صفحة الأقساط",scheduleIntro:"تفاصيل جدول الأقساط",field_5e73409a8a:"تاريخ انتهاء الاستخدام"},
-  fields() { return cfg.design?.fieldRegistry || {}; },
+  fields() { return VariableRules.rules(); },
   groups: {buyerInputs:"الزبون",guarantorInputs:"الكفيل",carInputs:"المركبة",oldVehicleInputs:"المركبة القديمة",paymentInputs:"الدفع",installmentInputs:"الأقساط",financialNotes:"الملاحظات",noteInputs:"الضمان"},
   sorted(keys) { return [...keys].sort((a,b)=>(this.fields()[a]?.order??999)-(this.fields()[b]?.order??999)); },
   applies(spec) {
@@ -20,19 +20,6 @@ const FieldStudio = {
   inputValues() {
     const values=Object.entries(d.bookValues || {});
     return Object.fromEntries(values.filter(([key])=>this.applies(this.fields()[key])));
-  },
-  values(result) {
-    for (const [key,f] of Object.entries(this.fields())) {
-      if (!this.applies(f))continue;
-      if (f.source==="company") result[key]=d.bookNoCompany?"":f.values?.[d.companyId]??"";
-      if (f.source==="vehicle") {
-        const car=cfg.cars.find(c=>[c.name,...(c.aliases||[])].some(n=>normalizeName(n)===normalizeName(d.car)));
-        result[key]=f.values?.[car?.id]??"";
-      }
-      if (f.source==="input") result[key]=d.bookValues?.[key]??f.value??"";
-      if (f.source==="toggle") result[key]=d.bookValues?.[key]?f.on:f.off;
-    }
-    return result;
   },
   applyForm() {
     if(d.standaloneBook)return;
@@ -51,7 +38,8 @@ const FieldStudio = {
     }
     for (const key of this.sorted(Object.keys(fields))) {
       const f=fields[key], host=$(f.group);
-      if(!this.applies(f) || managed.has(key))continue;
+      if(!this.applies(f) || managed.has(key) || !["input","toggle","native"].includes(f.source))continue;
+      if(f.source==="native"&&!f.group)continue;
       if (!host) continue;
       let label=$(key)?.closest("label");
       if (!label && ["input","toggle"].includes(f.source)) {
@@ -145,55 +133,10 @@ const FieldStudio = {
     title.oninput=()=>title.setCustomValidity("");
     const cancel=this.button(dlg,"إغلاق",()=>dlg.close());dlg.showModal();
   },
-  open(){
-    const dlg=this.dialog("خانات الملء والمتغيرات");
-    dlg.insertAdjacentHTML("beforeend",'<label>بحث<input name="search"></label><select size="7" name="list" aria-label="المتغيرات"></select><label>رمز المتغير<input name="key" dir="ltr"></label><label>عنوان الخانة<input name="label"></label><label>مصدر القيمة<select name="source"></select></label><label>يظهر في<select name="scope"></select></label><label>مجموعة الملء<select name="group"></select></label><label>ترتيب الخانة والتنقل<input type="number" min="1" name="order"></label><label><input type="checkbox" name="hidden"> إخفاء خانة الملء</label><section></section><output></output>');
-    const q=name=>dlg.querySelector('[name="'+name+'"]'), list=q("list"),rows=dlg.querySelector("section"),out=dlg.querySelector("output");
-    const defs=Object.entries(dataDefs).flatMap(([group,items])=>items.map(([key,label],i)=>({key,label,group,order:i+1})));
-    q("scope").add(new Option("كل المستندات",""));
-    for(const [k,v] of Object.entries(Archive.types))q("scope").add(new Option(v,k));
-    ContractTemplates.list(q("scope"));
-    for(const t of BookModels.types())q("scope").add(new Option(t.name,"book:"+t.id));
-    for(const [k,v] of Object.entries(this.groups))q("group").add(new Option(v,k));
-    for(const [k,v] of Object.entries({native:"قيمة النظام",input:"إدخال نص",company:"حسب الشركة",vehicle:"حسب المركبة",toggle:"خيار تشغيل وإيقاف"}))q("source").add(new Option(v,k));
-    const used=[...JSON.stringify(cfg.design).matchAll(/\{\{(\w+)\}\}/g)].map(m=>m[1]);
-    const keys=()=>[...new Set([...used,...Object.keys(contextCache).filter(k=>typeof contextCache[k]!=="object"),...defs.map(f=>f.key),...Object.keys(this.fields())])];
-    const contextCache=context();
-    const labelFor=k=>this.label(k,this.fields()[k]?.label||defs.find(f=>f.key===k)?.label);
-    const refresh=()=>{const s=q("search").value.toLowerCase();list.replaceChildren(...keys().filter(k=>(k+" "+labelFor(k)).toLowerCase().includes(s)).map(k=>new Option(labelFor(k)+" · "+k,k)));};
-    let current="";
-    const companyProps={company:"fullName",shortCompany:"name",manager:"manager",address:"address",phone:"phone",transferAddressee:"transferAddressee"};
-    const companySource=k=>Object.hasOwn(companyProps,k)||cfg.companyFields?.some(f=>f.key===k);
-    const values=()=>{
-      rows.replaceChildren();const f=this.fields()[current]||{}, source=q("source").value;
-      if(source==="native"){rows.textContent="القيمة الحالية · "+(contextCache[current]??"");return;}
-      const items=source==="company"?cfg.companies:source==="vehicle"?cfg.cars:source==="toggle"?[{id:"on",name:"عند التفعيل"},{id:"off",name:"عند الإلغاء"}]:[{id:"value",name:"القيمة الافتراضية"}];
-      for(const item of items){const l=document.createElement("label"),i=document.createElement("input");l.textContent=item.name;i.dataset.key=item.id;i.value=(source==="company"||source==="vehicle"?(companySource(current)?(companyProps[current]?item[companyProps[current]]:item.values?.[current]):f.values?.[item.id]):f[item.id])??"";l.append(i);rows.append(l);}
-    };
-    const select=k=>{
-      current=k;const f=this.fields()[k]||{}, def=defs.find(x=>x.key===k);
-      q("key").value=k;q("key").readOnly=!!k;q("label").value=k?labelFor(k):"";
-      q("scope").value=f.scope||"";q("group").value=f.group||def?.group||"buyerInputs";q("order").value=f.order||def?.order||1;q("hidden").checked=!!f.hidden;
-      q("source").value=companySource(k)?"company":f.source||(k && Object.hasOwn(contextCache,k)?"native":"input");q("source").disabled=companySource(k)||q("source").value==="native";
-      q("source").options[0].disabled=!k;values();out.textContent="";
-    };
-    q("search").oninput=refresh;list.onchange=()=>select(list.value);q("source").onchange=values;
-    this.button(dlg,"متغير جديد",()=>{list.selectedIndex=-1;select("");q("key").focus();});
-    this.button(dlg,"حفظ",async()=>{
-      const key=q("key").value.trim(),label=q("label").value.trim();
-      if(!label|| !/^[A-Za-z][A-Za-z0-9_]*$/.test(key)||(!current&&(keys().includes(key)||key in {}||$(key)))){out.textContent="أدخل عنواناً ورمزاً إنكليزياً فريداً.";return;}
-      const f={label,scope:q("scope").value,source:q("source").value,group:q("group").value,order:Math.max(1,Number(q("order").value)||1),hidden:q("hidden").checked};
-      const vals=Object.fromEntries([...rows.querySelectorAll("input")].map(i=>[i.dataset.key,i.value]));
-      if(companySource(key)){for(const c of cfg.companies){if(companyProps[key])c[companyProps[key]]=vals[c.id]??"";else (c.values ||= {})[key]=vals[c.id]??"";}f.source="native";}
-      else if(["company","vehicle"].includes(f.source))f.values=vals;else Object.assign(f,vals);
-      (cfg.design.fieldRegistry ||= {})[key]=f;(cfg.variableLabels ||= {})[key]=label;
-      try{await saveConfig();App.scene=null;buildInputs();render();refresh();list.value=key;select(key);out.textContent="تم حفظ {{"+key+"}}";}catch(err){out.textContent=err.message;}
-    });
-    this.button(dlg,"إغلاق",()=>dlg.close());refresh();select(list.value);dlg.showModal();
-  },
+  open(key){return VariableStudio.open(key).catch(e=>Feedback.error(e));},
   init(){
     if(seed.offline)return;
-    this.button($("fieldActions"),"خانات الملء والمتغيرات",()=>this.open());
+    this.button($("fieldActions"),"تحرير المتغيرات والمعادلات",()=>this.open());
     if(Cloud.formsReady)return;
     const b=this.button($("draftCount").parentElement,"",async()=>{
       if(Archive.busy)return;

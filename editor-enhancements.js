@@ -139,6 +139,7 @@ const EditorEnhancements = {
     for (const defs of Object.values(dataDefs))
       for (const [key, label] of defs) labels[key] = label;
     for (const f of cfg.companyFields || []) labels[f.key] = f.label;
+    for(const [key,f] of Object.entries(FieldStudio.fields()))labels[key]=f.label;
     this.matches = Object.keys(context())
       .filter((k) =>
         (k + " " + (labels[k] || ""))

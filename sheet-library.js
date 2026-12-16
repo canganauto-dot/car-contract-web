@@ -31,7 +31,7 @@ const SheetLibrary = {
   },
   async loadCatalog(){
     const retiredTemplates=await Cloud.request("template_catalog");
-    if(Array.isArray(retiredTemplates))(cfg.design.documentLayouts||={})[this.catalogScope]={pages:[],retiredTemplates};
+    if(Array.isArray(retiredTemplates))(cfg.design.documentLayouts||={})[this.catalogScope]={...this.catalogLayout(),pages:[],retiredTemplates};
   },
   canManage(){
     return !seed.offline&&(!Cloud.enabled||Cloud.company?.role==="administrator");

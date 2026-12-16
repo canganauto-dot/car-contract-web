@@ -6,8 +6,12 @@ function arithmetic(expression, resolve) {
     source.match(/\d+(?:\.\d+)?|[A-Za-z_][A-Za-z_0-9]*|[()+\-*/%,]/g) || [];
   if (tokens.join("") !== source.replace(/\s/g, ""))
     throw Error("استخدم أرقاماً وأسماء خانات وعمليات حسابية فقط");
-  let at = 0;
+  let at = 0, skipDivision = false;
   const functions = {
+    IF: (condition, yes, no) => condition ? yes : no,
+    POS: value=>Number(value>0),
+    FLOOR: Math.floor,
+    CEIL: Math.ceil,
     SUM: (...v) => v.reduce((a, b) => a + b, 0),
     MIN: Math.min,
     MAX: Math.max,
@@ -30,17 +34,23 @@ function arithmetic(expression, resolve) {
       if (tokens[at] === "(") {
         at++;
         const fn = functions[t.toUpperCase()];
-        if (!fn) throw Error("دالة غير معروفة: " + t);
+        if (!Object.hasOwn(functions,t.toUpperCase())) throw Error("دالة غير معروفة: " + t);
         const args = [];
         if (tokens[at] !== ")") {
           do {
+            const previous=skipDivision;
+            if(t.toUpperCase()==="IF"&&args.length>0)skipDivision ||= args.length===(args[0]?2:1);
             args.push(expr());
+            skipDivision=previous;
+            if(tokens[at]===","&&tokens[at+1]===")")throw Error("وسيط ناقص بعد الفاصلة");
             if (tokens[at] !== ",") break;
             at++;
           } while (at < tokens.length);
         }
         if (tokens[at++] !== ")" || !args.length)
           throw Error("وسائط الدالة غير صحيحة");
+        const arity={IF:[3],POS:[1],FLOOR:[1],CEIL:[1],ABS:[1],ROUND:[1,2]}[t.toUpperCase()];
+        if(arity&&!arity.includes(args.length))throw Error("راجع عدد وسائط الدالة "+t);
         return fn(...args);
       }
       return resolve(t);
@@ -52,7 +62,7 @@ function arithmetic(expression, resolve) {
     while (["*", "/", "%"].includes(tokens[at])) {
       const op = tokens[at++],
         b = factor();
-      if ((op === "/" || op === "%") && b === 0) throw Error("قسمة على صفر");
+      if ((op === "/" || op === "%") && b === 0 && !skipDivision) throw Error("قسمة على صفر");
       n = op === "*" ? n * b : op === "/" ? n / b : n % b;
     }
     return n;
@@ -145,63 +155,13 @@ class ContractServices {
       : "";
     for (const f of cfg.companyFields || [])
       result[f.key] = c.values?.[f.key] ?? "";
-    result.phaseFirstLine=this.installmentStageLine(r.earlyCount,r.earlyPayment,d.firstDate)+
-      (r.interval>1&&r.earlyCount?"، كل "+r.interval+" أشهر":"");
-    result.phaseSecondLine=this.installmentStageLine(r.secondCount,r.payment,r.secondDate);
+    result.phaseAmount=money(r.earlyPayment);
+    result.phaseCount=r.earlyCount;
+    result.phaseSecondCount=r.secondCount;
+    result.phaseInterval=r.interval>1&&r.earlyCount?"، كل "+r.interval+" أشهر":"";
     result.installmentFrequency=r.interval===1 ? "شهرية" : "كل "+r.interval+" أشهر";
-    result.scheduleIntro="تدفع اقساط "+result.installmentFrequency+" عددها ( "+(r.count || "")+" ) تبدأ بتاريخ: "+dateLabel(d.firstDate);
     result.intervalMonths = r.interval;
     result.phaseSecondDate = dateLabel(r.secondDate);
-    const numeric = {
-        ...d,
-        ...c.values,
-        total: r.total,
-        deposit: r.deposit,
-        remaining: r.remaining,
-        last: r.last,
-        payment: r.payment,
-        count: r.count,
-        extras: r.extras,
-        intervalMonths: r.interval,
-        phaseCount: r.earlyCount,
-        phaseSecondCount: r.secondCount,
-      },
-      defs = new Map((cfg.formulas || []).map((f) => [f.key, f])),
-      memo = new Map(),
-      visiting = new Set();
-    this.formulaErrors = [];
-    const resolve = (key) => {
-      if (memo.has(key)) return memo.get(key);
-      if (defs.has(key)) {
-        if (visiting.has(key)) throw Error("ارتباط دائري: " + key);
-        visiting.add(key);
-        try {
-          const n = arithmetic(defs.get(key).expression, resolve);
-          memo.set(key, n);
-          return n;
-        } finally {
-          visiting.delete(key);
-        }
-      }
-      if (!(key in numeric)) throw Error("خانة غير معروفة: " + key);
-      const raw = normalizeDigits(numeric[key]).replace(/[,،٬\s]/g, "");
-      if (raw === "") return 0;
-      if (!/^-?\d+(?:\.\d+)?$/.test(raw))
-        throw Error("الخانة ليست رقماً: " + key);
-      return Number(raw);
-    };
-    for (const f of cfg.formulas || []) {
-      try {
-        const n = resolve(f.key);
-        result[f.key] =
-          f.format === "money"
-            ? n.toLocaleString("en-US", { maximumFractionDigits: 6 })
-            : String(Math.round(n * 1e6) / 1e6);
-      } catch (e) {
-        result[f.key] = "—";
-        this.formulaErrors.push(f.label + ": " + e.message);
-      }
-    }
     return result;
   }
   upgradeScene(scene) {
@@ -503,77 +463,6 @@ class ContractServices {
     $("companyFieldKey").value = "";
     $("companyFieldDefault").value = "";
     this.companyPanel();
-    render();
-    scheduleConfig();
-  }
-  formulaPanel() {
-    $("formulaRows").replaceChildren();
-    for (const f of cfg.formulas) {
-      const row = document.createElement("div");
-      row.className = "formula-row";
-      const label = document.createElement("span");
-      label.textContent = f.label + " · {{" + f.key + "}} = " + f.expression;
-      const edit = document.createElement("button");
-      edit.textContent = "تعديل";
-      edit.onclick = () => {
-        $("formulaLabel").value = f.label;
-        $("formulaKey").value = f.key;
-        $("formulaExpression").value = f.expression;
-        $("formulaFormat").value = f.format;
-      };
-      const remove = document.createElement("button");
-      remove.textContent = "×";
-      remove.onclick = () => {
-        cfg.formulas = cfg.formulas.filter((x) => x !== f);
-        this.formulaPanel();
-        render();
-        scheduleConfig();
-      };
-      row.append(label, edit, remove);
-      $("formulaRows").append(row);
-    }
-  }
-  saveFormula() {
-    const key = $("formulaKey").value.trim(),
-      label = $("formulaLabel").value.trim(),
-      expression = $("formulaExpression").value.trim();
-    if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(key) || !label)
-      return ($("formulaMessage").textContent = "أدخل اسماً وكوداً صالحاً.");
-    if (
-      key in d ||
-      (key in ctx && !cfg.formulas.some((f) => f.key === key)) ||
-      [
-        "day",
-        "date",
-        "remaining",
-        "last",
-        "company",
-        "manager",
-        "duration",
-      ].includes(key) ||
-      cfg.companyFields.some((f) => f.key === key)
-    )
-      return ($("formulaMessage").textContent =
-        "الكود مستخدم؛ اختر كوداً آخر.");
-    const old = clone(cfg.formulas);
-    cfg.formulas = cfg.formulas.filter((f) => f.key !== key);
-    cfg.formulas.push({
-      key,
-      label,
-      expression,
-      format: $("formulaFormat").value,
-    });
-    context();
-    if (this.formulaErrors.length) {
-      const errors = [...this.formulaErrors];
-      cfg.formulas = old;
-      context();
-      $("formulaMessage").textContent = errors.join(" · ");
-      return;
-    }
-    $("formulaMessage").textContent =
-      "تم الحفظ · استخدم {{" + key + "}} في النص";
-    this.formulaPanel();
     render();
     scheduleConfig();
   }
@@ -1166,14 +1055,6 @@ class ContractServices {
       this.saveCurrent(d);
       await this.flush();
     }
-    let fdetails = $("formulaDetails");
-    if (!fdetails) {
-      fdetails = document.createElement("details");
-      fdetails.id = "formulaDetails";
-      fdetails.innerHTML = "<summary>الكتابات المحسوبة والمعادلات</summary>";
-      $("settingsDrawer").append(fdetails);
-    }
-    fdetails.append($("formulaSettings"));
     $("homeButton").onclick = () => Activity.transition("home","جارٍ فتح الأرشيف",()=>this.showHome());
     $("homeCreate").onclick = () => this.startContract();
     Archive.init();
@@ -1203,7 +1084,6 @@ class ContractServices {
       Images.insert("companySlot", slot);
     };
     $("addCompanyField").onclick = () => this.addCompanyField();
-    $("addFormula").onclick = () => this.saveFormula();
     $("confirmPrinted").onclick = () => this.confirmPrint();
     $("printResultDialog").addEventListener("close",e=>{
       if(!e.target.open)e.target.querySelector(".document-json")?.remove();
@@ -1283,7 +1163,6 @@ class ContractServices {
     Images.init();
     this.decorateForm();
     this.companyPanel();
-    this.formulaPanel();
     await this.showHome(true);
 
     await this.setup();
