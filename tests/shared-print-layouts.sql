@@ -1,3 +1,4 @@
+BEGIN;
 DO $test$
 DECLARE clerk uuid; doc text; num text; rev uuid; prior uuid; digest1 bytea; config jsonb; data jsonb; got jsonb; form uuid:=gen_random_uuid();
 BEGIN
@@ -18,6 +19,8 @@ BEGIN
   ELSE ASSERT digest1=(SELECT print_layout_digest FROM app.revisions WHERE id=rev); END IF;
   got:=public.contract_archive(clerk,'read',jsonb_build_object('company','bakheet','record',doc,'revision',rev));
   ASSERT got->'config'=config;
+  ASSERT (SELECT content_sha256=encode(sha256(convert_to(jsonb_build_array(custom_fields,config,NULL)::text,'UTF8')),'hex')
+          FROM app.revisions WHERE id=rev);
   -- An idempotent issue can return the old revision even if the caller sent a new layout.
   got:=public.contract_archive(clerk,'issue',jsonb_build_object('company','bakheet','record',doc,'version',0,'data',data,
     'config',config||'{"design":{"pages":[]}}'::jsonb));
@@ -26,6 +29,8 @@ BEGIN
  END LOOP;
  ASSERT NOT has_table_privilege('authenticated','contract_private.print_layouts','SELECT');
  ASSERT NOT has_function_privilege('authenticated','contract_private.print_config(app.revisions)','EXECUTE');
+ ASSERT NOT has_function_privilege('authenticated','contract_private.reusable_print_digest(uuid,jsonb)','EXECUTE');
+ ASSERT NOT has_function_privilege('anon','contract_private.issued_layout_matches(uuid,jsonb,uuid)','EXECUTE');
  data:='{"contractType":"cash","buyer":"تجريبي","customerPhoto":"data:image/jpeg;base64,/9j/AAAA"}';
  data:=data||jsonb_build_object('formSellerId',(SELECT employee FROM contract_private.handles WHERE username='testdealer'));
  got:=public.sales_forms(clerk,'form_save',jsonb_build_object('id',form,'company','bakheet','branch','الدورة','data',data,'version',0));
@@ -33,6 +38,53 @@ BEGIN
  got:=public.sales_forms(clerk,'form_convert',jsonb_build_object('id',form,'company','bakheet','version',got->'version'));
  ASSERT (SELECT draft->>'customerPhoto' FROM contract_private.workspace_records WHERE client_key=got->>'record')=data->>'customerPhoto';
 END $test$;
+
+-- A stored layout should not even attempt an INSERT ... ON CONFLICT. Keep
+-- this guard and the extra fixtures inside a disposable test transaction.
+SAVEPOINT reuse_guard;
+CREATE FUNCTION pg_temp.reject_layout_write() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN RAISE EXCEPTION 'A reused layout was written again'; END $$;
+CREATE TRIGGER reject_layout_write BEFORE INSERT ON contract_private.print_layouts
+ FOR EACH ROW EXECUTE FUNCTION pg_temp.reject_layout_write();
+DO $test$
+DECLARE actor uuid; seller uuid; source_id uuid; label text; rec text; br text; p jsonb; fields jsonb;
+ meta jsonb:='{"fixed":{"organizer":"طباعة"},"issuedOwnershipPages":[],"issuedBookPages":null}';
+ got jsonb; rev app.revisions; original jsonb;
+BEGIN
+ SELECT employee INTO STRICT actor FROM contract_private.handles WHERE username='admin';
+ SELECT employee INTO STRICT seller FROM contract_private.handles WHERE username='testdealer';
+ SELECT c.current_revision_id,l.settings INTO STRICT source_id,original FROM app.contracts c
+  JOIN app.revisions r ON r.id=c.current_revision_id JOIN contract_private.print_layouts l
+  ON l.company_id=r.company_id AND l.digest=r.print_layout_digest WHERE c.client_key='archive-layout-a';
+ FOREACH br IN ARRAY ARRAY['النجف','الدورة'] LOOP
+  rec:='print-reuse-'||br;
+  label:=public.contract_number(actor,jsonb_build_object('company','bakheet','record',rec,'branch',br,'mode','claim'))->>'number';
+  fields:=jsonb_build_object('contractType','cash','buyer',rec,'formSellerId',seller,'total','500');
+  p:=jsonb_build_object('company','bakheet','record',rec,'version',0,'confirmedPrint',true,'printRequest',gen_random_uuid(),
+    'layoutFrom',source_id,'config',meta||'{"design":{"ignored":true},"extra":"ignored"}'::jsonb,
+    'data',fields||jsonb_build_object('recordId',rec,'companyId','bakheet','numberBranch',br,'number',label,'contractDate','2026-12-15'),
+    'issuedFormData',fields,'finance','{"mode":"cash","total":500,"deposit":0,"count":0,"payment":0,"interval":1,"earlyCount":0,"earlyPayment":0,"split":false,"rows":[]}'::jsonb);
+  IF br='النجف' THEN
+   -- The actor can access both branches. The layout must still match the target.
+   ASSERT contract_private.reusable_print_digest(actor,p) IS NULL;
+   CONTINUE;
+  END IF;
+  ASSERT public.contract_archive(actor,'issue',p||jsonb_build_object('layoutFrom',gen_random_uuid()))='{"needsLayout":true}'::jsonb;
+  ASSERT NOT EXISTS(SELECT FROM app.contracts WHERE client_key=rec);
+  got:=public.contract_archive(actor,'issue',p);
+  ASSERT got->'layoutShared'='true' AND got->'formPublishedNow'='true';
+  SELECT * INTO STRICT rev FROM app.revisions WHERE id=(got->>'revision')::uuid;
+  ASSERT rev.company_snapshot=meta AND contract_private.print_config(rev)=original||meta;
+  ASSERT rev.content_sha256=encode(sha256(convert_to(jsonb_build_array(rev.custom_fields,original||meta,p->'finance')::text,'UTF8')),'hex');
+  ASSERT public.contract_archive(actor,'issue',p)->'layoutShared'='true';
+  got:=public.contract_archive(actor,'issue',p-'layoutFrom');
+  ASSERT got->>'revision'=rev.id::text AND got->'layoutShared'='false' AND NOT (got?'formPublishedNow');
+  UPDATE app.contracts SET archive_removed_at=now() WHERE current_revision_id=source_id;
+  ASSERT public.contract_archive(actor,'issue',p||jsonb_build_object('printRequest',gen_random_uuid()))='{"needsLayout":true}'::jsonb;
+ END LOOP;
+END $test$;
+ROLLBACK TO reuse_guard;
+COMMIT;
 
 DO $test$
 DECLARE clerk uuid; rec text; num text; p jsonb; fields jsonb; issue jsonb; form contract_private.sales_forms; branch uuid;

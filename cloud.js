@@ -321,6 +321,8 @@ const Cloud = {
   get restricted(){return ["agent","sales","finance","hr"].includes(this.company?.department) && this.company?.role==="employee";},
   clearLogin(){
     clearTimeout(this.passwordTimer);
+    this.issuedLayout=null;
+    sessionStorage.removeItem("contract-print-layout");
     this.pendingLists.clear();
     this.clearRegisterAccess();
     if(typeof WorkspacePosition!=="undefined")WorkspacePosition.forget();
@@ -659,24 +661,24 @@ const Cloud = {
     return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(file);});
   },
   async issue(data,ownershipPages,bookPages,{confirmedPrint=false,settings:printSettings=cfg,version,printRequest}={}){
-    const {fixed,...settings}=printSettings,scope=JSON.stringify([this.account.userId,data.companyId,data.numberBranch]);
+    const {fixed,...settings}=printSettings;
     const intent={...(confirmedPrint?{printRequest}:{}),...(confirmedPrint&&!PrintPlan.isBook(data)?{confirmedPrint:true}:{}),...(version!=null?{version}:{})};
-    const signature=await PagesTemplates.hash(new TextEncoder().encode(JSON.stringify(settings)));
+    // A reload in this tab can reuse the last verified layout. Only a scoped
+    // fingerprint and revision ID go into session storage. Send fresh print
+    // metadata on every request, including retries.
+    const scope=[this.endpoint,this.account.userId,data.companyId,data.numberBranch];
+    const signature=await PagesTemplates.hash(new TextEncoder().encode(JSON.stringify([...scope,settings])));
     const config={fixed,issuedBranchOnLetters:true,issuedOwnershipPages:ownershipPages||[],...(bookPages?{issuedBookPages:bookPages}:{})};
-    // Reuse the server-validated layout after a refresh, too. Store only a
-    // digest and revision pointer, never a document, customer or photo.
-    const cacheKey="print-layout:"+JSON.stringify([this.endpoint,scope]);
-    let last=this.issuedLayout?.scope===scope?this.issuedLayout:null;
-    if(!last)try{last=JSON.parse(sessionStorage.getItem(cacheKey));}catch{}
+    let last=this.issuedLayout;
+    if(!last)try{last=JSON.parse(sessionStorage.getItem("contract-print-layout"));}catch{}
     let receipt;
-    const reuse=last?.signature===signature&&!!last.revision;
-    if(reuse)
+    if(last?.signature===signature&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(last.revision))
       receipt=await this.write("issue",data,{...intent,config,layoutFrom:last.revision});
-    if(!reuse||receipt?.needsLayout)receipt=await this.write("issue",data,{...intent,config:{...settings,...config}});
+    if(!receipt||receipt.needsLayout)receipt=await this.write("issue",data,{...intent,config:{...settings,...config}});
     if(!receipt?.revision)throw Object.assign(Error("لم يصل تأكيد حفظ المستند في الأرشيف."),{diagnostic:"response"});
     if(receipt.layoutShared&&!receipt.superseded){
-      this.issuedLayout={scope,signature,revision:receipt.revision};
-      try{sessionStorage.setItem(cacheKey,JSON.stringify({signature,revision:receipt.revision}));}catch{}
+      this.issuedLayout={signature,revision:receipt.revision};
+      try{sessionStorage.setItem("contract-print-layout",JSON.stringify(this.issuedLayout));}catch{}
     }
     return receipt;
   },

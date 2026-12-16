@@ -174,6 +174,38 @@ def check_postgrest(db, dsn, password, directory, executable):
             server.wait(timeout=10)
 
 
+def check_parallel_issues(db, dsn):
+    # Hold both transactions open. An exclusive lock on the common template
+    # or version would block the second print until the first one committed.
+    actor, source, branch = db.execute("""
+        SELECT r.finalized_by,r.id,t.branch_name FROM app.contracts c
+        JOIN app.revisions r ON r.id=c.current_revision_id
+        JOIN contract_private.reservations t USING(client_key)
+        WHERE c.client_key='archive-layout-a'
+    """).fetchone()
+    with psycopg.connect(dsn) as first, psycopg.connect(dsn) as second:
+        for conn, record in [(first, 'parallel-print-a'), (second, 'parallel-print-b')]:
+            claim = dict(company='bakheet', record=record, branch=branch, mode='claim')
+            number = db.execute('SELECT public.contract_number(%s,%s::jsonb)',
+                                (actor, json.dumps(claim))).fetchone()[0]['number']
+            data = dict(recordId=record, companyId='bakheet', numberBranch=branch, number=number,
+                        contractDate='2026-12-15', standaloneBook='4', buyer=record)
+            issue = dict(company='bakheet', record=record, version=0, data=data, config={}, layoutFrom=str(source))
+            conn.execute("SET LOCAL lock_timeout='500ms'")
+            result = conn.execute("SELECT public.contract_archive(%s,'issue',%s::jsonb)",
+                                  (actor, json.dumps(issue))).fetchone()[0]
+            assert result['revision'] and result['layoutShared']
+        # An asset editor still needs an exclusive lock on this version.
+        try:
+            db.execute("""SELECT id FROM app.template_versions WHERE id=(
+                SELECT template_version_id FROM app.revisions WHERE id=%s) FOR UPDATE NOWAIT""", (source,))
+        except psycopg.errors.LockNotAvailable:
+            pass
+        else:
+            raise AssertionError('A print failed to protect the template asset manifest')
+    print('PASS parallel issues share an immutable template and exclude asset edits', flush=True)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix='contracts-postgres-') as tmp:
         base=Path(tmp)
@@ -214,6 +246,7 @@ def main():
                 db.execute((HERE/'confirmed-print-conflicts.sql').read_text(encoding='utf-8-sig'))
                 db.execute((HERE/'shared-print-layouts.sql').read_text(encoding='utf-8-sig'))
                 print('PASS shared print layouts, linked form publication and print receipts',flush=True)
+                check_parallel_issues(db, dsn)
                 print('PASS company switching, issuing letters and private draft isolation',flush=True)
                 print('PASS document paging, exact revisions, private drafts and branch-scope invalidation',flush=True)
                 print('PASS ownership agent isolation, clerk approval within assigned branch, private letter fields, deletion, corrections and provincial representatives',flush=True)
