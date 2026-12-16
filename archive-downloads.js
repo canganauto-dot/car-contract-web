@@ -29,7 +29,10 @@ const ArchiveDownloads = {
     else{
       await ArchiveOutput.verifyDrafts([src.entry]);
       const papers=indices.map(i=>src.papers[i]);
-      if(src.entry.kind==="draft")await DocumentQR.issue(papers.flatMap(p=>[...p.querySelectorAll("[data-qr-payload]")]),src.entry.data);
+      if(src.entry.kind==="draft"){
+        await VariableRules.confirmDraft(papers);
+        await DocumentQR.issue(papers.flatMap(p=>[...p.querySelectorAll("[data-qr-payload]")]),src.entry.data);
+      }
       const images=new Map();
       for(const paper of papers){
         const image=await pdf.embedJpg(await ArchiveOutput.raster(paper,images));

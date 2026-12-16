@@ -187,6 +187,14 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
    const member=account.companies[0];
    member.role="employee";
    member.documentAccess={"الدورة":{archive:false,defaults:{contracts:false,books:false},overrides:{"contract:cash":true,"book:184101":true}}};
+   await site.evaluate(()=>{
+     const layouts=cfg.design.documentLayouts??={};
+     layouts[SheetLibrary.catalogScope]={...SheetLibrary.catalogLayout(),pages:[],variableRules:{
+       previewCash:{label:"قيمة تجريبية",scope:"contract:cash",source:"formula",expression:"total - deposit",format:"money"},
+       previewExternal:{label:"للخارجي فقط",source:"text",scope:"contract:external",text:"خارجي"},
+       vin:{label:"الشاصي",source:"native",text:"{{value}} {{previewCash}}",marks:[{start:10,end:25,bold:true,color:"#aa2434"}]}
+     }};
+   });
    const [limited]=await Promise.all([site.waitForEvent("download"),site.evaluate(()=>OfflineEdition.download())]);
    const limitedFile=path.join(temp,"limited.html");await limited.saveAs(limitedFile);
    const restricted=await local(ctx,limitedFile);
@@ -199,6 +207,15 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
    assert.notEqual(await restricted.evaluate(()=>KEY),await off.evaluate(()=>KEY));
    await restricted.locator("#workNew").click();
    await restricted.waitForFunction(()=>d.contractType==="cash"&&!Services.home);
+   assert.deepEqual(await restricted.evaluate(()=>{
+     const prior=d;try{
+       d={...prior,total:"900000",cashReceived:"400000",vin:"TEST"};
+       const values=context();
+       return [Object.hasOwn(VariableRules.rules(),"previewExternal"),values.vin,
+         values[VariableRules.ink]?.vin?.at(-1)?.bold,values[VariableRules.ink]?.vin?.at(-1)?.color];
+     }finally{d=prior;}
+   }),[false,"TEST 500,000",true,"#aa2434"]);
+   console.log("PASS downloaded cash template resolves its permitted display formulas, bold and color and omits restricted rules");
    assert(await restricted.evaluate(()=>App.displayPages.some(p=>p.id===1&&p.nodes.length>10)));
    assert.deepEqual(await restricted.evaluate(()=>Array.from($("archiveContractType").options).filter(o=>!o.hidden&&!o.disabled).map(o=>o.value)),["cash"]);
    assert.equal(await restricted.evaluate(()=>Cloud.canCreateDocument({...d,numberBranch:"فرع غير مخول"})),false);

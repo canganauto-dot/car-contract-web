@@ -70,7 +70,7 @@ const ArchiveOutput = {
       if (!papers.childElementCount)
         throw Error("لم تُحدّد صفحات للعقد " + d.number);
       if(captureDraft){
-        captureDraft({data:External.freezeWaiverDate(SmartTables.snapshot(d)),settings:cfg,version:entry.cloudVersion,
+        captureDraft({data:External.freezeWaiverDate(SmartTables.snapshot(d)),settings:clone(cfg),version:entry.cloudVersion,
           ...this.capturePages(d,displayPages,papers.children)});
       }
       if (printing)
@@ -343,7 +343,10 @@ const ArchiveOutput = {
         else {
           const pages = await this.readyPapers(entry, face, true, mode);
           const papers = Array.from(pages.children);
-          if(entry.kind==="draft")await DocumentQR.issue(papers.flatMap(p=>[...p.querySelectorAll("[data-qr-payload]")]),entry.data);
+          if(entry.kind==="draft"){
+            await VariableRules.confirmDraft(papers);
+            await DocumentQR.issue(papers.flatMap(p=>[...p.querySelectorAll("[data-qr-payload]")]),entry.data);
+          }
           const images = new Map();
           for (const paper of papers) {
             const page = pdf.addPage(PDFLib.PageSizes.A4);
@@ -507,6 +510,7 @@ const ArchiveOutput = {
         const sheets=await this.readyPapers(entry,face,true,mode,canArchive&&entry.kind==="draft"?snapshot=>{draft=snapshot;}:undefined);
         if(signal?.aborted)return;
         if(entry.kind==="draft"){
+          await VariableRules.confirmDraft(sheets.children);
           await DocumentQR.issue([...sheets.querySelectorAll("[data-qr-payload]")],entry.data);
           if(draft){
             if(entry.data.verificationCodes)draft.data.verificationCodes=clone(entry.data.verificationCodes);

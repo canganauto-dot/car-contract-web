@@ -755,7 +755,7 @@ class ContractServices {
   }
   issueSnapshot(confirmedPrint=false){
     const selected=(App.displayPages||[]).filter(page=>Schedule.enabled(page.id));
-    return {data:External.freezeWaiverDate(SmartTables.snapshot(d)),confirmedPrint,
+    return {data:External.freezeWaiverDate(SmartTables.snapshot(d)),confirmedPrint,settings:clone(cfg),
       ...ArchiveOutput.capturePages(d,selected,$("pages").querySelectorAll(".paper[data-page]"))};
   }
   afterPrint() {
@@ -840,7 +840,7 @@ class ContractServices {
     }else await this.flush();
     const printedWaiver=candidate.data.contractType==="external"&&candidate.data.externalWaiverDate;
     if(Cloud.enabled){
-      const data=candidate.data, result=await Cloud.issue(data,candidate.ownershipPages,candidate.bookPages,{confirmedPrint:candidate.confirmedPrint,printRequest:candidate.printRequest});
+      const data=candidate.data, result=await Cloud.issue(data,candidate.ownershipPages,candidate.bookPages,{confirmedPrint:candidate.confirmedPrint,printRequest:candidate.printRequest,settings:candidate.settings});
       if(confirmed){
         if(pending&&this.pendingData===pending){
           const comparison=printedWaiver&&!pending.externalWaiverDate?{...pending,externalWaiverDate:printedWaiver}:pending;
@@ -874,6 +874,14 @@ class ContractServices {
     }
     const key = candidate.data.recordId || "legacy-" + candidate.data.number;
     candidate.data.recordId = key;
+    // Store a single immutable copy per layout, shared by its local reprints.
+    const settings={...(candidate.settings||clone(cfg)),issuedBranchOnLetters:true};
+    const serialized=JSON.stringify(settings);
+    const configs=this.library.configs??={};
+    const configKey=crypto.subtle
+      ? await PagesTemplates.hash(new TextEncoder().encode(serialized))
+      : Object.keys(configs).find(id=>JSON.stringify(configs[id])===serialized)||"layout-"+Date.now();
+    configs[configKey]??=settings;
     const previous = this.library.entries.find(
       (e) => e.kind === "printed" && e.data.recordId === key,
     );
@@ -882,7 +890,7 @@ class ContractServices {
         !(e.kind === "printed" && e.data.recordId === key) &&
         e.id !== "draft:" + key,
     );
-    const same = previous && this.fingerprint(previous.data) === this.fingerprint(candidate.data);
+    const same = previous && previous.configKey===configKey && this.fingerprint(previous.data) === this.fingerprint(candidate.data);
     let history = previous?.history || [];
     if (previous && !same) {
       const {history: older, ...snapshot} = previous;
@@ -893,6 +901,7 @@ class ContractServices {
       history,
       id: "printed:" + key,
       kind: "printed",
+      configKey,
       data: candidate.data,
       updatedAt: Date.now(),
       note: "نسخة الطباعة الحالية",

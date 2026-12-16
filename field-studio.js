@@ -12,14 +12,14 @@ const FieldStudio = {
   fields() { return VariableRules.rules(); },
   groups: {buyerInputs:"الزبون",guarantorInputs:"الكفيل",carInputs:"المركبة",oldVehicleInputs:"المركبة القديمة",paymentInputs:"الدفع",installmentInputs:"الأقساط",financialNotes:"الملاحظات",noteInputs:"الضمان"},
   sorted(keys) { return [...keys].sort((a,b)=>(this.fields()[a]?.order??999)-(this.fields()[b]?.order??999)); },
-  applies(spec) {
+  applies(spec,scope=ContractTemplates.scopeKey()) {
     if(!spec?.scope)return true;
-    const scope=ContractTemplates.scopeKey();
     return scope===spec.scope || scope==="contract:"+spec.scope;
   },
   inputValues() {
     const values=Object.entries(d.bookValues || {});
-    return Object.fromEntries(values.filter(([key])=>this.applies(this.fields()[key])));
+    const rules=this.fields();
+    return Object.fromEntries(values.filter(([key])=>VariableRules.validKey(key)&&!Object.hasOwn(d,key)&&this.applies(rules[key])));
   },
   applyForm() {
     if(d.standaloneBook)return;

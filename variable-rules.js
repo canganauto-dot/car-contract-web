@@ -3,6 +3,7 @@
 const VariableRules = {
   ink:Symbol("variable ink"),
   issues:Symbol("variable errors"),
+  differences:Symbol("display differences"),
   company:{company:"fullName",shortCompany:"name",manager:"manager",address:"address",phone:"phone",transferAddressee:"transferAddressee"},
   scheduleKey(key){return /^schedule(?:Page|(?:Value|Date|Label|Check)\d+)$/.test(key);},
   systemKey(key){
@@ -12,8 +13,8 @@ const VariableRules = {
     balancingLast:"remaining - phaseCount * phaseAmount - phaseSecondCount * payment",
     totalWords:"total",depositWords:"deposit",paymentWords:"payment",remainingWords:"remaining",lastWords:"last"},
   // Display dependencies in topological order. Never write these values back to the ledger.
-  affected(rules,previewKey){
-    const changed=new Set(Object.keys(rules).filter(k=>rules[k]?.expression&&(k===previewKey||FieldStudio.applies(rules[k]))));
+  affected(rules,scope){
+    const changed=new Set(Object.keys(rules).filter(k=>rules[k]?.expression&&FieldStudio.applies(rules[k],scope)));
     if(!changed.size)return changed;
     for(const key of ["remaining","balancingLast","last","totalWords","depositWords","paymentWords","remainingWords","lastWords"])
       if(this.dependencies(key,null).some(k=>changed.has(k)))changed.add(key);
@@ -42,19 +43,37 @@ const VariableRules = {
     if(key==="warrantyService")return selectedBrand()==="deepal"?"{{deepalService}}":"{{changanService}}";
     return this.templates[key]??"{{value}}";
   },
-  dependencies(key,spec){
+  dependencies(key,spec,allBrands=false){
     const keys=new Set();
-    const text=spec?.text??this.defaultText(key);
+    let text=spec?.text??this.defaultText(key);
+    if(text.includes("{{value}}")&&!spec?.expression)text+=this.defaultText(key);
+    if(allBrands&&key==="warrantyService"&&!spec?.expression&&(!spec?.text||spec.text.includes("{{value}}")))
+      text+="{{deepalService}}{{changanService}}";
     for(const m of text.matchAll(/\{\{(\w+)\}\}/g))if(m[1]!=="value")keys.add(m[1]);
     const expression=spec?.expression??this.outputs[key]??"";
     for(const m of expression.matchAll(/\b[A-Za-z_]\w*/g))if(m[0]!=="value"&&!/^\s*\(/.test(expression.slice(m.index+m[0].length)))keys.add(m[0]);
     return [...keys];
   },
-  fieldsFor(keys,rules=this.rules()){
+  // A template must remain valid when a different car activates the other service text.
+  checkLinks(key,rules){
+    const done=new Set(),path=[];
+    const visit=id=>{
+      if(path.includes(id))throw Error("ارتباط دائري بين المتغيرات "+[...path,id].join(" ← "));
+      if(done.has(id)||!this.validKey(id))return;
+      if(path.length>=32)throw Error("تداخل المتغيرات يتجاوز ٣٢ مستوى.");
+      path.push(id);
+      for(const next of this.dependencies(id,rules[id],true))visit(next);
+      path.pop();done.add(id);
+    };
+    visit(key);
+  },
+  fieldsFor(keys,rules=this.rules(),scope){
     const result=new Set(keys);
     for(const key of result){
       if(!this.validKey(key))continue;
-      for(const dep of this.dependencies(key,rules[key]))result.add(dep);
+      const spec=rules[key];
+      if(scope&&spec&&!FieldStudio.applies(spec,scope))continue;
+      for(const dep of this.dependencies(key,spec,!!scope))result.add(dep);
     }
     return result;
   },
@@ -63,6 +82,31 @@ const VariableRules = {
     if(!problems?.size)return [];
     const visible=pages&&new Set(pages.flatMap(page=>[...documentVariables(page)]));
     return [...problems].filter(([key])=>!visible||visible.has(key)).map(([k,e])=>FieldStudio.label(k)+" ("+k+") · "+e.message);
+  },
+  // Only references on rendered nodes count. A hidden condition or a skipped page
+  // must not block the rest of the document.
+  checkPage(values,nodes){
+    const keys=documentVariables({nodes}),warnings=new Set(),errors=[];
+    for(const key of keys){
+      const problem=values[this.issues]?.get(key);
+      if(problem)errors.push(FieldStudio.label(key)+" ("+key+") · "+problem.message);
+      for(const message of values[this.differences]?.get(key)||[])warnings.add(message);
+    }
+    return {errors,warnings:[...warnings]};
+  },
+  report(papers){
+    const errors=new Set(),warnings=new Set();
+    for(const paper of papers){
+      if(!paper.variableCheck)continue;
+      for(const message of paper.variableCheck.errors)errors.add(message);
+      for(const message of paper.variableCheck.warnings)warnings.add(message);
+    }
+    return {errors:[...errors],warning:warnings.size?"تختلف قيم العرض عن الحساب الأصلي. لن يتغيّر رصيد الأرشيف أو جدول السداد.\n"+[...warnings].join("\n"):""};
+  },
+  async confirmDraft(papers){
+    const {errors,warning}=this.report(papers);
+    if(errors.length)throw Error(errors.join("\n"));
+    if(warning&&!await Feedback.ask(warning+"\nهل تريد المتابعة؟"))throw Error("أُلغيت العملية.");
   },
   // Keep a single numeric value through chained formulas. Formatting applies at the end.
   numeric(value,key){
@@ -129,7 +173,9 @@ const VariableRules = {
   },
   resolve(base,balance,rules=this.rules(),previewKey=""){
     const values={...base},ink=Object.create(null),errors=new Map(),cache=new Map(),stack=[];
-    const changed=this.affected(rules,previewKey);
+    const chosen=rules[previewKey]?.scope;
+    const scope=chosen?(chosen.includes(":")?chosen:"contract:"+chosen):ContractTemplates.scopeKey();
+    const changed=this.affected(rules,scope),differences=new Map();
     const number={total:balance.total,deposit:balance.deposit,payment:balance.payment,count:balance.count,remaining:balance.remaining,last:balance.last,
       extras:balance.extras,intervalMonths:balance.interval,phaseCount:balance.earlyCount,phaseSecondCount:balance.secondCount,phaseAmount:balance.earlyPayment};
     const scalar=text=>[{text:String(text??"")}];
@@ -139,12 +185,18 @@ const VariableRules = {
       if(!this.validKey(key))throw Error("رمز غير صالح «"+key+"»");
       if(stack.includes(key))throw Error("ارتباط دائري بين المتغيرات "+[...stack,key].join(" ← "));
       if(stack.length>=32)throw Error("تداخل المتغيرات يتجاوز ٣٢ مستوى.");
-      const rule=rules[key],spec=rule&&(FieldStudio.applies(rule)||key===previewKey)?rule:null;
+      const rule=rules[key],spec=rule&&FieldStudio.applies(rule,scope)?rule:null;
       const built=Object.hasOwn(this.templates,key)||key==="warrantyService";
       if(!built&&!spec&&!Object.hasOwn(base,key)&&!Object.hasOwn(number,key)&&!rule&&!this.systemKey(key))throw Error("متغير غير معروف «"+key+"»");
       stack.push(key);
       try{
         let raw=key==="extras"?money(balance.extras):base[key]??"",n=number[key];
+        const originalValue=raw;
+        const warnings=new Set(),read=id=>{
+          const item=target(id);
+          for(const message of differences.get(id)||[])warnings.add(message);
+          return item;
+        };
         if(typeof raw==="object")throw Error("اختر خانة مفردة بدلاً من مجموعة «"+key+"».");
         if(rule&&!spec&&!Object.hasOwn(base,key))raw="";
         if(spec?.source==="input")raw=d.bookValues?.[key]??spec.value??"";
@@ -162,21 +214,28 @@ const VariableRules = {
         if(expression){
           n=arithmetic(expression,id=>{
             if(id==="value"&&spec?.source==="formula")throw Error("لا توجد قيمة أصلية للمعادلة الجديدة.");
-            const item=id==="value"?{n,raw}:target(id);
-            return this.numeric(item.n??item.raw,id);
+            const item=id==="value"?{n,raw}:read(id);
+            return this.numeric(item.n??item.input??item.raw,id);
           });
           raw=this.format(n,spec?.format||(key.endsWith("Words")?"words":"money"));
         }
         const source=spec?.text??this.defaultText(key);
         const original=built&&!expression&&source.includes("{{value}}")
-          ?this.rich(this.defaultText(key),null,id=>target(id).runs):scalar(raw);
-        let runs=this.rich(source,spec?.marks,id=>id==="value"?original:target(id).runs);
+          ?this.rich(this.defaultText(key),null,id=>read(id).runs):scalar(raw);
+        let runs=this.rich(source,spec?.marks,id=>id==="value"?original:read(id).runs);
         if(key!==previewKey){
           if(key==="warrantyText"&&d.noWarranty)runs=[];
           if(key==="phaseFirstLine"&&!balance.earlyCount||key==="phaseSecondLine"&&!balance.secondCount)runs=scalar("—");
         }
         const text=runs.map(r=>r.text).join("");
         const item={runs,raw:source==="{{value}}"&&!built?raw:text,n,formatted:raw};
+        if(["input","toggle","company","vehicle"].includes(spec?.source))item.input=raw;
+        const amountKey=key.replace(/Words$/,"");
+        if((spec||linked)&&Object.hasOwn(number,amountKey)&&number[amountKey]!=null){
+          const differs=expression&&n!==number[amountKey]||!source.includes("{{value}}")&&text!==String(originalValue);
+          if(differs)warnings.add(FieldStudio.label(amountKey)+" · الأصل "+money(number[amountKey])+" · المعروض "+(expression?money(n):text.slice(0,60)));
+        }
+        if(warnings.size&&text)differences.set(key,warnings);
         cache.set(key,item);
         if(spec||built||linked){
           values[key]=item.raw;
@@ -192,6 +251,7 @@ const VariableRules = {
     }
     if(Object.keys(ink).length)values[this.ink]=ink;
     if(errors.size)values[this.issues]=errors;
-    return {values,errors,cache};
+    if(differences.size)values[this.differences]=differences;
+    return {values,errors,cache,differences};
   }
 };

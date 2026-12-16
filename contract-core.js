@@ -1134,7 +1134,8 @@ async function prepareDocumentOutput(issueOnly){
     const unchanged = unchangedPrintFields();
     const reminder = unchanged.length ? "الحقول التي لم تتغيّر:\n• " + unchanged.join("\n• ") : "";
     const r = calculate(d);
-    const blockers = VariableRules.errors(context(r),App.displayPages.filter(p=>Schedule.enabled(p.id)));
+    const selectedPapers=[...$("pages").querySelectorAll(".paper[data-page]")].filter(p=>Schedule.enabled(Number(p.dataset.page)));
+    const {errors:blockers,warning}=VariableRules.report(selectedPapers);
     if (!App.displayPages.some(p => Schedule.enabled(p.id))) blockers.push("اختر صفحة واحدة على الأقل");
     if (PrintPlan.isBook(d))blockers.push(...BookModels.errors(d));
     else {
@@ -1168,6 +1169,7 @@ async function prepareDocumentOutput(issueOnly){
       return Feedback.notice([reminder, overflow.join("\n")].filter(Boolean).join("\n\n"));
     }
     const missing = reminder ? [reminder] : [];
+    if(warning)missing.push(warning);
     if(!d.standaloneBook&&r.installmentsExceedBalance)missing.push("الأقساط تتجاوز المتبقي. سيُحتسب القسط الأخير بمبلغ "+money(r.last)+" وتبقى الأقساط كاملة.");
     if (!d.standaloneBook && Schedule.enabled(2) && !Images.source({ binding: "receipt" }))
       missing.push("صورة الصفحة الثانية لم تضف");

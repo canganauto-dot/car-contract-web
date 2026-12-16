@@ -231,6 +231,7 @@ function documentVariables(page) {
   for (const node of page?.nodes || []) {
     if (node.tokenRich?.token) keys.add(node.tokenRich.token);
     const html = String(node.html || "");
+    if(node.id==="installmentIntro"&&/^\s*\{\{count\}\}\s*$/.test(html)){keys.add("scheduleIntro");continue;}
     if (!html.includes("{") && !html.includes("&#")) continue;
     const collect=text=>{for(const match of text.matchAll(/\{\{(\w+)\}\}/g))keys.add(match[1]);};
     if(/[<&]/.test(html))forEachTextBlock(sanitizeMarkup(html,node.type==="table"),collect);

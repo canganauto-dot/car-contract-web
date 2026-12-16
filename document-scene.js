@@ -103,6 +103,7 @@ class DocumentSceneRenderer {
       const paper = document.createElement("article");
       paper.className = "paper scene-page";
       paper.dataset.page = page.id;
+      const checked=ctx[VariableRules.issues]||ctx[VariableRules.differences]?[]:null;
       if(!archived&&!design&&(d.standaloneBook||DocumentQR.mandatory(page))){
         paper.transferValues=Object.fromEntries([...documentVariables(page)].filter(key=>["string","number","boolean"].includes(typeof ctx[key]))
           .map(key=>[key,String(ctx[key]).slice(0,10000)]));
@@ -163,13 +164,15 @@ class DocumentSceneRenderer {
                 : Number(ordinal).toLocaleString("ar-IQ") + ".";
           if(ordinal)DocumentInk.ordinal(element,n);
           if (!show) element.style.opacity = ".3";
+          if(checked)checked.push(n);
           paper.append(element);
         }
       }
+      if(checked)paper.variableCheck=VariableRules.checkPage(ctx,checked);
       papers.append(paper);
     }
     ctx = baseCtx;
-    Services.formulaErrors=VariableRules.errors(baseCtx,displayPages);
+    Services.formulaErrors=VariableRules.report(papers.children).errors;
     return { papers, displayPages };
   }
   renderNode(n,pageId,frozenCodes=false,page=null) {

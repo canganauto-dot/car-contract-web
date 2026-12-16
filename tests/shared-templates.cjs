@@ -19,6 +19,10 @@ const {chromium} = require("playwright");
     fs.cpSync(process.env.CONTRACT_TEST_BUILD||path.join(source,"dist"),path.join(temp,"dist"),{recursive:true});
     for(const dir of ["templates","vendor","assets","pwa","reader"])
       fs.cpSync(path.join(source,dir),path.join(temp,dir),{recursive:true});
+    // The shared host rebuilds the application after saving a layout.
+    const schema="supabase/functions/contract-access/variable-schema.js";
+    fs.mkdirSync(path.dirname(path.join(temp,schema)),{recursive:true});
+    fs.copyFileSync(path.join(source,schema),path.join(temp,schema));
     fs.symlinkSync(path.join(source,"node_modules"),path.join(temp,"node_modules"),"junction");
     const seedFile=path.join(temp,"initial-data.json");
     const seed=JSON.parse(fs.readFileSync(seedFile));

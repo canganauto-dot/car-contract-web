@@ -103,7 +103,7 @@ const serve = require("./server.cjs");
     await dlg.getByLabel("الدورة", { exact: true }).check();
     await dlg.getByLabel("الجادرية", { exact: true }).check();
     assert.deepEqual((await defaultBranch.locator("option").allTextContents()).sort(),
-      ["تلقائي", "الدورة", "الجادرية"].sort());
+      ["تلقائي · الدورة", "الدورة", "الجادرية"].sort());
     await defaultBranch.selectOption("الجادرية");
     await dlg.getByRole("button", { name: "حفظ" }).click();
     const manager = panel.locator("tbody tr").filter({ hasText: "manager@example.test" });

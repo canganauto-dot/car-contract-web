@@ -43,6 +43,9 @@ const VariableStudio={
           <div class="vs-links"><strong>المتغيرات المستخدمة</strong><div data-place="deps"></div></div>
           <div class="vs-preview"><div class="vs-line"><strong>المعاينة</strong><small data-place="condition"></small></div>
             <div data-place="output" dir="auto"></div></div>
+          <details data-place="impact"><summary>العقود والكتب المتأثرة</summary>
+            <small>حسب رموز القوالب، بما فيها الأوراق المشروطة. تبقى النسخ المؤرشفة على إعدادات إصدارها.</small>
+            <div data-place="uses"></div></details>
           <details class="vs-code"><summary>مصدر القيمة وطريقة الحساب</summary><p data-place="hint"></p><pre dir="ltr" data-place="code"></pre></details>
         </fieldset>
       </main>
@@ -190,7 +193,40 @@ const VariableStudio={
       if(marks.length)spec.marks=marks;
       return spec;
     };
+    // Build the template index only on request. Cache keys, never customer data or DOM nodes.
+    let index,impactFrame;
+    const showImpact=()=>{
+      cancelAnimationFrame(impactFrame);
+      if(!slot("impact").open)return;
+      const host=slot("uses");
+      host.textContent="جارٍ فحص القوالب…";
+      impactFrame=requestAnimationFrame(()=>{
+        if(!dialog.open||!slot("impact").open)return;
+        const key=q("key").value.trim();
+        if(!VariableRules.validKey(key)){host.textContent="أدخل رمز المتغير أولاً.";return;}
+        const spec=specFor(),proposed={...rules,[key]:spec};
+        index??=SheetLibrary.sources().map(([scope,name])=>{
+          try{
+            const pages=SheetLibrary.pages(scope).map(p=>({name:p.name,keys:documentVariables(p)}));
+            return {scope,name,pages};
+          }catch{return {scope,name};}
+        });
+        host.replaceChildren();
+        for(const {scope,name,pages} of index){
+          if(!FieldStudio.applies(spec,scope))continue;
+          const affected=pages?.filter(page=>VariableRules.fieldsFor(page.keys,proposed,scope).has(key));
+          if(affected&&!affected.length)continue;
+          const row=document.createElement("div"),heading=document.createElement("strong"),names=document.createElement("span");
+          row.dataset.scope=scope;heading.textContent=name;
+          names.textContent=affected?[...new Set(affected.map(p=>p.name||"صفحة بلا عنوان"))].join("، "):"تعذّر فحص هذا القالب";
+          row.append(heading,names);host.append(row);
+        }
+        if(!host.childElementCount)host.textContent="لم يُستخدم هذا الرمز في نصوص القوالب المتاحة.";
+      });
+    };
+    slot("impact").ontoggle=showImpact;
     const preview=()=>{
+      showImpact();
       const key=q("key").value.trim(),spec=specFor(),area=slot("output");
       area.replaceChildren();slot("deps").replaceChildren();
       slot("computed").textContent="";
@@ -205,6 +241,7 @@ const VariableStudio={
       if(!q("text").value.trim())return fail("اكتب النص أو أدرج القيمة الأصلية.");
       if(marks.length>256)return fail("عدد أجزاء التنسيق كبير. امسح بعض التنسيقات.");
       const proposed={...rules,[key]:spec},result=VariableRules.resolve(base,balance,proposed,key);
+      try{VariableRules.checkLinks(key,proposed);}catch(error){return fail(error.message);}
       const deps=VariableRules.dependencies(key,spec);
       const choices=new Set(keys());
       for(const id of deps){
@@ -227,6 +264,8 @@ const VariableStudio={
       }
       if(!area.textContent)area.textContent="لا توجد قيمة في المستند الحالي";
       if(!spec.label)return fail("أدخل اسم المتغير.");
+      const differences=result.differences.get(key);
+      if(differences)status([...differences].join(" · ")+" · جدول السداد يبقى على الحساب الأصلي.");
       return true;
     };
     const load=key=>{
@@ -316,16 +355,20 @@ const VariableStudio={
         if(shared)await SheetLibrary.changeCatalog(layout=>{layout.variableRules=next;});
         else{
           const old=cfg.design,formulas=cfg.formulas;
-          cfg.design={...old,fieldRegistry:next};cfg.formulas=[];
+          const scope=SheetLibrary.catalogScope,layout=SheetLibrary.catalogLayout(old);
+          cfg.design={...old,fieldRegistry:next};
+          if(layout.variableRules)cfg.design.documentLayouts={...old.documentLayouts,[scope]:{...layout,variableRules:next}};
+          cfg.formulas=[];
           try{await saveConfig();}catch(err){cfg.design=old;cfg.formulas=formulas;throw err;}
         }
-        rules=VariableRules.rules();dirty=false;
+        rules=VariableRules.rules();dirty=false;index=null;
         App.scene=null;Workbench.bookSchema=null;ContractPaper.data=null;buildInputs();render();
         q("search").value="";q("filter").value="";load(key);status(message);
       }catch(error){status(error.message,true);}
       finally{
         saving=false;dialog.querySelector(".vs-body").inert=false;
-        q("save").disabled=q("remove").disabled=q("new").disabled=false;
+        q("remove").disabled=q("new").disabled=false;
+        if(dirty)q("save").disabled=false;
       }
     };
     q("save").onclick=()=>{
@@ -336,7 +379,7 @@ const VariableStudio={
     q("remove").onclick=async()=>{
       const key=current,reset=native.has(key)||VariableRules.companyKey(key);
       if(!reset){
-        const link=Object.keys(rules).find(k=>k!==key&&VariableRules.dependencies(k,rules[k]).includes(key));
+        const link=Object.keys(rules).find(k=>k!==key&&VariableRules.dependencies(k,rules[k],true).includes(key));
         if(link||used.has(key))return status(link?"يستخدمه المتغير «"+title(link)+"». عدّل المرجع أولاً.":"المتغير مستخدم في قالب. احذف مرجعه أولاً.",true);
       }
       if(!await Feedback.ask(reset?"استعادة القيمة والتنسيق الأصليين؟":"حذف المتغير «"+title(key)+"»؟"))return;

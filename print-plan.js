@@ -80,6 +80,7 @@ const PrintPlan = {
     };
     const emit = item => {
       const sheet = item.p.cloneNode(true);
+      if(item.p.variableCheck)sheet.variableCheck=item.p.variableCheck;
       if(item.p.transferValues)sheet.transferValues=item.p.transferValues;
       sheet.dataset.printKey = item.key;
       sheet.classList.remove("print-skip");
