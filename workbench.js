@@ -723,9 +723,7 @@ const Workbench = {
       field(lines,"قيمة القسط الاعتيادي",d.payment,value=>{d.payment=value;},"money");
       field(lines,"عدد الأقساط مع الأخير",d.count,value=>{d.count=normalizeDigits(value);});
       const first=field(lines,"تاريخ أول قسط",d.firstDate,value=>{
-        d.firstAuto=!value;
-        d.firstDate=value||firstInstallmentDate(d.contractDate);
-        if(!value)first.querySelector("input").value=d.firstDate;
+        first.querySelector("input").value=syncInstallmentStart(d,value);
       },"date");
     }
     if(mode==="payments"){

@@ -33,7 +33,7 @@ const ArchiveOutput = {
     try {
       const stored=Archive.config(entry);
       cfg=stored===live.cfg?live.cfg:{...live.cfg,...stored};
-      d = normalizeData(entry.data);
+      d = normalizeData(entry.data, {archived:entry.kind!=="draft"});
       TransferLetter.archivedData=entry.kind==="printed"?d:null;
       if(printing&&entry.kind==="draft"&&PrintPlan.isBook(d)){
         const errors=BookModels.errors(d);
@@ -218,7 +218,7 @@ const ArchiveOutput = {
     const live=cfg,fragment=document.createDocumentFragment();
     try{
       cfg={...live,...Archive.config(entry)};
-      const sheet={data:normalizeData(entry.data),published:true,branch:entry.data.numberBranch,sellerDisplay:entry.data.formSellerName||entry.seller};
+      const sheet={data:normalizeData(entry.data,{archived:true}),published:true,branch:entry.data.numberBranch,sellerDisplay:entry.data.formSellerName||entry.seller};
       for(const items of FormPaper.layout(sheet)){
         const paper=document.createElement("article");paper.className="paper archived-form";paper.ariaLabel="الفورمة المؤرشفة";
         const art=FormPaper.screen(items,true);art.setAttribute("width","100%");art.setAttribute("height","100%");

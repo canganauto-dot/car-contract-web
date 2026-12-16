@@ -246,11 +246,7 @@ class ContractServices {
   }
   fieldChanged(key, input) {
     if (key === "firstDate") {
-      d.firstAuto = !input.value;
-      if (d.firstAuto) {
-        d.firstDate = firstInstallmentDate(d.contractDate);
-        input.value = d.firstDate;
-      }
+      input.value = syncInstallmentStart(d, input.value);
     }
     if (key === "depositDate") {
       d.depositAuto = !input.value;
@@ -271,10 +267,7 @@ class ContractServices {
   dateChanged(value) {
     const old = d.contractDate;
     d.contractDate = value;
-    if (d.firstAuto !== false || !d.firstDate) {
-      d.firstDate = firstInstallmentDate(value);
-      $("firstDate").value = d.firstDate;
-    }
+    $("firstDate").value = syncInstallmentStart(d);
     if (d.depositAuto !== false || d.depositDate === old) {
       d.depositDate = value;
       $("depositDate").value = value;
@@ -782,18 +775,17 @@ class ContractServices {
     $("contractTime").value = d.contractTime;
     if ($("firstDate")) $("firstDate").value = d.firstDate;
     if ($("depositDate")) $("depositDate").value = d.depositDate;
-    App.render();
+    render();
   }
   stamp(data) {
     const day = data.manualContractDate ? data.contractDate : today();
     const time = data.manualContractTime ? data.contractTime : timeNow();
-    if (day === data.contractDate && time === data.contractTime) return false;
-    if (day !== data.contractDate) {
-      if (data.firstAuto !== false) data.firstDate = firstInstallmentDate(day);
-      if (data.depositAuto !== false) data.depositDate = day;
-    }
+    const changed = day !== data.contractDate || time !== data.contractTime;
+    const previousStart = data.firstDate;
+    if (day !== data.contractDate && data.depositAuto !== false) data.depositDate = day;
     Object.assign(data, { contractDate: day, contractTime: time });
-    return true;
+    syncInstallmentStart(data);
+    return changed || previousStart !== data.firstDate;
   }
   async confirmPrint() {
     if (!this.printCandidate) return;

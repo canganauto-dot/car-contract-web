@@ -495,15 +495,27 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
        return [data.firstDate,addMonths(data.contractDate,1)];
      });
      assert.equal(automaticStart,expectedStart);
+     const movePayment=async(key,date)=>{
+       await field(key).fill(date);
+       await field(key).locator("xpath=ancestor::*[@role='group']").locator('[data-date-part="yyyy"]').press("Tab");
+     };
+     await movePayment("depositDate","12/08/2029");
+     await movePayment("extras.0.date","15/09/2029");
+     assert.deepEqual(await page.evaluate(()=>{
+       const row=SalesForms.active.data;
+       return [row.firstAuto,row.firstDate,row.depositDate,row.extras[0].date];
+     }),[true,automaticStart,"2029-08-12","2029-09-15"]);
      await due.getByRole("button",{name:"بداية الأقساط · زيادة الشهر"}).click();
      for(const key of ["dd","mm","yyyy"])await due.locator('[data-date-part="'+key+'"]').fill("");
      await due.locator('[data-date-part="yyyy"]').press("Tab");
      assert.equal(await page.evaluate(()=>SalesForms.active.data.firstDate),automaticStart);
      await field("firstDate").fill("01/02/2027");
      await due.locator('[data-date-part="yyyy"]').press("Tab");
+     await movePayment("extras.0.date","20/10/2029");
      assert.equal(await page.evaluate(()=>SalesForms.active.data.firstDate),"2027-02-01");
      await field("phaseEnabled").check();
      await field("phasePayment").fill("1000000");
+     assert.deepEqual(await page.evaluate(()=>[SalesForms.active.data.firstAuto,SalesForms.active.data.firstDate]),[false,"2027-02-01"]);
      await field("phasePayment").press("Tab");
      assert.equal(await field("phasePayment").inputValue(),"1,000,000");
      assert.equal(await field("count").count(),0);

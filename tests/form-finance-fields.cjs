@@ -87,13 +87,53 @@ const serve = require("./server.cjs");
       await setIssueDate("2027-01-31");
       assert.deepEqual(await date("firstDate").locator("input[placeholder]").evaluateAll(parts =>
         parts.map(input => input.value)), ["28", "02", "2027"]);
+      await fill("extras.0.amount","500000");
+      await setDate("extras.0.date","12052027");
+      await setDate("depositDate","03042027");
+      assert.deepEqual(await page.evaluate(()=>[d.firstAuto,d.firstDate,d.depositDate,d.extras[0].date]),
+        [true,"2027-02-28","2027-04-03","2027-05-12"]);
+      const restored=await page.evaluate(()=>{
+        const saved={...d,manualContractDate:true,total:"4000000",deposit:"500000",count:"3",payment:"1000000",
+          firstAuto:true,firstDate:"2027-06-12"};
+        const draft=normalizeData(JSON.parse(ContractFiles.pack(saved)).data);
+        const rows=Schedule.rows(draft).map(row=>[row.label,row.date]);
+        const intro=kind=>{
+          const papers=ArchiveOutput.papers({kind,data:saved},true,true);
+          return normalizeDigits(papers.querySelector('[data-node="installmentIntro"]').textContent)
+            .replace(/[\u200e\u200f\u2066-\u2069]/g,"");
+        };
+        const legacy={...saved};delete legacy.firstAuto;
+        const stale={...saved,contractTime:timeNow()};
+        Services.stamp(stale);
+        return {first:draft.firstDate,auto:draft.firstAuto,rows,stamped:stale.firstDate,
+          draft:intro("draft"),printed:intro("printed"),legacy:normalizeData(legacy).firstDate};
+      });
+      assert.equal(restored.first,"2027-02-28");
+      assert.equal(restored.auto,true);
+      assert.equal(restored.stamped,"2027-02-28");
+      assert.deepEqual(restored.rows.filter(([label])=>label.startsWith("قسط ")),
+        [["قسط 1","2027-02-28"],["قسط 2","2027-03-28"]]);
+      assert.match(restored.draft,/28\/02\/2027/);
+      assert.match(restored.printed,/12\/06\/2027/);
+      assert.equal(restored.legacy,"2027-06-12");
+      await page.evaluate(()=>{
+        d.firstDate="2027-06-12";
+        buildInputs();render();
+        Services.refreshPrintClock();
+      });
+      assert.deepEqual(await date("firstDate").locator("input[placeholder]").evaluateAll(parts =>
+        parts.map(input=>input.value)),["28","02","2027"]);
       await setDate("firstDate", "05/04/2027");
+      await setDate("extras.0.date","20072027");
+      await setDate("depositDate","21072027");
       await setIssueDate("2027-02-15");
-      assert.equal(await page.evaluate(() => d.firstDate), "2027-04-05");
+      assert.deepEqual(await page.evaluate(() => [d.firstDate,normalizeData(JSON.parse(ContractFiles.pack(d)).data).firstDate]),
+        ["2027-04-05","2027-04-05"]);
       const first = date("firstDate");
       for (const key of ["dd", "mm", "yyyy"]) await part(first, key).fill("");
       await part(first, "yyyy").press("Tab");
       assert.equal(await page.evaluate(() => d.firstDate), "2027-03-15");
+      console.log("PASS installment start follows contract date only, including restored drafts, manual edits and frozen reprints");
       assert.equal(await page.evaluate(() =>
         normalizeData({ contractDate: "2028-01-31" }).firstDate), "2028-02-29");
       assert.equal(await page.evaluate(() => {

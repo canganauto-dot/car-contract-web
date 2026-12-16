@@ -38,6 +38,13 @@ function timeNow() {
 function firstInstallmentDate(contractDate){
   return addMonths(contractDate || today(),1);
 }
+// An automatic date is a cached result, not an input. Older files without
+// a mode keep their explicit date. Clearing the field restores automatic mode.
+function syncInstallmentStart(data, manualDate = data.firstAuto === true ? "" : data.firstDate) {
+  data.firstAuto = !manualDate;
+  data.firstDate = manualDate || firstInstallmentDate(data.contractDate);
+  return data.firstDate;
+}
 function fresh() {
   const date=today(),cash=cashTerms({});
   for(const row of cash.cashPayments)row.date=date;

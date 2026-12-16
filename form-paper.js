@@ -545,8 +545,7 @@ const FormPaper = {
           }
           if(s.key!=="companyId")SalesForms.set(f.data,s.key,s.type==="manual"?(input.checked?"1":"0"):s.type==="checkbox"?input.checked:FormPaper.inputValue(s,input));
           if(s.key==="firstDate"){
-            f.data.firstAuto=!input.value;
-            if(f.data.firstAuto)f.data.firstDate=input.value=firstInstallmentDate(f.data.contractDate);
+            input.value=syncInstallmentStart(f.data,input.value);
           }
           if(s.key==="depositDate"){
             f.data.depositAuto=!input.value;

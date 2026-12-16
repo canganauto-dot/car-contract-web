@@ -534,7 +534,7 @@ function normalizeConfig(c) {
   if (c.design?.version === 6) arrangeBillPages(c.design);
   return c;
 }
-function normalizeData(raw) {
+function normalizeData(raw, { archived = false } = {}) {
   if(raw) {raw={...raw};delete raw.guarantorJob;}
   const result = fresh();
   if (!raw || typeof raw !== "object") return result;
@@ -548,8 +548,8 @@ function normalizeData(raw) {
   // Older files can use numeric zero for the ownership book. Keep it distinct
   // from an empty book selector throughout editing, scheduling and printing.
   if(typeof result.standaloneBook==="number")result.standaloneBook=String(result.standaloneBook);
-  if(!raw.firstDate){result.firstDate=firstInstallmentDate(result.contractDate);result.firstAuto=true;}
-  else if(!Object.hasOwn(raw,"firstAuto"))result.firstAuto=false;
+  result.firstAuto = !raw.firstDate || raw.firstAuto === true;
+  if (!archived || !raw.firstDate) syncInstallmentStart(result);
   // Earlier documents only recorded the selected company.
   result.plateCompanyMode=raw.plateCompanyMode==="auto"?"auto":"manual";
   if(Array.isArray(raw.formPhotos)){

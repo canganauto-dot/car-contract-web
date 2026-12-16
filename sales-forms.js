@@ -1466,10 +1466,7 @@ const SalesForms = {
         for(const key of ["recordId","number","numberBranch","numberRequest","numberUnconfirmed","offlineNumber",
           "verificationCodes","pendingQr","updatedAt","contractDate","contractTime","manualContractDate","manualContractTime"])
           copy.data[key]=defaults[key];
-        if(copy.data.firstAuto===true||!copy.data.firstDate){
-          copy.data.firstAuto=true;
-          copy.data.firstDate=defaults.firstDate;
-        }
+        syncInstallmentStart(copy.data);
         for(const key of ["repeatFormId","rewriteRevision","offlineSalesForm","editorRecord","editorRevision","formId"])
           delete copy.data[key];
         copy.data.companyId=company;
@@ -1810,6 +1807,7 @@ const SalesForms = {
     const f=this.active,v=f.data,locked=!this.canWriteRow(f);
     if(locked)f.revising=false;
     const readOnly=locked||!!f.published&&!f.revising;
+    if(!readOnly && ["installment","exchange"].includes(v.contractType))syncInstallmentStart(v);
     this.listTicket=null;this.listing=false;this.shell(locked&&!f.published?"عرض المسودة":readOnly?"استمارة منشورة":"تعبئة استمارة","forms",async()=>{
       if(!f.revising||await Feedback.ask("مغادرة التصحيح قبل حفظه؟"))await this.open(this.formReturn||"forms");
     });
