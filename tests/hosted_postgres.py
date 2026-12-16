@@ -256,6 +256,7 @@ def main():
                 db.execute((HERE/'transfer-register.sql').read_text(encoding='utf-8-sig'))
                 db.execute((HERE/'confirmed-print-conflicts.sql').read_text(encoding='utf-8-sig'))
                 db.execute((HERE/'shared-print-layouts.sql').read_text(encoding='utf-8-sig'))
+                db.execute((HERE/'approved-print-versions.sql').read_text(encoding='utf-8-sig'))
                 print('PASS shared print layouts, linked form publication and print receipts',flush=True)
                 check_parallel_issues(db, dsn)
                 print('PASS company switching, issuing letters and private draft isolation',flush=True)

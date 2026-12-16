@@ -96,6 +96,7 @@ function fixture(trace) {
         return json(response, 200, record === "missing" || (record !== "signed" && purpose === "signed_pdf") ? null : purpose);
       }
       if (operation === "contract_archive:draft") return json(response, 200, { version: 1 });
+      if (operation === "contract_archive:issue" && (payload.p.config.design || !payload.p.designVersion)) return json(response,400,{});
       if (operation === "contract_archive:issue") return json(response, 200, { version: 2,revision:"00000000-0000-4000-8000-000000000002" });
       if (operation === "contract_number:number") return json(response, 200, { number: "DUMMY" });
       return json(response, 200, [{ record: "fixture" }]);
@@ -272,7 +273,7 @@ async function run(browser, ref) {
       assert.equal((await request({action:"rename_self",current:"wrong-current"},"staff")).status,400);
       const issueStart=trace.length;
       await page.evaluate(async()=>{
-        window.cfg={design:{artwork:"x".repeat(3300000)}};
+        window.cfg={sharedRevision:"c".repeat(64)+":0",design:{artwork:"x".repeat(3300000)}};
         return Cloud.issue({companyId:"dummy",recordId:"issue-test"});
       });
       assert.equal(trace.slice(issueStart).filter(op=>op==="workspace_tools:agent_gate").length,1);

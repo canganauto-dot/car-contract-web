@@ -38,7 +38,7 @@ const serve=require("./server.cjs");
       }
       if(p.action==="issue"){
         const revision=randomUUID();
-        issues.push({revision,source:p.layoutFrom,bytes:req.postDataBuffer().length,writer:p.config.fixed.organizer,full:!!p.config.design});
+        issues.push({revision,source:p.designVersion,bytes:req.postDataBuffer().length,writer:p.config.fixed.organizer,full:!!p.config.design});
         return route.fulfill({json:{revision,version:1,layoutShared:true,formPublished:true}});
       }
       const answers={session:account,layout_revision:revision,template_catalog:[],paper_fields:{},agent_directory:[],alerts:[],
@@ -61,11 +61,11 @@ const serve=require("./server.cjs");
     }
     const issue=writer=>page.evaluate(writer=>Cloud.issue({companyId:"bakheet",numberBranch:"الدورة",
       recordId:crypto.randomUUID(),contractType:"cash",buyer:"Fixture",total:"500"},[],null,
-      {confirmedPrint:true,printRequest:crypto.randomUUID(),settings:{fixed:{organizer:writer},design:{artwork:"x".repeat(3700000)}}}),writer);
+      {confirmedPrint:true,printRequest:crypto.randomUUID(),settings:{sharedRevision:cfg.sharedRevision,fixed:{organizer:writer},design:{artwork:"x".repeat(3700000)}}}),writer);
     await open();await issue("first");
     await open();await issue("second");
-    assert(issues[0].full&&!issues[1].full&&issues[1].bytes<1000);
-    assert.equal(issues[1].source,issues[0].revision);
+    assert(issues.every(i=>!i.full&&i.bytes<1000&&i.source.endsWith(":"+revision)));
+    assert.equal(issues[1].source,issues[0].source);
     assert.equal(issues[1].writer,"second");
     versions[cash]=randomUUID();revision=randomUUID();await open();
     delete versions[cash];revision=randomUUID();await open();

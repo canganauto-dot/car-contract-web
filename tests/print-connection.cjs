@@ -29,7 +29,7 @@ const {randomUUID}=require("node:crypto");
         if(p.record==="slow")await new Promise(resolve=>setTimeout(resolve,32000));
         if(p.record==="lost"&&attempts("lost").length===1)return route.abort("connectionreset");
         if(p.record==="partial"&&attempts("partial").length===1)return route.fulfill({status:503,json:{}});
-        if(p.record==="fallback"&&p.layoutFrom)return route.fulfill({json:{needsLayout:true}});
+        if(p.record==="fallback")return route.fulfill({json:{needsLayout:true}});
         if(p.record==="denied")return route.fulfill({status:403,json:{}});
         if(p.record==="incomplete")return route.fulfill({json:{}});
         result={revision:revisions[p.record],version:p.version+1,layoutShared:true};
@@ -45,7 +45,8 @@ const {randomUUID}=require("node:crypto");
     await page.evaluate(()=>{
       window.printFixture=id=>({data:{companyId:"bakheet",recordId:id,numberBranch:"الدورة",number:"101",
         contractType:"cash",standaloneBook:"4",buyer:"زبون اختباري"},version:1,
-        settings:{fixed:{organizer:"منظّم تجريبي"},design:{fixture:"x".repeat(100000)}}});
+        settings:{sharedRevision:"b".repeat(64)+":0",fixed:{organizer:"منظّم تجريبي"},
+          provinceAgents:[{branch:"الدورة",name:"local"},{branch:"النجف",name:"other"}],design:{fixture:"x".repeat(100000)}}});
       const jobs=["slow","lost","partial"].map(id=>({draft:printFixture(id),entry:{kind:"draft"},printRequest:crypto.randomUUID()}));
       ArchiveOutput.printJobs=jobs.slice();
       Services.printCandidate={archiveJobs:jobs};Services.afterPrint();
@@ -58,26 +59,23 @@ const {randomUUID}=require("node:crypto");
     await feedback.getByText(/الخدمة غير متاحة/).waitFor({timeout:40000});
     assert.deepEqual(calls.map(x=>x.record),["slow","lost","lost","partial"]);
     assert.equal(renewals,1);
-    assert.deepEqual(calls[1],calls[2]);assert.equal(calls[1].layoutFrom,revisions.slow);
+    assert.deepEqual(calls[1],calls[2]);assert.equal(calls[1].designVersion,"b".repeat(64)+":0");
+    assert.deepEqual(calls[1].config.provinceAgents,[{branch:"الدورة",name:"local"}]);
     assert(!calls[1].config.design);assert(!calls[0].confirmedPrint&&calls[0].printRequest);
     await feedback.getByRole("button",{name:"إعادة المحاولة"}).click();
     await page.locator("#printResultDialog").waitFor({state:"hidden",timeout:7000});
     assert.deepEqual(calls[3],calls[4]);assert.equal(calls.length,5);
     console.log("PASS 32-second reply, progress without JSON, dropped response, partial batch restart, no duplicate book or form");
-    // Simulate the in-memory cache being lost on reload. Verify the server
-    // can decline the reused pointer and receive a full layout instead.
     const send=id=>page.evaluate(async id=>{
       const {data,settings}=printFixture(id);
-      Cloud.issuedLayout=null;
       return Cloud.issue(data,[],null,{confirmedPrint:true,printRequest:crypto.randomUUID(),settings});
     },id);
-    await send("fallback");
-    const [fast,full]=attempts("fallback");
-    assert.equal(fast.layoutFrom,revisions.partial);assert(!fast.config.design);
-    assert.equal(full.printRequest,fast.printRequest);assert.equal(full.config.design.fixture.length,100000);
+    await assert.rejects(send("fallback"),/تأكيد حفظ المستند/);
+    assert.equal(attempts("fallback").length,1);
+    assert(calls.every(c=>c.designVersion&&!c.config.design&&!c.layoutFrom));
     await assert.rejects(send("denied"));assert.equal(attempts("denied").length,1);
     await assert.rejects(send("incomplete"),/تأكيد حفظ المستند/);
     assert.deepEqual(errors,[]);
-    console.log("PASS reusable layout after memory reset, full resend only when required, no retry on denial");
+    console.log("PASS no design upload even on a missing version, no retry on denial");
   }finally{await browser.close();web.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

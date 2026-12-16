@@ -1187,6 +1187,7 @@ async function prepareDocumentOutput(issueOnly){
     }
     try{
       if(!current())throw Error("تغيّر المستند أو الشركة. اختر الطباعة من المستند المطلوب.");
+      if(Cloud.enabled)Cloud.designVersion(cfg);
       if(selected.rewriteRevision){
         const concurrentPrint=!issueOnly&&!PrintPlan.isBook(selected);
         if(!concurrentPrint)await Services.flush();

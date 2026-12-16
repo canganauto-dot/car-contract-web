@@ -321,7 +321,6 @@ const Cloud = {
   get restricted(){return ["agent","sales","finance","hr"].includes(this.company?.department) && this.company?.role==="employee";},
   clearLogin(){
     clearTimeout(this.passwordTimer);
-    this.issuedLayout=null;
     sessionStorage.removeItem("contract-print-layout");
     this.pendingLists.clear();
     this.clearRegisterAccess();
@@ -660,28 +659,23 @@ const Cloud = {
   fileDataURL(file){
     return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(file);});
   },
+  designVersion(settings){
+    const key=settings?.sharedRevision;
+    if(!key || !/^[a-f0-9]{64}:(?:0|[a-f0-9-]{36})$/i.test(key) ||
+        (typeof PagesTemplates!=="undefined" && PagesTemplates.latest?.printAvailable===false))
+      throw Error("نسخة التصميم المعتمدة غير متاحة. حدّث الصفحة قبل الطباعة.");
+    return key;
+  },
   async issue(data,ownershipPages,bookPages,{confirmedPrint=false,settings:printSettings=cfg,version,printRequest}={}){
-    const {fixed,...settings}=printSettings;
+    const designVersion=this.designVersion(printSettings);
+    const {fixed,printSides}=printSettings;
+    const provinceAgents=printSettings.provinceAgents?.filter(row=>row.branch===(data.numberBranch||fixed?.branch));
+    // Per-document values only. The server pins the approved design even
+    // on the first print on a new device. Never retry with a layout upload.
+    const config={fixed,printSides,provinceAgents,issuedOwnershipPages:ownershipPages||[],...(bookPages?{issuedBookPages:bookPages}:{})};
     const intent={...(confirmedPrint?{printRequest}:{}),...(confirmedPrint&&!PrintPlan.isBook(data)?{confirmedPrint:true}:{}),...(version!=null?{version}:{})};
-    // Keep one verified pointer per issuing branch in the account's database.
-    // Neither the print settings nor the customer data belong in this cache.
-    const scope=[this.endpoint,this.account.userId,data.companyId,data.numberBranch];
-    const cacheKey="print-layout:"+JSON.stringify(scope);
-    const signature=await PagesTemplates.hash(new TextEncoder().encode(JSON.stringify([...scope,settings])));
-    const config={fixed,issuedBranchOnLetters:true,issuedOwnershipPages:ownershipPages||[],...(bookPages?{issuedBookPages:bookPages}:{})};
-    let last=this.issuedLayout;
-    if(!last)try{last=JSON.parse(sessionStorage.getItem("contract-print-layout"));}catch{}
-    if(last?.signature!==signature && typeof getDB==="function")last=await getDB(cacheKey).catch(()=>null);
-    let receipt;
-    if(last?.signature===signature&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(last.revision))
-      receipt=await this.write("issue",data,{...intent,config,layoutFrom:last.revision});
-    if(!receipt||receipt.needsLayout)receipt=await this.write("issue",data,{...intent,config:{...settings,...config}});
+    const receipt=await this.write("issue",data,{...intent,config,designVersion});
     if(!receipt?.revision)throw Object.assign(Error("لم يصل تأكيد حفظ المستند في الأرشيف."),{diagnostic:"response"});
-    if(receipt.layoutShared&&!receipt.superseded){
-      this.issuedLayout={signature,revision:receipt.revision};
-      try{sessionStorage.setItem("contract-print-layout",JSON.stringify(this.issuedLayout));}catch{}
-      if(typeof putDB==="function")putDB(cacheKey,this.issuedLayout).catch(()=>{});
-    }
     return receipt;
   },
   staff(){

@@ -585,6 +585,10 @@ const ArchiveOutput = {
   },
   async verifyDrafts(rows,printing=false) {
     for(const entry of rows)if(entry.kind==="draft" && !Archive.signed(entry)){
+      if(printing&&Cloud.enabled&&!Cloud.restricted){
+        const stored=Archive.config(entry);
+        Cloud.designVersion(stored?.sharedRevision?stored:cfg);
+      }
       if(printing&&Cloud.formsReady&&!PrintPlan.isBook(entry.data))SalesForms.publication(entry.data);
       else{const missing=SalesForms.sellerMessage(entry.data);if(missing)throw Error(missing);}
       entry.data.recordId ||= "contract-"+crypto.randomUUID();

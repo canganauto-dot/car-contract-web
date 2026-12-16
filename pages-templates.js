@@ -45,7 +45,7 @@ const PagesTemplates = {
       }catch{} // Private browsing or an unreadable cache uses a full fetch.
     }
     const known=cached?.versions||{};
-    const response=await Cloud.call("layouts",{layoutVersions:known});
+    const response=await Cloud.call("layouts",{layoutVersions:known,printBuild:this.build});
     if(!response?.versions)return response; // Older deployments return the full set.
     const entries=[];
     for(const [scope,id] of Object.entries(response.versions)){
@@ -165,13 +165,13 @@ const PagesTemplates = {
         await Cloud.call("propose",{expected:revision,scope,layout,baseHash});
         throw Error("أُرسل التصميم للمدير وبقيت مسودتك محفوظة إلى حين الموافقة.");
       }
-      const result=await Cloud.call("publish",{expected:revision,scope,layout,baseHash});
+      const result=await Cloud.call("publish",{expected:revision,scope,layout,baseHash,printBuild:build});
       delete layout.initialBranches;
       if(scope===SheetLibrary.catalogScope&&result.retiredAt){
         layout.retiredAt=result.retiredAt;
         SheetLibrary.catalogLayout().retiredAt=result.retiredAt;
       }
-      this.latest={revision:result.revision,layouts:{...this.latest?.layouts,[scope]:{baseHash,layout:clone(layout)}}};
+      this.latest={revision:result.revision,printAvailable:result.printAvailable,layouts:{...this.latest?.layouts,[scope]:{baseHash,layout:clone(layout)}}};
       return build+":"+result.revision;
     }
     const key=await this.editorKey();

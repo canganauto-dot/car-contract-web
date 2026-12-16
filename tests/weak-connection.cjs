@@ -21,9 +21,9 @@ const gate=()=>{let open;const wait=new Promise(resolve=>{open=resolve;});return
         const send=(status,data)=>res.writeHead(status,{"Content-Type":"application/json","Cache-Control":"no-store"}).end(JSON.stringify(data));
         if(p.action==="session"&&sessionStatus!==200)return send(sessionStatus,{});
         if(p.action==="issue"){
-          issues.push({source:p.layoutFrom,bytes:Buffer.byteLength(JSON.stringify(p)),organizer:p.config.fixed.organizer,
+          issues.push({source:p.designVersion,bytes:Buffer.byteLength(JSON.stringify(p)),organizer:p.config.fixed.organizer,
             design:!!p.config.design,request:p.printRequest});
-          if(forgetLayout&&p.layoutFrom){forgetLayout=false;return send(200,{needsLayout:true});}
+          if(forgetLayout&&p.designVersion){forgetLayout=false;return send(200,{needsLayout:true});}
           return send(200,{revision:require("node:crypto").randomUUID(),layoutShared:true});
         }
         if(p.action==="layouts")await layouts.wait;
@@ -83,7 +83,7 @@ const gate=()=>{let open;const wait=new Promise(resolve=>{open=resolve;});return
     await cdp.send("Network.emulateNetworkConditions",{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
     await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
     const issue=(name,branch="الدورة",layout=1)=>page.evaluate(({name,branch,layout})=>{
-      const settings={fixed:{organizer:name},design:{layout,artwork:"a".repeat(3700000)}};
+      const settings={sharedRevision:"a".repeat(64)+":00000000-0000-4000-8000-00000000000"+layout,fixed:{organizer:name},design:{layout,artwork:"a".repeat(3700000)}};
       return Cloud.issue({companyId:"bakheet",numberBranch:branch,recordId:name,contractType:"cash"},[],null,
         {settings,confirmedPrint:true,printRequest:crypto.randomUUID()});
     },{name,branch,layout});
@@ -103,20 +103,18 @@ const gate=()=>{let open;const wait=new Promise(resolve=>{open=resolve;});return
     console.log("PASS warm shell opens during a stalled navigation; saved session retries in place and private register waits for verification");
     await issue("second");
     console.log("Print upload bytes before and after reload",issues[0].bytes,issues[1].bytes);
-    assert.equal(issues[1].source,first.revision);
-    assert(issues[0].design&&issues[0].bytes>3700000&&!issues[1].design&&issues[1].bytes<1000);
+    assert(first.revision);
+    assert.equal(issues[1].source,issues[0].source);
     assert.equal(issues[1].organizer,"second");
-    const saved=await page.evaluate(()=>JSON.parse(sessionStorage.getItem("contract-print-layout")));
-    assert.deepEqual(Object.keys(saved).sort(),["revision","signature"]);
-    assert.match(saved.signature,/^[a-f0-9]{64}$/);
     forgetLayout=true;
-    await issue("retry");
-    assert(issues[2].source&&!issues[2].design&&issues[3].design&&!issues[3].source);
-    assert.equal(issues[2].request,issues[3].request);
+    await assert.rejects(issue("retry"),/تأكيد حفظ المستند/);
+    assert.equal(issues.length,3);
     await issue("other","النجف");
     await issue("changed","النجف",2);
-    assert(issues[4].design&&issues[5].design);
-    console.log("PASS scoped layout reuse after reload, stale reference fallback and changed print settings");
+    assert.equal(issues[3].source,issues[0].source);
+    assert.notEqual(issues[4].source,issues[3].source);
+    assert(issues.every(i=>i.source&&!i.design&&i.bytes<1000));
+    console.log("PASS version-only prints on cold start, reload, other branch and new approval, no design fallback");
     failEngine=true;
     const failed=await page.evaluate(async()=>{try{await Services.createContract(4);return "";}catch(e){return e.diagnostic;}});
     assert.equal(failed,"server");assert(!calls.includes("number"));
