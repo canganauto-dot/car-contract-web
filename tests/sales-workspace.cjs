@@ -466,6 +466,17 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
    }
    {
      const box=k=>panel.locator('[data-key="'+k+'"]');
+     const buyerKeys=["buyerAddress","district","street","house"];
+     const guarantorKeys=["guarantorAddress","guarantorDistrict","guarantorStreet","guarantorHouse"];
+     const source=["بغداد","101","7","5"];
+     for(const [i,key] of buyerKeys.entries())await box(key).fill(source[i]);
+     await box("guarantorAddress").fill("=");
+     assert.deepEqual(await Promise.all(guarantorKeys.map(k=>box(k).inputValue())),source);
+     await box("guarantorAddress").fill("النجف");await box("guarantorHouse").fill("2");
+     await box("buyerAddress").fill("=");
+     assert.deepEqual(await Promise.all(buyerKeys.map(k=>box(k).inputValue())),["النجف","101","7","2"]);
+     assert.deepEqual(await page.evaluate(keys=>keys.map(k=>SalesForms.active.data[k]),buyerKeys),["النجف","101","7","2"]);
+     for(const key of [...buyerKeys,...guarantorKeys])await box(key).fill("");
      await box("model").fill("٢٠٢٤");
      await box("plate").fill("١١ ب ١٢٣٤");
      assert.equal(await box("plate").inputValue(),"11 ب 1234");

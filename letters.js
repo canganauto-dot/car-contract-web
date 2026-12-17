@@ -94,14 +94,26 @@ const BookModels = {
     }
     return this.isSettlement(data)?this.repayment(data,false).errors:[];
   },
-  schedule(data,design){
+  scheduleTemplate(scene){
+    // A settlement has its own editable schedule, separate from the loan sheet.
+    if (scene.scheduleTemplate?.settlementSchedule) return scene.scheduleTemplate;
+    const template=Schedule.template({});
+    template.name="جدول سداد التسوية";
+    template.sheetCode="settlement-schedule";
+    template.settlementSchedule=true;
+    for(const node of template.nodes){
+      if(node.id==="schedule-title")node.html=template.name;
+      if(node.id==="schedule-meta")node.html=node.html.replace("العقد","التسوية");
+    }
+    return scene.scheduleTemplate=template;
+  },
+  schedule(data,design,scene={}){
     if(!this.isSettlement(data))return [];
     const {rows}=this.repayment(data);
     Schedule.entries=rows;
     const count=design?Math.max(1,Math.ceil(rows.length/Schedule.capacity)):Math.ceil(rows.length/Schedule.capacity);
     if(!count)return [];
-    const template=Schedule.template({}),name="جدول سداد التسوية";
-    const nodes=template.nodes.map(node=>node.id==="schedule-title"?{...node,html:name}:node.id==="schedule-meta"?{...node,html:node.html.replace("العقد","التسوية")}:node);
+    const template=this.scheduleTemplate(scene),{nodes,name}=template;
     return Array.from({length:count},(_,i)=>{
       const cols=Math.ceil((rows.length-i*Schedule.capacity)/Schedule.rowsPerColumn);
       return {...template,id:-i-1,name:i?name+" · "+(i+1):name,
@@ -111,8 +123,16 @@ const BookModels = {
   text(id,name,html,x,y,w,h,fontSize=22,style={}){
     return {id,name,html,type:"text",x,y,w,h,fontFamily:CONTRACT_FONT,fontSize,weight:"700",align:"center",verticalAlign:"middle",lineHeight:1.15,color:"#203e55",...style};
   },
+  // Older renders appended a second generated box after its token was edited.
+  // Preserve the first (user-edited) box. Designer copies have their own IDs.
+  generatedBox(page,id){
+    const index=page.nodes.findIndex(n=>n.id===id);
+    if(index<0)return false;
+    for(let i=page.nodes.length-1;i>index;i--)if(page.nodes[i].id===id)page.nodes.splice(i,1);
+    return true;
+  },
   branchHeader(page){
-    if(page.nodes.some(n=>n.tokenRich?.token==="branch"||/\{\{branch\}\}/.test(n.html||"")))return;
+    if(this.generatedBox(page,"book-branch-"+page.id)||page.removedBindings?.includes("branch")||documentVariables(page).has("branch"))return;
     const header=page.nodes.filter(n=>n.y<65&&n.h<110);
     const meta=header.find(n=>/\{\{number\}\}/.test(n.html))||header.find(n=>/\{\{date\}\}/.test(n.html));
     const aligned=meta&&meta.y>=29&&meta.y<=48?meta.y:33;
@@ -186,12 +206,15 @@ const BookModels = {
   },
   nim(page){
     const isNim=page.id===12004||page.sourcePage===12004||page.sheetCode==="sheet-12004nim";
-    if(!isNim||page.nodes.some(n=>/\{\{externalBuyer\}\}/.test(n.html||"")))return;
+    if(!isNim)return;
+    const title=this.generatedBox(page,"nim-dealer-title");
+    if(this.generatedBox(page,"nim-dealer-name")||page.removedBindings?.includes("externalBuyer")||documentVariables(page).has("externalBuyer"))return;
     const buyer=page.nodes.find(n=>/\{\{buyer\}\}/.test(n.html||""));
     if(!buyer)return;
     const y=buyer.y-12,w=36,x=buyer.x+buyer.w-w;
-    page.nodes.push(this.text("nim-dealer-title","عنوان التاجر","التاجر",x,y,w,9,21,{fill:"#294b58",color:"#fff",radius:1.4}),
-      this.text("nim-dealer-name","اسم التاجر","{{externalBuyer}}",buyer.x,y,buyer.w-w-2,9,22,{stroke:"#bccad0",strokeWidth:.6,radius:1.4}));
+    if(!title)
+      page.nodes.push(this.text("nim-dealer-title","عنوان التاجر","التاجر",x,y,w,9,21,{fill:"#294b58",color:"#fff",radius:1.4}));
+    page.nodes.push(this.text("nim-dealer-name","اسم التاجر","{{externalBuyer}}",buyer.x,y,buyer.w-w-2,9,22,{stroke:"#bccad0",strokeWidth:.6,radius:1.4}));
   },
 };
 

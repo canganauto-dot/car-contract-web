@@ -16,6 +16,32 @@ const FieldStudio = {
     if(!spec?.scope)return true;
     return scope===spec.scope || scope==="contract:"+spec.scope;
   },
+  // Remember intentional removals on the sheet, never on the global variable
+  // definition. Other uses, including references inside formulas, take priority.
+  removedFrom(page, keys) {
+    if (!keys.size) return;
+    const remaining=documentVariables(page), removed=new Set(page.removedBindings);
+    for (const key of keys) if (!remaining.has(key) && VariableRules.validKey(key)) removed.add(key);
+    if (removed.size) page.removedBindings=[...removed];
+  },
+  detached(pages,scope,rules=this.fields(),active=null) {
+    const removed=pages.flatMap(p=>p.removedBindings||[]);
+    if (!removed.length) return new Set();
+    const unused=VariableRules.fieldsFor(removed,rules,scope);
+    active??=VariableRules.fieldsFor(pages.flatMap(p=>[...documentVariables(p)]),rules,scope);
+    for(const key of active)unused.delete(key);
+    return unused;
+  },
+  contractDetached(scope) {
+    // Resolve linked sheets only when the approved design changes, not on each keystroke.
+    const design=cfg.design;
+    if(!design)return new Set();
+    if(this.referenceCache?.design!==design || this.referenceCache.layouts!==design.documentLayouts)
+      this.referenceCache={design,layouts:design.documentLayouts,byScope:new Map()};
+    const cache=this.referenceCache.byScope;
+    if(!cache.has(scope))cache.set(scope,this.detached(SheetLibrary.pages(scope),scope));
+    return cache.get(scope);
+  },
   inputValues() {
     const values=Object.entries(d.bookValues || {});
     const rules=this.fields();
@@ -40,6 +66,7 @@ const FieldStudio = {
       const f=fields[key], host=$(f.group);
       if(!this.applies(f) || managed.has(key) || !["input","toggle","native"].includes(f.source))continue;
       if(f.source==="native"&&!f.group)continue;
+      if(f.source!=="native"&&this.contractDetached(ContractTemplates.scopeKey()).has(key))continue;
       if (!host) continue;
       let label=$(key)?.closest("label");
       if (!label && ["input","toggle"].includes(f.source)) {

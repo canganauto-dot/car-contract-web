@@ -627,6 +627,7 @@ const SmartTables = {
           const td = document.createElement("td"),
             input = document.createElement("input");
           input.value = resolved[i]?.[key] ?? "";
+          if(key==="trim")Workspace.bindCar(input);
           input.setAttribute(
             "aria-label",
             this.columns.find((c) => c[0] === key)?.[1] + " " + (i + 1),
@@ -813,6 +814,7 @@ const SmartTables = {
             input.value = item[key] || "";
             input.setAttribute("aria-label", key + " " + (i + 1));
             input.oninput = () => (item[key] = input.value);
+            if(key==="trim")Workspace.bindCar(input,()=>input.oninput());
             row.insertCell().append(input);
           }
           const remove = document.createElement("button");

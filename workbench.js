@@ -102,7 +102,7 @@ const BookEntry = {
       for(const [id,title] of this.sections)to.add(new Option(title,id));to.value=r.group;to.ariaLabel="القسم";
       to.onchange=()=>move(r.key,to.value);
       const visible=document.createElement("input");visible.type="checkbox";visible.checked=!r.hidden;visible.ariaLabel="إظهار الخانة";
-      visible.onchange=()=>{r.hidden=!visible.checked;redraw();};
+      visible.onchange=()=>{r.hidden=!visible.checked;draw();redraw();};
       const wide=document.createElement("button");wide.type="button";wide.textContent=r.wide?"سطر كامل":"نصف سطر";wide.title="تغيير عرض الخانة";
       wide.onclick=()=>{r.wide=!r.wide;draw();redraw();};
       const field=(title,control)=>{const label=document.createElement("label");label.append(title,control);line.append(label);};
@@ -113,9 +113,15 @@ const BookEntry = {
         const btn=document.createElement("button");btn.type="button";btn.textContent=symbol;btn.ariaLabel=step<0?"نقل لأعلى":"نقل لأسفل";btn.disabled=!members[index+step];
         btn.onclick=()=>{if(step<0)move(r.key,r.group,members[index-1].key);else{move(members[index+1].key,r.group,r.key);choose(r.key);}};actions.append(btn);
       }
-      if(r.extra){
+      const linked=BookEntry.nativeKeys.has(r.key);
+      if(r.extra&&!linked){
         const remove=document.createElement("button");remove.type="button";remove.textContent="حذف الخانة";
         remove.onclick=()=>{rows.splice(rows.indexOf(r),1);selected=rows[0]?.key;draw();redraw();};actions.append(remove);
+      }else if(!["branch","number","companyId","contractDate"].includes(r.key)){
+        const toggle=document.createElement("button");toggle.type="button";
+        toggle.textContent=r.hidden?"إعادة إلى الملء":"إزالة من الملء";
+        toggle.title="يبقى المتغيّر في تصميم الورقة";
+        toggle.onclick=()=>{r.hidden=!r.hidden;draw();redraw();};actions.append(toggle);
       }
       const binding=document.createElement("code");binding.dir="ltr";binding.textContent="{{"+r.key+"}}";binding.title="المتغير المرتبط بالخانة";
       line.append(binding,actions);list.append(line);
@@ -499,7 +505,7 @@ const Workbench = {
     App.page = id;
     App.scene = null;
     render();
-    if(BookModels.isSettlement(d))this.routeSettlement();
+    this.routeBook();
     saveDraft();
     $("saveStatus").textContent =
       "تم تغيير الكتاب؛ البيانات الأخرى محفوظة عند الرجوع إليه";
@@ -573,19 +579,29 @@ const Workbench = {
     );
     const keys = new Set(["branch", "number", "contractDate"]);
     if(BookModels.isSettlement(d))keys.add("total");
-    for (const key of new Set([page,...(App.displayPages||[]).filter(p=>p.addedFor)].filter(Boolean).flatMap(p=>[...documentVariables(p)])))
+    const pages=[page,...(App.displayPages||[]).filter(p=>p.addedFor)].filter(Boolean);
+    const scope=ContractTemplates.scopeKey(),rules=FieldStudio.fields();
+    for(const p of pages)for(const key of documentVariables(p))
       keys.add(key === "date" ? "contractDate" : key);
-    for(const key of VariableRules.fieldsFor(keys))keys.add(key);
+    for(const key of VariableRules.fieldsFor(keys,rules,scope))keys.add(key);
+    const detached=FieldStudio.detached(pages,scope,rules,keys);
     const labels = {};
     for (const defs of Object.values(dataDefs))
       for (const [key, label] of defs) labels[key] = label;
     Object.assign(labels, cfg.variableLabels, App.scene?.variableLabels);
-    const scope=ContractTemplates.scopeKey();
     const values = context();
     BookEntry.nativeKeys=new Set([...keys,"companyId"]);
-    for(const row of BookEntry.layout()?.rows||[])if(row.extra)keys.add(row.key);
+    const layout=BookEntry.layout();
+    for(const row of layout?.rows||[])if(row.extra&&!detached.has(row.key))keys.add(row.key);
+    // Once migrated, the saved rows replace legacy additions. Replaying both
+    // would bring a removed extra back every time the editor is opened.
     const legacy=cfg.design?.fillAppearance?.[scope]||{};
-    for(const [id,spec] of Object.entries(legacy))if(spec?.kind==="field"){keys.add(spec.binding||id);labels[spec.binding||id]=spec.title||labels[spec.binding||id];}
+    for(const [id,spec] of Object.entries(legacy)){
+      if(spec?.kind!=="field")continue;
+      const key=spec.binding||id;
+      if(!layout&&!detached.has(key))keys.add(key);
+      labels[key]=spec.title||labels[key];
+    }
     const fields = [];
     for (const key of FieldStudio.sorted(keys)) {
       if(key==="branch"){fields.push({key,label:"الفرع"});continue;}
@@ -627,13 +643,17 @@ const Workbench = {
     if(!BookModels.isBank(d))company.add(new Option("بدون شركة", "none"));
     for (const c of cfg.companies)if(!BookModels.isBank(d)||c.id==="bakheet")company.add(new Option(c.name,c.id));
     company.disabled=BookModels.isBank(d);
-    if(BookModels.isSettlement(d))company.add(new Option("الاختيار التلقائي","auto"));
+    if(!BookModels.isBank(d)&&fields.some(field=>["plate","oldPlate"].includes(field.key))){
+      company.add(new Option("الاختيار التلقائي","auto"));
+      company.add(new Option("تثبيت الشركة الحالية","pin"));
+    }
     company.value = d.bookNoCompany ? "none" : printedCompany(d);
     company.onchange=()=>{
       if(company.value==="auto"){
         d.plateCompanyMode="auto";d.bookNoCompany=false;
-        this.routeSettlement();updateInputPreview();return;
+        this.routeBook();updateInputPreview();return;
       }
+      if(company.value==="pin")return Services.selectCompany(printedCompany(d),d.bookNoCompany);
       return Services.selectCompany(company.value==="none"?printedCompany(d):company.value,company.value==="none");
     };
     const title = document.createElement("h3");
@@ -659,7 +679,11 @@ const Workbench = {
           l.append(input);grid.append(l);continue;
         }
         if (/Date$/.test(key)) input.type = "date";
-        if(key==="plate")Plate.bind(input);
+        if(key==="plate"||key==="oldPlate")Plate.bind(input);
+        if(key==="car"||key==="oldCar")Workspace.bindCar(input);
+        if(key==="buyerAddress"||key==="guarantorAddress")input.oninput=()=>{
+          if(copyPartyAddress(key,d,input,k=>$("bookInput-"+k)))updateInputPreview();
+        };
         if(key==="total"&&BookModels.isSettlement(d))input.inputMode="numeric";
         if (spec?.source === "toggle") {input.type="checkbox"; input.checked=!!d.bookValues?.[key];}
         input.onchange = () => {
@@ -671,7 +695,7 @@ const Workbench = {
           if (spec?.source === "toggle") (d.bookValues ||= {})[key]=input.checked;
           else if (dynamic) (d.bookValues ||= {})[key] = input.value;
           else d[key] = input.value;
-          if(key==="plate"||key==="model")this.routeSettlement();
+          if(["plate","model","oldPlate","oldModel"].includes(key))this.routeBook();
           updateInputPreview();
         };
         l.append(input);
@@ -681,11 +705,9 @@ const Workbench = {
       if(group.id==="payment"&&BookModels.isSettlement(d))this.settlementControls(grid);
     }
   },
-  routeSettlement(){
-    if(!BookModels.isSettlement(d))return;
-    const company=Plate.suggestedCompany(d);
-    if(company&&company!==printedCompany(d)&&cfg.companies.some(c=>c.id===company))
-      Services.selectCompany(company,false,true).catch(error=>Feedback.error(error));
+  routeBook(){
+    const key=$("bookInput-plate")?"plate":$("bookInput-oldPlate")?"oldPlate":null;
+    if(key)Plate.routeDocument(d,key).catch(error=>Feedback.error(error));
   },
   updateSettlement(){
     const output=$("settlementTotals");

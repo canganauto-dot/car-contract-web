@@ -205,7 +205,9 @@ class WorkspaceUI {
       this.carList.setAttribute("aria-label","قائمة المركبات");
     }
     const list=this.carList,q=normalizeName(query);
-    if(list.previousElementSibling!==input.parentElement)input.parentElement.after(list);
+    // Keep popovers out of the table row so they never count as a data cell.
+    const anchor=input.closest("table")||input.parentElement;
+    if(list.previousElementSibling!==anchor)anchor.after(list);
     this.carIndex = -1;
     input.removeAttribute("aria-activedescendant");
     list.replaceChildren();

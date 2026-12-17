@@ -52,9 +52,29 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
       await set("bankName","مصرف الاختبار");await set("buyer","عميل الاختبار");await set("notes","ملاحظة للكتاب");
       await page.waitForFunction(()=>ctx.bankName==="مصرف الاختبار"&&ctx.notes==="ملاحظة للكتاب");
     }
-    for(const title of ["تعهد استلام مركبة","تعهد تسليم مركبة"]){
+    for(const title of ["نقل ملكية","تخويل قيادة","تعهد استلام مركبة","تعهد تسليم مركبة"]){
       await addBook(title);
       assert.equal(await fields.locator("#bookCompany option[value=imad]").count(),1);
+      const car=fields.locator("#bookInput-car");
+      await car.fill("HUNTER");
+      await page.getByRole("option",{name:/HUNTER/}).first().click();
+      assert.match(await page.evaluate(()=>d.car),/HUNTER/);
+      const identity=()=>page.evaluate(()=>[d.companyId,d.numberBranch,d.number,d.recordId]);
+      const original=await identity();
+      await set("model","٢٠٢٣");await set("plate","١١ A12345");
+      assert.equal(await fields.locator("#bookCompany").inputValue(),"bakheet");
+      await set("model","2024");
+      assert.equal(await fields.locator("#bookCompany").inputValue(),"imad");
+      await fields.locator("#bookCompany").selectOption("pin");
+      await set("plate","٢٢ B45678");
+      assert.equal(await fields.locator("#bookCompany").inputValue(),"imad");
+      await fields.locator("#bookCompany").selectOption("auto");
+      assert.equal(await fields.locator("#bookCompany").inputValue(),"bakheet");
+      await fields.locator("#bookCompany").selectOption("none");
+      await set("plate","11 A12345");
+      assert.equal(await fields.locator("#bookCompany").inputValue(),"none");
+      assert.deepEqual(await identity(),original);
+      if(!title.startsWith("تعهد"))continue;
       await set("buyer","عميل الاختبار");await set("vin","DUMMYVIN0123456789");
       const html=await page.evaluate(()=>App.displayPages[0].nodes.find(n=>n.id.endsWith("-body")).html);
       assert(html.includes(title.includes("استلام")?"بأاستلامي":"بتسليمي"));

@@ -26,8 +26,9 @@ T.stamp(privateCopy,bookBefore,oneHead,book);
 const detached={...base,documentLayouts:{[book]:privateCopy}};
 assert.equal(T.scoped(detached,cash).pages[1].nodes[0].html,"last shared");
 assert.equal(T.scoped(detached,book).pages[1].nodes[0].html,"only here");
-const localTitle={id:100000001,sheetTitle:"نسخة الفرع",qrRemoved:true};
+const localTitle={id:100000001,sheetTitle:"نسخة الفرع",qrRemoved:true,removedBindings:["branch"]};
 T.applySheet(localTitle,{nodes:[],name:"الأصل",sheetCode:"driving-alone"});
+assert.equal(localTitle.removedBindings,undefined,"a shared replacement clears stale suppression flags");
 assert.equal(localTitle.name,"نسخة الفرع");assert.equal(localTitle.qrRemoved,undefined);
 console.log("PASS retained shared revision after a fork, independent display names and QR restoration");
 for(const page of [{id:12001},{id:12001,sheetCode:"sheet-12001"},{id:100000001,sourcePage:12001,sheetCode:"sheet-12001"}]){

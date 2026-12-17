@@ -49,7 +49,11 @@ const { chromium } = require("playwright"),
       .locator(".table-entry")
       .getByRole("button", { name: "＋ سطر", exact: true })
       .click();
-    await p.locator('.table-entry input[aria-label="الطراز 1"]').fill("شانجان");
+    const trim = p.locator('.table-entry input[aria-label="الطراز 1"]');
+    await trim.fill("HUNTER");
+    await p.getByRole("option", { name: /HUNTER/ }).first().click();
+    assert.match(await trim.inputValue(), /HUNTER/);
+    await trim.fill("شانجان");
     await p.locator('.table-entry input[aria-label="الموديل 1"]').fill("2026");
     await p.locator('.table-entry input[aria-label="العدد 1"]').fill("2");
     await p.locator('.table-entry input[aria-label="السعر 1"]').fill("100000");

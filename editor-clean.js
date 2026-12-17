@@ -200,7 +200,7 @@ class ContractEditor extends DocumentSceneRenderer {
     this.cells = [];
     document.body.classList.remove("design-mode");
     $("editorPanel").hidden = true;
-    this.render();
+    render({persist:false});
     WorkspaceShell.restorePreview();
   }
   async approve() {
@@ -257,7 +257,8 @@ class ContractEditor extends DocumentSceneRenderer {
     this.cells = [];
     document.body.classList.remove("design-mode");
     $("editorPanel").hidden = true;
-    this.render();
+    ContractPaper.data=null;
+    render({persist:false});
     $("saveStatus").textContent = "حُفظت مراجعة التصميم";
     WorkspaceShell.restorePreview(true);
   }
@@ -299,6 +300,10 @@ class ContractEditor extends DocumentSceneRenderer {
     for (const paper of papers.children) paper.style.zoom = zoom;
     $("pages").replaceChildren(papers);
     this.displayPages = displayPages;
+    // Editing, pasting, deleting and undoing render the scene directly, without
+    // going through the normal data entry refresh.
+    if(this.mode==="design" && d.standaloneBook && Workbench.ready && !this.printing)
+      Workbench.form();
     if (!this.displayPages.some((p) => p.id === this.page))
       this.page = this.displayPages[0]?.id ?? 1;
     this.updatePages();
@@ -843,6 +848,9 @@ class ContractEditor extends DocumentSceneRenderer {
       $("pagePreview").value = sheet.dataset.page;
       this.updatePages();
     }
+    // pointerdown prevents the default focus transfer. Don't leave Delete
+    // targeting a previously used property editor after selecting a box.
+    if(sheet && document.activeElement?.matches("input,textarea,select"))document.activeElement.blur();
     const target = el && this.node(el.dataset.node);
     const background =
       target && (target.z <= -45 || (target.w >= 205 && target.h >= 275));
@@ -1124,6 +1132,7 @@ class ContractEditor extends DocumentSceneRenderer {
     this.range = null;
     edit.element.removeAttribute("contenteditable");
     if (!cancel && node && html !== edit.initial) {
+      const before=documentVariables({nodes:[node]});
       this.checkpoint();
       if (node.type === "text" || node.type === "shape") {
         node.html = html;
@@ -1135,6 +1144,7 @@ class ContractEditor extends DocumentSceneRenderer {
         tmp.querySelectorAll("td,th")[edit.cellIndex].innerHTML = html;
         node.html = safeMarkup(tmp.innerHTML, true);
       }
+      FieldStudio.removedFrom(this.current(),before);
       this.persist();
     }
     this.render();
@@ -1317,9 +1327,14 @@ class ContractEditor extends DocumentSceneRenderer {
     this.checkpoint();
     const page = this.current();
     if (name === "delete") {
-      if(nodes.some(n=>n.binding==="documentQR"))DocumentQR.remove(page);
+      const removed=page.nodes.filter(n=>this.selection.has(n.id));
+      if(removed.some(n=>n.binding==="documentQR"))DocumentQR.remove(page);
       page.nodes = page.nodes.filter(n=>!this.selection.has(n.id));
+      FieldStudio.removedFrom(page,documentVariables({nodes:removed}));
       this.selection.clear();
+      this.tableId=null;
+      this.cells=[];
+      TableTools.active=null;
     }
     if (name === "front" || name === "back") {
       let z =
@@ -1469,7 +1484,9 @@ class ContractEditor extends DocumentSceneRenderer {
       this.render();
       return;
     }
+    const before=documentVariables({nodes:[n]});
     n.html = safeMarkup(table.outerHTML, true);
+    FieldStudio.removedFrom(this.current(),before);
     this.cells = [];
     this.render();
     this.persist();

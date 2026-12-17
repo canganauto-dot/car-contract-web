@@ -50,14 +50,24 @@ const Plate={
   get routingEnabled(){
     return (Cloud.formsReady?Cloud.account.plateCompanyRouting:cfg.plateCompanyRouting)!==false;
   },
-  suggestedCompany(data){
-    if(!this.routingEnabled||data.plateCompanyMode!=="auto"||data.standaloneBook&&!BookModels.isSettlement(data)||data.repeatFormId)return "";
-    const region=this.effective(data);
+  suggestedCompany(data,key="plate"){
+    if(!this.routingEnabled||data.plateCompanyMode!=="auto"||data.bookNoCompany||BookModels.isBank(data))return "";
+    const region=this.effective(data,key);
     if(region==="north")return "bakheet";
     if(region==="other")return "imad";
-    const model=normalizeDigits(data.model).trim();
+    const model=normalizeDigits(key==="oldPlate"?data.oldModel:data.model).trim();
     if(region==="baghdad"&&/^(?:19|20)\d{2}$/.test(model))return Number(model)<=2023?"bakheet":"imad";
     return "";
+  },
+  async routeDocument(data,key="plate"){
+    while(Services.changingCompany)await Services.changingCompany;
+    if(d!==data)return;
+    const next=this.suggestedCompany(data,key);
+    if(!next||next===printedCompany(data))return;
+    const choices=$(data.standaloneBook?"bookCompany":"companySelect");
+    if(!choices||choices.disabled||!Array.from(choices.options).some(o=>o.value===next&&!o.disabled))return;
+    if(Cloud.formsReady&&!Cloud.brands.some(c=>c.id===next&&c.branches.some(b=>b.name===(data.numberBranch||cfg.fixed.branch))))return;
+    await Services.selectCompany(next,false,true);
   },
   printed(value){const raw=this.clean(value);return raw?(this.direction(raw)==="rtl"?"\u2067":"\u2066")+raw+"\u2069":"";},
   bind(input){
@@ -175,7 +185,7 @@ function saveDraft({schedule = true} = {}) {
 
 const dataDefs = {
   oldVehicleInputs: [
-    ["oldCar", "نوع السيارة"],
+    ["oldCar", "نوع السيارة", "car"],
     ["oldColor", "اللون"],
     ["oldModel", "الموديل"],
     ["oldPlate", "رقم اللوحة"],
@@ -249,15 +259,25 @@ function commitDocumentInput() {
   if (input?.matches("input,select,textarea") && input.closest("#fillPanel, #toolbar")) input.blur();
   flushInputPreview();
 }
-function copyPartyAddress(key, target, input) {
-  if (!["buyerAddress", "guarantorAddress"].includes(key) || input.value.trim() !== "=") return;
+function copyPartyAddress(key, target, input, find = $, mirrorNative = false) {
+  if (!["buyerAddress", "guarantorAddress"].includes(key) || input.value.trim() !== "=") return false;
   const buyer = ["buyerAddress", "district", "street", "house"];
   const guarantor = ["guarantorAddress", "guarantorDistrict", "guarantorStreet", "guarantorHouse"];
   const [to, from] = key === "buyerAddress" ? [buyer, guarantor] : [guarantor, buyer];
+  // Use the current form only. Its other party may still be focused or not committed.
+  const source = from.map(field => find(field)?.value ?? target[field] ?? "");
+  if (!source.some(value => String(value).trim())) {
+    input.value = target[key] || "";
+    return false;
+  }
   to.forEach((field, i) => {
-    target[field] = target[from[i]] || "";
-    if ($(field)) $(field).value = target[field];
+    target[field] = source[i];
+    const control = find(field);
+    if (control) control.value = source[i];
+    if (mirrorNative && $(field)) $(field).value = source[i];
   });
+  input.value = target[key];
+  return true;
 }
 function buildFields(where, defs, target, onChange) {
   $(where).replaceChildren();
@@ -306,7 +326,7 @@ function buildFields(where, defs, target, onChange) {
       Services.fieldChanged(key, input);
       onChange(key);
     });
-    if (type === "car") input.addEventListener("blur", resolveCar);
+    if (key === "car") input.addEventListener("blur", resolveCar);
     label.append(text, input);
     $(where).append(label);
   }

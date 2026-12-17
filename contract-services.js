@@ -641,7 +641,7 @@ class ContractServices {
     }
     if(BookModels.model(bookId)?.bank&&!cfg.companies.some(c=>c.id==="bakheet"))throw Error("هذا الكتاب مخصّص لشركة لؤلؤة البخيت.");
     if(Number.isInteger(bookId)&&BookModels.transfer({id:bookId,name:cfg.letterTemplates?.find(t=>t.id===bookId)?.name})&&!Cloud.canTransfer(d.companyId))throw Error("لا تملك صلاحية إصدار كتاب نقل الملكية.");
-    await Promise.all([BranchNumbers.migration,Number.isInteger(bookId)&&!BookModels.isSettlement({standaloneBook:bookId})?undefined:Plate.refreshPreference()]);
+    await Promise.all([BranchNumbers.migration,BookModels.isBank({standaloneBook:bookId})?undefined:Plate.refreshPreference()]);
     if(!current())return false;
     if (App.mode === "design") App.leave();
     this.saveCurrent(d);

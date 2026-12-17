@@ -383,6 +383,39 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     assert(await page.evaluate(()=>Workbench.bookChoices().some(([name])=>name==="تعهد استلام مركبة")));
     await catalog.getByRole("button",{name:"رجوع",exact:true}).click();
     console.log("PASS template removal, restoration, publication errors and use of archived layouts");
+
+    // Use the actual settings route, a newly published letter and a fresh page load.
+    const launchLetter=async()=>{
+      await settings.getByRole("button",{name:"تصميم المستند",exact:true}).click();
+      await open(picker.getByLabel("العقد أو الكتاب"),newScope);
+    };
+    const publishLetter=async()=>{
+      await page.getByRole("button",{name:"اعتماد التصميم",exact:true}).click();
+      await page.waitForFunction(()=>App.mode==="fill"&&!App.approving);
+      await settings.waitFor({state:"visible"});
+    };
+    await launchLetter();
+    const variableBox=await page.evaluate(()=>{
+      const node=App.create("text");Object.assign(node,{html:"{{qaLetterField}}",x:30,y:50,z:999});
+      App.render();App.persist();return node.id;
+    });
+    await publishLetter();
+    const containsField=()=>layouts[newScope].layout.pages.some(p=>p.nodes.some(n=>n.id===variableBox));
+    assert(containsField());
+    await launchLetter();
+    assert.equal(await page.locator("#bookInput-qaLetterField").count(),1);
+    await page.locator('#pages [data-node="'+variableBox+'"]').click();
+    await page.locator('[data-action="delete"]').click();
+    assert.equal(await page.locator("#bookInput-qaLetterField").count(),0);
+    await publishLetter();
+    assert(!containsField());
+    await page.reload();
+    await settings.getByRole("button",{name:"تصميم المستند",exact:true}).waitFor();
+    await launchLetter();
+    assert.equal(await page.locator("#bookInput-qaLetterField").count(),0);
+    assert.equal(await page.locator('#pages [data-node="'+variableBox+'"]').count(),0);
+    await page.evaluate(()=>App.leave());
+    console.log("PASS approved variable box removed from hosted layout and fill after reload");
     account.companies[0].role="employee";account.companies[0].department="sales";
     await page.reload();await page.locator("#salesWorkspace .forms-register").waitFor();
     assert.equal(await page.evaluate(()=>SalesForms.currentTab),"forms");

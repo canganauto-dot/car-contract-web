@@ -64,7 +64,7 @@ class DocumentSceneRenderer {
       BookModels.upgradeWording(page);
       BookModels.nim(page);
     }
-    if(BookModels.isSettlement(d))displayPages.splice(1,0,...BookModels.schedule(d,design));
+    if(BookModels.isSettlement(d))displayPages.splice(1,0,...BookModels.schedule(d,design,scene));
     Workbench.pages(displayPages, scene);
     displayPages = SmartTables.expand(displayPages, design);
     const baseCtx = ctx;

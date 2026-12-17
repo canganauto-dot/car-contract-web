@@ -132,6 +132,7 @@ const SheetLibrary = {
     if(kind==="book"){
       const basic=Number(key)===0?[TransferLetter.template(scene)]:scene.pages;
       pages=Letters.pages(scene,basic,key);
+      if(BookModels.isSettlement({standaloneBook:key}))pages.push(BookModels.scheduleTemplate(scene));
     }else{
       const t=ContractTemplates.find(key,scene);
       pages=t?t.pages.map(r=>ContractTemplates.resolve(scene,r)).filter(Boolean):ContractTemplates.catalog(scene,key);

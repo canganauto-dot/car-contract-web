@@ -523,7 +523,9 @@ const TableTools = {
     this.setDimensions(table, dims.widths, dims.heights);
     n.w = roundMM(dims.widths.reduce((s, v) => s + v, 0));
     n.h = roundMM(dims.heights.reduce((s, v) => s + v, 0));
+    const bindings=remove?documentVariables({nodes:[n]}):null;
     n.html = this.templateHTML(n,table);
+    if(bindings)FieldStudio.removedFrom(App.current(),bindings);
     // Keep price/quantity column mappings aligned so existing totals remain live.
     if (n.tableSetup && axis === "column") {
       const c = n.tableSetup,

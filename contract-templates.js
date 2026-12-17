@@ -105,6 +105,7 @@ const ContractTemplates = {
   applySheet(target,source){
     const place={id:target.id,addedFor:target.addedFor,sourcePage:target.sourcePage,sourceScope:target.sourceScope,sheetTitle:target.sheetTitle};
     const name=target.sheetTitle||(source.sheetTitle&&target.name);
+    delete target.removedBindings;
     delete target.qrRemoved;
     delete target.qrFields;
     delete target.qrAppOnly;

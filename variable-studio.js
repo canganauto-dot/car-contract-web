@@ -99,10 +99,15 @@ const VariableStudio={
     if(Schedule.entries?.length)Object.assign(base,Schedule.values({id:-1}));
     const native=new Set([...Object.keys(base).filter(k=>typeof base[k]!=="object"&&!Object.hasOwn(d.bookValues||{},k)),...Object.keys(VariableRules.templates),"warrantyService","extras",
       ...Object.values(dataDefs).flat().map(([k])=>k),...fixedDefs.map(([k])=>k)]);
-    const used=new Set();
-    for(const [,layout] of [["",cfg.design],...Object.entries(cfg.design.documentLayouts||{})]){
-      for(const {page} of ContractTemplates.sheets(layout,""))for(const key of documentVariables(page))used.add(key);
-    }
+    // Scan the effective sheets, not obsolete copies inside unrelated layouts.
+    // The same index drives the impact list and the deletion guard.
+    const index=SheetLibrary.sources().map(([scope,name])=>{
+      try{
+        const pages=SheetLibrary.pages(scope).map(p=>({name:p.name,keys:documentVariables(p)}));
+        return {scope,name,pages};
+      }catch{return {scope,name};}
+    });
+    const used=new Set(index.flatMap(item=>item.pages?.flatMap(page=>[...page.keys])||[]));
     const protectedKeys=new Set(["branch","number","numberBranch"]);
     const omit=new Set("customerPhoto updatedAt recordId formSellerId templateId printCompanyId numberRequest numberUnconfirmed companyId".split(" "));
     let rules=VariableRules.rules(),current="",dirty=false,saving=false,marks=[],original="",target=q("text");
@@ -194,7 +199,7 @@ const VariableStudio={
       return spec;
     };
     // Build the template index only on request. Cache keys, never customer data or DOM nodes.
-    let index,impactFrame;
+    let impactFrame;
     const showImpact=()=>{
       cancelAnimationFrame(impactFrame);
       if(!slot("impact").open)return;
@@ -205,12 +210,6 @@ const VariableStudio={
         const key=q("key").value.trim();
         if(!VariableRules.validKey(key)){host.textContent="أدخل رمز المتغير أولاً.";return;}
         const spec=specFor(),proposed={...rules,[key]:spec};
-        index??=SheetLibrary.sources().map(([scope,name])=>{
-          try{
-            const pages=SheetLibrary.pages(scope).map(p=>({name:p.name,keys:documentVariables(p)}));
-            return {scope,name,pages};
-          }catch{return {scope,name};}
-        });
         host.replaceChildren();
         for(const {scope,name,pages} of index){
           if(!FieldStudio.applies(spec,scope))continue;
@@ -361,7 +360,7 @@ const VariableStudio={
           cfg.formulas=[];
           try{await saveConfig();}catch(err){cfg.design=old;cfg.formulas=formulas;throw err;}
         }
-        rules=VariableRules.rules();dirty=false;index=null;
+        rules=VariableRules.rules();dirty=false;
         App.scene=null;Workbench.bookSchema=null;ContractPaper.data=null;buildInputs();render();
         q("search").value="";q("filter").value="";load(key);status(message);
       }catch(error){status(error.message,true);}
@@ -380,7 +379,14 @@ const VariableStudio={
       const key=current,reset=native.has(key)||VariableRules.companyKey(key);
       if(!reset){
         const link=Object.keys(rules).find(k=>k!==key&&VariableRules.dependencies(k,rules[k],true).includes(key));
-        if(link||used.has(key))return status(link?"يستخدمه المتغير «"+title(link)+"». عدّل المرجع أولاً.":"المتغير مستخدم في قالب. احذف مرجعه أولاً.",true);
+        if(link)return status("يستخدمه المتغير «"+title(link)+"». عدّل المرجع أولاً.",true);
+        const owner=index.find(item=>FieldStudio.applies(rules[key],item.scope)&&item.pages?.some(page=>page.keys.has(key)));
+        if(owner){
+          const page=owner.pages.find(page=>page.keys.has(key));
+          return status("المتغير مستخدم في «"+owner.name+"» على ورقة «"+(page.name||"بلا عنوان")+"». احذف مرجعه أولاً.",true);
+        }
+        if(index.some(item=>!item.pages&&FieldStudio.applies(rules[key],item.scope)))
+          return status("تعذّر التحقق من جميع القوالب. أعد فتح الإعدادات قبل حذف المتغير.",true);
       }
       if(!await Feedback.ask(reset?"استعادة القيمة والتنسيق الأصليين؟":"حذف المتغير «"+title(key)+"»؟"))return;
       const next={...rules};delete next[key];

@@ -90,6 +90,14 @@ async function checkLandscapeKeyboard(page,viewer,field){
         if(name==="iPad")await checkLandscapeKeyboard(page,viewer,field);
         if(name==="desktop"){
           const commit=async(k,v)=>{await field(k).fill(v);await field(k).press("Tab");};
+          const addresses=[["buyerAddress","district","street","house"],["guarantorAddress","guarantorDistrict","guarantorStreet","guarantorHouse"]];
+          for(const [i,part] of addresses.entries()){
+            const dest=addresses[1-i],data=[i?"النجف":"بغداد","101","5",String(i+3)];
+            for(const [j,key] of part.entries())await commit(key,data[j]);
+            await field(dest[0]).fill("=");
+            assert.deepEqual(await Promise.all(dest.map(k=>field(k).inputValue())),data);
+            assert.deepEqual(await page.evaluate(keys=>keys.map(k=>d[k]),dest),data);
+          }
           await commit("model","2024");await commit("plate","٢٤ A١٢٣٤");
           await page.waitForFunction(()=>d.companyId==="bakheet");
           await field("plateRegionOverride").selectOption("baghdad");
