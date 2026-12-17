@@ -3,14 +3,14 @@ const path = require("node:path");
 const { chromium } = require("playwright");
 const serve = require("./server.cjs");
 (async () => {
-  const web = await serve(path.resolve(__dirname, "../dist"));
+  const web = await serve(process.env.CONTRACT_TEST_BUILD || path.resolve(__dirname, "../dist"), {sampleFaces: "missing"});
   const browser = await chromium.launch({ channel: "msedge" });
   try {
     const page = await browser.newPage({
       viewport: { width: 1366, height: 900 },
     });
     await page.goto(web.url);
-    await page.waitForFunction(() => startReady);
+    await page.waitForFunction(() => typeof startReady !== "undefined" && startReady);
     const out = {};
     for (const type of ["installment", "cash", "exchange", "external"]) {
       out[type] = await page.evaluate((type) => {
@@ -66,19 +66,39 @@ const serve = require("./server.cjs");
     );
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, JSON.stringify(out, null, 2));
-    // Match the recorded baseline's automatic print stamp for pixel comparison.
-    await page.evaluate(() => {
-      d.manualContractDate = true;
-      d.manualContractTime = true;
-      d.contractDate = "2026-11-13";
-      d.contractTime = "17:42";
-      render();
+    // Native print on an unreserved draft only renders a number warning. Render
+    // archived A4 faces through the same PDF path as an archive download instead.
+    const pdf = await page.evaluate(async () => {
+      $("printSides").value = "duplex";
+      const entries = ["installment", "cash", "exchange", "external"].map((contractType, i) => ({
+        kind: "printed",
+        id: "snapshot-" + i,
+        data: {
+          ...fresh(),
+          contractType,
+          buyer: "زبون اختبار",
+          externalBuyer: "المشتري التجريبي",
+          externalSeller: "البائع التجريبي",
+          vin: "TEST123456789",
+          number: String(i + 1),
+          dateManual: true, timeManual: true, manualContractDate: true, manualContractTime: true,
+          contractDate: "2026-11-13", contractTime: "17:42",
+          firstDate: "2026-12-13", depositDate: "2026-11-12",
+          total: "10000000", deposit: "2000000", cashReceived: "2000000",
+          // Historical installments can exceed the balance. Never recalculate them on reprint.
+          count: "3", payment: i === 0 ? "5000000" : "3000000",
+          noWarranty: true,
+        },
+      }));
+      const output = await ArchiveOutput.build(entries, true);
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(reader.error);
+        reader.onload = () => resolve(reader.result.split(",")[1]);
+        reader.readAsDataURL(output);
+      });
     });
-    await page.pdf({
-      path: target.replace(".json", ".pdf"),
-      preferCSSPageSize: true,
-      printBackground: true,
-    });
+    fs.writeFileSync(target.replace(".json", ".pdf"), Buffer.from(pdf, "base64"));
     console.log(target);
   } finally {
     await browser.close();

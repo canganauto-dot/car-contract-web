@@ -1420,7 +1420,8 @@ const SalesForms = {
     const missing=this.sellerMessage(data);if(missing)throw Error(missing);
     // Keep hidden inputs available while switching types in a draft. Only the
     // parties on the final sheet can supply its published customer name.
-    return external?External.freezeWaiverDate({...data,buyer:""}):{...data,externalBuyer:"",externalSeller:""};
+    const published=activeContractData(data,true);
+    return external?External.freezeWaiverDate(published):published;
   },
   async publishRow(row){
     return Activity.blocking("جارٍ نشر الاستمارة",async()=>{

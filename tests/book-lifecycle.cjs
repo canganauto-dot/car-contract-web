@@ -152,7 +152,33 @@ const {chromium}=require("playwright"),{PGlite}=require("@electric-sql/pglite"),
     console.log("PASS individual creation exception does not grant archive access");
     return;
   }
-  server=await serve(process.env.CONTRACT_TEST_BUILD||"dist",{staticHost:true});
+  const build=process.env.CONTRACT_TEST_BUILD||"dist";
+  const seedJS=fs.readFileSync(build+"/assets/js/seed.js","utf8");
+  const printBuild=require("node:crypto").createHash("sha256").update(seedJS).digest("hex");
+  const {config}=JSON.parse(seedJS.slice("const ContractSeed=".length,seedJS.indexOf(";\nconst ContractAssets=")));
+  delete config.fixed;
+  // Simulate the published version of the extra templates used by this test.
+  const fixtures=[];
+  {
+    const cfg=config;
+    // Locally recreate the additional catalog entries, including a two-page
+    // transfer whose only QR is on its second sheet.
+    const node=(id,html)=>({id,type:"text",x:10,y:20,w:170,h:12,html,fontSize:18});
+    const qr={id:"code",name:"باركود",binding:"documentQR",type:"image",x:10,y:44,w:35,h:35};
+    for(const [id,name] of [[12001,"نقل ملكية من زبون لآخر"],[12003,"نقل ملكية تجار"],[12004,"نقل ملكية نيم"],[12005,"تنازل"]]){
+      if(!cfg.letterTemplates.some(t=>t.id===id))cfg.letterTemplates.push({id,name,body:""});
+      const scope="book:"+id,layout=cfg.design.documentLayouts[scope]||{pages:cfg.design.pages};
+      const model={id,name,nodes:[node("customer","{{buyer}}")]};
+      if(id===12001)model.qrRemoved=true;
+      else if(id!==12005)model.nodes.push({...qr});
+      layout.pages=[...layout.pages.filter(p=>![id,100000001].includes(p.id)),model];
+      if(id===12001)layout.pages.push({id:100000001,sourcePage:0,addedFor:scope,name:"كتاب نقل الملكية",nodes:[node("vehicle","{{vin}}"),qr]});
+      cfg.design.documentLayouts[scope]=layout;
+      fixtures.push({id,name,scope,layout});
+    }
+  }
+  await db.query("insert into contract_private.print_seeds(build,settings) values ($1,$2)", [printBuild,{config,hashes:{}}]);
+  server=await serve(build,{staticHost:true});
   browser=await chromium.launch({channel:process.env.TEST_BROWSER_CHANNEL||undefined,
     args:["--disable-background-networking","--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"]});
   const page=await browser.newPage({serviceWorkers:"block",viewport:{width:1440,height:900}});
@@ -183,8 +209,8 @@ const {chromium}=require("playwright"),{PGlite}=require("@electric-sql/pglite"),
        result=await run("public.contract_archive($1,$2,$3)",clerk,p.action,p);break;
      case "file":return r.fulfill({status:404,json:{}});
      case "form_brand_preference":result=true;break;
-     case "layouts":result={revision:"0",layouts:{}};break;
-     case "layout_revision":result="0";break;
+     case "layouts":result=await portal(clerk,p.action,p);assert.equal(result.printAvailable,true);break;
+     case "layout_revision":result=await portal(clerk,p.action,p);break;
      case "agent_directory":case "form_sellers":case "alerts":case "forms_list":case "template_catalog":result=[];break;
      case "paper_fields":case "diagnostic_report":result={};break;
      default:throw Error("Unexpected request "+p.action);
@@ -199,27 +225,17 @@ const {chromium}=require("playwright"),{PGlite}=require("@electric-sql/pglite"),
   await page.locator("[name=username]").fill("writer");await page.locator("[name=password]").fill("fixture");
   await page.getByRole("button",{name:"تسجيل الدخول",exact:true}).click();
   await page.waitForFunction(()=>typeof startReady!=="undefined"&&startReady&&SalesForms.listing);
-  const books=await page.evaluate(async()=>{
+  const books=await page.evaluate(async fixtures=>{
     await SharedDefaults.ready();
-    // Locally recreate the additional catalog entries, including a two-page
-    // transfer whose only QR is on its second sheet.
-    const node=(id,html)=>({id,type:"text",x:10,y:20,w:170,h:12,html,fontSize:18});
-    const qr={id:"code",name:"باركود",binding:"documentQR",type:"image",x:10,y:44,w:35,h:35};
-    for(const [id,name] of [[12001,"نقل ملكية من زبون لآخر"],[12003,"نقل ملكية تجار"],[12004,"نقل ملكية نيم"],[12005,"تنازل"]]){
+    for(const {id,name,scope,layout} of fixtures){
       if(!cfg.letterTemplates.some(t=>t.id===id))cfg.letterTemplates.push({id,name,body:""});
-      const scope="book:"+id,layout=cfg.design.documentLayouts[scope]||{pages:cfg.design.pages};
-      const model={id,name,nodes:[node("customer","{{buyer}}")]};
-      if(id===12001)model.qrRemoved=true;
-      else if(id!==12005)model.nodes.push({...qr});
-      layout.pages=[...layout.pages.filter(p=>![id,100000001].includes(p.id)),model];
-      if(id===12001)layout.pages.push({id:100000001,sourcePage:0,addedFor:scope,name:"كتاب نقل الملكية",nodes:[node("vehicle","{{vin}}"),qr]});
       cfg.design.documentLayouts[scope]=layout;
     }
     Feedback.ask=async()=>true;
     Feedback.notice=ContractFiles.outputError=async value=>{throw Error(value.message||value);};
     window.print=()=>{window.dispatchEvent(new Event("beforeprint"));window.dispatchEvent(new Event("afterprint"));};
     return BookModels.available().map(t=>({id:t.id,name:t.name,transfer:BookModels.transfer(t)}));
-  });
+  },fixtures);
   console.log("Available",books.map(b=>b.id+" "+b.name).join(", "));
   const issued=[],pending=[];
   for(const book of books){

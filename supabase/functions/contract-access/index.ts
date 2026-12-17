@@ -1,5 +1,5 @@
 import webpush from "npm:web-push@3.6.7";
-import {projection} from "./finance.ts";
+import {projection,activeContractData} from "./finance.ts";
 import {validVariableRules} from "./variable-schema.js";
 import {PDFDocument} from "npm:pdf-lib@1.17.1";
 // All privileged operations derive the actor from Supabase Auth on this server.
@@ -362,7 +362,8 @@ Deno.serve(async(req)=>{
     if(!p.config || typeof p.config!=="object"||!p.data)throw new Failure(400,"بيانات الإصدار ناقصة.");
     try{
      const book=!!p.data.standaloneBook||p.data.standaloneBook===0;
-     body={...p,finance:null,...projection(p.data),issuedFormData:book?undefined:formFields(p.data,false)};
+     const data=activeContractData(p.data);
+     body={...p,data,finance:null,...projection(data),issuedFormData:book?undefined:formFields(data,false)};
     }catch(e){throw new Failure(400,e instanceof Error?e.message:"راجع بيانات المستند.");}
    }
    if(action==="confirm_archive_print"){
@@ -371,7 +372,7 @@ Deno.serve(async(req)=>{
     const page=await rpc("workspace_documents",{actor:user.id,p:{company,record,revision,kind:"printed",mode:"entry"}});
     const entry=page?.rows?.[0];
     if(!entry||entry.company!==company||entry.revision!==revision)throw new Failure(403,"المستند غير متاح ضمن صلاحياتك.");
-    body={company,record,revision,issuedFormData:formFields(entry.data,false)};
+    body={company,record,revision,issuedFormData:formFields(activeContractData(entry.data,true),false)};
    }
    const result=await archive(user.id,action,body);
    if(result?.formPublishedNow===true)queuePush();
@@ -424,7 +425,7 @@ Deno.serve(async(req)=>{
    return reply(200,await rpc("repeat_contract",{actor:user.id,action,p}));
   if(["forms_list","form_read","form_save","form_publish","form_delete","form_withdraw","form_correct","form_reject","form_remove_published","form_history","alerts","alerts_seen","form_approve","form_convert","move_contract"].includes(action)){
    if(["form_save","form_publish","form_correct"].includes(action) && (!p.data || Array.isArray(p.data) || typeof p.data!=="object" || JSON.stringify(p.data).length>500000 || !["cash","installment","external","exchange"].includes(p.data.contractType)))throw new Failure(400,"راجع محتوى الاستمارة.");
-   if(["form_save","form_publish","form_correct"].includes(action))p.data=formFields(p.data);
+   if(["form_save","form_publish","form_correct"].includes(action))p.data=formFields(action==="form_save"?p.data:activeContractData(p.data,true));
    delete p._linkedEditorRecord;
    const result=await rpc("sales_forms",{actor:user.id,action,p});
    if(["form_publish","form_correct","form_approve","form_reject"].includes(action))queuePush();

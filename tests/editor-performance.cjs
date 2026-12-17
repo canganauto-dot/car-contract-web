@@ -24,7 +24,7 @@ async function sample(browser,directory,verify,pdf){
       const p=route.request().postDataJSON();
       const fixed={login:{access_token:"dummy",refresh_token:"dummy",expires_at:Date.now()/1000+3600,account},
         session:account, layouts:{revision:"0",layouts:{}},layout_revision:"0",
-        agent_directory:[],alerts:[],forms_list:[],form_sellers:[],list:[],number:{number:"P-01"}};
+        diagnostic_report:true,agent_directory:[],alerts:[],forms_list:[],form_sellers:[],list:[],number:{number:"P-01"}};
       let data=fixed[p.action];
       if(p.action==="document_page"){
         const rows=p.mode==="entry"?[{type:"draft",record:stored.recordId,company:"bakheet",branch:"الدورة",
@@ -45,6 +45,11 @@ async function sample(browser,directory,verify,pdf){
     page.setDefaultTimeout(12000);
     page.on("pageerror",e=>errors.push(e.message));
     await page.goto(site.url);
+    const login=page.locator("#startupThread form");
+    await login.locator('[name=username]').fill("dummy");
+    await login.locator('[name=password]').fill("dummy");
+    await login.evaluate(el=>el.requestSubmit());
+    await page.waitForFunction(()=>typeof App!=="undefined" && typeof Cloud!=="undefined" && typeof DocumentInk!=="undefined");
     await page.evaluate(()=>{
       window.editorProfile={};
       const track=(owner,key,name,asynchronous=false)=>{
@@ -74,10 +79,6 @@ async function sample(browser,directory,verify,pdf){
         });
       };
     });
-    const login=page.locator("#startupThread form");
-    await login.locator('[name=username]').fill("dummy");
-    await login.locator('[name=password]').fill("dummy");
-    await login.evaluate(el=>el.requestSubmit());
     await page.waitForFunction(()=>typeof startReady!=="undefined"&&startReady&&SalesForms.listing);
     const initial=await page.evaluate(()=>editorProfile.initialize);
     const open=await page.evaluate(async()=>{

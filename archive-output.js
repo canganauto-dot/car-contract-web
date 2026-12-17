@@ -35,8 +35,8 @@ const ArchiveOutput = {
       cfg=stored===live.cfg?live.cfg:{...live.cfg,...stored};
       d = normalizeData(entry.data, {archived:entry.kind!=="draft"});
       TransferLetter.archivedData=entry.kind==="printed"?d:null;
-      if(printing&&entry.kind==="draft"&&PrintPlan.isBook(d)){
-        const errors=BookModels.errors(d);
+      if(printing&&entry.kind==="draft"){
+        const errors=PrintPlan.isBook(d)?BookModels.errors(d):calculate(d).errors;
         if(errors.length)throw Error(errors.join("\n"));
       }
       if (printing && entry.kind === "draft" && !entry.configKey)
@@ -70,7 +70,7 @@ const ArchiveOutput = {
       if (!papers.childElementCount)
         throw Error("لم تُحدّد صفحات للعقد " + d.number);
       if(captureDraft){
-        captureDraft({data:External.freezeWaiverDate(SmartTables.snapshot(d)),settings:clone(cfg),version:entry.cloudVersion,
+        captureDraft({data:External.freezeWaiverDate(activeContractData(SmartTables.snapshot(d))),settings:clone(cfg),version:entry.cloudVersion,
           ...this.capturePages(d,displayPages,papers.children)});
       }
       if (printing)
@@ -588,6 +588,10 @@ const ArchiveOutput = {
       if(printing&&Cloud.enabled&&!Cloud.restricted){
         const stored=Archive.config(entry);
         Cloud.designVersion(stored?.sharedRevision?stored:cfg);
+      }
+      if(printing&&!PrintPlan.isBook(entry.data)){
+        const errors=calculate(entry.data).errors;
+        if(errors.length)throw Error(errors.join("\n"));
       }
       if(printing&&Cloud.formsReady&&!PrintPlan.isBook(entry.data))SalesForms.publication(entry.data);
       else{const missing=SalesForms.sellerMessage(entry.data);if(missing)throw Error(missing);}

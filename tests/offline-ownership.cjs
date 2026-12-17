@@ -202,7 +202,7 @@ async function main() {
     const pageErrors = [];
     page.on("pageerror", (e) => pageErrors.push(e.message));
     await page.goto(app);
-    await page.waitForFunction(() => startReady, null, { timeout: 60000 });
+    await page.waitForFunction(() => typeof startReady!=="undefined" && startReady, null, { timeout: 60000 });
     // Exercise the same authenticated save path used by the offline send control against real RPCs.
     const receipts=await page.evaluate(async()=>{
       const messages=[];
@@ -238,7 +238,7 @@ async function main() {
       off = await offCtx.newPage();
     off.on("pageerror", (e) => pageErrors.push(e.message));
     await off.goto(pathToFileURL(html).href);
-    await off.waitForFunction(() => startReady, null, { timeout: 90000 });
+    await off.waitForFunction(() => typeof startReady!=="undefined" && startReady, null, { timeout: 90000 });
 
     await off.locator("#setupBranch").fill("الدورة");
     await off.locator("#setupOrganizer").fill("اختبار تجريبي");

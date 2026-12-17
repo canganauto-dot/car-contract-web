@@ -43,8 +43,46 @@ const serve = require("./server.cjs");
     assert(await paper.locator('[data-key=oldCar]').isVisible());
     await selectDocument(page,"archiveContractType","external");
     assert(await paper.locator('[data-key=externalSellerCompany]').isVisible());
+    async function enter(key,value) {
+      const input=paper.locator('[data-key="'+key+'"]');
+      await input.fill(value);await input.press("Tab");
+    }
+    for(const key of ["externalSellerCompany","externalBuyerCompany"])
+      await paper.locator('[data-key="'+key+'"]').selectOption("");
+    await enter("externalBuyer","مشتري خارجي");
+    await enter("externalBuyerPhone","07700000001");
+    await enter("externalSeller","بائع خارجي");
+    await selectDocument(page,"archiveContractType","installment");
+    assert.equal(await paper.locator('[data-key=buyer]').inputValue(),"");
+    await enter("buyer","المشتري الحالي");
+    await enter("buyerPhone","07700000002");
+    await enter("guarantor","كفيل الأقساط");
     await selectDocument(page,"archiveContractType","cash");
     assert.equal(await paper.locator('[data-key=guarantor]').count(),0);
+    const info=await page.evaluate(()=>{
+      const issued=Services.issueSnapshot(true).data;
+      const json=JSON.parse(ContractFiles.pack(d)).data;
+      return [issued,json].map(v=>[v.buyer,v.buyerPhone,v.externalBuyer||"",v.externalSeller||"",v.externalBuyerPhone||"",v.guarantor||""]);
+    });
+    for(const customer of info)assert.deepEqual(customer,["المشتري الحالي","07700000002","","","",""]);
+    console.log("PASS active parties only after external, installment and cash transitions, print and JSON");
+    const historical=await page.evaluate(async()=>{
+      const invalid={...fresh(),contractType:"installment",total:"10000000",deposit:"0",count:"3",payment:"5000000",
+         contractDate:"2026-12-17",firstDate:"2027-01-17",firstAuto:false};
+      const old=normalizeData(invalid,{archived:true}),freshCopy=normalizeData(old);
+      const archived=calculate(old),edited=calculate(freshCopy);
+      let blocked=false;
+      try{await ArchiveOutput.verifyDrafts([{kind:"draft",data:invalid}],true);}catch(e){blocked=e.message.includes("للقسط الأخير");}
+      const previous={...d};
+      d.depositAuto=false;d.contractDate=d.depositDate="2026-10-01";
+      Services.dateChanged("2026-10-02");
+      const retained=d.depositDate;
+      Object.assign(d,previous);
+      const imported=normalizeData({...invalid,depositDate:"2026-12-16",depositAuto:undefined});
+      return [archived.last,edited.last,edited.errors.length,blocked,retained,imported.depositAuto];
+    });
+    assert.deepEqual(historical,[5000000,0,1,true,"2026-10-01",false]);
+    console.log("PASS historical overage retained, invalid new schedule blocked, explicit and imported dates preserved");
     const switchResult=await page.evaluate(async()=>{
       const select=$("archiveContractType");
       select.value="exchange";const first=select.onchange({target:select});

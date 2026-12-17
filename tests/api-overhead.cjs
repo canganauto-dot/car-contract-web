@@ -271,10 +271,20 @@ async function run(browser, ref) {
         assert.equal(response.status,value.length===8?200:400);
       }
       assert.equal((await request({action:"rename_self",current:"wrong-current"},"staff")).status,400);
+      const invalidStart=trace.length;
+      for(const data of [
+        {contractType:"installment",total:"0",count:"0"},
+        {contractType:"installment",total:"10000000",payment:"5000000",count:"3",firstDate:"2027-01-17"},
+        {contractType:"cash",total:"10000000",cashPayments:[{amount:"1000000",date:""}]},
+      ]){
+        const response=await request({action:"issue",company:"dummy",record:"bad-issue",config:{},data},"staff");
+        assert.equal(response.status,400);
+      }
+      assert(!trace.slice(invalidStart).includes("contract_archive:issue"));
       const issueStart=trace.length;
       await page.evaluate(async()=>{
         window.cfg={sharedRevision:"c".repeat(64)+":0",design:{artwork:"x".repeat(3300000)}};
-        return Cloud.issue({companyId:"dummy",recordId:"issue-test"});
+        return Cloud.issue({companyId:"dummy",recordId:"issue-test",contractType:"cash",contractDate:"2026-12-17",total:"10000000",cashReceived:"10000000"});
       });
       assert.equal(trace.slice(issueStart).filter(op=>op==="workspace_tools:agent_gate").length,1);
       assert.equal(trace.slice(issueStart).filter(op=>op==="contract_archive:issue").length,1);

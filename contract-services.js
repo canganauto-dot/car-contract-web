@@ -265,10 +265,9 @@ class ContractServices {
     this.decorateForm();
   }
   dateChanged(value) {
-    const old = d.contractDate;
     d.contractDate = value;
     $("firstDate").value = syncInstallmentStart(d);
-    if (d.depositAuto !== false || d.depositDate === old) {
+    if (d.depositAuto !== false) {
       d.depositDate = value;
       $("depositDate").value = value;
     }
@@ -657,6 +656,7 @@ class ContractServices {
         next.pages=[...new Set([...next.pages,...template.pages.map(p=>p.id).filter(id=>id>0)])];
       }
     }
+    if(isNewContract)Object.assign(next,activeContractData(next));
     if(seed.offline&&salesForm)next.offlineSalesForm=true;
     if(copyCurrent){
       delete next.rewriteRevision;
@@ -748,7 +748,7 @@ class ContractServices {
   }
   issueSnapshot(confirmedPrint=false){
     const selected=(App.displayPages||[]).filter(page=>Schedule.enabled(page.id));
-    return {data:External.freezeWaiverDate(SmartTables.snapshot(d)),confirmedPrint,settings:clone(cfg),
+    return {data:External.freezeWaiverDate(activeContractData(SmartTables.snapshot(d))),confirmedPrint,settings:clone(cfg),
       ...ArchiveOutput.capturePages(d,selected,$("pages").querySelectorAll(".paper[data-page]"))};
   }
   afterPrint() {

@@ -51,7 +51,6 @@ const BookModels = {
       const agreement={...data,contractType:"installment",deposit:"",extras:[],phaseEnabled:false,intervalMonths:1};
       const result=calculate(agreement);
       errors.push(...result.errors);
-      if(result.installmentsExceedBalance)errors.push("راجع المبلغ وعدد الأقساط وقيمتها ليبقى مبلغ موجب للقسط الأخير.");
       if(result.count>=1&&result.lastDate&&result.last>0&&!result.installmentsExceedBalance){
         const regular=result.count>1?" بقيمة "+moneyLabel(result.payment)+" للقسط الاعتيادي":"";
         text="يسدّد المبلغ على شكل أقساط شهرية عددها ("+result.count+") شاملة القسط الأخير"+regular+

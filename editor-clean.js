@@ -1866,7 +1866,10 @@ class ContractEditor extends DocumentSceneRenderer {
       "beforeprint",
       () => {
         commitDocumentInput();
-        if(!BranchNumbers.readyToPrint(d) || DocumentQR.needsIssue()){
+        const errors=this.mode==="fill"&&!Services.home&&!PrintPlan.isBook(d)?calculate(d).errors:[];
+        this.printValidation=errors.join("\n");
+        if(errors.length || !BranchNumbers.readyToPrint(d) || DocumentQR.needsIssue()){
+          Services.printCandidate=null;
           document.body.classList.add("number-print-blocked");return;
         }
         this.commitText();
@@ -1888,7 +1891,8 @@ class ContractEditor extends DocumentSceneRenderer {
         BranchNumbers.printing=null;
         if(document.body.classList.contains("number-print-blocked")){
           document.body.classList.remove("number-print-blocked");
-          $("saveStatus").textContent="استخدم زر الطباعة لتأكيد العدد وإصدار رموز التحقق المطلوبة.";return;
+          $("saveStatus").textContent=this.printValidation||"استخدم زر الطباعة لتأكيد العدد وإصدار رموز التحقق المطلوبة.";
+          this.printValidation="";return;
         }
         this.printing = false;
         this.render();

@@ -588,8 +588,11 @@ fs.mkdirSync(output, { recursive: true });
         render();
       });
       const bytes = await page.evaluate(async () => {
+        const data=SmartTables.snapshot(d);
+        // This exercises the live draft PDF path. Provide a complete transaction.
+        Object.assign(data,{total:"3000",deposit:"3000",cashReceived:"3000",depositDate:data.contractDate,count:"0"});
         const blob = await ArchiveOutput.build(
-          [{ id: "ui-dummy", kind: "draft", data: SmartTables.snapshot(d) }],
+          [{ id: "ui-dummy", kind: "draft", data }],
           true,
         );
         return Array.from(new Uint8Array(await blob.arrayBuffer()));

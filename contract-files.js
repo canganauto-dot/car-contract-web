@@ -34,7 +34,7 @@ const ContractFiles = {
     );
   },
   pack(data) {
-    data = SmartTables.snapshot(data);
+    data = activeContractData(SmartTables.snapshot(data));
     const defaults = fresh(),
       values = {};
     for (const [k, v] of Object.entries(data))

@@ -36,6 +36,7 @@ jobs:
         run: |
           npx --no-install playwright install --with-deps chromium
           node tests/linked-sheets.cjs
+          node --experimental-strip-types tests/contract-integrity.cjs
           node tests/template-picker.cjs
           node tests/weak-connection.cjs
           node tests/theme-contrast.cjs

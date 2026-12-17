@@ -334,6 +334,7 @@ function buildInputs() {
       App.commitText();
       d.templateId = template?.id || "";
       d.contractType = template?.baseType || value;
+      Object.assign(d, activeContractData(d));
       if (template) d.pages = [...new Set([...d.pages, ...template.pages.map(p=>p.id).filter(id=>id>0)])];
       App.selection.clear();
       App.cells = [];
@@ -548,6 +549,12 @@ function normalizeData(raw, { archived = false } = {}) {
   // Older files can use numeric zero for the ownership book. Keep it distinct
   // from an empty book selector throughout editing, scheduling and printing.
   if(typeof result.standaloneBook==="number")result.standaloneBook=String(result.standaloneBook);
+  if (archived) archivedCalculations.add(result);
+  else {
+    result.depositAuto = !raw.depositDate ||
+      (raw.depositAuto !== false && raw.depositDate === result.contractDate);
+    if (!raw.depositDate) result.depositDate = result.contractDate;
+  }
   result.firstAuto = !raw.firstDate || raw.firstAuto === true;
   if (!archived || !raw.firstDate) syncInstallmentStart(result);
   // Earlier documents only recorded the selected company.
@@ -657,6 +664,7 @@ function normalizeData(raw, { archived = false } = {}) {
     result.printCompanyId=raw.printCompanyId;
   result.customerPhoto = safeImage(result.customerPhoto);
   Object.assign(result, cashTerms(raw));
+  if (!archived) Object.assign(result, activeContractData(result));
   return result;
 }
 async function allocateNumber() {
@@ -1170,7 +1178,6 @@ async function prepareDocumentOutput(issueOnly){
     }
     const missing = reminder ? [reminder] : [];
     if(warning)missing.push(warning);
-    if(!d.standaloneBook&&r.installmentsExceedBalance)missing.push("الأقساط تتجاوز المتبقي. سيُحتسب القسط الأخير بمبلغ "+money(r.last)+" وتبقى الأقساط كاملة.");
     if (!d.standaloneBook && Schedule.enabled(2) && !Images.source({ binding: "receipt" }))
       missing.push("صورة الصفحة الثانية لم تضف");
     if (!d.standaloneBook && Schedule.enabled(5) && !Images.source({ binding: "maintenance" }))

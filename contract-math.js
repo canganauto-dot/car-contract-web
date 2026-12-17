@@ -148,6 +148,29 @@ function duration(n) {
   if (m === 6) return years + " ونصف";
   return years + " و" + months;
 }
+// Only fields for the active contract may leave the editor. Books have their
+// own bindings (including externalBuyer on ownership transfers and book 0).
+function activeContractData(source, asForm = false) {
+  if (!asForm && (source.standaloneBook || source.standaloneBook === 0)) return source;
+  const data = { ...source };
+  const external = data.contractType === "external";
+  const guarantor = !external && data.contractType !== "cash";
+  for (const key of Object.keys(data)) {
+    if ((!external && /^external(?:Seller|Buyer)/.test(key)) ||
+        (external && /^(?:buyer(?:$|[A-Z])|district$|street$|house$)/.test(key)) ||
+        (!guarantor && /^guarantor/.test(key))) data[key] = "";
+  }
+  return data;
+}
+
+// Archived pages retain the original rendering rule. This marker cannot be
+// set by imported JSON and is never carried into a new draft or an issuance.
+const archivedCalculations = new WeakSet();
+
+function receivedDate(data) {
+  return data.depositDate || data.contractDate || "";
+}
+
 function cashTerms(data) {
   let received = data.cashReceived;
   if (received == null && data.contractType === "cash") {
@@ -172,12 +195,14 @@ function calculateCash(data) {
   if (!Number.isFinite(total) || !Number.isFinite(deposit))
     errors.push("أدخل الثمن والواصل بأرقام صحيحة.");
   if (total === 0) errors.push("أدخل ثمن بيع المركبة.");
+  if (deposit > 0 && !calendarDateParts(receivedDate(data))) errors.push("راجع تاريخ الواصل.");
   const hasScheduledPayments = !data.contractType || data.contractType === "cash";
   if (hasScheduledPayments && total > deposit) {
     for (const [slot, row] of terms.cashPayments.entries()) {
       if (!row.amount.trim()) continue;
       const value = amount(row.amount);
       if (!Number.isFinite(value) || value <= 0) errors.push("حدد مبلغاً موجباً لكل دفعة مستخدمة.");
+      if (!row.date) errors.push("حدّد تاريخ الدفعة رقم " + (slot + 1) + ".");
       rows.push({slot, value, date: row.date});
     }
   }
@@ -250,6 +275,7 @@ function calculate(d) {
     ].some((n) => !Number.isFinite(n))
   )
     errors.push("أدخل مبالغ وأعداداً صحيحة موجبة أو صفراً.");
+  if (total === 0) errors.push("أدخل مبلغاً كلياً أكبر من صفر.");
   if (!Number.isInteger(count) || count > 1200)
     errors.push("عدد الأقساط يجب أن يكون صحيحاً ولا يتجاوز 1200.");
   if (!Number.isInteger(interval) || interval < 1 || interval > 24)
@@ -263,7 +289,10 @@ function calculate(d) {
         ? remaining - earlyCount * earlyPayment - secondCount * payment
         : 0,
     installmentsExceedBalance = remaining > 0 && count > 0 && balancingLast <= 0,
-    last = installmentsExceedBalance ? (payment > 0 ? payment : earlyPayment) : balancingLast;
+    legacy = archivedCalculations.has(d),
+    last = installmentsExceedBalance ? (legacy ? (payment > 0 ? payment : earlyPayment) : 0) : balancingLast;
+  if (installmentsExceedBalance && !legacy)
+    errors.push("لا يبقى مبلغ موجب للقسط الأخير. راجع عدد الأقساط وقيمتها والدفعات حتى يطابق المجموع المبلغ الكلي.");
   if (remaining < 0)
     errors.push("المقدمة والدفعات الإضافية تتجاوز المبلغ الكلي.");
   if (remaining > 0 && count < 1)
@@ -277,10 +306,9 @@ function calculate(d) {
   if (d.contractDate && !validContractDate) errors.push("راجع تاريخ العقد.");
   if (count > 0 && !validFirstDate)
     errors.push("حدد تاريخ أول قسط.");
-  if (deposit > 0 && !d.depositDate) errors.push("حدد تاريخ المقدمة.");
   if (included.some((x) => amount(x.amount) > 0 && !x.date))
     errors.push("حدد تاريخ كل دفعة إضافية ظاهرة.");
-  if ((deposit > 0 && d.depositDate && !calendarDateParts(d.depositDate)) ||
+  if ((deposit > 0 && !calendarDateParts(receivedDate(d))) ||
       included.some((x) => x.date && !calendarDateParts(x.date)))
     errors.push("راجع صيغة تاريخ المقدمة أو الدفعات الإضافية.");
   if (count > 0 && validContractDate && validFirstDate && d.firstDate < d.contractDate)

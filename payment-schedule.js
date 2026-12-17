@@ -9,7 +9,7 @@ const Schedule = {
       rows = [];
     const add = (label, value, date) =>
       rows.push({ label, value, date: date || "" });
-    if (r.deposit > 0) add("المقدمة", r.deposit, data.depositDate);
+    if (r.deposit > 0) add("المقدمة", r.deposit, archivedCalculations.has(data) ? data.depositDate : receivedDate(data));
     for (const x of data.extras || [])
       if (amount(x.amount) > 0)
         add(x.label || "دفعة إضافية", amount(x.amount), x.date);
