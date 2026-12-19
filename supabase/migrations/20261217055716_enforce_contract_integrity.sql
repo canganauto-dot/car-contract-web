@@ -4,10 +4,25 @@
 ALTER FUNCTION contract_private.validate_finance(uuid) RENAME TO validate_finance_v1;
 REVOKE ALL ON FUNCTION contract_private.validate_finance_v1(uuid) FROM PUBLIC, anon, authenticated, service_role;
 
--- The private restore procedure rebuilds a previously finalized version. This setting
--- is scoped to the function invocation and cannot be requested by an archive payload.
-ALTER FUNCTION contract_private.reissue_from_trash(uuid,app.contracts,uuid)
- SET contracts.restoring_history = 'on';
+-- Limit the trusted source ID to the nested issue call. Hosted Postgres restricts
+-- custom ALTER FUNCTION SET options. set_config(...,true) is transaction-local,
+-- so restore the caller's value on success. Errors roll back the setting too.
+DO $restore$
+DECLARE
+ definition text:=pg_get_functiondef('contract_private.reissue_from_trash(uuid,app.contracts,uuid)'::regprocedure);
+ marker text:='outcome:=public.contract_archive(actor,''issue'',args);';
+BEGIN
+ IF array_length(string_to_array(definition,marker),1) IS DISTINCT FROM 2 THEN
+   RAISE EXCEPTION 'Unexpected restore implementation';
+ END IF;
+ EXECUTE replace(definition,marker,$body$
+ DECLARE previous_source text:=current_setting('contracts.restoring_history',true);
+ BEGIN
+  PERFORM set_config('contracts.restoring_history',source_id::text,true);
+  outcome:=public.contract_archive(actor,'issue',args);
+  PERFORM set_config('contracts.restoring_history',coalesce(previous_source,''),true);
+ END;$body$);
+END $restore$;
 
 CREATE FUNCTION contract_private.validate_finance(rid uuid)
 RETURNS void LANGUAGE plpgsql SET search_path = '' AS $$
@@ -25,9 +40,10 @@ BEGIN
 
  -- Permit only an exact financial replay within the same contract. Even setting
  -- the session flag alone does not grant an exception or allow new amounts.
- IF current_setting('contracts.restoring_history',true)='on' AND EXISTS (
+ IF nullif(current_setting('contracts.restoring_history',true),'') IS NOT NULL AND EXISTS (
    SELECT FROM app.revisions prior JOIN app.revision_finance old ON old.revision_id=prior.id
-    WHERE prior.contract_id=r.contract_id AND prior.state='finalized'
+    WHERE prior.id::text=current_setting('contracts.restoring_history',true)
+    AND prior.contract_id=r.contract_id AND prior.state='finalized'
     AND prior.custom_fields-'verificationCodes'=r.custom_fields-'verificationCodes'
     AND to_jsonb(old)-'revision_id'=to_jsonb(f)-'revision_id'
     AND (SELECT jsonb_agg(jsonb_build_array(s.kind,s.amount,s.due_date) ORDER BY s.ordinal)

@@ -356,7 +356,13 @@ const { PGlite } = require("@electric-sql/pglite");
       previous.revision,
     );
     assert(id);
+    // Simulate a caller that continues issuing statements in the same transaction.
+    await db.exec("BEGIN");
+    const caller = randomUUID();
+    await run("set_config('contracts.restoring_history',$1,true)", caller);
     await run("public.workspace_trash($1,'trash_restore',$2)", user, { company, id });
+    check(await run("current_setting('contracts.restoring_history',true)"), caller);
+    await db.exec("COMMIT");
     assert.deepEqual(await snapshot(previous.revision), frozen);
     const restored = await run("current_revision_id from app.contracts where client_key=$1", legacy.record);
     const recovered = await snapshot(restored);
