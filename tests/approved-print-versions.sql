@@ -50,6 +50,14 @@ BEGIN
  ASSERT public.contract_archive(actor,'read',jsonb_build_object('company','bakheet','record',rec,'revision',saved.id))->'config'=expected;
  ASSERT public.contract_archive(actor,'issue',doc)->>'revision'=saved.id::text;
  ASSERT (SELECT contract_private.print_config(r) FROM app.revisions r WHERE id=old_revision)=old_cfg;
+ ASSERT NOT has_function_privilege('authenticated','contract_private.print_edition_settings(uuid,text,text)','EXECUTE');
+ ASSERT NOT has_function_privilege('service_role','contract_private.print_edition_settings(uuid,text,text)','EXECUTE');
+ -- Both publishes in this fixture can share the same transaction timestamp.
+ -- The print winner must agree with the one returned to connected clients.
+ ASSERT (SELECT (l.settings#>'{design,documentLayouts}')?'contract:cash'
+     FROM contract_private.print_editions e JOIN contract_private.print_layouts l USING(company_id,digest)
+     WHERE e.company_id=root AND e.version_key=build||':'||(next_head->>'revision'))
+   = (contract_private.published_layouts(root,true,'{}')#>>'{layouts,contract:cash,baseHash}'=repeat('1',64));
  ASSERT NOT has_table_privilege('authenticated','contract_private.print_editions','SELECT');
  ASSERT NOT has_function_privilege('anon','contract_private.approved_print_digest(uuid,jsonb)','EXECUTE');
 END $test$;

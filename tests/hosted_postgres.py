@@ -53,12 +53,14 @@ def check_postgrest(db, dsn, password, directory, executable):
       CREATE FUNCTION public.count_fixture_archive_attempt() RETURNS void
       LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
       BEGIN
-       IF current_setting('request.path', true)='/rpc/contract_archive' THEN
+       IF current_setting('request.path', true) IN ('/rpc/contract_archive','/rpc/contract_portal','/rpc/contract_review') THEN
         -- Verify the timeout is already active before PostgREST parses the
         -- request. Checking it inside the function would be too late.
         IF current_setting('statement_timeout')::interval <> interval '20 seconds' THEN
-         RAISE EXCEPTION 'Archive timeout missing before RPC execution';
+         RAISE EXCEPTION 'Timeout missing before RPC execution: %',current_setting('request.path');
         END IF;
+       END IF;
+       IF current_setting('request.path', true)='/rpc/contract_archive' THEN
         PERFORM nextval('public.fixture_archive_attempts');
        END IF;
       END $$;
@@ -197,6 +199,50 @@ def check_postgrest(db, dsn, password, directory, executable):
             status, linked = post_rpc('repeat_contract', {'actor': admin, 'action': 'repeat_list', 'p': args})
             assert status == 200 and next(r for r in linked if r['record'] == child)['pending']['price'] == '600'
             print(f'PASS {version}: unchanged deal prints; changed deal returns HTTP 409 and commits review', flush=True)
+
+            # Exercise both approval paths via PostgREST, including the pre-request deadline.
+            assert post_rpc('contract_review', {'actor': admin, 'action': 'pending', 'p': {'company': company}})[0] == 200
+            build, renderer = secrets.token_hex(32), secrets.token_hex(32)
+            root, head = db.execute('''SELECT c.id,coalesce(h.revision::text,'0') FROM app.companies c
+                LEFT JOIN contract_private.layout_heads h ON h.company_id=c.id WHERE c.code=%s''', (company,)).fetchone()
+            # Use a unique renderer to exclude unrelated fixture layouts. One final
+            # approval assembles >4 MB of pages for all the active shared brands.
+            def publish(page_id):
+                layout = {'pages': [{'id': page_id, 'name': 'Dummy', 'nodes': [
+                    {'id': i, 'text': 'x' * 120} for i in range(1950)]}]}
+                status, result = post_rpc('contract_portal', {'actor': admin, 'action': 'publish', 'payload': {
+                    'company': company, 'printBuild': build, 'scope': f'book:{page_id}',
+                    'baseHash': renderer, 'expected': head, 'layout': layout}})
+                assert status == 200, (status, str(result)[:180])
+                return result
+            for i in range(18010, 18025):
+                head = publish(i)['revision']
+            seed = {'hashes': {'*': renderer}, 'config': {'design': {'documentLayouts': {}}, 'companies': []}}
+            db.execute('INSERT INTO contract_private.print_seeds(build,settings) VALUES(%s,%s::jsonb)', (build, json.dumps(seed)))
+            start = time.monotonic()
+            approved = publish(18025)
+            elapsed = time.monotonic() - start
+            assert approved['printAvailable'] and approved['revision'] != head
+            key = build + ':' + approved['revision']
+            copies, hashes, size, consistent = db.execute('''SELECT count(*), count(distinct e.digest),
+                min(octet_length(l.settings::text)), bool_and((e.digest=sha256(convert_to(l.settings::text,'UTF8'))
+                 AND l.settings#>>'{design,documentLayouts,book:18025,pages,0,name}'='Dummy'
+                 AND l.settings#>>'{design,documentLayouts,book:18010,pages,0,name}'='Dummy'
+                 AND l.settings->'letterTemplates' @> '[{"id":18025}]'::jsonb) IS TRUE)
+                FROM contract_private.print_editions e JOIN contract_private.print_layouts l USING(company_id,digest)
+                JOIN app.companies c ON c.id=e.company_id
+                WHERE e.version_key=%s AND contract_private.permission_scope(c.id)=%s''', (key, root)).fetchone()
+            assert copies >= 2 and hashes == 1 and size > 4000000 and consistent, (copies, hashes, size, consistent)
+            assert db.execute('''SELECT count(*) FROM contract_private.print_editions
+                WHERE version_key=%s''', (build + ':' + head,)).fetchone()[0] >= copies
+            # A later incompatible approval must not resurrect its previous
+            # compatible version. Use distinct HTTP transactions for timestamps.
+            head, renderer = approved['revision'], secrets.token_hex(32)
+            replacement = publish(18025)
+            assert db.execute('''SELECT NOT ((l.settings#>'{design,documentLayouts}')?'book:18025')
+                FROM contract_private.print_editions e JOIN contract_private.print_layouts l USING(company_id,digest)
+                WHERE e.version_key=%s AND e.company_id=%s''', (build + ':' + replacement['revision'], root)).fetchone()[0]
+            print(f'PASS {version}: approved {size} bytes for {copies} brands in {elapsed:.2f}s, prior edition retained', flush=True)
         finally:
             server.terminate()
             server.wait(timeout=10)
