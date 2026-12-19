@@ -1,8 +1,9 @@
--- A request belongs to one branch. Numbering is annual and independent
+-- Each agency belongs to its branch. A single annual sequence and a
+-- single request can cover several authorized branches. Numbering is independent
 -- of contracts, books and the two commercial names in a shared workspace.
 CREATE TABLE contract_private.agency_batches (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
- branch_id uuid NOT NULL REFERENCES app.branches,
+ branch_ids uuid[] NOT NULL CHECK(cardinality(branch_ids)>0),
  workspace uuid NOT NULL REFERENCES app.companies,
  issue_year int NOT NULL, seq int NOT NULL CHECK(seq>0),
  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -10,11 +11,12 @@ CREATE TABLE contract_private.agency_batches (
  revision integer NOT NULL DEFAULT 1,
  issued_by uuid NOT NULL REFERENCES app.employees,
  print_rows jsonb NOT NULL CHECK(jsonb_array_length(print_rows)>0),
- UNIQUE(workspace,issue_year,seq), UNIQUE(branch_id,id)
+ UNIQUE(workspace,issue_year,seq), UNIQUE(workspace,id)
 );
 CREATE TABLE contract_private.agency_items (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
- branch_id uuid NOT NULL REFERENCES app.branches,
+ workspace uuid NOT NULL, branch_id uuid NOT NULL,
+ FOREIGN KEY(workspace,branch_id) REFERENCES app.branches(company_id,id),
  form_id uuid UNIQUE REFERENCES contract_private.sales_forms,
  receipt uuid REFERENCES app.revisions,
  overrides jsonb NOT NULL DEFAULT '{}',
@@ -23,7 +25,7 @@ CREATE TABLE contract_private.agency_items (
  active boolean NOT NULL DEFAULT true,
  version integer NOT NULL DEFAULT 1,
  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
- batch_id uuid, FOREIGN KEY(branch_id,batch_id) REFERENCES contract_private.agency_batches(branch_id,id),
+ batch_id uuid, FOREIGN KEY(workspace,batch_id) REFERENCES contract_private.agency_batches(workspace,id),
  CHECK(NOT completed OR (received AND batch_id IS NOT NULL))
 );
 CREATE INDEX agency_pending ON contract_private.agency_items(branch_id,created_at) WHERE active;
@@ -72,9 +74,9 @@ BEGIN
  END IF;
  eligible:=f.published IS NOT NULL AND f.removed_at IS NULL AND f.rejected_at IS NULL AND contract_private.needs_agency(payload);
  IF eligible THEN
-  INSERT INTO contract_private.agency_items(branch_id,form_id,receipt)
-  VALUES(contract_private.policy_branch(f.branch_id),f.id,r)
-  ON CONFLICT(form_id) DO UPDATE SET active=true,receipt=excluded.receipt,branch_id=excluded.branch_id,
+  INSERT INTO contract_private.agency_items(workspace,branch_id,form_id,receipt)
+  VALUES(contract_private.permission_scope(f.company_id),contract_private.policy_branch(f.branch_id),f.id,r)
+  ON CONFLICT(form_id) DO UPDATE SET active=true,receipt=excluded.receipt,branch_id=excluded.branch_id,workspace=excluded.workspace,
    version=agency_items.version+1
   WHERE agency_items.batch_id IS NULL;
  ELSE
@@ -114,7 +116,7 @@ BEGIN
   LEFT JOIN app.revisions r ON r.id=a.receipt WHERE s.id=a.form_id;
  END IF;
  RETURN coalesce(frozen,contract_private.agency_fields(data,brand))||a.overrides||
-  jsonb_build_object('id',a.id,'batch',a.batch_id,'received',a.received,'completed',a.completed,
+  jsonb_build_object('branch',(SELECT name FROM app.branches WHERE id=a.branch_id),'id',a.id,'batch',a.batch_id,'received',a.received,'completed',a.completed,
      'memo',a.memo,'version',a.version,'created',a.created_at);
 END $$;
 REVOKE ALL ON FUNCTION contract_private.needs_agency(jsonb),contract_private.sync_agency(),
@@ -138,25 +140,36 @@ DECLARE
  co uuid; branch uuid; a contract_private.agency_items; b contract_private.agency_batches;
  row_data jsonb; changes jsonb; result jsonb; ids uuid[]; items jsonb;
  year_no int; num int; issued_day date; proof text; request_key uuid; orig contract_private.agency_confirmations;
- writable boolean; locked boolean; replace_id uuid;
+ readable uuid[]; writable uuid[]; chosen uuid[]; affected uuid[];
+ locked boolean; replace_id uuid;
 BEGIN
- SELECT c.id,x.id INTO co,branch FROM app.companies c JOIN app.branches x ON x.company_id=c.id
- WHERE c.id=contract_private.permission_scope((SELECT id FROM app.companies WHERE code=coalesce(p->>'workspace',p->>'company') AND active))
-   AND c.active AND x.active AND x.name=p->>'branch';
- IF actor IS NULL OR branch IS NULL OR contract_private.has_document_archive(co,branch,actor) IS NOT TRUE
+ SELECT contract_private.permission_scope(id) INTO co FROM app.companies
+ WHERE code=coalesce(p->>'workspace',p->>'company') AND active;
+ IF actor IS NULL OR co IS NULL OR NOT EXISTS(SELECT FROM app.companies WHERE id=co AND active)
     OR coalesce(contract_private.department(co,actor),'') NOT IN ('contracts','management')
  THEN RAISE insufficient_privilege; END IF;
- writable:=contract_private.can_write_branch(co,branch,actor);
+ -- "All" is the intersection of the active workspace and this employee's grants.
+ SELECT array_agg(x.id),coalesce(array_agg(x.id) FILTER(WHERE contract_private.can_write_branch(co,x.id,actor)),'{}')
+ INTO readable,writable FROM app.branches x WHERE x.company_id=co AND x.active
+   AND contract_private.has_document_archive(co,x.id,actor);
+ IF readable IS NULL THEN RAISE insufficient_privilege; END IF;
+ IF nullif(p->>'branch','') IS NOT NULL THEN
+  branch:=(SELECT x.id FROM app.branches x WHERE x.id=ANY(readable) AND x.name=p->>'branch');
+  IF branch IS NULL THEN RAISE insufficient_privilege; END IF;
+ END IF;
  IF action='agency_list' THEN
-  RETURN jsonb_build_object('write',writable,'items',coalesce((SELECT jsonb_agg(contract_private.agency_row(i)
-   ORDER BY i.created_at DESC,i.id) FROM contract_private.agency_items i WHERE i.branch_id=branch AND i.active),'[]'),
+  RETURN jsonb_build_object('branches',(SELECT jsonb_agg(jsonb_build_object('name',x.name,'write',x.id=ANY(writable)) ORDER BY x.name)
+    FROM app.branches x WHERE x.id=ANY(readable)),
+   'items',coalesce((SELECT jsonb_agg(contract_private.agency_row(i) ORDER BY i.created_at DESC,i.id)
+    FROM contract_private.agency_items i WHERE i.branch_id=ANY(readable) AND (branch IS NULL OR i.branch_id=branch) AND i.active),'[]'),
    'batches',coalesce((SELECT jsonb_agg(jsonb_build_object('id',h.id,'number',h.seq,'year',h.issue_year,
-    'date',(h.created_at AT TIME ZONE 'Asia/Baghdad')::date,'revision',h.revision,
-    'count',jsonb_array_length(h.print_rows),'editable',writable AND h.created_at+interval '168 hours'>clock_timestamp())
-    ORDER BY h.created_at DESC) FROM contract_private.agency_batches h WHERE h.branch_id=branch),'[]'));
+    'date',(h.created_at AT TIME ZONE 'Asia/Baghdad')::date,'revision',h.revision,'printable',h.branch_ids <@ readable,
+    'editable',h.branch_ids <@ writable AND h.created_at+interval '168 hours'>clock_timestamp())
+    ORDER BY h.created_at DESC) FROM contract_private.agency_batches h
+    WHERE h.workspace=co AND h.branch_ids && readable AND (branch IS NULL OR branch=ANY(h.branch_ids))),'[]'));
  END IF;
  IF action='agency_save' THEN
-  IF writable IS NOT TRUE THEN RAISE insufficient_privilege; END IF;
+  IF branch IS NULL OR NOT branch=ANY(writable) THEN RAISE insufficient_privilege; END IF;
   PERFORM contract_private.authorize_write(co,branch,actor,false);
   IF p->>'id' IS NOT NULL THEN
    SELECT * INTO a FROM contract_private.agency_items i WHERE i.id=(p->>'id')::uuid AND i.branch_id=branch AND active FOR UPDATE;
@@ -168,7 +181,7 @@ BEGIN
   END IF;
   IF a.batch_id IS NOT NULL THEN
    SELECT * INTO STRICT b FROM contract_private.agency_batches h WHERE h.id=a.batch_id;
-   locked:=b.created_at+interval '168 hours'<=clock_timestamp();
+   locked:=NOT b.branch_ids <@ writable OR b.created_at+interval '168 hours'<=clock_timestamp();
   END IF;
   SELECT coalesce(jsonb_object_agg(k,btrim(v)),'{}') INTO changes FROM jsonb_each_text(p) e(k,v)
    WHERE k IN ('name','company','vin','plate','car','model','notes') AND btrim(v) IS DISTINCT FROM coalesce(row_data->>k,'');
@@ -189,8 +202,8 @@ BEGIN
   END IF;
   IF a.completed AND (a.batch_id IS NULL OR NOT a.received) THEN RAISE invalid_parameter_value; END IF;
   IF a.id IS NULL THEN
-   INSERT INTO contract_private.agency_items(branch_id,overrides,received,memo)
-    VALUES(branch,a.overrides,a.received,a.memo) RETURNING * INTO a;
+   INSERT INTO contract_private.agency_items(workspace,branch_id,overrides,received,memo)
+    VALUES(co,branch,a.overrides,a.received,a.memo) RETURNING * INTO a;
   ELSE
    UPDATE contract_private.agency_items i SET received=a.received,memo=a.memo,completed=a.completed,
     overrides=a.overrides,version=i.version+1 WHERE id=a.id RETURNING * INTO a;
@@ -201,16 +214,13 @@ BEGIN
  END IF;
  IF action NOT IN ('agency_preview','agency_prepare','agency_confirm','agency_cancel') THEN RAISE invalid_parameter_value; END IF;
  replace_id:=(p->>'batch')::uuid;
- IF replace_id IS NOT NULL THEN
-  SELECT * INTO b FROM contract_private.agency_batches h WHERE h.branch_id=branch AND h.id=replace_id;
+ IF action='agency_preview' AND replace_id IS NOT NULL AND p->>'original'='true' THEN
+  SELECT * INTO b FROM contract_private.agency_batches h WHERE h.workspace=co AND h.id=replace_id AND h.branch_ids <@ readable;
   IF NOT FOUND THEN RAISE insufficient_privilege; END IF;
-  IF action='agency_preview' AND p->>'original'='true' THEN
-   RETURN jsonb_build_object('batch',b.id,'year',b.issue_year,'number',b.seq,'date',(b.created_at AT TIME ZONE 'Asia/Baghdad')::date,
-    'rows',b.print_rows,'original',true,'revision',b.revision);
-  END IF;
+  RETURN jsonb_build_object('batch',b.id,'year',b.issue_year,'number',b.seq,'date',(b.created_at AT TIME ZONE 'Asia/Baghdad')::date,
+   'rows',b.print_rows,'original',true,'revision',b.revision);
  END IF;
- IF writable IS NOT TRUE THEN RAISE insufficient_privilege; END IF;
- PERFORM contract_private.authorize_write(co,branch,actor,false);
+ IF cardinality(writable)=0 THEN RAISE insufficient_privilege; END IF;
  request_key:=(p->>'request')::uuid;
  IF action<>'agency_preview' AND request_key IS NULL THEN RAISE invalid_parameter_value; END IF;
  IF action='agency_cancel' THEN
@@ -222,7 +232,7 @@ BEGIN
   SELECT * INTO orig FROM contract_private.agency_confirmations x WHERE x.request_id=request_key;
   IF FOUND THEN
    IF action<>'agency_confirm' OR orig.actor_id<>actor OR orig.token IS DISTINCT FROM p->>'token'
-     OR NOT EXISTS(SELECT FROM contract_private.agency_batches WHERE id=orig.batch_id AND branch_id=branch)
+     OR NOT EXISTS(SELECT FROM contract_private.agency_batches WHERE id=orig.batch_id AND workspace=co AND branch_ids <@ writable)
    THEN RAISE insufficient_privilege; END IF;
    RETURN jsonb_build_object('batch',orig.batch_id,'revision',orig.revision);
   END IF;
@@ -232,26 +242,33 @@ BEGIN
  IF replace_id IS NULL THEN
   SELECT coalesce(max(h.seq),0)+1 INTO num FROM contract_private.agency_batches h WHERE h.workspace=co AND h.issue_year=year_no;
  ELSE
-  SELECT * INTO STRICT b FROM contract_private.agency_batches h WHERE h.id=replace_id AND h.branch_id=branch FOR UPDATE;
+  SELECT * INTO b FROM contract_private.agency_batches h WHERE h.id=replace_id AND h.workspace=co AND h.branch_ids <@ writable FOR UPDATE;
+  IF NOT FOUND THEN RAISE insufficient_privilege; END IF;
   IF b.created_at+interval '168 hours'<=clock_timestamp() THEN RAISE SQLSTATE 'P3010'; END IF;
   year_no:=b.issue_year; num:=b.seq; issued_day:=(b.created_at AT TIME ZONE 'Asia/Baghdad')::date;
  END IF;
- IF p?'ids' THEN
-  SELECT array_agg(DISTINCT k::uuid) INTO ids FROM jsonb_array_elements_text(p->'ids') x(k);
- END IF;
- -- An exact list is mandatory at confirmation. Pending non-received items
- -- never consume a number or get lost by a date cursor.
- IF action<>'agency_preview' AND ids IS NULL THEN RAISE invalid_parameter_value; END IF;
- PERFORM 1 FROM contract_private.agency_items i WHERE i.branch_id=branch AND i.active
-   AND ((i.batch_id IS NULL AND i.received AND (ids IS NULL OR i.id=ANY(ids))) OR i.batch_id=replace_id)
-   ORDER BY i.id FOR UPDATE;
- SELECT jsonb_agg(contract_private.agency_row(i)-'batch'-'completed'-'created' ORDER BY i.created_at,i.id)
- INTO items FROM contract_private.agency_items i WHERE i.branch_id=branch AND i.active AND i.received
-   AND (i.batch_id IS NULL OR i.batch_id=replace_id) AND (ids IS NULL OR i.id=ANY(ids));
+ -- The whole replacement, including any omitted rows, must be authorized.
+ SELECT array_agg(DISTINCT k::uuid) INTO ids FROM jsonb_array_elements_text(p->'ids') x(k);
+ IF ids IS NULL THEN RAISE SQLSTATE 'P3011'; END IF;
+ PERFORM 1 FROM contract_private.agency_items i WHERE i.workspace=co AND i.branch_id=ANY(writable) AND i.active
+   AND (i.id=ANY(ids) OR i.batch_id=replace_id) ORDER BY i.id FOR UPDATE;
+ IF (SELECT count(*) FROM contract_private.agency_items i WHERE i.id=ANY(ids) AND i.branch_id=ANY(writable) AND i.workspace=co)<>cardinality(ids)
+ THEN RAISE insufficient_privilege; END IF;
+ SELECT jsonb_agg(contract_private.agency_row(i)-'batch'-'completed'-'created' ORDER BY x.name,i.created_at,i.id),
+   array_agg(DISTINCT i.branch_id)
+ INTO items,chosen FROM contract_private.agency_items i JOIN app.branches x ON x.id=i.branch_id
+ WHERE i.workspace=co AND i.branch_id=ANY(writable) AND i.active AND i.received
+   AND (i.batch_id IS NULL OR i.batch_id=replace_id) AND i.id=ANY(ids);
  IF items IS NULL THEN RAISE SQLSTATE 'P3011'; END IF;
- IF (ids IS NOT NULL AND jsonb_array_length(items)<>cardinality(ids)) OR EXISTS(
+ IF jsonb_array_length(items)<>cardinality(ids) OR EXISTS(
   SELECT FROM contract_private.agency_items i WHERE i.batch_id=replace_id AND i.completed AND NOT i.id=ANY(ids))
  THEN RAISE SQLSTATE 'PT409'; END IF;
+ SELECT array_agg(DISTINCT x ORDER BY x) INTO affected FROM unnest(chosen||b.branch_ids) x;
+ FOREACH branch IN ARRAY affected LOOP
+  PERFORM contract_private.authorize_write(co,branch,actor,false);
+  IF NOT contract_private.has_document_archive(co,branch,actor) OR NOT contract_private.can_write_branch(co,branch,actor)
+   THEN RAISE insufficient_privilege; END IF;
+ END LOOP;
  result:=jsonb_build_object('batch',replace_id,'year',year_no,'number',num,'date',issued_day,
    'revision',coalesce(b.revision,0)+1,'rows',items);
  proof:=encode(sha256(convert_to(result::text,'UTF8')),'hex');
@@ -269,17 +286,20 @@ BEGIN
    AND l.actor_id=actor AND l.request_id=request_key AND l.token=proof;
  IF NOT FOUND THEN RAISE SQLSTATE 'P3012'; END IF;
  IF replace_id IS NULL THEN
-  INSERT INTO contract_private.agency_batches(branch_id,workspace,issue_year,seq,issued_by,print_rows)
-    VALUES(branch,co,year_no,num,actor,items) RETURNING * INTO b;
+  INSERT INTO contract_private.agency_batches(branch_ids,workspace,issue_year,seq,issued_by,print_rows)
+    VALUES(chosen,co,year_no,num,actor,items) RETURNING * INTO b;
  ELSE
-  UPDATE contract_private.agency_batches h SET print_rows=items,revision=h.revision+1,updated_at=clock_timestamp(),issued_by=actor
+  UPDATE contract_private.agency_batches h SET branch_ids=chosen,print_rows=items,revision=h.revision+1,updated_at=clock_timestamp(),issued_by=actor
     WHERE h.id=replace_id RETURNING * INTO b;
   UPDATE contract_private.agency_items i SET batch_id=NULL,version=i.version+1 WHERE i.batch_id=b.id AND NOT i.id=ANY(ids);
  END IF;
- UPDATE contract_private.agency_items i SET batch_id=b.id,version=i.version+1 WHERE i.id=ANY(ids) AND i.branch_id=branch;
+ UPDATE contract_private.agency_items i SET batch_id=b.id,version=i.version+1 WHERE i.id=ANY(ids) AND i.branch_id=ANY(chosen) AND i.workspace=co;
  INSERT INTO contract_private.agency_confirmations VALUES(request_key,actor,proof,b.id,b.revision,clock_timestamp());
+ -- A branch audit shows only that branch's items, including an empty list on removal.
  INSERT INTO app.audit_events(company_id,branch_id,actor_id,action,entity_type,entity_id,detail)
-  VALUES(co,branch,actor,'agency_confirm','agency_batch',b.id::text,result-'rows'||jsonb_build_object('items',ids));
+ SELECT co,x,actor,'agency_confirm','agency_batch',b.id::text,(result-'rows')||jsonb_build_object('items',
+    ARRAY(SELECT i.id FROM contract_private.agency_items i WHERE i.batch_id=b.id AND i.branch_id=x))
+ FROM unnest(affected) x;
  RETURN jsonb_build_object('batch',b.id,'revision',b.revision);
 END $$;
 REVOKE ALL ON FUNCTION public.agency_register(uuid,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;

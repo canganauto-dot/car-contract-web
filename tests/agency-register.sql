@@ -3,7 +3,7 @@ DO $test$
 DECLARE
  admin uuid; clerk uuid; seller uuid; other uuid; sale uuid:=gen_random_uuid(); f jsonb;
  base jsonb:='{"workspace":"bakheet","branch":"الدورة"}'; data jsonb; t jsonb; new_item jsonb;
- x jsonb; draft jsonb; batch uuid; req jsonb; item_id uuid; count_before bigint; year_no int; first_num int;
+ x jsonb; draft jsonb; batch uuid; req jsonb; item_id uuid; mixed jsonb; foreign_item jsonb; roster jsonb; count_before bigint; year_no int; first_num int;
 BEGIN
  SELECT employee INTO STRICT admin FROM contract_private.handles WHERE username='admin';
  SELECT employee INTO STRICT clerk FROM contract_private.handles WHERE username='newuser';
@@ -80,6 +80,38 @@ BEGIN
  new_item:=public.agency_register(admin,'agency_save',base||'{"name":"Next","vin":"TEST-C","received":true,"company":"bakheet"}');
  draft:=public.agency_register(admin,'agency_preview',base||jsonb_build_object('ids',jsonb_build_array(new_item->'id')));
  ASSERT (draft->>'number')::int=1 AND (draft->>'year')::int=year_no;
+ -- A unified edition across two branches, restricted to each clerk's own rows.
+ mixed:=base-'branch';
+ foreign_item:=public.agency_register(admin,'agency_save',mixed||'{"branch":"البياع","name":"Other","vin":"TEST-D","received":true,"company":"imad"}');
+ roster:=public.agency_register(admin,'agency_list',mixed);
+ ASSERT EXISTS(SELECT FROM jsonb_array_elements(roster->'items') j WHERE j->>'branch'='البياع' AND j->>'name'='Other');
+ ASSERT EXISTS(SELECT FROM jsonb_array_elements(roster->'items') j WHERE j->>'branch'='الدورة' AND j->>'name'='Next');
+ req:=mixed||jsonb_build_object('ids',jsonb_build_array(new_item->'id',foreign_item->'id'));
+ BEGIN PERFORM public.agency_register(clerk,'agency_preview',req);
+  RAISE EXCEPTION 'Unauthorized branch included'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ draft:=public.agency_register(admin,'agency_preview',req);
+ ASSERT jsonb_array_length(draft->'rows')=2 AND draft#>>'{rows,0,branch}'<>draft#>>'{rows,1,branch}';
+ req:=req||jsonb_build_object('token',draft->>'token','request',gen_random_uuid());
+ PERFORM public.agency_register(admin,'agency_prepare',req);
+ t:=public.agency_register(admin,'agency_confirm',req);
+ batch:=(t->>'batch')::uuid;
+ ASSERT (SELECT cardinality(branch_ids)=2 FROM contract_private.agency_batches WHERE id=batch);
+ ASSERT (SELECT count(*) FROM app.audit_events WHERE entity_id=batch::text AND action='agency_confirm' AND jsonb_array_length(detail->'items')=1)=2;
+ roster:=public.agency_register(clerk,'agency_list',mixed);
+ ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(roster->'items') j WHERE j->>'branch'='البياع');
+ ASSERT EXISTS(SELECT FROM jsonb_array_elements(roster->'batches') j WHERE j->>'id'=batch::text AND j->>'editable'='false' AND j->>'printable'='false');
+ req:=mixed||jsonb_build_object('batch',batch,'ids',jsonb_build_array(new_item->'id'));
+ BEGIN PERFORM public.agency_register(clerk,'agency_preview',req||'{"original":true}');
+  RAISE EXCEPTION 'Cross-branch reprint'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.agency_register(clerk,'agency_preview',req);
+  RAISE EXCEPTION 'Partial branch dropped from request'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ ASSERT public.agency_register(admin,'agency_preview',req||'{"original":true}')->'rows'=draft->'rows';
+ draft:=public.agency_register(admin,'agency_preview',req);
+ req:=req||jsonb_build_object('token',draft->>'token','request',gen_random_uuid());
+ PERFORM public.agency_register(admin,'agency_prepare',req);
+ ASSERT public.agency_register(admin,'agency_confirm',req)->>'revision'='2';
+ ASSERT (SELECT batch_id IS NULL FROM contract_private.agency_items WHERE id=(foreign_item->>'id')::uuid);
+ ASSERT (SELECT cardinality(branch_ids)=1 FROM contract_private.agency_batches WHERE id=batch);
  ASSERT (SELECT count(*) FROM contract_private.reservations)=count_before;
 END $test$;
 ROLLBACK;

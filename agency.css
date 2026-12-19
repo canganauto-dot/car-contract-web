@@ -8,8 +8,14 @@ body :is(#salesWorkspace,#contractPaper) select[data-key="agencyChoice"][data-re
 .agency-bar input{flex:1;min-inline-size:180px!important;padding-inline:10px}
 .agency-bar button svg{inline-size:1em;block-size:1em;vertical-align:middle;margin-inline-end:.35em}
 .agency-bar select{padding-inline:9px}
+@media(min-width:951px){
+ #salesWorkspace .agency-bar input{inline-size:auto;flex:1 1 190px}
+ #salesWorkspace .agency-bar select{inline-size:auto;flex:0 1 148px;min-inline-size:115px}
+ .agency-bar button,.agency-count{white-space:nowrap}
+ .agency-head>span{min-width:0;overflow-wrap:anywhere}
+}
 .agency-count,.agency-group>span,.agency-item small,.agency-muted{font-size:.88em;color:var(--ui-secondary)}
-.agency-grid{display:grid;align-items:center;gap:10px;grid-template-columns:1.45fr 1fr .9fr 1.4fr 1fr .75fr 1fr .75fr}
+.agency-grid{display:grid;align-items:center;gap:10px;grid-template-columns:1.45fr .75fr 1fr .9fr 1.5fr 1fr .75fr 1fr .75fr}
 .agency-head{font-weight:700;padding:9px 14px;background:var(--reg-soft)}
 .agency-group{border-block:1px solid var(--reg-line);background:color-mix(in srgb,var(--ui-accent,#237ba3) 9%,var(--reg-surface))}
 .agency-group>div{margin-inline-start:auto}
@@ -25,6 +31,8 @@ body :is(#salesWorkspace,#contractPaper) select[data-key="agencyChoice"][data-re
 .agency-positive,.agency-muted{justify-self:start;border-radius:6px;padding:3px 7px;background:var(--reg-soft)}
 .agency-positive{color:#085c3e;background:#d8f3e5;font-weight:700}
 .agency-name{font-weight:700}
+.agency-item .agency-branch{justify-self:start}
+.agency-branch{font-weight:700;color:var(--ui-secondary);white-space:normal}
 .agency-empty{padding:32px;text-align:center}
 .agency-dialog[open]{
  background:var(--ui-surface,#fff);color:var(--ui-ink,#172a41);padding:18px;border:0;border-radius:14px;
@@ -58,9 +66,11 @@ body :is(#salesWorkspace,#contractPaper) select[data-key="agencyChoice"][data-re
  .agency-head{display:none}
  .agency-grid{grid-template-columns:1.3fr 1fr 1fr;gap:6px 9px}
  .agency-name{grid-column:span 2}
- .agency-vin{grid-column:span 2}
+ .agency-item .agency-branch{justify-self:end}
+ .agency-item>span:nth-child(3){grid-column:span 2}
+ .agency-vin{grid-column:span 3;justify-self:start}
+ #salesWorkspace .agency-register .agency-grid.agency-item{row-gap:4px;padding:9px 14px}
  .agency-note{grid-column:span 2}
- .agency-item .agency-note:nth-child(7){grid-row:4}
  .agency-bar input{flex-basis:100%}
  .agency-bar select{flex:1 1 38%;width:auto}
  .agency-group>div{margin-inline-start:0}
