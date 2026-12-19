@@ -380,11 +380,12 @@ const Workbench = {
     const scope=Cloud.enabled?Cloud.accessScope():null;
     const paged=Cloud.documentPages;
     const cacheKey=()=>JSON.stringify([scope,ui.registerDates(state)]);
+    const matchesSearch=rowSearch(r=>[r.kind,r.number,r.buyer,r.company,r.branch,ui.time(r.when)]);
     let rows=[],ready=false,opening=false,request;
     const active=()=>dialog.open && !signal.aborted && (!scope||scope===Cloud.accessScope());
     const paint=()=>{
-      const term=normalizeDigits(search.value.trim()).toLowerCase();
-      const shown=rows.filter(r=>(!type.value||type.value===r.kind)&&[r.kind,r.number,r.buyer,r.company,r.branch,ui.time(r.when)].some(v=>normalizeDigits(String(v||"")).toLowerCase().includes(term)));
+      const term=searchKey(search.value);
+      const shown=rows.filter(r=>(!type.value||type.value===r.kind)&&matchesSearch(r,term));
       shown.sort((a,b)=>sort.value==="number"?String(a.number||"").localeCompare(String(b.number||""),"ar",{numeric:true}):(sort.value==="old"?1:-1)*(new Date(a.when)-new Date(b.when)));
       list.replaceChildren();
       if(!shown.length && (ready||rows.length))list.append(ui.el("p",rows.length?"لا توجد مسودات مطابقة.":"لا توجد مسودات محفوظة."));

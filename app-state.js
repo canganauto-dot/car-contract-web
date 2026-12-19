@@ -251,6 +251,25 @@ function safeImage(value) {
     );
   return full;
 }
+// Search keys are for display filters only. Never write a folded name back
+// to a document or use it as an account, company or template identifier.
+function searchKey(value) {
+  return normalizeDigits(String(value ?? "").normalize("NFKC"))
+    .toLowerCase()
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/[\s,،٬ـ\u064B-\u065F\u0670\u061C\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069]/g, "");
+}
+// Build once per immutable list row and keep unrelated fields separate.
+// Substring matching lets any part of the name, including the father, match.
+function rowSearch(fields, key = searchKey) {
+  const index = new WeakMap();
+  return (row, term) => {
+    if (!term) return true;
+    if (!index.has(row)) index.set(row, key(fields(row).join("\u001f")));
+    return index.get(row).includes(term);
+  };
+}
 function normalizeName(s) {
   return normalizeDigits(s)
     .toLowerCase()

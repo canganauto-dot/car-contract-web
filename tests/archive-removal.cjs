@@ -206,7 +206,7 @@ const serve = require("./server.cjs");
     assert.equal(await visible.count(),25);
     assert.deepEqual(await page.evaluate(()=>window.pagedFixture.sizes),[25]);
     await more.click();await visible.nth(49).waitFor();assert.equal(await visible.count(),50);
-    await register.getByRole("searchbox",{name:"بحث",exact:true}).fill("شخص 57");
+    await register.getByRole("searchbox",{name:"بحث",exact:true}).fill("شَـخ ص٥٧");
     await register.getByText("شخص 57",{exact:true}).waitFor();
     assert.equal(await visible.count(),1);
     await register.getByRole("searchbox",{name:"بحث",exact:true}).fill("");

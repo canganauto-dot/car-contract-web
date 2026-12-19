@@ -239,10 +239,10 @@ const Archive = {
       return false;
     const metrics = this.entryMetrics(data);
     if (f.query) {
-      metrics.searchable ??= normalizeDigits([
+      metrics.searchable ??= searchKey([
         data.buyer, data.externalSeller, data.externalBuyer,
         data.number, data.car, data.vin, data.plate,
-      ].join(" ")).toLocaleLowerCase();
+      ].join("\u001f"));
       if (!metrics.searchable.includes(f.query)) return false;
     }
     if (!f.payment && !f.minAmount && !f.maxAmount) return true;
@@ -296,9 +296,7 @@ const Archive = {
     const f = Object.fromEntries(new FormData(form));
     const n = Object.entries(f).filter(([k, v]) => k !== "basis" && v).length;
     $("filterCount").textContent = n ? String(n) : "";
-    f.query = normalizeDigits(
-      $("archiveSearch").value.trim(),
-    ).toLocaleLowerCase();
+    f.query = searchKey($("archiveSearch").value);
     const badDate = f.fromDate && f.toDate && f.fromDate > f.toDate;
     const badAmount =
       [f.minAmount, f.maxAmount].some(

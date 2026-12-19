@@ -130,7 +130,7 @@ const EditorEnhancements = {
     }
     const match = node.textContent
       .slice(0, r.startOffset)
-      .match(/\/\/([^\s{}]*)$/);
+      .match(/\/\/([^/{}\r\n]*)$/);
     if (!match) {
       this.menu.hidden = true;
       return;
@@ -140,12 +140,9 @@ const EditorEnhancements = {
       for (const [key, label] of defs) labels[key] = label;
     for (const f of cfg.companyFields || []) labels[f.key] = f.label;
     for(const [key,f] of Object.entries(FieldStudio.fields()))labels[key]=f.label;
+    const term = searchKey(match[1]);
     this.matches = Object.keys(context())
-      .filter((k) =>
-        (k + " " + (labels[k] || ""))
-          .toLowerCase()
-          .includes(match[1].toLowerCase()),
-      )
+      .filter(k => searchKey(k + "\u001f" + (labels[k] || "")).includes(term))
       .map((k) => ({ key: k, label: FieldStudio.label(k,labels[k]) }))
       .sort((a, b) => (a.key === match[1] ? -1 : b.key === match[1] ? 1 : 0))
       .slice(0,80);

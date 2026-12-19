@@ -64,6 +64,8 @@ const serve=require("./server.cjs");
     await field("search").fill("");
     assert.deepEqual(await listed(),book);
     await doc.selectOption("");
+    await field("search").fill("الضمانوالصيانه");
+    assert((await listed()).includes("warrantyText"));
     await select("warrantyText");await field("search").fill("");
     console.log("PASS document and sheet filters, direct and nested values, book change, empty and reset");
     assert.match(await output.textContent(),/ديبال/);

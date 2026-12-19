@@ -205,10 +205,9 @@ const SalesForms = {
       if(items.length>=6){
         const field=this.el("input");
         field.type="search";field.ariaLabel=field.placeholder="بحث في الخيارات";field.autocomplete="off";
-        const normalize=t=>t.trim().toLowerCase().replace(/[أإآ]/g,"ا").replace(/[ً-ْـ]/g,"");
-        const names=items.map(([name])=>normalize(name));
+        const names=items.map(([name])=>searchKey(name));
         field.oninput=()=>{
-          const query=normalize(field.value);
+          const query=searchKey(field.value);
           nodes.forEach((button,i)=>button.hidden=!names[i].includes(query));
           empty.hidden=nodes.some(button=>!button.hidden);
           list.scrollTop=0;
@@ -550,7 +549,7 @@ const SalesForms = {
       };
       titles.append(this.el("th","الزبون / المستند"),this.dateHeader("التاريخ",state,toggle),this.el("th","الحالة"));
       const sorted=this.orderByDate(rows,state,"issued_at");
-      const visible=state.period==="recent"&&!state.query.trim()?sorted.slice(0,state.shown||25):sorted;
+      const visible=state.period==="recent"&&!searchKey(state.query)?sorted.slice(0,state.shown||25):sorted;
       const body=table.createTBody();for(const r of visible){
         const tr=body.insertRow(),name=r.fields?.find(f=>f.key==="buyer")?.value||r.fields?.[0]?.value||"نقل ملكية";
         const open=this.button(name,()=>this.openOwnership(r));open.className="forms-name archive-open";
@@ -572,8 +571,9 @@ const SalesForms = {
       status.replaceChildren(Activity.indicator("جارٍ تحميل الأرشيف"));
       try{
         const dates=this.registerDates(state);
-        const read=cursor=>this.ownershipBatch(cursor,signal,dates,state.query.trim(),branch.value);
-        const limited=state.period==="recent"&&!state.query.trim()&&!state.oldest;
+        const term=searchKey(state.query);
+        const read=cursor=>this.ownershipBatch(cursor,signal,dates,term,branch.value);
+        const limited=state.period==="recent"&&!term&&!state.oldest;
         const target=more?(state.shown||25)+25:refresh?state.shown||25:25;
         const items=limited?(more?[...rows]:[]):await this.collectPages(read,signal);
         let cursor=more?next:null;
@@ -848,7 +848,6 @@ const SalesForms = {
   exportArchive(){
     const dialog=this.el("dialog"),form=this.el("form"),fields=this.el("div"),footer=this.el("footer"),status=this.el("output");
     dialog.className="report-picker";dialog.dir="rtl";dialog.ariaLabel="تصدير كشف";status.setAttribute("role","status");
-    const norm=value=>normalizeDigits(value??"").toLowerCase().replace(/[,٬]/g,"");
     const controller=new AbortController(),signal=controller.signal,roles=Cloud.restricted;
     const online=Cloud.formsReady,brands=online?Cloud.brands:cfg.companies;
     const catalogs=roles?[["forms","الاستمارات المنشورة"]]:[["","كل الأرشيف"],["contracts","العقود"],["letters","الكتب"],["ownership","نقل الملكية"],["forms","الاستمارات المنشورة"]];
@@ -874,10 +873,11 @@ const SalesForms = {
       submit.disabled=true;status.textContent="جارٍ جمع السجلات…";
       try{
         const rows=[],signedTransfers=new Set(),loggedTransfers=new Set();
+        const seller=searchKey(f.seller),term=searchKey(f.query);
         const add=r=>{
           const date=new Date(r.when);const day=Number.isFinite(+date)?new Date(+date+10800000).toISOString().slice(0,10):"";
           if(f.scope&&f.scope!==r.scope||f.branch&&f.branch!==r.branch||f.company&&f.company!==r.company||f.kind&&f.kind!==r.kind||
-            f.from&&day<f.from||f.to&&day>f.to||f.seller&&!norm(r.seller).includes(norm(f.seller))||f.query&&![r.buyer,r.vin,r.number].some(v=>norm(v).includes(norm(f.query)))||
+            f.from&&day<f.from||f.to&&day>f.to||seller&&!searchKey(r.seller).includes(seller)||term&&![r.buyer,r.vin,r.number].some(v=>searchKey(v).includes(term))||
             f.balance&&(r.remaining==null||(r.remaining>0)!==(f.balance==="due"))||f.signed&&(r.signed==null||r.signed!==(f.signed==="yes"))||
             f.approval&&(r.approved==null||r.approved!==(f.approval==="yes"))||f.min&&(r.total==null||r.total<amount(f.min))||f.max&&(r.total==null||r.total>amount(f.max)))return;
           rows.push(r);
@@ -930,7 +930,7 @@ const SalesForms = {
     if(ticket===this.listTicket)this.register(tab,display(rows));
   },
   hasRegisterFilter(state){
-    return state.query.trim()||["seller","publisher","formBranch","company","kind","approval","transferApproval","signed","balance"].some(key=>state[key]);
+    return searchKey(state.query)||["seller","publisher","formBranch","company","kind","approval","transferApproval","signed","balance"].some(key=>state[key]);
   },
   async pagedArchive(tab,read,ticket){
     const state=this.filterState(tab);
@@ -1094,7 +1094,12 @@ const SalesForms = {
         return refetch?this.list():Activity.transition("workspace","جارٍ فتح السجل",()=>this.register(tab,rows));
       },"حالة الاستمارة"));
     }
-    const norm=x=>normalizeDigits(x??"").toLowerCase().replace(/[,٬]/g,"");
+    const companyNames=new Map((Cloud.formsReady?Cloud.brands:cfg.companies).map(c=>[c.id,c.name]));
+    const matchesSearch=rowSearch(r=>[
+      r.buyer,r.vin,r.total,amount(r.total)||"",r.car,r.title,r.branch,r.seller,r.organizer,r.author_name,
+      r.number,r.approved_by,companyNames.get(r.printCompanyId||r.entry?.data.printCompanyId||r.ownership?.printCompanyId||r.company),
+      ...(r.ownership?.fields||[]).map(f=>f.value)
+    ]);
     let reportRows=[];
     const salesReport=forms&&Cloud.hr?()=>this.exportSalesStatement(reportRows,state):null;
     const {tools,options,updateFilters}=this.filters(state,reload,()=>{state.shown=25;paint();},tab,salesReport,showPublisher),all=this.el("input");all.type="checkbox";all.ariaLabel=forms?"تحديد كل الاستمارات المعروضة":"تحديد كل المستندات المعروضة";
@@ -1157,7 +1162,7 @@ const SalesForms = {
     const paint=()=>{
       this.closeRowMenu?.();
       this.syncDateSort(order,state);
-      const period=this.periodValue(state),term=norm(state.query.trim());
+      const period=this.periodValue(state),term=searchKey(state.query);
       const matches=scopedRows.filter(r=>{
         if(tab==="archive"&&!ownership&&((r.kind==="letter")!==(state.collection==="letters")||DocumentQR.transferBook(r.entry.data)))return false;
         if(state.seller&&(salesReport&&r.seller_login||r.seller)!==state.seller)return false;
@@ -1179,7 +1184,7 @@ const SalesForms = {
           const day=new Date(timestamp+3*3600000).toISOString().slice(0,10);
           if(state.period==="range" ? ((state.from&&day<state.from)||(state.to&&day>state.to)) : !day.startsWith(period))return false;
         }
-        return !term||[r.buyer,r.vin,r.total,amount(r.total)||"",r.car,r.title,r.branch,r.seller,r.organizer,r.author_name,r.number,r.approved_by,Cloud.brands.find(c=>c.id===r.company)?.name].some(x=>norm(x).includes(term));
+        return matchesSearch(r,term);
       });
       if(salesReport)reportRows=matches;
       const limited=state.period==="recent"&&!this.hasRegisterFilter(state);

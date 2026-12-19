@@ -27,7 +27,7 @@ const agency = async (page,reg) => {
   };
   await add("عميل أول","LS5A2DKE7TA123456",true);
   await add("عميل ثان","LS5A2DKE7VA123457",false);
-  await add("عميل ثالث","LS5A2DKE7RA123458",true,"البياع");
+  await add("علي حمزة عبد الله","LS5A2DKE7RA123458",true,"البياع");
   const branch=reg.locator('.agency-bar select[aria-label="الفرع"]');
   assert.equal(await branch.inputValue(),"");
   await branch.selectOption("البياع");
@@ -35,6 +35,13 @@ const agency = async (page,reg) => {
   assert.equal(await reg.locator(".agency-item .agency-branch").textContent(),"البياع");
   await branch.selectOption("");
   const search=reg.locator(".agency-bar input");
+  for(const term of ["حمزه","عليحمزة","حَمْـزَه  عَبْدالله","عبد    الله","البيـاع"]){
+    await search.fill(term);
+    assert.equal(await reg.locator(".agency-item").count(),1,term);
+    const buyer=reg.locator(".agency-item .agency-name");
+    assert(await buyer.isVisible());
+    assert.equal(await buyer.evaluate(el=>el.firstChild.textContent),"علي حمزة عبد الله",term);
+  }
   await search.fill("١٢٣٤٥٧");assert.equal(await reg.locator(".agency-item").count(),1);
   await search.fill("");
   await btn("إصدار طلب وكالات").click();

@@ -132,7 +132,7 @@ async function run(browser, directory, paged, size, verify){
       const bar=page.locator("#workspaceHeader"),scope=bar.getByRole("navigation",{name:"مساحة العمل"});
       await scope.getByRole("button",{name:"الأرشيف",exact:true}).click();
       const archive=scope.locator(".shell-dropdown:popover-open");
-      assert.deepEqual(await archive.getByRole("button").allTextContents(),["عقود","نقل ملكية","كتب"]);
+      assert.deepEqual(await archive.getByRole("button").allTextContents(),["عقود","نقل ملكية","كتب","الوكالات"]);
       assert.equal(await archive.getByRole("button",{name:"عقود",exact:true}).getAttribute("aria-current"),"true");
       await page.keyboard.press("Escape");
       assert.deepEqual(await scope.locator(":scope > button").allTextContents(),["الأرشيف","الفورمات"]);
@@ -145,7 +145,7 @@ async function run(browser, directory, paged, size, verify){
       const searchBooks=bar.getByRole("searchbox",{name:"بحث في الخيارات"});
       await searchBooks.waitFor();
       assert(await searchBooks.evaluate(el=>el===document.activeElement));
-      await searchBooks.fill("تخويل");
+      await searchBooks.fill("تـخويلقياده");
       const matches=bar.locator(".shell-dropdown:popover-open").getByRole("button");
       assert.deepEqual(await matches.allTextContents(),["تخويل قيادة"]);
       await page.keyboard.press("ArrowDown");

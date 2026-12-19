@@ -125,6 +125,7 @@ const serve = require("./server.cjs");
     await dlg.getByRole("button", { name: "إلغاء" }).click();
     console.log("PASS manager default form branch persists, follows branch assignments and clears on demotion");
     const directory=panel.locator(".staff-members"),search=directory.getByRole("searchbox");
+    await search.fill("تجـريبيجَديد");assert.equal(await directory.locator("tbody tr").count(),1);assert(await row.isVisible());
     await search.fill("QA@");assert.equal(await directory.locator("tbody tr").count(),1);assert(await row.isVisible());
     await directory.getByLabel("حالة العضوية").selectOption("active");assert(await directory.getByText("لا توجد نتائج مطابقة.").isVisible());
     await directory.getByRole("button",{name:"مسح التصفية"}).click();

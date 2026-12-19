@@ -98,21 +98,25 @@ const AgencyRegister={
     for(const title of headings)grid.append(m("span","",title));
     const count=m("span","agency-count");
     bar.append(count);
-    const normalize=s=>normalizeDigits(String(s||"")).toLowerCase().replace(/[\s\-_/]/g,"");
+    const normalize=s=>searchKey(s).replace(/[-_/]/g,"");
+    const byId=new Map(batches.map(b=>[b.id,b]));
+    const matchesSearch=rowSearch(row=>{
+      const b=byId.get(row.batch);
+      return [row.name,row.branch,row.plate,row.vin,row.car,row.model,row.notes,row.memo,this.company(row.company),
+        b&&b.number+"/"+b.year,b&&b.year+"/"+b.number];
+    },normalize);
     const paint=()=>{
       this.query=search.value;this.filter=filter.value;this.branch=branches.value;
       const waiting=this.candidates(api).length;
       print.disabled=!waiting;
       add.disabled=!!this.branch&&!writing.includes(this.branch);
       const term=normalize(search.value),groups=new Map();let n=0;
-      const byId=new Map(batches.map(b=>[b.id,b]));
       for(const row of items){
         if(this.branch&&row.branch!==this.branch)continue;
         const b=byId.get(row.batch);
         if(filter.value==="ready"&&(b||!row.received)||filter.value==="pending"&&row.received||
             filter.value==="done"&&!row.completed||filter.value==="open"&&row.completed)continue;
-        if(term&&![row.name,row.branch,row.plate,row.vin,row.car,row.model,row.notes,row.memo,this.company(row.company),
-          b&&b.number+"/"+b.year,b&&b.year+"/"+b.number].some(s=>normalize(s).includes(term)))continue;
+        if(!matchesSearch(row,term))continue;
         if(!groups.has(row.batch))groups.set(row.batch,[]);
         groups.get(row.batch).push(row);n++;
       }

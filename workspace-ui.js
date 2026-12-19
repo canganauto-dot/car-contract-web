@@ -201,7 +201,8 @@ class WorkspaceUI {
       this.carList.setAttribute("role","listbox");
       this.carList.setAttribute("aria-label","قائمة المركبات");
     }
-    const list=this.carList,q=normalizeName(query);
+    const carKey=v=>searchKey(v).replace(/[_-]/g,"");
+    const list=this.carList,q=carKey(query);
     // Keep popovers out of the table row so they never count as a data cell.
     const anchor=input.closest("table")||input.parentElement;
     if(list.previousElementSibling!==anchor)anchor.after(list);
@@ -212,7 +213,7 @@ class WorkspaceUI {
       .sort((a, b) => a.order - b.order)
       .filter((c) =>
         [c.name, String(c.order), ...(c.aliases || [])].some((v) =>
-          normalizeName(v).includes(q),
+          carKey(v).includes(q),
         ),
       )) {
       const b = document.createElement("button");

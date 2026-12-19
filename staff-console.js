@@ -500,19 +500,18 @@ const StaffConsole = {
       sort.setAttribute("aria-label",title);th.scope="col";th.append(sort);thead.append(th);headers.set(key,th);
     }
     const actions=staffElement("th","الإجراء");actions.scope="col";thead.append(actions);
-    const normalize=value=>String(value||"").normalize("NFKC").toLowerCase().replace(/[\u064B-\u065F\u0670ـ]/g,"").replace(/[أإآٱ]/g,"ا").trim();
     const entries=rows.map(member=>{
       const branch=member.role==="administrator"?"كل الفروع":c.branches.filter(b=>member.branchIds.includes(b.id)).map(b=>b.name).join("، ")||"—";
       const dept=member.role==="employee"?departments[member.department||"contracts"]:"";
       const role=[staffRoles[member.role],dept].filter(Boolean).join(" · ");
-      return {member,name:member.name,role,branch,status:member.active?"نشط":"موقوف",search:normalize([member.name,member.email,role,branch].join(" "))};
+      return {member,name:member.name,role,branch,status:member.active?"نشط":"موقوف",search:searchKey([member.name,member.email,role,branch].join("\u001f"))};
     });
     const draw=()=>{
       Object.assign(state,{query:query.value,role:role.value,department:department.value,branch:branch.value,status:status.value});
       for(const [key,th] of headers){
         th.setAttribute("aria-sort",key!==state.order?"none":state.desc?"descending":"ascending");
       }
-      const search=normalize(state.query);
+      const search=searchKey(state.query);
       reset.hidden=!(search||state.role||state.department||state.branch||state.status);
       const visible=entries.filter(({member:m,search:text})=>
         (!state.role||m.role===state.role)&&(!state.department||m.role==="employee"&&m.department===state.department)&&

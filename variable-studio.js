@@ -164,12 +164,12 @@ const VariableStudio={
     for(const [key,label] of Object.entries(FieldStudio.groups))q("group").add(new Option(label,key));
     const select=async key=>{if((current!==key||!key)&&await allowed())load(key);};
     const list=()=>{
-      const filter=q("filter").value,term=q("search").value.toLowerCase().trim();
+      const filter=q("filter").value,term=searchKey(q("search").value);
       const matches=k=>!filter||(filter==="changed"?!!rules[k]:filter==="nested"?VariableRules.dependencies(k,rules[k]).length>0:
         filter==="schedule"?VariableRules.scheduleKey(k):kind(k)===filter);
       const scoped=visibleFields();
       const visible=keys().filter(k=>(!scoped||scoped.included.has(k))&&matches(k)&&
-        (k+" "+title(k)).toLowerCase().includes(term)).sort((a,b)=>title(a).localeCompare(title(b),"ar"));
+        searchKey(k+"\u001f"+title(k)).includes(term)).sort((a,b)=>title(a).localeCompare(title(b),"ar"));
       slot("count").textContent=visible.length;
       const fragment=document.createDocumentFragment();
       for(const key of visible){

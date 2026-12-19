@@ -25,6 +25,10 @@ BEGIN
  result:=public.workspace_tools(clerk,'ownership_list','{"company":"bakheet","includePrinted":true,"search":"عميل تجريبي"}');
  ASSERT (SELECT count(*) FROM jsonb_array_elements(result) j WHERE j->>'record' IN ('register-test-0','register-test-12001','register-test-18003',embedded))=4;
  ASSERT EXISTS(SELECT FROM jsonb_array_elements(result) j WHERE j->>'record'=embedded AND j->>'page_id'='0' AND j->>'paper_only'='true');
+ ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.workspace_tools(clerk,'ownership_list',
+  '{"company":"bakheet","includePrinted":true,"search":"عَمِيلتجـري   بي"}')) j WHERE j->>'record'=embedded);
+ ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.workspace_tools(clerk,'ownership_list',
+  '{"company":"bakheet","includePrinted":true,"search":"نقلملكيه"}')) j WHERE j->>'record'='register-test-12001');
  result:=public.workspace_documents(clerk,'{"company":"bakheet","mode":"archive","collection":"contracts","size":100}');
  ASSERT EXISTS(SELECT FROM jsonb_array_elements(result->'rows') j WHERE j->>'record'=embedded);
  q:=jsonb_build_object('company','bakheet','branch','الدورة','record',embedded,'sheet','contract:cash/0','fields','[{"key":"buyer","label":"المشتري","value":"عميل تجريبي"}]'::jsonb);

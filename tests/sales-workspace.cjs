@@ -171,7 +171,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   forms.set(ownDraft.id,ownDraft);
   for(let i=0;i<130;i++){
     const id="seller-page-"+i;
-    forms.set(id,{...ownDraft,id,published:issued,seller_name:"بائع أول",author_name:"بائع أول",organizer_name:"منظّم الفحص",data:{buyer:"استمارة "+i}});
+    forms.set(id,{...ownDraft,id,published:issued,seller_name:"بائع أول",author_name:"بائع أول",organizer_name:"منظّم الفحص",data:{buyer:i===128?"حسن حمزة عبد الله":"استمارة "+i}});
   }
   firstRegister();
   {
@@ -188,7 +188,17 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     assert.equal(await seller.count(),0);
     assert.deepEqual([...new Set(await table.locator('td[data-label="البائع"]').evaluateAll(cells=>cells.map(td=>td.firstChild.textContent)))],["بائع أول"]);
     assert.deepEqual([...new Set(await table.locator('td[data-label="البائع"] .register-detail').allTextContents())],["منظّم الفحص"]);
-    await search.fill("استمارة 129");assert.equal(await table.locator("tbody tr").count(),1);
+    for(const term of ["استمارة 129","أستماره١٢٩","استمارة   ۱۲۹","حمزه","حسنحمزة","حمـزَة   عبد\u00a0اللّه","عبدالله"]){
+      await search.fill(term);assert.equal(await table.locator("tbody tr").count(),1,term);
+    }
+    assert(await table.getByText("حسن حمزة عبد الله",{exact:true}).isVisible());
+    assert.deepEqual(await page.evaluate(()=>{
+      let hits=0;
+      const match=rowSearch(r=>{hits++;return [r.buyer,r.seller];});
+      const row={buyer:"حَسَن حمزة",seller:"عبد الله"};
+      return [match(row,searchKey("حمزه")),match(row,searchKey("حمزة عبد")),match(row,searchKey("عبدالله")),hits];
+    }),[true,false,true,1]);
+    await search.fill("  ـ  ");assert.equal(await table.locator("tbody tr").count(),25);
     await search.fill("");assert.equal(await table.locator("tbody tr").count(),25);
     await page.setViewportSize(viewport);
   }
