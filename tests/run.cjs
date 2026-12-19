@@ -31,6 +31,7 @@ const run = (command, args, cwd, env = process.env) =>
   await run(process.execPath, ["tests/variable-deletion.cjs"], source);
   await run(process.execPath, ["tests/fill-layout.cjs"], source);
   await run(process.execPath, ["tests/form-finance-fields.cjs"], source);
+  await run(process.execPath, ["tests/form-entry.cjs"], source);
   await run(process.execPath, ["tests/staff-archive.cjs"], source);
   await run(process.execPath, ["tests/web.cjs"], source);
   await run(process.execPath, ["tests/ui-editor.cjs"], source);

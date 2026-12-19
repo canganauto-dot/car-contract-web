@@ -360,6 +360,56 @@ const FormPaper = {
   inputValue(field,input){
     return this.groupsNumber(field)?this.rawNumber(input.value):input.value;
   },
+  prepareNumber(input,field){
+    const grouped=this.groupsNumber(field);
+    if(!grouped&&!["number","tel"].includes(field.type)&&
+        !/^(?:(?:buyer|guarantor|externalBuyer|externalSeller)Id|(?:guarantor)?(?:district|street|house))$/i.test(field.key))return;
+    input.dir="ltr";
+    input.dataset.numberEntry="";
+    if(!grouped)return;
+    input.dataset.groupedNumber="";
+    input.value=this.formattedNumber(field.value);
+    // Grouping is for display. Never make a separator an editable digit.
+    // Let keyboard focus/select-all finish before translating a selection to raw digits.
+    input.onfocus=()=>queueMicrotask(()=>{
+      if(input!==document.activeElement)return;
+      const display=input.value,raw=this.rawNumber(display);
+      if(raw===display)return;
+      const {selectionStart:start,selectionEnd:end,selectionDirection:direction}=input;
+      const offset=i=>display.slice(0,i).replace(/[,،٬.\s]/g,"").length;
+      input.value=raw;
+      input.setSelectionRange(offset(start),offset(end),direction);
+    });
+    input.onblur=()=>{
+      const display=this.formattedNumber(input.value);
+      if(display!==input.value)input.value=display;
+    };
+  },
+  bindEntryCaret(root){
+    // A browser can move the caret after focus, especially on a touch keyboard.
+    // Only finish the first short tap. Subsequent taps, drags and keys stay native.
+    let tap=null;
+    root.addEventListener("pointerdown",event=>{
+      const input=event.target;
+      tap=null;
+      if(!event.isPrimary||event.button!==0||event.shiftKey||event.ctrlKey||event.metaKey||event.altKey||
+         input===document.activeElement||!input.matches("input[data-number-entry],input[data-date-part]")||
+         !input.value||input.disabled||input.readOnly)return;
+      tap={input,id:event.pointerId,x:event.clientX,y:event.clientY,time:event.timeStamp};
+    });
+    root.addEventListener("pointermove",event=>{
+      if(tap&&event.pointerId===tap.id&&Math.hypot(event.clientX-tap.x,event.clientY-tap.y)>5)tap=null;
+    },{passive:true});
+    root.addEventListener("pointercancel",()=>{tap=null;});
+    root.addEventListener("click",event=>{
+      const first=tap;tap=null;
+      if(!first||first.input!==event.target||document.activeElement!==first.input||
+         event.timeStamp-first.time>500||!event.detail)return;
+      const input=first.input;
+      if(input.dataset.datePart)input.select();
+      else input.setSelectionRange(input.value.length,input.value.length);
+    });
+  },
   updateRegion(page,data,key){
     const select=page.querySelector('[data-key="'+key+'RegionOverride"]');
     if(!select)return;
@@ -466,15 +516,22 @@ const FormPaper = {
     const captured=sales&&!readOnly,simple=phone&&captured&&SalesForms.simplePhone;
     const photoScope={id:f.id,get company(){return f.data.companyId;}};
     const gallery=sales&&!simple?FormPhotos.gallery(f,captured,photoScope,{phone}):null;
-    const pages=this.layout(f,{contract:!!adapter,phone,capture:captured,editing:!readOnly}).map((sheet,index)=>{
+    const sheets=this.layout(f,{contract:!!adapter,phone,capture:captured,editing:!readOnly});
+    // A balance or automatic company change can arrive while focus moves to
+    // another input. Keep the same viewer, keyboard, selection and scroll.
+    const reuse=adapter?.viewer?.phone===phone&&adapter.viewer.area.children.length===sheets.length?adapter.viewer:null;
+    const pages=sheets.map((sheet,index)=>{
       const height=phone?Math.ceil(sheet.reduce((edge,s)=>Math.max(edge,s.y+s.h),0))+8:this.height;
-      const page=document.createElement("article");page.className="sales-paper";page.ariaLabel="استمارة مبيعات";
+      const page=reuse?.area.children[index]||document.createElement("article");
+      page.className="sales-paper";page.ariaLabel="استمارة مبيعات";
       if(!simple){
         page.style.aspectRatio=width+" / "+height;
-        page.append(this.screen(sheet,readOnly,width,height));
+        const art=this.screen(sheet,readOnly,width,height);
+        if(reuse)page.querySelector(".form-art").replaceWith(art);
+        else page.append(art);
         page.classList.toggle("paper-editable",!readOnly);
       }
-      if(!simple&&!readOnly&&index===0){
+      if(!reuse&&!simple&&!readOnly&&index===0){
         const camera=document.createElement("button");camera.type="button";camera.className="form-portrait";
         Archive.labelButton(camera,"camera","إضافة صورة الزبون");camera.dataset.hasPhoto=String(!!f.data.customerPhoto);
         Object.assign(camera.style,{top:23/height*100+"%",width:46/width*100+"%",height:52/height*100+"%"});
@@ -488,24 +545,40 @@ const FormPaper = {
         Object.assign(row.style,{left:slot.x/width*100+"%",top:slot.y/height*100+"%",width:slot.w/width*100+"%",height:slot.h/height*100+"%"});
         row.append(FormPhotos.captureButton(f,slot.photo,()=>gallery.refresh()));page.append(row);
       }
-      if(adapter&&index===0&&Cloud.formsReady&&f.data.formPhotos?.length){
+      if(adapter&&!reuse&&index===0&&Cloud.formsReady&&f.data.formPhotos?.length){
         const button=FormPhotos.button("عرض المرفقات","attachment",()=>FormPhotos.contract(f.data));
         button.className="form-photo-open";button.style.top=25/height*100+"%";page.append(button);
       }
       const fields=simple?this.simpleFields(page,sheet,f,photoScope):sheet.filter(s=>s.kind==="field");
+      const position=(wrap,s)=>Object.assign(wrap.style,{left:s.x/width*100+"%",top:s.y/height*100+"%",width:s.w/width*100+"%",height:s.h/height*100+"%"});
+      const retained=new Map();
+      if(reuse){
+        const keys=new Set(fields.map(s=>s.key));
+        for(const box of page.querySelectorAll(".paper-field")){
+          const control=box.querySelector("[data-key]");
+          if(keys.has(control.dataset.key))retained.set(control.dataset.key,box);
+          else box.remove();
+        }
+        for(const tool of page.querySelectorAll(".form-portrait,.form-photo-open"))
+          tool.style.top=(tool.classList.contains("form-portrait")?23:25)/height*100+"%";
+      }
+      let before=retained.values().next().value||null;
       for(const s of fields){
+        const box=retained.get(s.key);
+        if(box){
+          position(box,s);
+          if(s.key==="companyId")box.querySelector("select").value=s.value;
+          before=box.nextElementSibling;
+          continue;
+        }
         const input=s.options?SalesForms.select(s.label,s.options,s.value):document.createElement(s.type==="textarea"?"textarea":"input");
         input.setAttribute("aria-label",s.label);input.dataset.key=s.key;
         if(readOnly){const val=s.options?s.options.find(([k])=>k===s.value)?.[1]:s.value;const item=document.createElement("span");item.className="paper-sr";item.textContent=s.label+" "+(val??"");input.disabled=true;input.className="paper-sr";input.value=s.value;page.append(input,item);continue;}
         if(s.type==="checkbox"||s.type==="manual"){input.type="checkbox";input.checked=s.type==="manual"?s.value==="1":!!s.value;}
         else{if(["date","tel"].includes(s.type))input.type=s.type;if(["money","number"].includes(s.type))input.inputMode="numeric";input.value=s.value;}
-        if(this.groupsNumber(s)){
-          input.dir="ltr";input.dataset.groupedNumber="";
-          input.value=this.formattedNumber(s.value);
-          input.onblur=()=>{input.value=this.formattedNumber(input.value);};
-        }
+        if(input.tagName==="INPUT"&&input.type!=="checkbox")this.prepareNumber(input,s);
         if(s.type==="plate")Plate.bind(input);
-        if(s.type==="tel"||s.type==="vin")input.dir="ltr";
+        if(s.type==="vin")input.dir="ltr";
         if(s.key==="formSellerId"&&Cloud.enabled)SalesForms.sellerOptions(input,f);
         if(s.key==="branch"){
           if(adapter)input.disabled=true;
@@ -519,8 +592,8 @@ const FormPaper = {
           s.mount.append(input);
         }else{
           const wrap=document.createElement(s.type==="date"?"div":"label");
-          wrap.className="paper-field";wrap.style.setProperty("--paper-ink",s.ink);wrap.style.setProperty("--paper-size",s.size/width*100+"cqw");wrap.append(input);page.append(wrap);
-          Object.assign(wrap.style,{left:s.x/width*100+"%",top:s.y/height*100+"%",width:s.w/width*100+"%",height:s.h/height*100+"%"});
+          wrap.className="paper-field";wrap.style.setProperty("--paper-ink",s.ink);wrap.style.setProperty("--paper-size",s.size/width*100+"cqw");wrap.append(input);
+          position(wrap,s);page.insertBefore(wrap,before);
         }
         const address=s.key==="buyerAddress"||s.key==="guarantorAddress";
         const copyAddress=()=>copyPartyAddress(s.key,f.data,input,key=>viewer.querySelector('[data-key="'+key+'"]'),!!adapter);
@@ -585,7 +658,9 @@ const FormPaper = {
         }
       }return page;
     });
-    const viewer=document.createElement("form-paper-viewer");viewer.simple=simple;viewer.setup(pages,f.data,phone,!(phone&&captured));
+    const viewer=reuse||document.createElement("form-paper-viewer");
+    if(reuse)return [viewer];
+    viewer.simple=simple;viewer.setup(pages,f.data,phone,!(phone&&captured));
     if(gallery){
       if(phone)viewer.area.append(gallery);else{viewer.classList.add("has-photo-gallery");viewer.append(gallery);}
     }
@@ -618,6 +693,7 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
       this.append(toolbar);
     }
     this.area.append(...pages);this.append(this.area);
+    if(this.area.querySelector(".paper-editable"))FormPaper.bindEntryCaret(this.area);
   }
   connectedCallback(){
     const editable=this.area.querySelector(".paper-editable");
@@ -848,8 +924,10 @@ const ContractPaper={
       $("documentActions").append(this.options);panel.prepend(this.host);
     }
     this.host.hidden=false;this.options.hidden=false;
-    const key=[d.templateId,d.contractType,printedCompany(d),d.numberBranch||cfg.fixed.branch,!!d.phaseEnabled,d.exchangeManual,d.noWarranty,TransferLetter.applies(d),TransferLetter.paidInFull(d),d.externalSellerCompany,d.externalBuyerCompany].join("/");
-    if(!force&&this.data===d&&this.config===cfg&&this.key===key){
+    const layout=[d.templateId,d.contractType,d.numberBranch||cfg.fixed.branch,!!d.phaseEnabled,d.exchangeManual,d.noWarranty,d.externalSellerCompany,d.externalBuyerCompany].join("/");
+    const key=[printedCompany(d),TransferLetter.applies(d),TransferLetter.paidInFull(d)].join("/");
+    const sameLayout=!force&&this.data===d&&this.config===cfg&&this.layout===layout;
+    if(sameLayout&&this.key===key){
       for(const group of this.host.querySelectorAll(".paper-date")){
         if(group.contains(document.activeElement))continue;
         const control=FormPaper.dateControls.get(group),field=group.querySelector("[data-key]");
@@ -858,11 +936,14 @@ const ContractPaper={
       }
       return;
     }
-    this.data=d;this.config=cfg;this.key=key;
+    this.data=d;this.config=cfg;this.key=key;this.layout=layout;
     const data=d,form={data,branch:d.numberBranch||cfg.fixed.branch,sellerDisplay:d.formSellerName};
-    this.host.replaceChildren(...FormPaper.editor(form,false,{
-      commit:(field,input)=>this.commit(data,field,input).catch(e=>Feedback.error(e))
-    }));
+    const viewer=sameLayout?this.host.querySelector("form-paper-viewer"):null;
+    const [paper]=FormPaper.editor(form,false,{
+      viewer,commit:(field,input)=>this.commit(data,field,input).catch(e=>Feedback.error(e))
+    });
+    if(paper===viewer){this.markRequired();return;}
+    this.host.replaceChildren(paper);
     this.zoomActions?.remove();
     this.zoomActions=this.host.querySelector("form-paper-viewer > nav");
     this.zoomActions.className="form-zoom-actions";
@@ -908,7 +989,7 @@ const ContractPaper={
     }
     for(const el of this.host.querySelectorAll("[data-key]")){
       const k=el.dataset.key;
-      if((el!==input && el===document.activeElement)||el.type==="checkbox"||el.dataset.datePart||["contractType","companyId","branch","formSellerId"].includes(k))continue;
+      if(el===document.activeElement||el.type==="checkbox"||el.dataset.datePart||["contractType","companyId","branch","formSellerId"].includes(k))continue;
       const value=SalesForms.value(d,k)??(k.startsWith("bookValues.")?FieldStudio.fields()[k.slice(11)]?.value:"")??"";
       const next=Object.hasOwn(el.dataset,"groupedNumber")?FormPaper.formattedNumber(value):String(value);
       if(next!==el.value)el.value=next;

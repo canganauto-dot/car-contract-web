@@ -1,0 +1,133 @@
+// Real pointer events against an isolated contract. No archive writes or external accounts.
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { chromium, devices } = require("playwright");
+const serve = require("./server.cjs");
+
+(async () => {
+  const server = await serve(process.env.CONTRACT_TEST_BUILD || path.resolve(__dirname, "../dist"));
+  const browser = await chromium.launch({ channel: process.env.TEST_BROWSER_CHANNEL || "msedge" });
+  try {
+    for (const [name, device] of [
+      ["desktop", { viewport: { width: 1440, height: 920 } }],
+      ["phone", devices["iPhone 13"]],
+      ["tablet", devices["iPad (gen 7) landscape"]],
+    ]) {
+      assert(device, name);
+      const page = await browser.newPage(device);
+      const errors = [];
+      page.on("pageerror", e => errors.push(e.message));
+      page.setDefaultTimeout(12000);
+      await page.goto(server.url);
+      await page.waitForFunction(() => typeof startReady !== "undefined" && startReady);
+      await page.evaluate(async () => {
+        if ($("setupDialog").open) $("setupDialog").close();
+        await Services.createContract();
+        await document.fonts.ready;
+      });
+      const field = key => page.locator('#contractPaper [data-key="' + key + '"]');
+      const data = key => page.evaluate(k => SalesForms.value(d, k), key);
+      const tap = async (el, x = 7) => {
+        const position = { x, y: Math.floor((await el.boundingBox()).height / 2) };
+        if (device.hasTouch) await el.tap({ position });
+        else await el.click({ position });
+      };
+      const enter = async (key, value) => {
+        await field(key).fill(value);
+        await field(key).blur();
+      };
+      const selection = el => el.evaluate(n => [n.selectionStart, n.selectionEnd]);
+      const settled = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      for (const [key, digits] of Object.entries({
+        total: "500", formFees: "120000", deposit: "500", "extras.0.amount": "500000",
+        payment: "500000", count: "4", mileage: "12000", model: "202", buyerPhone: "0770", guarantorId: "0013",
+      })) {
+        await enter(key, digits);
+        const el = field(key);
+        await tap(el);
+        assert.deepEqual(await selection(el), [digits.length, digits.length], name + " " + key);
+        await page.keyboard.insertText("0");
+        assert.equal(await el.inputValue(), digits + "0", name + " " + key);
+        await el.blur();
+        assert.equal(await data(key), digits + "0", name + " " + key + " committed");
+      }
+      console.log("PASS first tap appends on " + name + " without losing ID and phone zeros");
+
+      const total = field("total");
+      await enter("total", "١٬٢٣٤٬٥٦٧");
+      assert.equal(await total.inputValue(), "1,234,567");
+      await tap(total);
+      assert.equal(await total.inputValue(), "1234567");
+      await page.keyboard.press("Home");
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.insertText("8");
+      assert.equal(await total.inputValue(), "18234567");
+      await page.keyboard.press("End");
+      await page.keyboard.press("Backspace");
+      assert.equal(await total.inputValue(), "1823456");
+      await page.keyboard.press("Control+a");
+      await page.keyboard.insertText("۵۰۰۰۰۰");
+      await total.blur();
+      assert.equal(await total.inputValue(), "500,000");
+      assert.equal(await data("total"), "500000");
+      await enter("total", "650000");
+      assert.equal(await data("total"), "650000");
+      await tap(total);
+      await total.blur();
+      assert.equal(await total.inputValue(), "650,000");
+      if (!device.hasTouch) {
+        await tap(total);
+        await tap(total, 14);
+        assert.deepEqual(await selection(total), [0, 0], "second click positions the caret");
+        await total.blur();
+        const r = await total.boundingBox(), y = r.y + r.height / 2;
+        await page.mouse.move(r.x + 9, y);
+        await page.mouse.down();
+        await page.mouse.move(r.x + r.width - 9, y, { steps: 8 });
+        await page.mouse.up();
+        assert.deepEqual(await selection(total), [0, 6], "drag to select on first press");
+        await page.keyboard.insertText("75");
+        await total.blur();
+        assert.equal(await data("total"), "75");
+      }
+      console.log("PASS digit navigation, replacement and visual separators on " + name);
+
+      await field("contractType").selectOption("cash");
+      await field("cashReceived").waitFor();
+      await enter("total", "10000");
+      for (const received of ["10000", "5000"]) {
+        const next = field("formFees");
+        const original = await next.elementHandle();
+        await field("cashReceived").fill(received);
+        await next.focus();
+        await settled();
+        assert(await next.evaluate((el, old) => el === old && el === document.activeElement, original),
+          "balance changed while moving to fees");
+        assert.equal(await field("cashTransferLetter").count(), received === "5000" ? 1 : 0);
+        assert.equal(await field("cashTransferNote").count(), received === "10000" ? 1 : 0);
+        await page.keyboard.press("End");
+        await page.keyboard.insertText("1");
+        await next.blur();
+        assert.equal(await field("cashReceived").inputValue(), received === "10000" ? "10,000" : "5,000");
+        await original.dispose();
+      }
+      await enter("model", "2024");
+      await field("plate").fill("22 A1234");
+      await field("mileage").focus();
+      await settled();
+      assert.equal(await field("companyId").inputValue(), "bakheet");
+      assert(await field("mileage").evaluate(el => el === document.activeElement));
+      await field("plate").fill("11 A1234");
+      await field("mileage").focus();
+      await settled();
+      assert.equal(await field("companyId").inputValue(), "imad");
+      assert(await field("mileage").evaluate(el => el === document.activeElement));
+      assert.deepEqual(errors, []);
+      console.log("PASS uninterrupted entry through transfer and company changes on " + name);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    server.close();
+  }
+})().catch(e => { console.error(e); process.exitCode = 1; });
