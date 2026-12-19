@@ -605,6 +605,7 @@ const Workbench = {
     }
     const fields = [];
     for (const key of FieldStudio.sorted(keys)) {
+      if(SmartTables.variableLabel(key,pages))continue;
       if(key==="branch"){fields.push({key,label:"الفرع"});continue;}
       if(key==="numberBranch")continue;
       const spec=key==="bankName"&&BookModels.isBank(d)

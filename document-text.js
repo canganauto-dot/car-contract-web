@@ -219,7 +219,7 @@ function renderMarkup(target, value, table = false, values = ctx) {
     }
   }
   const root = canCache ? prepared.cloneNode(true) : prepared;
-  if (root.textContent.includes("{{")) resolveRichVariables(root, values);
+  if (values && root.textContent.includes("{{")) resolveRichVariables(root, values);
   const fragment = document.createDocumentFragment();
   while (root.firstChild) fragment.append(root.firstChild);
   target.replaceChildren(fragment);

@@ -26,18 +26,75 @@ const VehicleYear={
 };
 
 const AgencyChoice={
-  required(data){
-    if(["yes","no"].includes(data.agencyChoice))return data.agencyChoice==="yes";
-    const raw=normalizeDigits(String(data.formFees??"")).replace(/[,،٬.\s]/g,"");
-    if(!/^\d+$/.test(raw))return false;
+  defaults:{minimum:500000,maximum:null,version:0,title:"طلب تنظيم وكالات",wording:"يرجى التفضّل بتنظيم الوكالات الخاصة بالمركبات المدرجة أدناه."},
+  policy(){
+    const saved=Cloud.formsReady?Cloud.company?.agencyPolicy:seed.offline?cfg.agencyFees:null;
+    return {...this.defaults,...saved};
+  },
+  dinars(value){
+    const raw=normalizeDigits(String(value??"")).replace(/[,،٬.\s]/g,"");
+    if(!/^\d{1,24}$/.test(raw))return 0;
     const n=Number(raw);
-    return (n>=1000&&n%1000===0?n/1000:n)>=500;
+    return n<1000?n*1000:n;
+  },
+  required(data,policy=this.policy()){
+    if(["yes","no"].includes(data.agencyChoice))return data.agencyChoice==="yes";
+    const fees=this.dinars(data.formFees);
+    return fees>=policy.minimum&&(policy.maximum==null||fees<=policy.maximum);
+  },
+  settings(host){
+    host.replaceChildren();
+    if(!Cloud.formsReady||Cloud.company?.role!=="administrator")return;
+    const form=document.createElement("form");
+    form.className="agency-settings";
+    form.innerHTML='<p>تُضاف الوكالة تلقائياً إذا كانت الرسوم ضمن النطاق، ما لم يُحدّد الموظف الخيار يدوياً.</p>'+
+      '<label>الحد الأدنى للرسوم<input name="minimum" inputmode="numeric" dir="ltr" required></label>'+
+      '<label>الحد الأعلى للرسوم · اختياري<input name="maximum" inputmode="numeric" dir="ltr" placeholder="بدون حد أعلى"></label>'+
+      '<small>بآلاف الدنانير أو بالدينار الكامل. مثال ٥٢٥ و٥٢٥٬٠٠٠ متساويان. الحدّان مشمولان.</small>'+
+      '<label>عنوان طلب الوكالات<input name="title" required maxlength="100"></label>'+
+      '<label>نص الطلب<textarea name="wording" required rows="3" maxlength="1200"></textarea></label>'+
+      '<small>تسري التعديلات على الطلبات الجديدة. تبقى صيغة الطلب المؤرشف كما صدرت.</small>'+
+      '<footer><button class="agency-primary">حفظ الإعدادات</button><output role="status"></output></footer>';
+    const field=k=>form.elements.namedItem(k),status=form.querySelector("output"),save=form.querySelector("button");
+    let policy=this.policy();
+    const populate=()=>{
+      for(const key of ["minimum","maximum","title","wording"]){
+        const value=policy[key];field(key).value=typeof value==="number"?value.toLocaleString("en-US"):value??"";
+      }
+    };
+    populate();host.append(form);
+    form.oninput=()=>{status.textContent="";};
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if(save.disabled||Cloud.company?.role!=="administrator")return;
+      const minimum=this.dinars(field("minimum").value),maximum=field("maximum").value.trim()?this.dinars(field("maximum").value):null;
+      const title=field("title").value.trim(),wording=field("wording").value.trim();
+      if(!minimum||minimum>999999999||maximum!=null&&(maximum<minimum||maximum>999999999)){
+        status.textContent="راجع حدود الرسوم. يجب أن تكون موجبة وألا يتجاوز الحد الأدنى الحد الأعلى.";return;
+      }
+      if(!title||!wording){status.textContent="أدخل العنوان ونص الطلب.";return;}
+      status.textContent="جارٍ الحفظ…";save.disabled=true;
+      try{
+        const settings=await Cloud.call("agency_settings",{workspace:Cloud.company.id,minimum,maximum,title,wording,version:policy.version});
+        for(const brand of Cloud.brands)brand.agencyPolicy=settings;
+        policy=settings;populate();status.textContent="تم حفظ إعدادات الوكالات.";
+        this.refresh();
+      }catch(e){
+        if(e.status===409){await Cloud.refreshStaffSession().catch(()=>{});status.textContent="تغيّرت الإعدادات. أعد فتح القسم لمراجعة النسخة الأحدث.";}
+        else status.textContent=e.message;
+      }finally{save.disabled=false;}
+    };
+  },
+  refresh(){
+    const active=SalesForms.active;
+    if(active&&!active.published||active?.revising)this.paint($("salesWorkspace")?.querySelector('[data-key="agencyChoice"]'),active.data);
+    if(typeof d!=="undefined"&&d)this.paint($("contractPaper")?.querySelector('[data-key="agencyChoice"]'),d);
   },
   options(data){
     return [["",this.required({formFees:data.formFees})?"وكالة · تلقائي":"بدون وكالة · تلقائي"],["yes","وكالة"],["no","بدون وكالة"]];
   },
   paint(input,data){
-    if(!input)return;
+    if(!input?.options?.length)return;
     input.options[0].text=this.options(data)[0][1];
     input.value=data.agencyChoice||"";
     input.dataset.required=String(this.required(data));
@@ -49,21 +106,24 @@ const AgencyChoice={
 // request. The branch filter here only narrows the already authorized rows.
 const AgencyRegister={
   allowed(){return Cloud.formsReady&&!Cloud.agent&&!Cloud.restricted&&Cloud.canBrowseArchive();},
-  company(code){return Cloud.brands.find(c=>c.id===code)?.name||cfg.companies.find(c=>c.id===code)?.name||code||"—";},
+  company(row){
+    return row.companyName||Cloud.brands.find(c=>c.id===row.company)?.name||
+      cfg.companies.find(c=>c.id===row.company)?.name||seed.config.companies.find(c=>c.id===row.company)?.name||row.company||"—";
+  },
   make(tag,cls,text){
     const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;
   },
   date(value){return String(value||"").slice(0,10).split("-").reverse().join("/");},
   async open(ui,ticket,quiet){
     const scope={workspace:Cloud.company.id};
-    const call=(op,p={})=>Cloud.call("agency_"+op,{...p,...scope},true,ticket);
-
+    const call=(op,p={},silent=false)=>Cloud[silent?"request":"call"]("agency_"+op,{...p,...scope},true,ticket);
+    const version=this.lastChange;
     try{
       const records=await call("list");
       if(ticket.aborted||ui.listTicket!==ticket)return;
       ui.listUpdated=Date.now();
       if(!this.allowed())return;
-      if(quiet&&(ui.content.contains(document.activeElement)||document.querySelector(".agency-dialog[open]")))return;
+      if(quiet&&(version!==this.lastChange||ui.content.contains(document.activeElement)||document.querySelector(".agency-dialog[open],.agency-register[data-changing]")))return;
       const reload=()=>{if(ui.listTicket===ticket)return ui.open("archive");};
       const names=records.branches.map(b=>b.name),writing=records.branches.filter(b=>b.write).map(b=>b.name);
       const key=Cloud.accessScope();
@@ -93,7 +153,7 @@ const AgencyRegister={
     bar.append(search,branches,filter);
     if(writing.length)bar.append(add,print);
     search.value=this.query||"";
-    const headings=["الاسم","الفرع","الشركة","اللوحة","الشاصي","ملاحظات الفورمة","الاستلام","ملاحظة المتابعة","الإنجاز"];
+    const headings=["الاسم","الفرع","الشركة","اللوحة والشاصي","الاستلام","ملاحظة المتابعة","الإنجاز"];
     const grid=m("div","agency-grid agency-head");
     for(const title of headings)grid.append(m("span","",title));
     const count=m("span","agency-count");
@@ -102,14 +162,33 @@ const AgencyRegister={
     const byId=new Map(batches.map(b=>[b.id,b]));
     const matchesSearch=rowSearch(row=>{
       const b=byId.get(row.batch);
-      return [row.name,row.branch,row.plate,row.vin,row.car,row.model,row.notes,row.memo,this.company(row.company),
+      return [row.name,row.branch,row.plate,row.vin,row.car,row.model,row.memo,this.company(row),
         b&&b.number+"/"+b.year,b&&b.year+"/"+b.number];
     },normalize);
+    api.busy=0;
+    api.updateToolbar=()=>{
+      const editing=!!root.querySelector(".agency-inline"),busy=!!api.busy||editing;
+      search.disabled=branches.disabled=filter.disabled=busy;
+      root.toggleAttribute("data-changing",busy);
+      print.disabled=busy||!this.candidates(api).length;
+      add.disabled=busy||!!this.branch&&!writing.includes(this.branch);
+      for(const btn of root.querySelectorAll(".agency-group button"))btn.disabled=busy;
+    };
+    api.commit=(old,fresh,node)=>{
+      this.lastChange=(this.lastChange||0)+1;
+      const index=items.indexOf(old);
+      if(index<0)items.unshift(fresh);else items[index]=fresh;
+      if(!node||this.query||this.filter)return paint();
+      node.replaceWith(this.row(api,fresh,byId.get(fresh.batch)));
+      const ready=root.querySelector(".agency-ready-count");
+      if(ready)ready.textContent=this.candidates(api).length+" جاهزة";
+    };
+    root.addEventListener("click",e=>{
+      if(root.hasAttribute("data-changing")&&e.target.closest(".agency-item button")&&!e.target.closest(".agency-inline"))e.stopPropagation();
+    },true);
     const paint=()=>{
       this.query=search.value;this.filter=filter.value;this.branch=branches.value;
       const waiting=this.candidates(api).length;
-      print.disabled=!waiting;
-      add.disabled=!!this.branch&&!writing.includes(this.branch);
       const term=normalize(search.value),groups=new Map();let n=0;
       for(const row of items){
         if(this.branch&&row.branch!==this.branch)continue;
@@ -126,34 +205,99 @@ const AgencyRegister={
         if(!rows?.length)return;
         const line=m("header","agency-group");
         line.append(m("strong","",b?"طلب رقم "+b.number+" / "+b.year:"بانتظار الطلب"),
-          m("span","",b?[this.date(b.date),rows.length+" وكالة",b.revision>1?"تعديل "+(b.revision-1):""].filter(Boolean).join(" · "):waiting+" جاهزة"));
+          m("span",b?"":"agency-ready-count",b?[this.date(b.date),rows.length+" وكالة",b.revision>1?"تعديل "+(b.revision-1):""].filter(Boolean).join(" · "):waiting+" جاهزة"));
         if(b?.printable){
           const actions=m("div");
           actions.append(ui.button("عرض وطباعة",()=>this.preview(api,b,null,true)));
           if(b.editable)actions.append(ui.button("تعديل الطلب",()=>this.pick(api,b)));
           line.append(actions);
+          if(!b.editable)line.append(m("small","","متابعة الإنجاز فقط"));
         }
         frag.append(line);
-        for(const row of rows){
-          const write=writing.includes(row.branch);
-          const item=m(write?"button":"div","agency-grid agency-item");
-          if(write){item.type="button";item.onclick=()=>this.edit(api,row,b);}
-          const cell=(text,cls="")=>{const node=m("span",cls,text||"—");item.append(node);return node;};
-          cell(row.name,"agency-name").append(m("small","",[row.car,row.model].filter(Boolean).join(" ")));
-          cell(row.branch,"agency-branch");cell(this.company(row.company));cell(row.plate).dir="auto";cell(row.vin,"agency-vin").dir="ltr";
-          cell(row.notes,"agency-note");
-          cell(row.received?"واصل":"غير واصل",row.received?"agency-positive":"agency-muted");
-          cell(row.memo,"agency-note");
-          cell(row.completed?"منجزة":"غير منجزة",row.completed?"agency-positive":"agency-muted");
-          frag.append(item);
-        }
+        for(const row of rows)frag.append(this.row(api,row,b));
       };
       group(null,groups.get(null));for(const b of batches)group(b,groups.get(b.id));
       if(!n)frag.append(m("p","agency-empty",term||filter.value?"لا توجد وكالات مطابقة.":"لا توجد وكالات في هذا الفرع."));
-      body.replaceChildren(frag);
+      body.replaceChildren(frag);api.updateToolbar();
     };
-    search.oninput=filter.onchange=branches.onchange=paint;paint();
-    root.append(bar,grid,body);return root;
+    root.append(bar,grid,body);search.oninput=filter.onchange=branches.onchange=paint;paint();
+    return root;
+  },
+  // Edits commit just the changed field and the version we actually saw.
+  row(api,row,batch){
+    const m=this.make,write=api.writing.includes(row.branch),editable=write&&(!batch||batch.editable);
+    const item=m("div","agency-grid agency-item");
+    const cell=(text,cls="")=>{const node=m("span",cls,text||"—");item.append(node);return node;};
+    const name=cell(row.name,"agency-name");
+    name.append(m("small","",[row.car,row.model].filter(Boolean).join(" ")));
+    if(editable){
+      const details=m("button","agency-details");details.type="button";
+      details.ariaLabel=details.title="تعديل بيانات "+row.name;
+      details.innerHTML=Archive.icon("edit");details.onclick=()=>this.edit(api,row,batch);
+      name.append(details);
+    }
+    cell(row.branch,"agency-branch");cell(this.company(row),"agency-brand");
+    const vehicle=m("span","agency-identifiers"),plate=m("bdi","",Plate.clean(row.plate||"")||"—"),vin=m("bdi","agency-vin",row.vin||"—");
+    plate.dir=Plate.direction(row.plate||"");vin.dir="ltr";vehicle.append(plate,vin);item.append(vehicle);
+    const setBusy=busy=>{
+      item.inert=busy;
+      item.toggleAttribute("data-saving",busy);
+      api.busy+=busy?1:-1;
+      api.updateToolbar();
+    };
+    const save=async changes=>{
+      if(item.inert||api.busy)return;
+      setBusy(true);
+      try{
+        const fresh=await api.call("save",{id:row.id,version:row.version,branch:row.branch,...changes},true);
+        if(!api.ticket.aborted)api.commit(row,fresh,item);
+      }catch(error){
+        if(api.ticket.aborted)return;
+        if(error.status===409){
+          await Feedback.notice("عُدّلت الوكالة من مستخدم آخر. راجع آخر بياناتها قبل إعادة المحاولة.");
+          await api.reload();
+        }else await Feedback.error(error);
+      }finally{setBusy(false);}
+    };
+    const toggle=(key,on,off,enabled,reason)=>{
+      const value=row[key],title=value?on:off;
+      const badge=m(enabled?"button":"span","agency-state "+(value?"agency-positive":"agency-muted"),title);
+      badge.dataset.state=key;
+      if(enabled){
+        badge.type="button";badge.setAttribute("aria-pressed",String(value));
+        badge.title="تغيير الحالة إلى "+(value?off:on);
+        badge.onclick=()=>save({[key]:!value});
+      }else if(reason)badge.title=reason;
+      item.append(badge);
+    };
+    toggle("received","واصل","غير واصل",editable&&!row.completed,row.completed?"ألغِ الإنجاز أولاً":"الاستلام مقفل");
+    const note=m("div","agency-note");item.append(note);
+    const display=()=>{
+      const open=m(editable?"button":"span","agency-note-text",row.memo||(editable?"＋ ملاحظة":"—"));
+      open.title=row.memo||"ملاحظة المتابعة";
+      if(editable){
+        open.type="button";open.ariaLabel="ملاحظة "+row.name;
+        open.onclick=()=>{
+          const edit=m("form","agency-inline"),area=m("textarea"),accept=m("button","agency-primary","حفظ"),cancel=m("button","","إلغاء");
+          area.maxLength=1000;area.rows=2;area.value=row.memo||"";area.ariaLabel="ملاحظة المتابعة";
+          cancel.type="button";cancel.onclick=()=>{display();api.updateToolbar();};
+          edit.onsubmit=e=>{
+            e.preventDefault();const memo=area.value.trim();
+            if(memo===(row.memo||""))return cancel.click();
+            save({memo});
+          };
+          area.onkeydown=e=>{
+            if(e.key==="Escape"){e.stopPropagation();cancel.click();}
+            if(e.key==="Enter"&&(e.ctrlKey||e.metaKey))edit.requestSubmit();
+          };
+          edit.append(area,accept,cancel);note.replaceChildren(edit);api.updateToolbar();area.focus();
+        };
+      }
+      note.replaceChildren(open);
+    };
+    display();
+    toggle("completed","منجزة","غير منجزة",write&&batch&&row.received,"متاح بعد الاستلام وإصدار الطلب");
+    return item;
   },
   dialog(api,title){
     const m=this.make,dlg=m("dialog","agency-dialog"),head=m("header"),close=m("button","","إغلاق");
@@ -174,7 +318,8 @@ const AgencyRegister={
     return {dlg,run,close,error};
   },
   edit(api,row={},batch){
-    const m=this.make,locked=batch&&!batch.editable;
+    const m=this.make;
+    if(batch&&!batch.editable)return;
     const branch=row.branch||[this.branch,Cloud.documentBranch(Cloud.company.id),"الدورة",api.writing[0]].find(n=>api.writing.includes(n));
     const {dlg,run}=this.dialog(api,row.id?"متابعة الوكالة · "+branch:"إضافة وكالة");
     const form=m("form","agency-edit"),controls={};
@@ -182,7 +327,6 @@ const AgencyRegister={
       const label=m("label",wide?"agency-wide":"");
       const value=row[key]??(key==="company"?Cloud.company.id:"");
       if(input.type==="checkbox")input.checked=!!value;else input.value=value;
-      input.disabled=!!locked&&key!=="completed";
       input.name=key;controls[key]=input;
       label.append(m("span","",title),input);form.append(label);
     };
@@ -195,30 +339,28 @@ const AgencyRegister={
       add("branch","الفرع",picker,true);picker.value=branch;picker.required=true;
     }
     text("name","اسم الزبون");controls.name.required=true;
-    add("company","الشركة",api.ui.select("الشركة",Cloud.brands.map(c=>[c.id,c.name]),row.company));
+    const brands=Cloud.brands.map(c=>[c.id,c.name]);
+    if(row.company&&!brands.some(([id])=>id===row.company))brands.push([row.company,this.company(row)]);
+    add("company","الشركة",api.ui.select("الشركة",brands,row.company));
     text("plate","اللوحة");Plate.bind(controls.plate);
     text("vin","الشاصي");controls.vin.dir="ltr";
     text("car","المركبة");text("model","الموديل");
-    text("notes","ملاحظات الفورمة",true);text("memo","ملاحظة المتابعة",true);
-    const state=(key,label)=>{const input=m("input");input.type="checkbox";add(key,label,input);};
-    state("received","واصل");state("completed","منجزة");
-    const check=()=>{
-      controls.completed.disabled=!batch||!controls.received.checked;
-      if(controls.completed.disabled)controls.completed.checked=false;
-    };
-    controls.received.onchange=check;check();
+    if(!row.id){
+      text("memo","ملاحظة المتابعة",true);
+      const input=m("input");input.type="checkbox";add("received","واصل",input);
+    }
     controls.vin.onchange=()=>{const value=VehicleYear.read(controls.vin.value);if(value)controls.model.value=value;};
-    if(batch)form.append(m("small","agency-wide",locked?"تعديل هذا الطلب غير متاح. يمكنك تحديث الإنجاز فقط.":"لتغيير النسخة المطبوعة اختر «تعديل الطلب» وأكّد طباعته خلال أسبوع من أول إصدار."));
+    if(batch)form.append(m("small","agency-wide","لتغيير النسخة المطبوعة اختر «تعديل الطلب» وأكّد طباعته خلال أسبوع من أول إصدار."));
     const save=m("button","agency-primary agency-wide","حفظ");
     form.append(save);dlg.append(form);
     form.onsubmit=e=>{
       e.preventDefault();
       run(async()=>{
-        if(!locked&&(!controls.name.value.trim()||(!controls.plate.value.trim()&&!controls.vin.value.trim())))throw Error("أدخل الاسم واللوحة أو الشاصي.");
+        if(!controls.name.value.trim()||(!controls.plate.value.trim()&&!controls.vin.value.trim()))throw Error("أدخل الاسم واللوحة أو الشاصي.");
         const fields={id:row.id,version:row.version,branch};
         for(const [k,v] of Object.entries(controls))if(!v.disabled)fields[k]=v.type==="checkbox"?v.checked:v.value.trim();
-        if(!controls.received.checked)fields.completed=false;
-        await api.call("save",fields);dlg.close();await api.reload();
+        const saved=await api.call("save",fields);dlg.close();
+        if(!api.ticket.aborted)api.commit(row,saved);
       });
     };
   },
@@ -294,10 +436,10 @@ const AgencyRegister={
       header:after{content:"";position:absolute;bottom:-1.1mm;right:0;width:29%;height:1.1mm;background:#ae8744;print-color-adjust:exact}
       img{width:43mm;height:13mm;object-fit:contain;filter:brightness(0) saturate(100%) invert(20%) sepia(25%) saturate(1026%) hue-rotate(163deg)}
       small{font-size:15px}b{display:block}h1{font-size:23px;margin:2mm 0;text-align:center}
-      p{margin:2mm 0 4mm}table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:16px}
+      h1,p{overflow-wrap:anywhere;white-space:pre-line;break-after:avoid}p{margin:2mm 0 4mm}table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:16px}
       th,td{border:.25mm solid #8297a5;padding:2mm 1.2mm;text-align:center;overflow-wrap:anywhere;white-space:pre-line}
       th{background:#e4ecf1;font-weight:700;print-color-adjust:exact}thead{display:table-header-group}tr,footer{break-inside:avoid}
-      td:nth-child(6){direction:ltr;font:11px/1.4 Arial,sans-serif}footer{margin:7mm 0 20mm;padding:3mm 6mm;border-top:.5mm solid #ae8744}
+      td bdi{display:block;unicode-bidi:isolate;font:inherit;overflow-wrap:anywhere}td bdi+bdi{color:#294965}footer{margin:7mm 0 20mm;padding:3mm 6mm;border-top:.5mm solid #ae8744}
       @media print{main{zoom:1!important}}
       @media screen{body{background:#d7dde3;padding:10px}main{min-width:180mm;background:white;padding:7mm;min-height:254mm}}
     `);
@@ -308,15 +450,20 @@ const AgencyRegister={
     meta.append(el("b","العدد  "+view.number+" / "+view.year),el("small","التاريخ  "+this.date(view.date)));
     const branches=new Set(view.rows.map(row=>row.branch));
     header.append(logo,el("b",branches.size===1?"فرع "+view.rows[0].branch:"طلب موحّد للفروع"),meta);
-    main.append(header,el("h1","طلب تنظيم وكالات"),el("p","يرجى التفضّل بتنظيم الوكالات الخاصة بالمركبات المدرجة أدناه."));
+    const text=view.requestText||AgencyChoice.defaults;
+    main.append(header,el("h1",text.title),el("p",text.wording));
     const table=el("table"),head=table.createTHead().insertRow(),body=table.createTBody();
-    for(const [name,width] of [["ت",4],["الاسم",20],["الفرع",11],["الشركة",13],["اللوحة",11],["رقم الشاصي",24],["الملاحظات",17]]){
+    for(const [name,width] of [["ت",4],["الاسم",20],["الفرع",11],["الشركة",14],["اللوحة والشاصي",29],["الملاحظات",22]]){
       const th=el("th",name);th.style.width=width+"%";head.append(th);
     }
     view.rows.forEach((r,i)=>{
       const tr=body.insertRow();
-      for(const value of [i+1,r.name,r.branch,this.company(r.company),r.plate,r.vin,[r.notes,r.memo].filter(Boolean).join("\n")])
-        tr.insertCell().textContent=value||"—";
+      for(const value of [i+1,r.name,r.branch,this.company(r)])tr.insertCell().textContent=value||"—";
+      const vehicle=tr.insertCell();
+      const plate=el("bdi",Plate.clean(r.plate||"")||"—"),vin=el("bdi",r.vin||"—");
+      plate.dir=Plate.direction(r.plate||"");vin.dir="ltr";
+      vehicle.append(plate,vin);
+      tr.insertCell().textContent=r.memo||"—";
     });
     const footer=el("footer");footer.append(el("b","عدد الوكالات  "+view.rows.length),el("b","مسؤول العقود"),el("b","المصادقة"));
     main.append(table,footer);doc.body.replaceChildren(main);

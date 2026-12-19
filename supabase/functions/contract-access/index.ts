@@ -420,7 +420,7 @@ Deno.serve(async(req)=>{
    if(!response.ok)throw new Failure(503,"لم تقبل خدمة الإشعارات رسالة الاختبار. أعد تفعيل الجهاز وحاول مجدداً.");
    return reply(200,true);
   }
-  if(["agency_list","agency_save","agency_preview","agency_prepare","agency_confirm","agency_cancel"].includes(action))
+  if(["agency_list","agency_settings","agency_save","agency_preview","agency_prepare","agency_confirm","agency_cancel"].includes(action))
     return reply(200,await rpc("agency_register",{actor:user.id,action,p}));
   if(action==="form_brand_preference")return reply(200,await rpc("form_brand_preference",{actor:user.id,p}));
   if(action==="form_photo")return reply(200,await rpc("form_photo",{actor:user.id,p}));

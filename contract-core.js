@@ -154,10 +154,10 @@ function variableBase(r = calculate(d),compact=false) {
   });
   return values;
 }
-function context(r=calculate(d),compact=false) {
-  const base=variableBase(r,compact);
+function context(r=calculate(d),compact=false,pages=App.displayPages,design=App.mode==="design") {
+  const base=SmartTables.variables(variableBase(r,compact),pages,design);
   const result=VariableRules.resolve(base,r);
-  Services.formulaErrors=VariableRules.errors(result.values,App.displayPages);
+  Services.formulaErrors=VariableRules.errors(result.values,pages);
   return result.values;
 }
 let ctx = {};
@@ -637,6 +637,7 @@ function normalizeData(raw, { archived = false } = {}) {
                   "fuel",
                   "attachments",
                   "notes",
+                  ...SmartTables.customKeys(r),
                 ]
                   .filter(
                     (k) => typeof r[k] === "string" || typeof r[k] === "number",

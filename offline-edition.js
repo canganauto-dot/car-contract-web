@@ -130,6 +130,8 @@ const OfflineEdition = {
     if(permissions.offlineCatalog)this.restrict(config,permissions);
     config.formBrandPriority=Cloud.formsReady?await Cloud.request("form_brand_preference"):SalesForms.preferredBrand();
     config.plateCompanyRouting=Plate.routingEnabled;
+    const {minimum,maximum}=AgencyChoice.policy();
+    config.agencyFees={minimum,maximum};
     const workspaceCollapsed = false;
     const appearanceId = crypto.randomUUID();
     const transferCompanies=Cloud.formsReady?Cloud.brands.filter(c=>Cloud.canTransfer(c.id)).map(c=>c.id):undefined;

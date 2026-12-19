@@ -3,8 +3,6 @@ class DocumentSceneRenderer {
   documentPages(scene, design, include = () => true, archived = false, balance = calculate(d), frozenCodes = false, letterValues = null) {
     if(scene.documentLayouts)scene=ContractTemplates.scoped(scene);
     const cash = d.contractType === "cash";
-    ctx=context(balance,archived&&!scene.cashTemplate?.fixedLayout);
-    if(letterValues)for(const [key,value] of Object.entries(letterValues))if(Object.hasOwn(ctx,key))ctx[key]=value;
     const papers = document.createDocumentFragment();
     const showTransfer = TransferLetter.applies(d, {preview: !archived});
     const paymentTransfer = TransferLetter.paymentContract(d);
@@ -42,11 +40,6 @@ class DocumentSceneRenderer {
     displayPages = ContractTemplates.pages(scene, displayPages, design);
     if (paymentTransfer && showTransfer && !displayPages.some(p=>p.id===0))
       displayPages.push(scene.transferLetter || TransferLetter.template(scene));
-    if (!External.active() && ContractTemplates.find(d.templateId, scene)?.pages.some(r=>r.source==="external")) {
-      const extra = {};
-      External.context(extra);
-      for (const [key, value] of Object.entries(extra)) if (key.startsWith("external")) ctx[key] = value;
-    }
     displayPages = Letters.pages(scene, displayPages).filter(p=>!p.addedFor);
     displayPages.push(...scene.pages.filter(p=>p.addedFor===ContractTemplates.scopeKey()));
     if (!design) displayPages = displayPages.filter(p =>
@@ -67,6 +60,13 @@ class DocumentSceneRenderer {
     }
     if(BookModels.isSettlement(d))displayPages.splice(1,0,...BookModels.schedule(d,design,scene));
     Workbench.pages(displayPages, scene);
+    ctx=context(balance,archived&&!scene.cashTemplate?.fixedLayout,displayPages,design);
+    if(letterValues)for(const [key,value] of Object.entries(letterValues))if(Object.hasOwn(ctx,key))ctx[key]=value;
+    if (!External.active() && ContractTemplates.find(d.templateId, scene)?.pages.some(r=>r.source==="external")) {
+      const extra = {};
+      External.context(extra);
+      for (const [key, value] of Object.entries(extra)) if (key.startsWith("external")) ctx[key] = value;
+    }
     displayPages = SmartTables.expand(displayPages, design);
     const baseCtx = ctx;
     const rules=VariableRules.rules();
@@ -245,7 +245,8 @@ class DocumentSceneRenderer {
       text.append(documentTextContent({ ...n, html: n.html || esc(n.caption || "") }, ctx));
       el.append(text);
     } else if (n.type === "table") {
-      renderMarkup(el, n.html, true);
+      // Table values are already resolved. Pasted text is never template markup.
+      renderMarkup(el, n.html, true, n.liveTable ? null : ctx);
       const table = el.querySelector("table");
       if (table) {
         table.dir =

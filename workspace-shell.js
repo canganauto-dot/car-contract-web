@@ -187,6 +187,10 @@ const WorkspaceShell={
       }
     }
     add(general,"staff","المستخدمون والصلاحيات",[content.querySelector('[data-settings-panel=staff]')],()=>StaffConsole.refresh());
+    if(Cloud.formsReady&&Cloud.company?.role==="administrator"){
+      const host=document.createElement("div");
+      add(general,"agencies","الوكالات وطلب الإصدار",[host],()=>AgencyChoice.settings(host));
+    }
     add(general,"appearance","المظهر",[$("appearanceSettings")]);
     add(general,"storage","الحفظ والنسخ السابقة",[$("storageSettings")],()=>refreshBackups());
     const variable=$("fieldActions")?.querySelector("button");

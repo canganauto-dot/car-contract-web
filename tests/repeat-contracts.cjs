@@ -20,7 +20,7 @@ const agency = async (page,reg) => {
     await dialog.locator('[name="name"]').fill(name);
     await dialog.locator('[name="vin"]').fill(vin);
     await dialog.locator('[name="plate"]').fill("11A12345");
-    await dialog.locator('[name="notes"]').fill("وكالة تجريبية");
+    await dialog.locator('[name="memo"]').fill("وكالة تجريبية");
     if(received)await dialog.locator('[name="received"]').check();
     await btn("حفظ").click();
     await reg.locator(".agency-item").filter({hasText:name}).waitFor();
@@ -61,8 +61,7 @@ const agency = async (page,reg) => {
   await frame.locator("body").evaluate(el=>el.ownerDocument.defaultView.print=()=>{});
   await print.click();await btn("تمت الطباعة").click();
   await btn("تعديل الطلب").waitFor();
-  await reg.locator(".agency-item").filter({hasText:"عميل ثان"}).click();
-  await dialog.locator('[name="received"]').check();await btn("حفظ").click();
+  await reg.locator(".agency-item").filter({hasText:"عميل ثان"}).getByRole("button",{name:"غير واصل",exact:true}).click();
   await reg.locator(".agency-item").filter({hasText:"عميل ثان"}).getByText("واصل",{exact:true}).waitFor();
   await branch.selectOption("الدورة");
   await btn("تعديل الطلب").click();

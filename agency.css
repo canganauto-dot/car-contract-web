@@ -15,7 +15,7 @@ body :is(#salesWorkspace,#contractPaper) select[data-key="agencyChoice"][data-re
  .agency-head>span{min-width:0;overflow-wrap:anywhere}
 }
 .agency-count,.agency-group>span,.agency-item small,.agency-muted{font-size:.88em;color:var(--ui-secondary)}
-.agency-grid{display:grid;align-items:center;gap:10px;grid-template-columns:1.45fr .75fr 1fr .9fr 1.5fr 1fr .75fr 1fr .75fr}
+.agency-grid{display:grid;align-items:center;gap:10px;grid-template-columns:minmax(140px,1.25fr) .62fr .82fr minmax(177px,1.2fr) minmax(78px,.68fr) minmax(149px,1.35fr) minmax(83px,.68fr)}
 .agency-head{font-weight:700;padding:9px 14px;background:var(--reg-soft)}
 .agency-group{border-block:1px solid var(--reg-line);background:color-mix(in srgb,var(--ui-accent,#237ba3) 9%,var(--reg-surface))}
 .agency-group>div{margin-inline-start:auto}
@@ -23,14 +23,26 @@ body :is(#salesWorkspace,#contractPaper) select[data-key="agencyChoice"][data-re
  background:var(--reg-surface);border-radius:0;inline-size:100%;text-align:start;padding:12px 14px;
  border-block-end:1px solid var(--reg-line);line-height:1.35
 }
-#salesWorkspace .agency-register button.agency-grid.agency-item:hover{background:var(--ui-hover)}
-.agency-item>span{min-width:0;overflow-wrap:anywhere}
-.agency-item .agency-vin{font: .76em/1.5 monospace;text-align:right}
+#salesWorkspace .agency-register .agency-item:focus-within{background:var(--reg-soft)}
+.agency-item>*{min-width:0;overflow-wrap:anywhere}
+.agency-item .agency-identifiers bdi{display:block;text-align:right;font:inherit;unicode-bidi:isolate}
 .agency-item small{display:block;font-weight:400}
-.agency-note{font-size:.9em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-.agency-positive,.agency-muted{justify-self:start;border-radius:6px;padding:3px 7px;background:var(--reg-soft)}
-.agency-positive{color:#085c3e;background:#d8f3e5;font-weight:700}
-.agency-name{font-weight:700}
+.agency-item .agency-name{font-weight:700;position:relative;padding-inline-end:28px}
+#salesWorkspace .agency-item button{font:inherit;line-height:1.35;color:inherit;border:0;padding:5px 8px;margin:0;min-width:0;width:auto;height:auto;min-height:30px;border-radius:7px}
+#salesWorkspace .agency-item .agency-details{position:absolute;inset-inline-end:0;top:50%;transform:translateY(-50%);background:transparent;display:grid;place-items:center;padding:3px}
+#salesWorkspace .agency-item .agency-details svg{width:16px;height:16px}
+#salesWorkspace .agency-item .agency-state{border-radius:7px;justify-self:start;padding:4px 9px;font-size:.96em;white-space:nowrap}
+#salesWorkspace .agency-item .agency-muted{background:var(--reg-soft);color:var(--ui-ink)}
+#salesWorkspace .agency-item .agency-positive{color:#075239;background:#cbefdd;font-weight:700}
+#salesWorkspace .agency-item span.agency-state{background:none;color:var(--ui-secondary)}
+#salesWorkspace .agency-item span.agency-positive{color:var(--ui-ink)}
+#salesWorkspace .agency-item .agency-note-text{font-size:.96em;text-align:start;color:inherit;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;background:none}
+#salesWorkspace .agency-item button:hover{background:var(--ui-hover);color:var(--ui-ink);cursor:pointer}
+#salesWorkspace .agency-item .agency-inline{display:grid;gap:5px;grid-template-columns:1fr 1fr;margin:0}
+#salesWorkspace .agency-inline textarea{grid-column:1/-1;padding:6px;width:100%;min-width:0;box-sizing:border-box;font:inherit;min-height:60px;resize:vertical}
+#salesWorkspace .agency-item .agency-inline .agency-primary{background:#136b57;color:white}
+.agency-item[data-saving]{opacity:.55;cursor:progress}
+.agency-register[data-changing] .agency-item button:not(.agency-inline button){pointer-events:none;opacity:.78}
 .agency-item .agency-branch{justify-self:start}
 .agency-branch{font-weight:700;color:var(--ui-secondary);white-space:normal}
 .agency-empty{padding:32px;text-align:center}
@@ -64,13 +76,16 @@ body :is(#salesWorkspace,#contractPaper) select[data-key="agencyChoice"][data-re
 .agency-dialog iframe{width:100%;flex:1;min-height:140px;border:0;border-radius:6px;background:#e1e7eb}
 @media(max-width:950px){
  .agency-head{display:none}
- .agency-grid{grid-template-columns:1.3fr 1fr 1fr;gap:6px 9px}
- .agency-name{grid-column:span 2}
- .agency-item .agency-branch{justify-self:end}
- .agency-item>span:nth-child(3){grid-column:span 2}
- .agency-vin{grid-column:span 3;justify-self:start}
- #salesWorkspace .agency-register .agency-grid.agency-item{row-gap:4px;padding:9px 14px}
- .agency-note{grid-column:span 2}
+ .agency-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 9px}
+ .agency-item .agency-name{grid-column:1/-1;grid-row:1;padding-inline-end:36px}
+ .agency-item .agency-branch{grid-column:1;grid-row:2;align-self:end}
+ .agency-item .agency-brand{grid-column:1;grid-row:3;align-self:start}
+ .agency-item .agency-identifiers{grid-column:2;grid-row:2/4}
+ #salesWorkspace .agency-register .agency-grid.agency-item{padding:11px 14px;row-gap:6px}
+ .agency-item .agency-note{grid-column:1/-1;grid-row:5}
+ #salesWorkspace .agency-item .agency-note-text{width:100%;padding-inline:1px}
+ #salesWorkspace .agency-item .agency-details{min-width:32px;min-height:32px}
+ #salesWorkspace .agency-item .agency-state{grid-row:4;width:100%;text-align:center}
  .agency-bar input{flex-basis:100%}
  .agency-bar select{flex:1 1 38%;width:auto}
  .agency-group>div{margin-inline-start:0}
@@ -78,3 +93,14 @@ body :is(#salesWorkspace,#contractPaper) select[data-key="agencyChoice"][data-re
  #salesWorkspace .agency-bar :is(select,button),#salesWorkspace .agency-group button{font-size:16px;padding-inline:8px}
 }
 @media(max-width:520px){.agency-dialog[open]{padding:12px}.agency-edit{gap:7px}.agency-count{display:none}}
+
+#settingsContent .agency-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px;padding:12px;align-items:end}
+#settingsContent .agency-settings>*{grid-column:1/-1;margin:0}
+#settingsContent .agency-settings label{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;align-items:center}
+#settingsContent .agency-settings label:has(input[inputmode]){grid-column:auto}
+#settingsContent .agency-settings :is(input,textarea){width:100%;min-width:0;padding:7px 10px;box-sizing:border-box;font:inherit}
+#settingsContent .agency-settings textarea{resize:vertical;min-height:82px}
+#settingsContent .agency-settings small{font-size:.93em;color:var(--ui-secondary)}
+#settingsContent .agency-settings footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#settingsContent .agency-settings button{padding:7px 16px}
+@media(max-width:520px){#settingsContent .agency-settings{grid-template-columns:minmax(0,1fr)}}

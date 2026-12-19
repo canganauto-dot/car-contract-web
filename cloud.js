@@ -364,6 +364,7 @@ const Cloud = {
     const before=this.accessScope();
     const visible=SalesForms.listing&&!SalesForms.panel?.hidden&&!SalesForms.active;
     this.setAccount(updated);
+    if(Cloud.formsReady&&!Cloud.agent)AgencyChoice.refresh();
     if(this.accessScope()!==before&&visible&&this.documentPages&&!SalesForms.listTicket)
       await SalesForms.open(SalesForms.currentTab);
   },

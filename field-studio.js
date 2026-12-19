@@ -5,6 +5,7 @@ const FieldStudio = {
       config.companyFields?.find(f=>f.key===key)?.label,config.formulas?.find(f=>f.key===key)?.label,this.baseLabels[key],this.titles[key],VariableRules.titles[key]];
     const title=named.find(value=>typeof value==="string"&&value.trim()&&value.trim().toLowerCase()!==String(key).toLowerCase());
     if(title)return title;
+    const tableLabel=SmartTables.variableLabel(key);if(tableLabel)return tableLabel;
     const parts=/^(.+?)(\d+)$/.exec(key);
     return parts&&this.titles[parts[1]]?this.titles[parts[1]]+" "+(Number(parts[2])+1):"حقل إضافي";
   },

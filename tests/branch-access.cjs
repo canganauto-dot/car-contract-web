@@ -122,6 +122,9 @@ const serve = require("./server.cjs");
             case "form_brand_preference":data=(await session(actor)).plateCompanyRouting;break;
             case "number":data=await run("select public.contract_number($1,$2) value",[actor,p]);break;
             case "members":case "layouts":data=await portal(actor,p.action,p);break;
+            case "agency_settings":case "agency_list":case "agency_save":case "agency_preview":
+            case "agency_prepare":case "agency_confirm":case "agency_cancel":
+              data=await run("select public.agency_register($1,$2,$3) value",[actor,p.action,p]);break;
             case "document_page":data=await documents(actor,p);break;
             case "document_permissions_get":case "document_permissions_save":data=await policy(actor,p.action,p);break;
             case "agent_directory":case "alerts":case "pending":case "form_sellers":case "forms_list":case "template_catalog":data=[];break;
@@ -170,6 +173,11 @@ const serve = require("./server.cjs");
         assert.deepEqual(offline,[allowContract,allowBook]);
       }
     };
+    if(!pages){
+      const tester=await login(admin);
+      await require("./agency-ui.cjs")(tester,async payload=>run("select public.agency_register($1,'agency_save',$2) value",[admin,{workspace:company,...payload}]));
+      await tester.context().close();
+    }
     const [owner,one,two,third]=await Promise.all([login(admin),login(first),login(peer,true),login(outside)]);
     if(!pages){
       await label(owner,"سجل الفرع").selectOption(other.name);

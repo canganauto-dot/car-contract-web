@@ -374,7 +374,7 @@ const SalesForms = {
   },
   async open(tab="forms",useLoaded=false,quiet=false,returning=false){
     if(quiet&&this.contentView==="agencies"&&tab==="archive"&&this.listTicket&&!this.listTicket.aborted&&AgencyRegister.allowed()){
-      if(this.content.contains(document.activeElement)||document.querySelector(".agency-dialog[open]"))return;
+      if(this.content.contains(document.activeElement)||document.querySelector(".agency-dialog[open],.agency-register[data-changing]"))return;
       this.listUpdated=Date.now();
       return AgencyRegister.open(this,this.listTicket,true);
     }

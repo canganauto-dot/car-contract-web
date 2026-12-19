@@ -466,7 +466,10 @@ class ContractServices {
       // object insertion order can differ after reopening the saved snapshot.
       normalized.tableData = Object.keys(data.tableData).sort().map(key => {
         const rows = Array.isArray(data.tableData[key]) ? data.tableData[key] : [];
-        return [key, rows.map(row => SmartTables.columns.map(([column]) => row?.[column] ?? null))];
+        return [key, rows.map(row => [
+          ...SmartTables.columns.map(([column]) => row?.[column] ?? null),
+          ...SmartTables.customKeys(row).map(column=>[column,row[column]])
+        ])];
       });
     }
     return JSON.stringify(

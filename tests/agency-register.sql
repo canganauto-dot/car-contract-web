@@ -26,28 +26,62 @@ BEGIN
  END LOOP;
  BEGIN PERFORM public.agency_register(clerk,'agency_list',base||'{"branch":"البياع"}');
   RAISE EXCEPTION 'Cross-branch read'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ ASSERT NOT has_function_privilege('service_role','contract_private.set_agency_policy(uuid,uuid,jsonb)','EXECUTE');
+ ASSERT NOT has_table_privilege('authenticated','contract_private.agency_preferences','SELECT');
+ ASSERT NOT contract_private.needs_agency('{"formFees":"499999"}');
+ req:=base||'{"minimum":525000,"maximum":600000,"version":0,"title":"طلب تجريبي","wording":"صيغة تجريبية للفروع."}';
+ BEGIN PERFORM public.agency_register(clerk,'agency_settings',req); RAISE EXCEPTION 'clerk edited thresholds'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.agency_register(seller,'agency_settings',req); RAISE EXCEPTION 'sales edited thresholds'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.agency_register(admin,'agency_settings',req||'{"maximum":400000}'); RAISE EXCEPTION 'invalid range'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ BEGIN PERFORM public.agency_register(admin,'agency_settings',req||'{"title":"  "}'); RAISE EXCEPTION 'empty title'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ x:=public.agency_register(admin,'agency_settings',req);
+ ASSERT x->>'version'='1' AND x->>'minimum'='525000';
+ BEGIN PERFORM public.agency_register(admin,'agency_settings',req); RAISE EXCEPTION 'stale policy'; EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+ ASSERT NOT contract_private.needs_agency('{"formFees":"500"}',x);
+ ASSERT contract_private.needs_agency('{"formFees":"٦٠٠"}',x);
+ ASSERT NOT contract_private.needs_agency('{"formFees":"600001"}',x);
+ ASSERT contract_private.needs_agency('{"formFees":"3000000","agencyChoice":"yes"}',x);
+ ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.contract_portal(seller,'session','{}')->'companies') c
+   WHERE c#>>'{agencyPolicy,minimum}' IS DISTINCT FROM '525000' OR c->'agencyPolicy'?'wording');
+ ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.contract_portal(admin,'session','{}')->'companies') c
+   WHERE c#>>'{agencyPolicy,title}'='طلب تجريبي');
  SELECT count(*) INTO count_before FROM contract_private.reservations;
  data:=jsonb_build_object('buyer','Example','car','Car','vin','123456789T1234567','plate','AA123','contractType','cash',
     'formSellerId',seller,'formFees','525000','customerPhoto','private','notes','A','total','500');
  f:=base||jsonb_build_object('company','bakheet','data',data,'id',sale,'version',0);
+ DECLARE outside jsonb:=jsonb_set(f||jsonb_build_object('id',gen_random_uuid()),'{data,formFees}','"500"'); BEGIN
+  PERFORM public.sales_forms(seller,'form_save',outside);
+  PERFORM public.sales_forms(seller,'form_publish',outside||'{"version":1}');
+  ASSERT NOT EXISTS(SELECT FROM contract_private.agency_items WHERE form_id=(outside->>'id')::uuid);
+ END;
  t:=public.sales_forms(seller,'form_save',f);
  ASSERT NOT EXISTS(SELECT FROM contract_private.agency_items WHERE form_id=sale);
  PERFORM public.sales_forms(seller,'form_publish',f||jsonb_build_object('version',t->'version'));
  SELECT i INTO STRICT x FROM jsonb_array_elements(public.agency_register(clerk,'agency_list',base)->'items') i
   WHERE i->>'vin'=data->>'vin';
- ASSERT x->>'name'='Example' AND NOT (x ?| ARRAY['customerPhoto','total']) AND x->>'received'='false';
+ ASSERT x->>'name'='Example' AND NOT (x ?| ARRAY['customerPhoto','total','notes']) AND x->>'received'='false';
  item_id:=(x->>'id')::uuid;
  x:=public.agency_register(clerk,'agency_save',base||jsonb_build_object('id',item_id,'version',x->'version','received',true,'memo','Checked'));
+ BEGIN
+   PERFORM public.agency_register(admin,'agency_save',base||jsonb_build_object('id',item_id,'version',(x->>'version')::int-1,'memo','Stale'));
+   RAISE EXCEPTION 'Stale agency edit overwrote the latest memo';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+ ASSERT (SELECT memo='Checked' FROM contract_private.agency_items WHERE agency_items.id=item_id);
  new_item:=public.agency_register(admin,'agency_save',base||'{"name":"Manual","vin":"TEST-B","received":false,"company":"imad"}');
+ BEGIN
+   PERFORM public.agency_register(admin,'agency_preview',base||jsonb_build_object('ids',jsonb_build_array(new_item->'id')));
+   RAISE EXCEPTION 'An unreceived agency was included';
+ EXCEPTION WHEN SQLSTATE 'P3011' THEN NULL; END;
  ASSERT new_item->>'company'='imad';
  draft:=public.agency_register(admin,'agency_preview',base||jsonb_build_object('ids',jsonb_build_array(item_id)));
  req:=base||jsonb_build_object('ids',jsonb_build_array(item_id),'request',gen_random_uuid(),'token',draft->>'token');
- x:=public.agency_register(clerk,'agency_save',base||jsonb_build_object('id',item_id,'version',x->'version','notes','Updated'));
+ x:=public.agency_register(clerk,'agency_save',base||jsonb_build_object('id',item_id,'version',x->'version','car','Updated'));
  BEGIN PERFORM public.agency_register(admin,'agency_prepare',req);
   RAISE EXCEPTION 'Stale preview accepted'; EXCEPTION WHEN SQLSTATE 'P3012' THEN NULL; END;
  draft:=public.agency_register(admin,'agency_preview',base||jsonb_build_object('ids',jsonb_build_array(item_id)));
  year_no:=(draft->>'year')::int; first_num:=(draft->>'number')::int;
  ASSERT draft#>>'{rows,0,memo}'='Checked' AND jsonb_array_length(draft->'rows')=1;
+ ASSERT NOT ((draft#>'{rows,0}')?'notes');
  req:=base||jsonb_build_object('ids',jsonb_build_array(item_id),'request',gen_random_uuid(),'token',draft->>'token');
  PERFORM public.agency_register(admin,'agency_prepare',req);
  BEGIN PERFORM public.agency_register(clerk,'agency_prepare',req||jsonb_build_object('request',gen_random_uuid()));
@@ -60,8 +94,12 @@ BEGIN
  t:=public.agency_register(admin,'agency_confirm',req);
  ASSERT public.agency_register(admin,'agency_confirm',req)=t;
  batch:=(t->>'batch')::uuid;
+ ASSERT draft#>>'{requestText,title}'='طلب تجريبي' AND draft#>>'{requestText,wording}'='صيغة تجريبية للفروع.';
+ PERFORM public.agency_register(admin,'agency_settings',base||'{"minimum":500000,"version":1,"title":"طلب جديد","wording":"صيغة جديدة."}');
+ ASSERT public.agency_register(clerk,'agency_preview',base||jsonb_build_object('batch',batch,'original',true))->'requestText'=draft->'requestText';
  new_item:=public.agency_register(clerk,'agency_save',base||jsonb_build_object('id',new_item->'id','version',new_item->'version','received',true));
  draft:=public.agency_register(clerk,'agency_preview',base||jsonb_build_object('batch',batch,'ids',jsonb_build_array(item_id,new_item->'id')));
+ ASSERT draft#>>'{requestText,title}'='طلب تجريبي';
  ASSERT (draft->>'number')::int=first_num AND jsonb_array_length(draft->'rows')=2;
  req:=base||jsonb_build_object('batch',batch,'ids',jsonb_build_array(item_id,new_item->'id'),'request',gen_random_uuid(),'token',draft->>'token');
  PERFORM public.agency_register(clerk,'agency_prepare',req);
@@ -79,6 +117,7 @@ BEGIN
  UPDATE contract_private.agency_batches SET issue_year=year_no-1,created_at=now()-interval '1 year' WHERE id=batch;
  new_item:=public.agency_register(admin,'agency_save',base||'{"name":"Next","vin":"TEST-C","received":true,"company":"bakheet"}');
  draft:=public.agency_register(admin,'agency_preview',base||jsonb_build_object('ids',jsonb_build_array(new_item->'id')));
+ ASSERT draft#>>'{requestText,title}'='طلب جديد';
  ASSERT (draft->>'number')::int=1 AND (draft->>'year')::int=year_no;
  -- A unified edition across two branches, restricted to each clerk's own rows.
  mixed:=base-'branch';
