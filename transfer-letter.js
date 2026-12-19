@@ -14,12 +14,25 @@ const TransferLetter = {
   canIssue(data){
     return Cloud.canTransfer(data.companyId)&&Cloud.canCreateDocument({...data,standaloneBook:0});
   },
-  applies(data) {
+  // The unpaid opt-in and the paid opt-out are independent. Keep the paid
+  // thumbnail available so the operator can include it again before printing.
+  applies(data, {preview = false} = {}) {
     if(!this.visibleToIssuer(data))return false;
     if (data.standaloneBook) return Number(data.standaloneBook) === 0;
-    if (this.paymentContract(data))
-      return this.paidInFull(data) || !!data[data.contractType + "TransferLetter"];
+    if (this.paymentContract(data)) {
+      if (this.paidInFull(data)) return preview || !data[data.contractType + "SkipPaidTransfer"];
+      return !!data[data.contractType + "TransferLetter"];
+    }
     return data.contractType === "external" && !!data.externalTransferLetter;
+  },
+  setPaymentSelection(data, checked) {
+    if (!this.paymentContract(data)) return;
+    if (this.paidInFull(data)) data[data.contractType + "SkipPaidTransfer"] = !checked;
+    else data[data.contractType + "TransferLetter"] = checked;
+  },
+  paymentChanged(data) {
+    if (this.paymentContract(data) && !this.paidInFull(data))
+      data[data.contractType + "SkipPaidTransfer"] = false;
   },
   automaticNote(data, balance) {
     if (!this.paymentContract(data) || !this.applies(data) || this.paidInFull(data) ||
@@ -35,8 +48,6 @@ const TransferLetter = {
     const enabled = this.applies(data);
     $("cashTransferOption").hidden = !paymentContract||!this.canIssue(data);
     $("cashTransferLetter").checked = paymentContract && enabled;
-    $("cashTransferLetter").disabled = paid;
-    $("cashTransferLetter").title = paid ? "يطبع تلقائياً عند اكتمال السداد" : "";
     $("payAtTransferOption").hidden = !(paymentContract && enabled && !paid && balance.remaining > 0);
     $("payAtTransfer").checked = !!data[data.contractType + "PayAtTransfer"];
     const text = this.automaticNote(data, balance);

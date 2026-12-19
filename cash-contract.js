@@ -12,13 +12,13 @@ const Cash = {
       else el.value = d[id] || "";
       el.onchange = () => {
         d[id] = check ? el.checked : el.value;
+        if (id === "cashReceived") TransferLetter.paymentChanged(d);
         this.decorate();
         render();
       };
     }
     $("cashTransferLetter").onchange = event => {
-      if (!TransferLetter.paymentContract(d)) return;
-      d[d.contractType + "TransferLetter"] = event.target.checked;
+      TransferLetter.setPaymentSelection(d, event.target.checked);
       render();
     };
     $("payAtTransfer").onchange = event => {

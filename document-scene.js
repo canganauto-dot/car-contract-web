@@ -6,6 +6,8 @@ class DocumentSceneRenderer {
     ctx=context(balance,archived&&!scene.cashTemplate?.fixedLayout);
     if(letterValues)for(const [key,value] of Object.entries(letterValues))if(Object.hasOwn(ctx,key))ctx[key]=value;
     const papers = document.createDocumentFragment();
+    const showTransfer = TransferLetter.applies(d, {preview: !archived});
+    const paymentTransfer = TransferLetter.paymentContract(d);
     let displayPages = External.active()
       ? External.pages(scene)
       : [
@@ -30,16 +32,15 @@ class DocumentSceneRenderer {
           ...(!archived || scene.companySheets
             ? CompanySheets.pages(scene)
             : []),
-          ...((TransferLetter.applies(d) || (design && TransferLetter.paymentContract(d))) &&
-              (!archived || scene.transferLetter || TransferLetter.paymentContract(d) || d.standaloneBook)
+          ...((showTransfer || (design && paymentTransfer)) &&
+              (!archived || scene.transferLetter || paymentTransfer || d.standaloneBook)
             ? [archived && scene.transferLetter ? scene.transferLetter : TransferLetter.template(scene)]
             : []),
         ];
-    if (External.active() && TransferLetter.applies(d))
+    if (External.active() && showTransfer)
       displayPages.push(archived && scene.transferLetter ? scene.transferLetter : TransferLetter.template(scene));
     displayPages = ContractTemplates.pages(scene, displayPages, design);
-    const paymentTransfer = TransferLetter.paymentContract(d);
-    if (paymentTransfer && TransferLetter.applies(d) && !displayPages.some(p=>p.id===0))
+    if (paymentTransfer && showTransfer && !displayPages.some(p=>p.id===0))
       displayPages.push(scene.transferLetter || TransferLetter.template(scene));
     if (!External.active() && ContractTemplates.find(d.templateId, scene)?.pages.some(r=>r.source==="external")) {
       const extra = {};
@@ -50,7 +51,7 @@ class DocumentSceneRenderer {
     displayPages.push(...scene.pages.filter(p=>p.addedFor===ContractTemplates.scopeKey()));
     if (!design) displayPages = displayPages.filter(p =>
       !Schedule.requiresGuarantor(p.id,d) &&
-      (p.id !== 0 || !paymentTransfer || TransferLetter.applies(d)),
+      (p.id !== 0 || !paymentTransfer || showTransfer),
     );
     if(!archived){
       const published=ContractTemplates.sheetHeads(cfg.design||{});

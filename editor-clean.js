@@ -378,15 +378,14 @@ class ContractEditor extends DocumentSceneRenderer {
       const check = document.createElement("input");
       check.type = "checkbox";
       check.checked = Schedule.enabled(p.id);
-      check.disabled = (d.noWarranty && [2, 5].includes(p.id)) ||
-        (p.id === 0 && TransferLetter.paidInFull(d));
+      check.disabled = d.noWarranty && [2, 5].includes(p.id);
       check.title = "تضمين الصفحة في الطباعة";
       check.onchange = () => {
         if (p.addedFor) {
           const skip=new Set(d.omittedSheets.split(",").filter(Boolean)); if(check.checked)skip.delete(String(p.id));else skip.add(String(p.id)); d.omittedSheets=[...skip].join(",");
         } else if (p.id === 0 && TransferLetter.paymentContract(d)) {
-          d[d.contractType + "TransferLetter"] = check.checked;
-          render();
+          TransferLetter.setPaymentSelection(d, check.checked);
+          return render();
         } else if (p.id === 0) d.skipTransferLetter = !check.checked;
         else if (CompanySheets.ids.includes(p.id)) {
           const skip = new Set(

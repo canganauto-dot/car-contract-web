@@ -28,6 +28,9 @@ const serve = require("./server.cjs");
       const field = key => page.locator('#contractPaper [data-key="' + key + '"]');
       const data = key => page.evaluate(k => SalesForms.value(d, k), key);
       const tap = async (el, x = 7) => {
+        // On tablets blur restores the fitted paper on the next frame. Measure
+        // the target after that resize, not at the previous keyboard zoom.
+        if (name === "tablet") await settled();
         const position = { x, y: Math.floor((await el.boundingBox()).height / 2) };
         if (device.hasTouch) await el.tap({ position });
         else await el.click({ position });
@@ -122,6 +125,49 @@ const serve = require("./server.cjs");
       await settled();
       assert.equal(await field("companyId").inputValue(), "imad");
       assert(await field("mileage").evaluate(el => el === document.activeElement));
+      if (name === "desktop") {
+        const transfer = page.locator('#pageRail [data-page="0"] input');
+        for (const [type, received, copies] of [["cash", "cashReceived", 2], ["exchange", "deposit", 1]]) {
+          if (type === "exchange") await field("contractType").selectOption(type);
+          await enter("total", "10000");
+          await enter(received, "5000");
+          await settled();
+          assert.equal(await transfer.count(), 0, "partial payment still requires opting in");
+          await enter(received, "10000");
+          await transfer.waitFor();
+          assert(await transfer.isChecked() && await transfer.isEnabled(), type + " default is checked and optional");
+          const output = () => page.evaluate(() => {
+            const pages = $("pages").querySelectorAll(".paper[data-page]");
+            const count = sheets => Array.from(sheets).filter(s => s.dataset.page === "0").length;
+            const snapshot = Services.issueSnapshot(true);
+            return [
+              ...["simplex", "duplex"].map(mode => count(PrintPlan.arrange(pages, d, false, mode))),
+              snapshot.ownershipPages.filter(p => p.id === 0).length,
+              count(ArchiveOutput.papers({kind:"printed", data:snapshot.data, config:snapshot.settings}, false).children),
+              DocumentQR.selected().some(el => el.dataset.qrPage === "0"),
+              Schedule.enabled(0),
+              TransferLetter.applies(normalizeData(JSON.parse(ContractFiles.pack(d)).data)),
+            ];
+          });
+          const included = [copies, copies, 1, 1, true, true, true];
+          assert.deepEqual(await output(), included);
+          await transfer.uncheck();
+          await enter("formFees", "100");
+          await settled();
+          assert.equal(await transfer.isChecked(), false);
+          assert.deepEqual(await output(), [0, 0, 0, 0, false, false, false]);
+          await transfer.check();
+          assert.deepEqual(await output(), included);
+          await transfer.uncheck();
+          await enter(received, "5000");
+          await settled();
+          assert.equal(await transfer.count(), 0);
+          await enter(received, "10000");
+          await transfer.waitFor();
+          assert(await transfer.isChecked(), "a new full payment restores the default");
+          console.log("PASS optional paid transfer, copies, archive, QR and JSON on " + type);
+        }
+      }
       assert.deepEqual(errors, []);
       console.log("PASS uninterrupted entry through transfer and company changes on " + name);
       await page.close();

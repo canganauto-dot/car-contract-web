@@ -245,6 +245,7 @@ class ContractServices {
     }
   }
   fieldChanged(key, input) {
+    if (key === "total" || key === "deposit") TransferLetter.paymentChanged(d);
     if (key === "firstDate") {
       input.value = syncInstallmentStart(d, input.value);
     }

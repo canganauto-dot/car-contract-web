@@ -63,6 +63,8 @@ function fresh() {
     externalTransferLetter: false,
     cashTransferLetter: false,
     exchangeTransferLetter: false,
+    cashSkipPaidTransfer: false,
+    exchangeSkipPaidTransfer: false,
     cashPayAtTransfer: false,
     exchangePayAtTransfer: false,
     skipCompanySheets: "",
