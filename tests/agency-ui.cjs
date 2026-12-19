@@ -48,7 +48,10 @@ module.exports=async(page,insert)=>{
     assert.equal(await frame.locator("tbody tr").count(),count);
     assert.equal(await frame.locator("tbody tr").first().locator("td bdi").first().getAttribute("dir"),"ltr");
     assert.equal(await frame.locator("tbody tr").first().locator("td bdi").count(),2);
-    assert.equal(await frame.locator("th").count(),6);
+    assert.deepEqual(await frame.locator("th").allTextContents(),["ت","الاسم","الفرع","الشركة","اللوحة","رقم الشاصي","الملاحظات"]);
+    assert(await frame.locator("tbody tr").evaluateAll(rows=>rows.every(({cells})=>
+      cells.length===7&&cells[4].querySelector("bdi")&&cells[5].querySelector("bdi[dir=ltr]")&&
+      /^\d\d/.test(cells[4].textContent)&&/^TEST\w{13}$/.test(cells[5].textContent))));
     assert.equal(await frame.locator("tbody tr").first().locator("td bdi").last().evaluate(n=>getComputedStyle(n).fontFamily===getComputedStyle(n.closest("tr")).fontFamily),true);
     assert(!/\bimad\b/.test(await frame.locator("tbody").innerText()));
     assert(!await frame.getByText("مثال غير واصل").count());
@@ -80,6 +83,9 @@ module.exports=async(page,insert)=>{
   await row.getByText("منجزة",{exact:true}).waitFor();
   assert.equal(await button("واصل",row).count(),0);
   assert.equal(await row.locator(".agency-vin").evaluate(el=>getComputedStyle(el).fontFamily===getComputedStyle(el.closest(".agency-item")).fontFamily),true);
+  const stacked=()=>row.locator(".agency-identifiers").evaluate(n=>n.children.length===2&&
+    n.firstElementChild.getBoundingClientRect().bottom<=n.lastElementChild.getBoundingClientRect().top+1);
+  assert(await stacked(),"desktop register stacks the plate and chassis");
   const pending=grid.locator(".agency-item").filter({hasText:sample[5][0]});
   assert.equal(await button("غير منجزة",pending).count(),0);
   await pending.locator(".agency-note-text").click();
@@ -102,6 +108,7 @@ module.exports=async(page,insert)=>{
   await search.fill("");
   await page.setViewportSize({width:390,height:844});
   assert(await grid.evaluate(g=>g.scrollWidth<=g.clientWidth+1));
+  assert(await stacked(),"phone register stacks the plate and chassis");
   await page.evaluate(()=>{SalesForms.panel.scrollTop=0;SalesForms.content.scrollTop=0;});
   await page.waitForFunction(()=>document.querySelector(".agency-bar").getBoundingClientRect().top>=document.querySelector("#workspaceHeader").getBoundingClientRect().bottom-1);
   if(out)await page.screenshot({path:path.join(out,"agency-mobile.png"),animations:"disabled"});

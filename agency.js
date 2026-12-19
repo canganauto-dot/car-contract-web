@@ -439,7 +439,7 @@ const AgencyRegister={
       h1,p{overflow-wrap:anywhere;white-space:pre-line;break-after:avoid}p{margin:2mm 0 4mm}table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:16px}
       th,td{border:.25mm solid #8297a5;padding:2mm 1.2mm;text-align:center;overflow-wrap:anywhere;white-space:pre-line}
       th{background:#e4ecf1;font-weight:700;print-color-adjust:exact}thead{display:table-header-group}tr,footer{break-inside:avoid}
-      td bdi{display:block;unicode-bidi:isolate;font:inherit;overflow-wrap:anywhere}td bdi+bdi{color:#294965}footer{margin:7mm 0 20mm;padding:3mm 6mm;border-top:.5mm solid #ae8744}
+      td bdi{display:block;unicode-bidi:isolate;font:inherit;overflow-wrap:anywhere}td:has(bdi){padding-inline:.4mm;font-size:15px}footer{margin:7mm 0 20mm;padding:3mm 6mm;border-top:.5mm solid #ae8744}
       @media print{main{zoom:1!important}}
       @media screen{body{background:#d7dde3;padding:10px}main{min-width:180mm;background:white;padding:7mm;min-height:254mm}}
     `);
@@ -453,16 +453,16 @@ const AgencyRegister={
     const text=view.requestText||AgencyChoice.defaults;
     main.append(header,el("h1",text.title),el("p",text.wording));
     const table=el("table"),head=table.createTHead().insertRow(),body=table.createTBody();
-    for(const [name,width] of [["ت",4],["الاسم",20],["الفرع",11],["الشركة",14],["اللوحة والشاصي",29],["الملاحظات",22]]){
+    for(const [name,width] of [["ت",4],["الاسم",19],["الفرع",11],["الشركة",13],["اللوحة",12],["رقم الشاصي",25],["الملاحظات",16]]){
       const th=el("th",name);th.style.width=width+"%";head.append(th);
     }
     view.rows.forEach((r,i)=>{
       const tr=body.insertRow();
       for(const value of [i+1,r.name,r.branch,this.company(r)])tr.insertCell().textContent=value||"—";
-      const vehicle=tr.insertCell();
       const plate=el("bdi",Plate.clean(r.plate||"")||"—"),vin=el("bdi",r.vin||"—");
       plate.dir=Plate.direction(r.plate||"");vin.dir="ltr";
-      vehicle.append(plate,vin);
+      tr.insertCell().append(plate);
+      tr.insertCell().append(vin);
       tr.insertCell().textContent=r.memo||"—";
     });
     const footer=el("footer");footer.append(el("b","عدد الوكالات  "+view.rows.length),el("b","مسؤول العقود"),el("b","المصادقة"));
