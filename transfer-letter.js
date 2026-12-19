@@ -25,6 +25,20 @@ const TransferLetter = {
     }
     return data.contractType === "external" && !!data.externalTransferLetter;
   },
+  forIssue(data, pages) {
+    if (PrintPlan.isBook(data) || pages.length) return data;
+    // A hidden/stale switch or cached QR must not request a transfer that
+    // was not included. Do not drop actual pages or bypass server checks.
+    const clean={...data,externalTransferLetter:false,cashTransferLetter:false,exchangeTransferLetter:false};
+    const unused=clean.verificationCodes?.[0];
+    if (unused) {
+      clean.verificationCodes={...clean.verificationCodes};
+      delete clean.verificationCodes[0];
+    }
+    if (unused && Array.isArray(clean.pendingQr)) clean.pendingQr=clean.pendingQr.filter(item=>item.id!==unused.id);
+    if(this.paidInFull(clean))clean[clean.contractType+"SkipPaidTransfer"]=true;
+    return clean;
+  },
   setPaymentSelection(data, checked) {
     if (!this.paymentContract(data)) return;
     if (this.paidInFull(data)) data[data.contractType + "SkipPaidTransfer"] = !checked;

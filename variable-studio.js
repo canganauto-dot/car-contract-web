@@ -5,11 +5,17 @@ const VariableStudio={
       <button type="button" name="new">＋ متغير جديد</button><button type="button" name="close" aria-label="إغلاق">×</button></header>
     <div class="vs-body">
       <aside>
+        <div class="vs-document">
+          <label>العقد أو الكتاب<select name="documentFilter"><option value="">كل العقود والكتب</option></select></label>
+          <label>الورقة<select name="sheetFilter" disabled><option value="">كل الأوراق</option></select></label>
+          <label data-place="linked" hidden><input type="checkbox" name="withDependencies">تضمين المتغيرات الداخلية</label>
+        </div>
         <input name="search" type="search" placeholder="ابحث بالاسم أو الرمز" aria-label="بحث">
         <div class="vs-filters"><select name="filter" aria-label="تصفية المتغيرات"></select><small data-place="count"></small></div>
         <div class="vs-list" data-place="list" aria-label="المتغيرات"></div>
       </aside>
       <main>
+        <p data-place="empty" hidden></p>
         <fieldset>
           <div class="vs-id">
             <label>اسم المتغير<input name="label" maxlength="90" required></label>
@@ -103,13 +109,16 @@ const VariableStudio={
     // The same index drives the impact list and the deletion guard.
     const index=SheetLibrary.sources().map(([scope,name])=>{
       try{
-        const pages=SheetLibrary.pages(scope).map(p=>({name:p.name,keys:documentVariables(p)}));
+        const sheets=SheetLibrary.pages(scope);
+        if(scope==="contract:external"&&!sheets.some(p=>p.id===0))
+          sheets.push(TransferLetter.template(ContractTemplates.scoped(cfg.design,scope)));
+        const pages=sheets.map(p=>({name:p.name,keys:documentVariables(p)}));
         return {scope,name,pages};
       }catch{return {scope,name};}
     });
     const used=new Set(index.flatMap(item=>item.pages?.flatMap(page=>[...page.keys])||[]));
     const protectedKeys=new Set(["branch","number","numberBranch"]);
-    const omit=new Set("customerPhoto updatedAt recordId formSellerId templateId printCompanyId numberRequest numberUnconfirmed companyId".split(" "));
+    const omit=new Set("customerPhoto updatedAt recordId formSellerId templateId printCompanyId numberYear numberRequest numberUnconfirmed companyId".split(" "));
     let rules=VariableRules.rules(),current="",dirty=false,saving=false,marks=[],original="",target=q("text");
     const title=key=>rules[key]?.label||FieldStudio.label(key);
     for(const key of used)if(VariableRules.systemKey(key))native.add(key);
@@ -129,14 +138,37 @@ const VariableStudio={
     q("filter").add(new Option("جدول الأقساط","schedule"));
     for(const [key,label] of Object.entries(this.types))q("filter").add(new Option(label,key));
     q("scope").add(new Option("كل المستندات",""));
-    for(const [scope,label] of SheetLibrary.sources())q("scope").add(new Option(label,scope));
+    const documentFilter=q("documentFilter"),sheetFilter=q("sheetFilter");
+    const groups=new Map();
+    for(const {scope,name} of index){
+      q("scope").add(new Option(name,scope));
+      const kind=scope.split(":")[0];
+      if(!groups.has(kind)){
+        const group=document.createElement("optgroup");
+        group.label=kind==="contract"?"العقود":"الكتب";
+        groups.set(kind,group);documentFilter.append(group);
+      }
+      groups.get(kind).append(new Option(name,scope));
+    }
+    // Filtering is a view over the existing shared definitions. It never
+    // changes their binding, permitted documents or deletion checks.
+    const chosenDocument=()=>index.find(item=>item.scope===documentFilter.value);
+    const visibleFields=()=>{
+      const doc=chosenDocument();
+      if(!doc)return null;
+      const pages=sheetFilter.value===""?doc.pages:[doc.pages?.[Number(sheetFilter.value)]];
+      const direct=new Set((pages||[]).flatMap(page=>page?[...page.keys]:[]));
+      const included=q("withDependencies").checked?VariableRules.fieldsFor(direct,rules,doc.scope):direct;
+      return {direct,included};
+    };
     for(const [key,label] of Object.entries(FieldStudio.groups))q("group").add(new Option(label,key));
     const select=async key=>{if((current!==key||!key)&&await allowed())load(key);};
     const list=()=>{
       const filter=q("filter").value,term=q("search").value.toLowerCase().trim();
       const matches=k=>!filter||(filter==="changed"?!!rules[k]:filter==="nested"?VariableRules.dependencies(k,rules[k]).length>0:
         filter==="schedule"?VariableRules.scheduleKey(k):kind(k)===filter);
-      const visible=keys().filter(k=>matches(k)&&
+      const scoped=visibleFields();
+      const visible=keys().filter(k=>(!scoped||scoped.included.has(k))&&matches(k)&&
         (k+" "+title(k)).toLowerCase().includes(term)).sort((a,b)=>title(a).localeCompare(title(b),"ar"));
       slot("count").textContent=visible.length;
       const fragment=document.createDocumentFragment();
@@ -144,12 +176,37 @@ const VariableStudio={
         const b=button(fragment,title(key),()=>select(key));
         b.dataset.key=key;b.setAttribute("aria-current",String(key===current));
         const code=document.createElement("bdi");code.dir="ltr";code.textContent=key;b.append(code);
+        if(scoped&&!scoped.direct.has(key)){
+          const tag=document.createElement("small");tag.textContent="متغير داخلي";b.append(tag);
+        }
         b.title=this.types[kind(key)];
       }
       slot("list").replaceChildren(fragment);
-      if(!visible.length)slot("list").textContent="لا توجد نتائج";
+      if(!visible.length)slot("list").textContent=chosenDocument()&&!chosenDocument().pages?
+        "تعذّر قراءة أوراق هذا النموذج.":"لا توجد متغيرات مطابقة";
+      return visible;
     };
-    q("filter").onchange=q("search").oninput=list;
+    const refreshFilter=()=>{
+      const visible=list();
+      if(dirty)return; // A filter must never discard edits in progress.
+      if(!visible.length){
+        slot("empty").textContent=slot("list").textContent;
+        slot("empty").hidden=false;
+        dialog.querySelector("fieldset").hidden=q("remove").hidden=q("save").hidden=true;
+        status();
+      }else if(!visible.includes(current)||!slot("empty").hidden)load(visible.includes(current)?current:visible[0]);
+      slot("list").scrollTop=0;
+    };
+    documentFilter.onchange=()=>{
+      const pages=chosenDocument()?.pages||[];
+      sheetFilter.replaceChildren(new Option("كل الأوراق",""));
+      pages.forEach((page,i)=>sheetFilter.add(new Option((i+1)+" · "+(page.name||"ورقة بلا عنوان"),String(i))));
+      sheetFilter.disabled=!pages.length;
+      slot("linked").hidden=!pages.length;
+      refreshFilter();
+    };
+    sheetFilter.onchange=q("withDependencies").onchange=q("filter").onchange=refreshFilter;
+    q("search").oninput=refreshFilter;
     const displaySource=()=>{
       const type=q("source").value,spec=rules[current]||{},input=["input","toggle"].includes(type);
       const math=type==="formula"||type==="computed"||Object.hasOwn(VariableRules.outputs,current);
@@ -268,6 +325,7 @@ const VariableStudio={
       return true;
     };
     const load=key=>{
+      slot("empty").hidden=true;dialog.querySelector("fieldset").hidden=false;q("save").hidden=!admin;
       current=key;dirty=false;target=q("text");
       const spec=rules[key]||{},type=key?kind(key):"text";
       q("key").readOnly=!!key;q("key").value=key;q("label").value=key?title(key):"";

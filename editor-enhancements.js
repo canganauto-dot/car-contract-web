@@ -232,7 +232,7 @@ const EditorEnhancements = {
         money(amount(d.total)) +
         " د.ع. على الشكل الآتي:",
     );
-    if (d.exchangeManual !== "1") {
+    if (d.exchangeManual !== "1" || r.cashRows?.length) {
       if (amount(d.deposit) > 0)
         parts.push(
           "حيث سدد مبلغ " +
@@ -242,7 +242,7 @@ const EditorEnhancements = {
       const extras = d.extras.filter((x) => amount(x.amount) > 0);
       if (extras.length)
         parts.push(
-          "ويسدد المتبقي " +
+          (d.exchangeManual === "1" ? "والدفعات المتفق عليها " : "ويسدد المتبقي ") +
             extras
               .map(
                 (x) =>

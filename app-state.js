@@ -96,6 +96,7 @@ function fresh() {
     oldPlateRegionOverride: "",
     number: "",
     numberBranch: "",
+    numberYear: "",
     numberRequest: "",
     numberUnconfirmed:false,
     offlineNumber: false,

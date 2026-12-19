@@ -128,7 +128,13 @@ function variableBase(r = calculate(d),compact=false) {
   values.plate=Plate.documentValue(d,"plate");values.oldPlate=Plate.documentValue(d,"oldPlate");
   Object.assign(values,BookModels.values(d));
   PaperLayout.companyLines(c).forEach((line,i)=>values["headerCompany"+i]=line);
-  if(External.active())External.context(values);
+  if(External.active()){
+    External.context(values);
+    const terms=r.cashRows.map(row=>money(row.value)+" د.ع. في "+dateLabel(row.date));
+    if(r.remaining>0&&d.cashDueDate&&(!archivedCalculations.has(d)||d.paymentPlanVersion===2))
+      terms.push("الرصيد في "+dateLabel(d.cashDueDate));
+    if(terms.length)values.notes=[values.notes,"السداد: "+terms.join("، ")].filter(Boolean).join(" · ");
+  }
   if(d.contractType==="cash")Cash.context(values,r,compact);
   values.balancingLast=money(r.remaining-r.earlyCount*r.earlyPayment-r.secondCount*r.payment);
   if(d.contractType==="exchange"){
@@ -354,7 +360,7 @@ function buildInputs() {
       App.commitText();
       d.templateId = template?.id || "";
       d.contractType = template?.baseType || value;
-      Object.assign(d, activeContractData(d));
+      Object.assign(d, activeContractData(d,false,true));
       if (template) d.pages = [...new Set([...d.pages, ...template.pages.map(p=>p.id).filter(id=>id>0)])];
       App.selection.clear();
       App.cells = [];
@@ -569,7 +575,10 @@ function normalizeData(raw, { archived = false } = {}) {
   // Older files can use numeric zero for the ownership book. Keep it distinct
   // from an empty book selector throughout editing, scheduling and printing.
   if(typeof result.standaloneBook==="number")result.standaloneBook=String(result.standaloneBook);
-  if (archived) archivedCalculations.add(result);
+  if (archived) {
+    archivedCalculations.add(result);
+    if (raw.paymentPlanVersion === 2) result.paymentPlanVersion = 2;
+  }
   else {
     result.depositAuto = !raw.depositDate ||
       (raw.depositAuto !== false && raw.depositDate === result.contractDate);
@@ -657,7 +666,7 @@ function normalizeData(raw, { archived = false } = {}) {
       enabled: x?.enabled === true,
       label: String(x?.label || "دفعة إضافية"),
       amount: String(x?.amount || ""),
-      date: String(x?.date || today()),
+      date: String(x?.date ?? (x?.amount ? "" : today())),
     }));
   while (result.extras.length < 4)
     result.extras.push({
@@ -687,14 +696,21 @@ function normalizeData(raw, { archived = false } = {}) {
   if (!archived) Object.assign(result, activeContractData(result));
   return result;
 }
-async function allocateNumber() {
-  const prefix = String(cfg.fixed.prefix || "").trim();
-  const branch=String(cfg.fixed.branch || "").trim();
-  const key="offline-counter:"+branch;
-  let floor=Math.max(1,Math.floor(Number(cfg.fixed.nextNumber)||1));
-  try{floor=Math.max(floor,Number(localStorage.getItem(KEY+"-sequence-"+prefix))||0);}catch{}
+function offlineSequence(data){
+  const branch=String(data.numberBranch || cfg.fixed.branch || "").trim();
+  const year=BranchNumbers.year(data);
+  const scope=JSON.stringify([branch,year]);
+  return {branch,year,key:year===2026?"offline-counter:"+branch:"annual-counter:"+scope,local:KEY+"-sequence-"+scope};
+}
+async function allocateNumber(documentData=d) {
+  const {branch,year,key,local}=offlineSequence(documentData);
+  let floor=year===2026?Math.max(1,Math.floor(Number(cfg.fixed.nextNumber)||1)):1;
+  try{
+    floor=Math.max(floor,Number(localStorage.getItem(local))||0);
+    if(year===2026)floor=Math.max(floor,Number(localStorage.getItem(KEY+"-sequence-"+String(cfg.fixed.prefix||"").trim()))||0);
+  }catch{}
   for(const {data} of Services.library.entries){
-    if(data.numberBranch && data.numberBranch!==branch)continue;
+    if((data.numberBranch||cfg.fixed.branch)!==branch||BranchNumbers.year(data)!==year)continue;
     const match=normalizeDigits(data.number).match(/(?:^|-)(\d{1,9})(?:-F)?$/);
     if(match)floor=Math.max(floor,Number(match[1])+1);
   }
@@ -710,7 +726,7 @@ async function allocateNumber() {
     tx.onabort=()=>reject(Error("تعذّر حجز العدد المحلي."));
   });
 }
-function reserveNumber(number) {
+function reserveNumber(number,data=d) {
   const prefix = String(cfg.fixed.prefix || "").trim();
   const raw = String(number || "").replace(/-F$/i,"");
   const n = Number(
@@ -721,7 +737,7 @@ function reserveNumber(number) {
       : raw,
   );
   if (Number.isSafeInteger(n) && n > 0) {
-    const key = KEY + "-sequence-" + prefix;
+    const key = offlineSequence(data).local;
     try {
       localStorage.setItem(
         key,
@@ -991,7 +1007,7 @@ function bindEvents() {
       await DocumentQR.registerPending(imported,nextConfig);
       cfg=nextConfig;
       d=v.layout ? normalizeData({...v.data,recordId:imported.recordId,number:imported.number,
-        numberBranch:imported.numberBranch,offlineNumber:imported.offlineNumber,verificationCodes:imported.verificationCodes,pendingQr:imported.pendingQr}) : imported;
+        numberBranch:imported.numberBranch,numberYear:imported.numberYear,offlineNumber:imported.offlineNumber,verificationCodes:imported.verificationCodes,pendingQr:imported.pendingQr}) : imported;
       reserveNumber(d.number);
       Services.ensureSchemas();
       Images.ensure();

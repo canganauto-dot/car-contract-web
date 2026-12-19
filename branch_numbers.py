@@ -1,4 +1,5 @@
 """Atomic branch sequences for drafts and pre-print checks. Stores no contract contents."""
+from datetime import datetime, timezone, timedelta
 import re
 import sqlite3
 import unicodedata
@@ -16,6 +17,11 @@ def serial(label):
     if not match or not 1 <= int(match[1]) <= 999999999:
         raise ValueError("اكتب عدداً موجباً، ويمكن إضافة رمز الجهاز قبله.")
     return int(match[1])
+
+
+def numbering_year():
+    # Baghdad stays on UTC+3. This also works on Windows without a tzdata install.
+    return datetime.now(timezone(timedelta(hours=3))).year
 
 
 def reserve(store, request):
@@ -42,12 +48,25 @@ def reserve(store, request):
             db.execute("CREATE TABLE IF NOT EXISTS branch_number (branch TEXT NOT NULL, ordinal INTEGER NOT NULL, record TEXT NOT NULL, label TEXT NOT NULL, PRIMARY KEY(branch,ordinal), UNIQUE(branch,record))")
             db.execute("CREATE TABLE IF NOT EXISTS issued_number (branch TEXT NOT NULL, ordinal INTEGER NOT NULL, record TEXT NOT NULL, PRIMARY KEY(branch,ordinal))")
             db.execute("BEGIN IMMEDIATE")
+            # Preserve existing reservations on rollover. Prior unscoped rows
+            # are the 2026 series, including the separate offline namespace.
+            db.execute("CREATE TABLE IF NOT EXISTS reservation_year (branch TEXT NOT NULL, record TEXT NOT NULL, year INTEGER NOT NULL, PRIMARY KEY(branch,record))")
+            year = numbering_year()
+            old = db.execute("SELECT year FROM reservation_year WHERE branch=? AND record=?", (branch,record)).fetchone()
+            if old:
+                year = old[0]
+            elif db.execute("SELECT 1 FROM branch_number WHERE branch=? AND record=?", (branch,record)).fetchone():
+                year = 2026
+            base = branch
+            if year != 2026:
+                branch += "\x00Y" + str(year)
+                start = 1
             row = db.execute("SELECT label FROM branch_number WHERE branch=? AND record=?",(branch,record)).fetchone()
             if row:
                 if label==row[0] or mode=="claim" and not label:
                     if mode=="verify":
                         db.execute("INSERT OR IGNORE INTO issued_number VALUES (?,?,?)",(branch,ordinal,record))
-                    return 200, {"number":row[0]}
+                    return 200, {"number":row[0],"numberYear":year}
                 if mode!="edit" or request.get("expected")!=row[0]:
                     return 409, {"error":"تغيّر عدد هذا المستند. العدد المحجوز له هو "+row[0],"current":row[0]}
             issued=db.execute("SELECT record FROM issued_number WHERE branch=? AND ordinal=?",(branch,ordinal)).fetchone()
@@ -69,7 +88,8 @@ def reserve(store, request):
                 db.execute("INSERT OR IGNORE INTO issued_number VALUES (?,?,?)",(branch,ordinal,record))
             db.execute("INSERT INTO branch_sequence VALUES (?,?) ON CONFLICT(branch) DO UPDATE SET following=excluded.following",
                        (branch,max(following,ordinal+1)))
-            return 200, {"number":label}
+            db.execute("INSERT OR IGNORE INTO reservation_year VALUES (?,?,?)",(base,record,year))
+            return 200, {"number":label,"numberYear":year}
     except (AttributeError,TypeError,ValueError,KeyError) as error:
         return 400, {"error":str(error) if isinstance(error,ValueError) else "بيانات الحجز غير صالحة."}
     except sqlite3.Error:

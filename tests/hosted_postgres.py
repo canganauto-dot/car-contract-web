@@ -26,6 +26,23 @@ def invoke(program,*args):
     subprocess.run([str(BIN / program),*map(str,args)],check=True,
                    creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
 
+def check_parallel_numbers(db, dsn):
+    actor = db.execute("SELECT employee FROM contract_private.handles WHERE username='admin'").fetchone()[0]
+    def claim(i):
+        payload = dict(record=f'parallel-annual-{i}', company='imad' if i % 2 else 'bakheet',
+                       branch='الدورة', mode='claim')
+        with psycopg.connect(dsn, autocommit=True) as worker:
+            return worker.execute('SELECT public.contract_number(%s,%s::jsonb)',
+                                  (actor,json.dumps(payload))).fetchone()[0]
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        first = list(pool.map(claim, range(16)))
+        second = list(pool.map(claim, range(16)))
+    assert first == second
+    assert len({row['numberYear'] for row in first}) == 1
+    assert len({row['number'] for row in first}) == len(first)
+    print('PASS simultaneous branch reservations across brands with stable retries',flush=True)
+
+
 def check_postgrest(db, dsn, password, directory, executable):
     version = subprocess.check_output([executable, '--version'], text=True).strip()
     assert version.startswith('PostgREST 14.'), version
@@ -172,9 +189,9 @@ def check_postgrest(db, dsn, password, directory, executable):
                     'request': secrets.token_hex(16)}
             status, child = post_rpc('repeat_contract', {'actor': admin, 'action': 'repeat_create', 'p': args})
             assert status == 200, child
-            label = db.execute("select label from contract_private.reservations where client_key=%s", (child,)).fetchone()[0]
+            label, year = db.execute("select label,number_year from contract_private.reservations where client_key=%s", (child,)).fetchone()
             verify = {**claim, 'record': child, 'label': label, 'mode': 'verify', 'deal': fields}
-            assert post_rpc('contract_number', {'actor': admin, 'p': verify}) == (200, {'number': label})
+            assert post_rpc('contract_number', {'actor': admin, 'p': verify}) == (200, {'number': label, 'numberYear': year})
             verify['deal'] = {**fields, 'total': '600'}
             assert post_rpc('contract_number', {'actor': admin, 'p': verify}) == (409, {'code': 'repeat_pending'})
             status, linked = post_rpc('repeat_contract', {'actor': admin, 'action': 'repeat_list', 'p': args})
@@ -258,6 +275,9 @@ def main():
                 db.execute((HERE/'shared-print-layouts.sql').read_text(encoding='utf-8-sig'))
                 db.execute((HERE/'approved-print-versions.sql').read_text(encoding='utf-8-sig'))
                 print('PASS shared print layouts, linked form publication and print receipts',flush=True)
+                db.execute((HERE/'annual-numbers.sql').read_text(encoding='utf-8'))
+                print('PASS yearly branch rollover, retained drafts, separate QR lookups and archive identities',flush=True)
+                check_parallel_numbers(db, dsn)
                 check_parallel_issues(db, dsn)
                 print('PASS company switching, issuing letters and private draft isolation',flush=True)
                 print('PASS document paging, exact revisions, private drafts and branch-scope invalidation',flush=True)

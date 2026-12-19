@@ -399,6 +399,14 @@ const serve = require("./server.cjs");
     await refresh(one);await refresh(two);
     await check(one,true,true,false);await check(two,false,false,false);
     assert(!(await choices(one,"+ كتاب")).includes("نقل ملكية"));
+    const sanitized=await one.evaluate(branch=>{
+      const data={...fresh(),companyId:"bakheet",numberBranch:branch,contractType:"cash",total:"100",cashReceived:"100",
+        cashTransferLetter:true,verificationCodes:{"0":{id:"unused"},"4":{id:"retained"}},pendingQr:[{id:"unused"},{id:"retained"}]};
+      const request=TransferLetter.forIssue(data,[]);
+      return [TransferLetter.canIssue(data),request.cashTransferLetter,request.cashSkipPaidTransfer,
+        Object.keys(request.verificationCodes),request.pendingQr.map(q=>q.id),data.cashTransferLetter];
+    },main.name);
+    assert.deepEqual(sanitized,[false,false,true,["4"],["retained"],true]);
     await archive(first,main,false);await archive(peer,main,false);
     await individual({"عرض الأرشيف":"allow"});
     await refresh(one);await refresh(two);

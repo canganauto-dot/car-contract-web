@@ -1,6 +1,7 @@
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -9,6 +10,19 @@ from branch_numbers import reserve
 
 
 class BranchNumbersTest(unittest.TestCase):
+    def test_rollover_preserves_old_draft(self):
+        with tempfile.TemporaryDirectory() as temp:
+            store = Path(temp)/"numbers.sqlite"
+            def call(record, **kw):
+                return reserve(store, {"branch":"الدورة","record":record,"mode":"claim",**kw})
+            for year in [2026, 2027, 2028]:
+                with patch("branch_numbers.numbering_year",return_value=year):
+                    self.assertEqual(call(str(year))[1]["number"],"1")
+                    self.assertEqual(call("2026")[1]["numberYear"],2026)
+                    self.assertEqual(call(str(year)+"-offline",offline=True)[1]["number"],"1-F")
+                    self.assertEqual(call(str(year)+"-another",label="1")[0],409)
+                    self.assertEqual(call(str(year)+"-next")[1]["number"],"2")
+
     def test_concurrent_drafts_manual_edits_preprint_and_offline_series(self):
         with tempfile.TemporaryDirectory() as temp:
             store=Path(temp)/"numbers.sqlite"

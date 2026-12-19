@@ -337,7 +337,7 @@ const assert = require("node:assert/strict");
     await p.locator("#cancelPrinted").click();
     await p.locator('#contractPaper [data-key="cashReceived"]').fill("12000000");
     await p.locator('#contractPaper [data-key="cashReceived"]').blur();
-    assert.deepEqual(await p.evaluate(() => calculate(d).errors), []);
+    assert.match(await p.evaluate(() => calculate(d).errors.join(" ")), /الواصل يساوي كامل المبلغ/);
     assert.equal(
       await p.locator('[data-node="cash-extra-money-0"]').count(),
       0,

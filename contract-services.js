@@ -662,7 +662,7 @@ class ContractServices {
     if(copyCurrent){
       delete next.rewriteRevision;
       delete next.formPhotos;
-      for(const key of ["number","numberBranch","numberRequest","numberUnconfirmed","offlineNumber","verificationCodes","pendingQr","updatedAt"])
+      for(const key of ["number","numberBranch","numberYear","numberRequest","numberUnconfirmed","offlineNumber","verificationCodes","pendingQr","updatedAt"])
         next[key]=defaults[key];
     }
     next.recordId = "contract-" + crypto.randomUUID();
@@ -749,8 +749,9 @@ class ContractServices {
   }
   issueSnapshot(confirmedPrint=false){
     const selected=(App.displayPages||[]).filter(page=>Schedule.enabled(page.id));
-    return {data:External.freezeWaiverDate(activeContractData(SmartTables.snapshot(d))),confirmedPrint,settings:clone(cfg),
-      ...ArchiveOutput.capturePages(d,selected,$("pages").querySelectorAll(".paper[data-page]"))};
+    const pages=ArchiveOutput.capturePages(d,selected,$("pages").querySelectorAll(".paper[data-page]"));
+    const data=External.freezeWaiverDate(activeContractData(SmartTables.snapshot(d)));
+    return {data:TransferLetter.forIssue(data,pages.ownershipPages),confirmedPrint,settings:clone(cfg),...pages};
   }
   afterPrint() {
     if (seed.offline) { this.printCandidate = null; return; }

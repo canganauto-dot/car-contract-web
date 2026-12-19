@@ -40,7 +40,7 @@ const { PGlite } = require("@electric-sql/pglite");
     const interval = 1 + rand(6),
       d = rand(9000) * 1000,
       last = (rand(900) + 1) * 1000;
-    const extra = Array.from({ length: inst || kind === "cash" ? rand(5) : 0 }, (_, j) => ({
+    const extra = Array.from({ length: rand(5) }, (_, j) => ({
       amount: String((rand(1000) + 1) * 1000),
       date: month(day, 3 + j),
     }));
@@ -68,6 +68,7 @@ const { PGlite } = require("@electric-sql/pglite");
             phaseSecondCount: String(n - 1),
             extras: extra,
           }
+        : manual ? {extras:extra, cashDueDate: month(day,9)}
         : { cashReceived: String(d), cashPayments: extra, cashDueDate: month(day, 9) }),
     };
     const f = ui.calculate(data),
@@ -78,7 +79,7 @@ const { PGlite } = require("@electric-sql/pglite");
     check(r.count, f.count);
     check(
       r.rows.reduce((s, v) => s + v.amount, 0),
-      total,
+      manual ? d + extraAmount : total,
     );
     if (inst) {
       check(f.last, last);
@@ -222,7 +223,8 @@ const { PGlite } = require("@electric-sql/pglite");
     const read = () => archive("read", { company, record: legacy.record, revision: previous.revision });
     const prior = await read();
     assert(prior.data || prior.history || prior.printed);
-    await db.exec(fs.readFileSync("supabase/migrations/" + release, "utf8"));
+    for (const file of fs.readdirSync("supabase/migrations").filter(s=>s.endsWith(".sql")&&s>=release).sort())
+      await db.exec(fs.readFileSync("supabase/migrations/" + file, "utf8"));
     assert.deepEqual(await snapshot(previous.revision), frozen);
     assert.deepEqual(await read(), prior);
     check(await archive("download", upload), signed.path);
@@ -241,9 +243,25 @@ const { PGlite } = require("@electric-sql/pglite");
       const { ledger } = await snapshot(v.revision);
       check(
         ledger.reduce((s, row) => s + Number(row.amount), 0),
-        Number(item.total),
+        item.exchangeManual === "1" ? Number(item.deposit) + item.extras.reduce((s,x)=>s+Number(x.amount),0) : Number(item.total),
       );
     }
+    const purchase = { ...base, contractType:"external", externalBuyer:"A", externalSeller:"B",
+      cashReceived:"3000000",cashPayments:[{amount:"2500000",date:"2027-01-01"}],cashDueDate:"2027-02-01" };
+    const manual = { ...base,contractType:"exchange",exchangeManual:"1",deposit:"3000000",cashDueDate:"2030-02-01",
+      extras:[{amount:"2000000",date:"2027-01-01"}] };
+    for (const [fields,expected] of [[purchase,[3000000,2500000,4500000]],[manual,[3000000,2000000]]]) {
+      const item = await request(fields);
+      const issued = await archive("issue", item);
+      const {ledger,finance}=await snapshot(issued.revision);
+      assert.deepEqual(ledger.map(x=>Number(x.amount)), expected);
+      if(fields===manual)check(finance.balance_due_date,null);
+    }
+    assert.throws(()=>projection({...purchase,cashReceived:purchase.total}),/الواصل/);
+    assert.throws(()=>projection({...base,cashPayments:purchase.cashPayments}),/الواصل/);
+    const cleaned = activeContractData({...base,oldVin:"A",oldPlate:"B",oldCar:"C",customerPhoto:"picture",externalTransferLetter:true});
+    assert.deepEqual([cleaned.oldVin,cleaned.oldPlate,cleaned.oldCar,cleaned.customerPhoto,cleaned.externalTransferLetter],["","","","picture",false]);
+    console.log("PASS purchase and manual exchange schedules, overpayment, hidden fields and retained photo");
     const stale = {
       ...base,
       externalBuyer: "Previous",

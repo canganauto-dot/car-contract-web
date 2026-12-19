@@ -9,7 +9,7 @@ const BranchNumbers = {
       const result=await Cloud.call("number",{company:data.companyId,branch,record:data.recordId,mode,label,prefix:"",expected:data.number||"",offline:!!data.offlineNumber,deal,
         ...(data.contractType?{document}:{}),
         ...(mode==="print_number"?{editRequested:!!(data.numberUnconfirmed||data.numberRequest)}:{})});
-      data.numberBranch=branch;return result.number;
+      data.numberBranch=branch;data.numberYear=result.numberYear||data.numberYear||this.year();return result.number;
     }
     const local=!seed.offline && SharedDefaults.enabled && !SharedDefaults.pages;
     const url=local ? "/_numbers" : !seed.offline && PagesTemplates.endpoint && new URL("numbers",PagesTemplates.endpoint).href;
@@ -38,11 +38,21 @@ const BranchNumbers = {
       throw Object.assign(Error(reply.error || "تعذّر تأكيد العدد لدى الفرع."),{status:response.status,current:reply.current});
     }
     data.numberBranch=branch;
+    data.numberYear=reply.numberYear||data.numberYear||this.year();
     return reply.number;
+  },
+  year(data) {
+    // No editable contract date is allowed to reset a counter.
+    return Number(data?.numberYear) || (data?.number ? 2026 : Number(today().slice(0,4)));
+  },
+  taken(data,label) {
+    return Services.library.entries.some(({data:other})=>other.recordId!==data.recordId &&
+      (other.numberBranch||cfg.fixed.branch)===(data.numberBranch||cfg.fixed.branch) &&
+      this.year(other)===this.year(data) && other.number===label);
   },
   async begin(data) {
     data.numberBranch ||= Cloud.enabled?Cloud.documentBranch(data.companyId):cfg.fixed.branch;
-    if(seed.offline){data.offlineNumber=true;data.number=(await allocateNumber())+"-F";return;}
+    if(seed.offline){data.offlineNumber=true;data.numberYear=this.year();data.number=(await allocateNumber(data))+"-F";return;}
     try {data.number=await this.send(data,"claim");}
     catch(error){
       if(error.status===403)throw error;
@@ -54,10 +64,11 @@ const BranchNumbers = {
       let label=normalizeDigits(value.trim());
       if((data.offlineNumber || seed.offline) && label && !label.endsWith("-F"))label+="-F";
       if(seed.offline){
-        if(!label)label=(await allocateNumber())+"-F";
+        data.numberYear=this.year(data);
+        if(!label)label=(await allocateNumber(data))+"-F";
         if(!/^(?:[^/\\]{1,40}-)?[0-9]{1,9}-F$/.test(label))throw Error("عدد النسخة غير المتصلة غير صالح.");
-        if(Services.library.entries.some(e=>e.data.number===label && e.data.recordId!==data.recordId))throw Error("العدد مستخدم في مستند محلي آخر.");
-        data.number=label;data.offlineNumber=true;reserveNumber(label.slice(0,-2));
+        if(this.taken(data,label))throw Error("العدد مستخدم في مستند محلي آخر.");
+        data.number=label;data.offlineNumber=true;reserveNumber(label,data);
       }else data.number=await this.send(data,"edit",label);
       if(data.numberRequest===value){data.numberRequest="";data.numberUnconfirmed=false;}
       if(d===data){render();saveDraft();}
@@ -105,14 +116,15 @@ const BranchNumbers = {
         data.verificationCodes={};data.pendingQr=[];
         delete data.rewriteRevision;
         const label=normalizeDigits(String(data.number||"").trim());
-        const taken=thisRecord=>thisRecord.recordId!==data.recordId&&thisRecord.numberBranch===data.numberBranch&&thisRecord.number===label+"-F";
-        data.number=label&&!Services.library.entries.some(e=>taken(e.data))?label+"-F":"";
+        data.numberYear=this.year();
+        data.number=label&&!this.taken(data,label+"-F")?label+"-F":"";
         data.offlineNumber=true;
       }
-      if(!data.number)await this.begin(data);
+      if(!data.numberYear)data.numberYear=this.year();
+      if(!data.number||this.taken(data,data.number))await this.begin(data);
       // A repeat request can be edited offline, but still needs online approval
       // before it can be printed. Keep the repeat link and the print guard.
-      reserveNumber(data.number);return;
+      reserveNumber(data.number,data);return;
     }
     try{data.number=await this.send(data,"claim",String(data.number || ""));}
     catch(error){

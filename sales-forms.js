@@ -1420,6 +1420,8 @@ const SalesForms = {
     const missing=this.sellerMessage(data);if(missing)throw Error(missing);
     // Keep hidden inputs available while switching types in a draft. Only the
     // parties on the final sheet can supply its published customer name.
+    const conflict=paymentConflict(data);
+    if(conflict)throw Error(conflict);
     const published=activeContractData(data,true);
     return external?External.freezeWaiverDate(published):published;
   },
@@ -2043,6 +2045,7 @@ const SalesForms = {
   },
   async printEditorForm(){
     commitDocumentInput();
+    const conflict=paymentConflict(d);if(conflict)throw Error(conflict);
     const form={data:External.freezeWaiverDate(clone(d)),branch:d.numberBranch||cfg.fixed.branch,sellerDisplay:d.formSellerName};
     const missing=this.sellerMessage(form.data);if(missing)throw Error(missing);
     this.releaseEditorPrint?.();
@@ -2080,7 +2083,7 @@ const SalesForms = {
       for(const row of rows){
         if(!dialog.open)return;
         const f=await readForm(row);
-        const missing=!f.published&&this.sellerMessage(f.data);if(missing)throw Error(missing);
+        const missing=!f.published&&(this.sellerMessage(f.data)||paymentConflict(f.data));if(missing)throw Error(missing);
         const snapshot={...row,...f,company:f.company||row.company,sellerDisplay:f.seller_name||f.sellerDisplay||row.sellerDisplay||"",approved_by:f.approved_by||row.approved_by};
         for(const sheet of FormPaper.layout(snapshot)){
           if(!dialog.open)return;

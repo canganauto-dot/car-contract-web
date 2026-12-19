@@ -21,7 +21,7 @@ class WebBuildTests(unittest.TestCase):
     def test_hosted_financial_calculations_match_the_form(self):
         browser = (SOURCE / 'contract-math.js').read_text(encoding='utf-8').strip()
         server = (SOURCE / 'supabase/functions/contract-access/money.js').read_text(encoding='utf-8')
-        self.assertEqual(server.strip().removesuffix('export {calculate,amount,addMonths,activeContractData,receivedDate};').strip(), browser)
+        self.assertEqual(server.strip().removesuffix('export {calculate,amount,addMonths,activeContractData,receivedDate,paymentConflict};').strip(), browser)
 
     def test_manifest_and_asset_references(self):
         output = SOURCE / 'dist'

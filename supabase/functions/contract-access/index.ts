@@ -1,5 +1,5 @@
 import webpush from "npm:web-push@3.6.7";
-import {projection,activeContractData} from "./finance.ts";
+import {projection,activeContractData,paymentConflict} from "./finance.ts";
 import {validVariableRules} from "./variable-schema.js";
 import {PDFDocument} from "npm:pdf-lib@1.17.1";
 // All privileged operations derive the actor from Supabase Auth on this server.
@@ -425,6 +425,9 @@ Deno.serve(async(req)=>{
    return reply(200,await rpc("repeat_contract",{actor:user.id,action,p}));
   if(["forms_list","form_read","form_save","form_publish","form_delete","form_withdraw","form_correct","form_reject","form_remove_published","form_history","alerts","alerts_seen","form_approve","form_convert","move_contract"].includes(action)){
    if(["form_save","form_publish","form_correct"].includes(action) && (!p.data || Array.isArray(p.data) || typeof p.data!=="object" || JSON.stringify(p.data).length>500000 || !["cash","installment","external","exchange"].includes(p.data.contractType)))throw new Failure(400,"راجع محتوى الاستمارة.");
+   if(action==="form_publish"||action==="form_correct"){
+    const conflict=paymentConflict(p.data);if(conflict)throw new Failure(400,conflict);
+   }
    if(["form_save","form_publish","form_correct"].includes(action))p.data=formFields(action==="form_save"?p.data:activeContractData(p.data,true));
    delete p._linkedEditorRecord;
    const result=await rpc("sales_forms",{actor:user.id,action,p});

@@ -70,8 +70,9 @@ const ArchiveOutput = {
       if (!papers.childElementCount)
         throw Error("لم تُحدّد صفحات للعقد " + d.number);
       if(captureDraft){
-        captureDraft({data:External.freezeWaiverDate(activeContractData(SmartTables.snapshot(d))),settings:clone(cfg),version:entry.cloudVersion,
-          ...this.capturePages(d,displayPages,papers.children)});
+        const pages=this.capturePages(d,displayPages,papers.children);
+        const data=External.freezeWaiverDate(activeContractData(SmartTables.snapshot(d)));
+        captureDraft({data:TransferLetter.forIssue(data,pages.ownershipPages),settings:clone(cfg),version:entry.cloudVersion,...pages});
       }
       if (printing)
         papers.replaceChildren(

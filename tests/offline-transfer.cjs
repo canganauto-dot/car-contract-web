@@ -60,6 +60,23 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
    await site.waitForFunction(()=>typeof startReady!=="undefined"&&startReady);await site.evaluate(()=>navigator.serviceWorker.ready);
    const [download]=await Promise.all([site.waitForEvent("download"),site.evaluate(()=>OfflineEdition.download())]);const file=path.join(temp,"contracts.html");await download.saveAs(file);
    const off=await local(ctx,file);await edit(off,"book","كتاب تجريبي");
+   const rollover=await off.evaluate(async()=>{
+     const original=today;
+     try{
+       const claim=async(recordId,numberBranch)=>{
+         const data={recordId,numberBranch,contractDate:"2026-12-30"};
+         await BranchNumbers.begin(data);
+         return [data.number,data.numberYear];
+       };
+       today=()=>"2080-12-31";
+       const first=await claim("year-a","الدورة");
+       const second=await claim("year-b","الدورة");
+       today=()=>"2081-01-01";
+       return [first,second,await claim("year-c","الدورة"),await claim("year-d","النجف")];
+     }finally{today=original;}
+   });
+   assert.deepEqual(rollover,[["1-F",2080],["2-F",2080],["1-F",2081],["1-F",2081]]);
+   console.log("PASS offline counters reset by branch and Baghdad year without using document dates");
    const cancelled=await send(off);assert.equal(writes.size,0);assert.equal(numbers.size,0);
    await cancelled.getByRole("button",{name:"إلغاء",exact:true}).click();await cancelled.waitForURL(server.url);await cancelled.close();
    assert.equal(writes.size,0);assert.equal(numbers.size,0);

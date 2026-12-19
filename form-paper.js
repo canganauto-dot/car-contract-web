@@ -192,7 +192,7 @@ const FormPaper = {
     }
     const terms=[];
     if(contract&&!external)terms.push(["brand","تصنيف المركبة"]);
-    if(contract&&Cloud.canTransfer(selected)&&(cash||external||exchange)){
+    if(contract&&TransferLetter.visibleToIssuer(v)&&(cash||external||exchange)){
       const switchKey=(external?"external":cash?"cash":"exchange")+"TransferLetter";
       if(!TransferLetter.paidInFull(v))terms.push([switchKey,"طباعة نقل الملكية","checkbox"]);
       if(TransferLetter.applies(v)){

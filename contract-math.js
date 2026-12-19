@@ -150,11 +150,23 @@ function duration(n) {
 }
 // Only fields for the active contract may leave the editor. Books have their
 // own bindings (including externalBuyer on ownership transfers and book 0).
-function activeContractData(source, asForm = false) {
+function activeContractData(source, asForm = false, switching = false) {
   if (!asForm && (source.standaloneBook || source.standaloneBook === 0)) return source;
   const data = { ...source };
   const external = data.contractType === "external";
   const guarantor = !external && data.contractType !== "cash";
+  // Preserve the photo when copying or switching contracts. Clear only fields
+  // belonging to a different document, never the source or an archived revision.
+  if (!external && data.contractType !== "cash") data.cashDueDate = "";
+  if (data.contractType !== "exchange") {
+    for (const key of ["oldCar","oldVin","oldColor","oldModel","oldMileage","oldPlate","oldPlateRegionOverride","exchangeOldDebt"])
+      if (key in data) data[key] = "";
+  }
+  if (!switching) for (const type of ["cash","exchange","external"]) {
+    const key = type + "TransferLetter";
+    if (data.contractType !== type && key in data) data[key] = false;
+  }
+  if (external || data.contractType === "exchange") data.paymentPlanVersion = 2;
   for (const key of Object.keys(data)) {
     if ((!external && /^external(?:Seller|Buyer)/.test(key)) ||
         (external && /^(?:buyer(?:$|[A-Z])|district$|street$|house$)/.test(key)) ||
@@ -188,7 +200,16 @@ function cashTerms(data) {
     })),
   };
 }
-function calculateCash(data) {
+function paymentConflict(data) {
+  if (data.standaloneBook || data.standaloneBook === 0) return "";
+  const manual = data.contractType === "exchange" && data.exchangeManual === "1";
+  const received = amount(manual ? data.deposit : data.cashReceived);
+  if ((manual || ["cash","external"].includes(data.contractType)) && received > 0 && received === amount(data.total) &&
+      (manual ? data.extras : data.cashPayments)?.some(row => String(row?.amount ?? "").trim() && amount(row.amount) !== 0))
+    return "الواصل يساوي كامل المبلغ وتوجد دفعات إضافية. احذف الدفعات أو صحّح الواصل قبل المتابعة.";
+  return "";
+}
+function calculateCash(data, legacy = false) {
   const terms = cashTerms(data);
   const total = amount(data.total), deposit = amount(terms.cashReceived);
   const errors = [], rows = [];
@@ -196,8 +217,9 @@ function calculateCash(data) {
     errors.push("أدخل الثمن والواصل بأرقام صحيحة.");
   if (total === 0) errors.push("أدخل ثمن بيع المركبة.");
   if (deposit > 0 && !calendarDateParts(receivedDate(data))) errors.push("راجع تاريخ الواصل.");
-  const hasScheduledPayments = !data.contractType || data.contractType === "cash";
-  if (hasScheduledPayments && total > deposit) {
+  const conflict = !legacy && paymentConflict(data);
+  if (conflict) errors.push(conflict);
+  if (total > deposit && (!legacy || data.contractType === "cash")) {
     for (const [slot, row] of terms.cashPayments.entries()) {
       if (!row.amount.trim()) continue;
       const value = amount(row.amount);
@@ -238,14 +260,16 @@ function calculateCash(data) {
   };
 }
 function calculate(d) {
+  const oldPlan = archivedCalculations.has(d) && d.paymentPlanVersion !== 2;
   if (d.contractType === "exchange" && d.exchangeManual === "1")
     return calculateCash({
       ...d,
+      contractType: "cash",
       cashReceived: d.deposit,
-      cashSplit: false,
+      cashPayments: oldPlan ? [] : d.extras,
       cashDueDate: "",
-    });
-  if (["cash", "external"].includes(d.contractType)) return calculateCash(d);
+    }, oldPlan);
+  if (["cash", "external"].includes(d.contractType)) return calculateCash(d, oldPlan);
   const errors = [],
     total = amount(d.total),
     deposit = amount(d.deposit),

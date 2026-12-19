@@ -1,5 +1,6 @@
 import {calculate,amount,addMonths,activeContractData,receivedDate} from "./money.js";
 export {activeContractData};
+export {paymentConflict} from "./money.js";
 
 export function projection(source:Record<string,any>){
  const d=activeContractData(source);
@@ -29,7 +30,7 @@ export function projection(source:Record<string,any>){
   for(let i=0;i<f.count;i++)push(i===f.count-1?"final":"installment","قسط "+(i+1),i===f.count-1?f.last:i<f.earlyCount?f.earlyPayment:f.payment,addMonths(d.firstDate,i*f.interval));
  }else {
   for(const x of cashRows)push("balance","دفعة",x.value,x.date);
-  if(d.cashDueDate)push("balance","الرصيد الأخير",f.remaining,d.cashDueDate);
+  if((external||d.contractType==="cash")&&d.cashDueDate)push("balance","الرصيد الأخير",f.remaining,d.cashDueDate);
  }
  return {parties:parties.filter(x=>x.name),vehicles,finance:{mode:inst?"installment":d.contractType==="exchange"?"exchange_manual":d.contractType,
   total:f.total,deposit:f.deposit,depositDate,count:f.count,payment:f.payment,interval:f.interval,earlyCount:f.earlyCount,earlyPayment:f.earlyPayment,
