@@ -510,7 +510,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
    }
    if(buyer==="زبون أول"){
      await panel.locator(".sales-paper .form-portrait").first().waitFor();
-     assert.equal(await page.evaluate(()=>SalesForms.active.data.depositDate),await page.evaluate(()=>today()));
+     assert.equal(await panel.locator('[data-key="depositDate"]').count(),0);
      const field=key=>panel.locator('[data-key="'+key+'"]');
      const due=field("firstDate").locator("xpath=ancestor::*[@role='group']");
      const [automaticStart,expectedStart]=await page.evaluate(()=>{
@@ -522,12 +522,15 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
        await field(key).fill(date);
        await field(key).locator("xpath=ancestor::*[@role='group']").locator('[data-date-part="yyyy"]').press("Tab");
      };
-     await movePayment("depositDate","12/08/2029");
+     await field("formFees").fill("500");
+     assert.equal(await field("agencyChoice").getAttribute("data-required"),"true");
+     await field("vin").fill("LS5A2DKE7SA969756");
+     assert.equal(await field("model").inputValue(),"2025");
      await movePayment("extras.0.date","15/09/2029");
      assert.deepEqual(await page.evaluate(()=>{
        const row=SalesForms.active.data;
-       return [row.firstAuto,row.firstDate,row.depositDate,row.extras[0].date];
-     }),[true,automaticStart,"2029-08-12","2029-09-15"]);
+       return [row.firstAuto,row.firstDate,row.extras[0].date];
+     }),[true,automaticStart,"2029-09-15"]);
      await due.getByRole("button",{name:"بداية الأقساط · زيادة الشهر"}).click();
      for(const key of ["dd","mm","yyyy"])await due.locator('[data-date-part="'+key+'"]').fill("");
      await due.locator('[data-date-part="yyyy"]').press("Tab");

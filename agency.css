@@ -1,0 +1,70 @@
+/* Keep the fee decision readable in the printed-form editor and the phone layout. */
+body :is(#salesWorkspace,#contractPaper) select[data-key="agencyChoice"][data-required="true"]{
+ background:#d4f4e4!important;color:#075337!important;-webkit-text-fill-color:#075337!important;font-weight:700!important;
+}
+#salesWorkspace .agency-register{inline-size:min(100%,1400px);margin-inline:auto;overflow:hidden}
+.agency-bar,.agency-group,.agency-group>div,.agency-dialog>header,.agency-dialog>footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.agency-bar,.agency-group{padding:10px 14px}
+.agency-bar input{flex:1;min-inline-size:180px!important;padding-inline:10px}
+.agency-bar button svg{inline-size:1em;block-size:1em;vertical-align:middle;margin-inline-end:.35em}
+.agency-bar select{padding-inline:9px}
+.agency-count,.agency-group>span,.agency-item small,.agency-muted{font-size:.88em;color:var(--ui-secondary)}
+.agency-grid{display:grid;align-items:center;gap:10px;grid-template-columns:1.45fr 1fr .9fr 1.4fr 1fr .75fr 1fr .75fr}
+.agency-head{font-weight:700;padding:9px 14px;background:var(--reg-soft)}
+.agency-group{border-block:1px solid var(--reg-line);background:color-mix(in srgb,var(--ui-accent,#237ba3) 9%,var(--reg-surface))}
+.agency-group>div{margin-inline-start:auto}
+#salesWorkspace .agency-register .agency-grid.agency-item{
+ background:var(--reg-surface);border-radius:0;inline-size:100%;text-align:start;padding:12px 14px;
+ border-block-end:1px solid var(--reg-line);line-height:1.35
+}
+#salesWorkspace .agency-register button.agency-grid.agency-item:hover{background:var(--ui-hover)}
+.agency-item>span{min-width:0;overflow-wrap:anywhere}
+.agency-item .agency-vin{font: .76em/1.5 monospace;text-align:right}
+.agency-item small{display:block;font-weight:400}
+.agency-note{font-size:.9em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.agency-positive,.agency-muted{justify-self:start;border-radius:6px;padding:3px 7px;background:var(--reg-soft)}
+.agency-positive{color:#085c3e;background:#d8f3e5;font-weight:700}
+.agency-name{font-weight:700}
+.agency-empty{padding:32px;text-align:center}
+.agency-dialog[open]{
+ background:var(--ui-surface,#fff);color:var(--ui-ink,#172a41);padding:18px;border:0;border-radius:14px;
+ box-shadow:0 20px 60px #0004;width:min(550px,95vw);max-height:94dvh;overflow:auto;
+ font:18px/1.4 Alyamama,sans-serif;margin:auto;box-sizing:border-box;display:flex;flex-direction:column;gap:10px
+}
+.agency-dialog::backdrop{background:#06132288}
+.agency-dialog *{box-sizing:border-box}
+.agency-dialog>header,.agency-dialog>footer{justify-content:space-between}
+.agency-dialog>header strong{font-size:1.22em}
+.agency-dialog p,.agency-dialog small{margin:0;color:var(--ui-secondary)}
+.agency-dialog output:empty{display:none}
+.agency-dialog output{color:var(--ui-ink);font-weight:700}
+.agency-dialog :is(input,select,textarea,button){margin:0;font:inherit;color:inherit;background:var(--ui-button,#e5ebf0);border:0;min-width:0;padding:6px 10px;border-radius:7px;height:auto}
+.agency-dialog input[type=checkbox]{width:20px;height:20px;flex:none}
+.agency-dialog button{cursor:pointer}
+.agency-dialog :disabled,#salesWorkspace .agency-bar :disabled{opacity:.65;cursor:default}
+.agency-dialog .agency-primary,#salesWorkspace .agency-register .agency-bar button.agency-primary{background:#136b57;color:white;font-weight:700}
+.agency-dialog .agency-primary:hover,#salesWorkspace .agency-register .agency-bar button.agency-primary:hover{background:#0b5847}
+.agency-edit{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.agency-edit label{display:flex;flex-direction:column;gap:4px;min-width:0}
+.agency-edit label:has(input[type=checkbox]){flex-direction:row-reverse;align-items:center;justify-content:flex-end}
+.agency-wide{grid-column:1/-1}
+.agency-edit textarea{resize:vertical;min-height:56px}
+.agency-pick{overflow:auto;min-height:66px}
+.agency-pick label{display:flex;align-items:center;gap:8px;padding:10px 2px;cursor:pointer;overflow-wrap:anywhere;border-bottom:1px solid var(--ui-divider,#9995)}
+.agency-pick label span{font-size:.9em;margin-inline-start:auto}
+.agency-dialog.agency-preview{width:min(900px,96vw);height:93dvh}
+.agency-dialog iframe{width:100%;flex:1;min-height:140px;border:0;border-radius:6px;background:#e1e7eb}
+@media(max-width:950px){
+ .agency-head{display:none}
+ .agency-grid{grid-template-columns:1.3fr 1fr 1fr;gap:6px 9px}
+ .agency-name{grid-column:span 2}
+ .agency-vin{grid-column:span 2}
+ .agency-note{grid-column:span 2}
+ .agency-item .agency-note:nth-child(7){grid-row:4}
+ .agency-bar input{flex-basis:100%}
+ .agency-bar select{flex:1 1 38%;width:auto}
+ .agency-group>div{margin-inline-start:0}
+ .agency-bar,.agency-group{padding:9px;gap:5px}
+ #salesWorkspace .agency-bar :is(select,button),#salesWorkspace .agency-group button{font-size:16px;padding-inline:8px}
+}
+@media(max-width:520px){.agency-dialog[open]{padding:12px}.agency-edit{gap:7px}.agency-count{display:none}}

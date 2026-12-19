@@ -142,9 +142,9 @@ BEGIN
    RAISE EXCEPTION 'purchase accepted invalid seller'; EXCEPTION WHEN SQLSTATE 'P3003' THEN NULL; END;
   issued:=public.contract_archive(actor,'issue',request);
   ASSERT issued->>'revision' IS NOT NULL AND (issued->>'formSaved')::boolean;
-  ASSERT EXISTS(SELECT FROM app.revisions WHERE id=(issued->>'revision')::uuid AND custom_fields->>'formSellerId' IS NULL);
+  ASSERT EXISTS(SELECT FROM app.revisions rv WHERE id=(issued->>'revision')::uuid AND contract_private.revision_data(rv)->>'formSellerId' IS NULL);
   issued:=public.contract_archive(actor,'issue',jsonb_set(request,'{data,formSellerId}',to_jsonb(seller))||jsonb_build_object('version',issued->'version'));
-  ASSERT EXISTS(SELECT FROM app.revisions WHERE id=(issued->>'revision')::uuid AND custom_fields->>'formSellerName'='موظف المبيعات');
+  ASSERT EXISTS(SELECT FROM app.revisions rv WHERE id=(issued->>'revision')::uuid AND contract_private.revision_data(rv)->>'formSellerName'='موظف المبيعات');
  END LOOP;
 END $purchase$;
 DO $editor$

@@ -249,13 +249,6 @@ class ContractServices {
     if (key === "firstDate") {
       input.value = syncInstallmentStart(d, input.value);
     }
-    if (key === "depositDate") {
-      d.depositAuto = !input.value;
-      if (d.depositAuto) {
-        d.depositDate = d.contractDate;
-        input.value = d.depositDate;
-      }
-    }
     if (key === "phaseEnabled" && d.phaseEnabled && !d.phaseSecondCount) {
       d.phaseSecondCount = String(
         Math.max(0, amount(d.count) - amount(d.phaseCount) - 1),
@@ -268,10 +261,6 @@ class ContractServices {
   dateChanged(value) {
     d.contractDate = value;
     $("firstDate").value = syncInstallmentStart(d);
-    if (d.depositAuto !== false) {
-      d.depositDate = value;
-      $("depositDate").value = value;
-    }
     render();
   }
   decorateForm() {
@@ -776,7 +765,6 @@ class ContractServices {
     $("contractDate").value = d.contractDate;
     $("contractTime").value = d.contractTime;
     if ($("firstDate")) $("firstDate").value = d.firstDate;
-    if ($("depositDate")) $("depositDate").value = d.depositDate;
     render();
   }
   stamp(data) {
@@ -784,7 +772,6 @@ class ContractServices {
     const time = data.manualContractTime ? data.contractTime : timeNow();
     const changed = day !== data.contractDate || time !== data.contractTime;
     const previousStart = data.firstDate;
-    if (day !== data.contractDate && data.depositAuto !== false) data.depositDate = day;
     Object.assign(data, { contractDate: day, contractTime: time });
     syncInstallmentStart(data);
     return changed || previousStart !== data.firstDate;

@@ -68,7 +68,6 @@ const Cash = {
     $("cards").classList.toggle("cash-form", cash);
     $("installmentInputs").hidden = cash;
     $("deposit").closest("label").hidden = cash;
-    $("depositDate").closest("label").hidden = cash || amount(d.deposit) <= 0;
     if (!cash) {
       $("cashPaymentRows").hidden = true;
       return;
@@ -146,7 +145,6 @@ const Cash = {
       "installmentIntro",
       "installment-phase-one",
       "installment-phase-two",
-      "depositDate",
       "last-label",
       "last",
       "lastWords",

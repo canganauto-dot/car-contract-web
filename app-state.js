@@ -51,6 +51,7 @@ function fresh() {
   return {
     recordId: "",
     formFees: "",
+    agencyChoice: "",
     formSellerId: "",
     formSellerName: "",
     customerPhoto: "",
@@ -88,7 +89,6 @@ function fresh() {
     phasePayment: "",
     phaseSecondCount: "",
     intervalMonths: "1",
-    depositAuto: true,
     companyId: cfg.companies[0].id,
     initialCompanyId: "",
     plateCompanyMode: "auto",
@@ -135,7 +135,6 @@ function fresh() {
     bookValues: {},
     tableData: {},
     priceCatalogId: "",
-    depositDate: date,
     count: "",
     payment: "",
     firstDate: firstInstallmentDate(date),

@@ -173,9 +173,9 @@ const Cloud = {
     let result;
     try{result=await this.send(body,token,authenticated,signal,action);}
     catch(error){
-      // Only an issue with a server receipt can safely retry a lost reply.
+      // Only print confirmations with server receipts can retry a lost reply.
       // Keep the very same request (including the version and number).
-      if(action!=="issue"||!data.printRequest||signal?.aborted||navigator.onLine===false||
+      if(!((action==="issue"&&data.printRequest)||(action==="agency_confirm"&&data.request))||signal?.aborted||navigator.onLine===false||
         !["network","response"].includes(error.diagnostic))throw error;
       await new Promise(resolve=>setTimeout(resolve,1500));
       if(navigator.onLine===false||token!==this.tokens?.access_token)throw error;

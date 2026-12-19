@@ -19,8 +19,8 @@ BEGIN
   ELSE ASSERT digest1=(SELECT print_layout_digest FROM app.revisions WHERE id=rev); END IF;
   got:=public.contract_archive(clerk,'read',jsonb_build_object('company','bakheet','record',doc,'revision',rev));
   ASSERT got->'config'=config;
-  ASSERT (SELECT content_sha256=encode(sha256(convert_to(jsonb_build_array(custom_fields,config,NULL)::text,'UTF8')),'hex')
-          FROM app.revisions WHERE id=rev);
+  ASSERT (SELECT content_sha256=encode(sha256(convert_to(jsonb_build_array(contract_private.revision_data(revrow),config,NULL)::text,'UTF8')),'hex')
+          FROM app.revisions revrow WHERE id=rev);
   -- An idempotent issue can return the old revision even if the caller sent a new layout.
   got:=public.contract_archive(clerk,'issue',jsonb_build_object('company','bakheet','record',doc,'version',0,'data',data,
     'config',config||'{"design":{"pages":[]}}'::jsonb));
@@ -75,7 +75,7 @@ BEGIN
   ASSERT got->'layoutShared'='true' AND got->'formPublishedNow'='true';
   SELECT * INTO STRICT rev FROM app.revisions WHERE id=(got->>'revision')::uuid;
   ASSERT rev.company_snapshot=meta AND contract_private.print_config(rev)=original||meta;
-  ASSERT rev.content_sha256=encode(sha256(convert_to(jsonb_build_array(rev.custom_fields,original||meta,p->'finance')::text,'UTF8')),'hex');
+  ASSERT rev.content_sha256=encode(sha256(convert_to(jsonb_build_array(contract_private.revision_data(rev),original||meta,p->'finance')::text,'UTF8')),'hex');
   ASSERT public.contract_archive(actor,'issue',p)->'layoutShared'='true';
   got:=public.contract_archive(actor,'issue',p-'layoutFrom');
   ASSERT got->>'revision'=rev.id::text AND got->'layoutShared'='false' AND NOT (got?'formPublishedNow');

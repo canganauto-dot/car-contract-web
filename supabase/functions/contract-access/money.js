@@ -153,6 +153,8 @@ function duration(n) {
 function activeContractData(source, asForm = false, switching = false) {
   if (!asForm && (source.standaloneBook || source.standaloneBook === 0)) return source;
   const data = { ...source };
+  delete data.depositDate;
+  delete data.depositAuto;
   const external = data.contractType === "external";
   const guarantor = !external && data.contractType !== "cash";
   // Preserve the photo when copying or switching contracts. Clear only fields
@@ -180,7 +182,7 @@ function activeContractData(source, asForm = false, switching = false) {
 const archivedCalculations = new WeakSet();
 
 function receivedDate(data) {
-  return data.depositDate || data.contractDate || "";
+  return (archivedCalculations.has(data) && data.depositDate) || data.contractDate || "";
 }
 
 function cashTerms(data) {
@@ -216,7 +218,7 @@ function calculateCash(data, legacy = false) {
   if (!Number.isFinite(total) || !Number.isFinite(deposit))
     errors.push("أدخل الثمن والواصل بأرقام صحيحة.");
   if (total === 0) errors.push("أدخل ثمن بيع المركبة.");
-  if (deposit > 0 && !calendarDateParts(receivedDate(data))) errors.push("راجع تاريخ الواصل.");
+  if (deposit > 0 && !calendarDateParts(receivedDate(data))) errors.push("راجع تاريخ العقد.");
   const conflict = !legacy && paymentConflict(data);
   if (conflict) errors.push(conflict);
   if (total > deposit && (!legacy || data.contractType === "cash")) {
@@ -332,9 +334,8 @@ function calculate(d) {
     errors.push("حدد تاريخ أول قسط.");
   if (included.some((x) => amount(x.amount) > 0 && !x.date))
     errors.push("حدد تاريخ كل دفعة إضافية ظاهرة.");
-  if ((deposit > 0 && !calendarDateParts(receivedDate(d))) ||
-      included.some((x) => x.date && !calendarDateParts(x.date)))
-    errors.push("راجع صيغة تاريخ المقدمة أو الدفعات الإضافية.");
+  if (included.some((x) => x.date && !calendarDateParts(x.date)))
+    errors.push("راجع صيغة تاريخ الدفعات الإضافية.");
   if (count > 0 && validContractDate && validFirstDate && d.firstDate < d.contractDate)
     errors.push("بداية الأقساط تسبق تاريخ العقد.");
   const valid = validFirstDate && Number.isInteger(count) && count > 0 && count <= 1200 &&
@@ -369,4 +370,5 @@ function calculate(d) {
     duration: duration(Math.max(0, months)),
   };
 }
+
 export {calculate,amount,addMonths,activeContractData,receivedDate,paymentConflict};

@@ -323,6 +323,8 @@ def main():
                 print('PASS shared print layouts, linked form publication and print receipts',flush=True)
                 db.execute((HERE/'annual-numbers.sql').read_text(encoding='utf-8'))
                 print('PASS yearly branch rollover, retained drafts, separate QR lookups and archive identities',flush=True)
+                db.execute((HERE/'agency-register.sql').read_text(encoding='utf-8'))
+                print('PASS agency permissions, publication, confirmation, corrections and completion',flush=True)
                 check_parallel_numbers(db, dsn)
                 check_parallel_issues(db, dsn)
                 print('PASS company switching, issuing letters and private draft isolation',flush=True)

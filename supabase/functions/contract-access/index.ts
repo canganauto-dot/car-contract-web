@@ -43,6 +43,10 @@ async function upstream(path:string,method:string,key:string,body?:unknown,beare
   console.error("Upstream error",path.split("?")[0],response.status,code);
   if(code==="57014" && path==="/rest/v1/rpc/contract_archive" && /statement timeout/i.test(data?.message||""))
     throw new Failure(504,"انتهت مهلة طلب الأرشيف. أعد المحاولة.");
+  if(code==="P3010")throw new Failure(409,"مرّ أسبوع على الطلب. يمكن تحديث الإنجاز فقط.");
+  if(code==="P3011")throw new Failure(409,"لا توجد وكالات واصلة ضمن الاختيار.");
+  if(code==="P3012")throw new Failure(409,"تغيّر الطلب أو انتهت مهلة الطباعة. أعد فتح المعاينة.");
+  if(code==="P3013")throw new Failure(409,"هذا العدد قيد الطباعة حالياً. حاول بعد اكتمال الطلب.");
   if(code==="P3002")throw new Failure(409,"انتهت مهلة تعديل الاستمارة وهي ساعتان من أول نشر.");
   if(code==="P3003"||data?.message==="Choose an active salesperson in this branch")throw new Failure(400,"اختر موظف مبيعات نشطاً من الفرع.");
   if(code==="P3001")throw new Failure(409,"انتهت مهلة إعادة النشر. بقيت تعديلاتك محفوظة في المسودة.");
@@ -75,9 +79,9 @@ async function confirmPassword(user:{id:string,email:string},current:unknown){
 function formFields(source:Record<string,unknown>,strictPhoto=true){
  const keys=("printCompanyId contractType contractDate buyer buyerPhone buyerId buyerIdDate buyerIdFrom buyerAddress district street house "+
  "guarantor guarantorId guarantorIdDate guarantorIdFrom guarantorAddress guarantorPhone guarantorDistrict guarantorStreet guarantorHouse "+
- "externalSeller externalSellerAddress externalSellerPhone externalSellerId externalBuyer externalBuyerAddress externalBuyerPhone externalBuyerId externalKeys externalPurchaseDate externalWaiverDate "+
- "oldCar oldVin oldModel oldColor oldMileage oldPlate cashSplit car brand color model plate mileage vin total deposit depositDate firstDate payment count intervalMonths phaseEnabled phaseCount phasePayment phaseSecondCount "+
- "firstAuto depositAuto exchangeOldDebt formSellerId formFees formInstallmentNote cashReceived cashDueDate cashTransferNote exchangeManual exchangePayer exchangePaymentNote warrantyYears noWarranty notes").split(" ");
+ "externalSellerCompany externalBuyerCompany externalSeller externalSellerAddress externalSellerPhone externalSellerId externalBuyer externalBuyerAddress externalBuyerPhone externalBuyerId externalKeys externalPurchaseDate externalWaiverDate "+
+ "oldCar oldVin oldModel oldColor oldMileage oldPlate cashSplit car brand color model plate mileage vin total deposit firstDate payment count intervalMonths phaseEnabled phaseCount phasePayment phaseSecondCount "+
+ "firstAuto agencyChoice exchangeOldDebt formSellerId formFees formInstallmentNote cashReceived cashDueDate cashTransferNote exchangeManual exchangePayer exchangePaymentNote warrantyYears noWarranty notes").split(" ");
  const data:Record<string,unknown>={};
  if(source.customerPhoto){
   if(typeof source.customerPhoto==="string" && source.customerPhoto.length<=200000 && /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(source.customerPhoto)){
@@ -199,9 +203,8 @@ const storage=(path:string)=>root+"/storage/v1/object/contract-archive/"+path;
 async function digest(data:ArrayBuffer){return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",data)),b=>b.toString(16).padStart(2,"0")).join("");}
 async function upload(req:Request){
  const {user}=await actor(req), p=Object.fromEntries(new URL(req.url).searchParams);
- if(!["generated_pdf","signed_pdf"].includes(p.purpose)||Number(req.headers.get("content-length"))>15000000)throw new Failure(400,"راجع نوع الملف وحجمه.");
+ if(p.purpose!=="signed_pdf"||Number(req.headers.get("content-length"))>15000000)throw new Failure(400,"راجع نوع الملف وحجمه.");
  const transfer=Boolean(p.transfer);
- if(transfer&&p.purpose!=="signed_pdf")throw new Failure(400,"اختر نسخة نقل الملكية الموقعة.");
  const scan=(action:string,args:Record<string,unknown>)=>rpc("workspace_tools",{actor:user.id,action,p:{...args,id:p.transfer,revision:p.revision||null}});
  if(transfer)await scan("ownership_scan_check",p);else await archive(user.id,"read",p);
  const bytes=await req.arrayBuffer();
@@ -417,6 +420,8 @@ Deno.serve(async(req)=>{
    if(!response.ok)throw new Failure(503,"لم تقبل خدمة الإشعارات رسالة الاختبار. أعد تفعيل الجهاز وحاول مجدداً.");
    return reply(200,true);
   }
+  if(["agency_list","agency_save","agency_preview","agency_prepare","agency_confirm","agency_cancel"].includes(action))
+    return reply(200,await rpc("agency_register",{actor:user.id,action,p}));
   if(action==="form_brand_preference")return reply(200,await rpc("form_brand_preference",{actor:user.id,p}));
   if(action==="form_photo")return reply(200,await rpc("form_photo",{actor:user.id,p}));
   if(action==="assign_form_seller"){const result=await rpc("assign_form_seller",{actor:user.id,p});queuePush();return reply(200,result);}

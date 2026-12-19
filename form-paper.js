@@ -35,7 +35,7 @@ const FormPaper = {
     const v=f.data,brands=Cloud.formsReady?Cloud.brands:cfg.companies,selected=printedCompany(v)||f.company||brands[0]?.id;
     const company=cfg.companies.find(c=>c.id===selected)||{id:selected,name:brands.find(c=>c.id===selected)?.name||""};
     const types=SalesForms.types,external=v.contractType==="external",exchange=v.contractType==="exchange",cash=v.contractType==="cash";
-    const lists={companyId:brands.map(c=>[c.id,c.name]),contractType:Object.entries(types),branch:(brands.find(b=>b.id===selected)?.branches||[{name:cfg.fixed.branch}]).map(b=>[b.name,b.name]),
+    const lists={agencyChoice:AgencyChoice.options(v),companyId:brands.map(c=>[c.id,c.name]),contractType:Object.entries(types),branch:(brands.find(b=>b.id===selected)?.branches||[{name:cfg.fixed.branch}]).map(b=>[b.name,b.name]),
       brand:[["auto","تلقائي"],["changan","شانجان"],["deepal","ديبال"]],exchangePayer:[["0","الطرف الأول"],["1","الطرف الثاني"]]};
     if(contract)lists.companyId=Array.from($("companySelect").options,o=>[o.value,o.text]);
     if(contract)lists.contractType=Array.from($("archiveContractType").options).filter(o=>!o.disabled&&!o.hidden).map(o=>[o.value,o.text]);
@@ -161,7 +161,9 @@ const FormPaper = {
     lane("الدفع",left,y,wide);
     const amountWeight=phone?1.35:2;
     grid([["total","المبلغ الكلي","money",amountWeight],["formFees","الرسوم","money",1]],left,rowY(0),wide);
-    grid([[cash||external?"cashReceived":"deposit","الواصل","money",amountWeight],["depositDate","تاريخه","date",1]],left,rowY(1),wide);y=rowY(2);
+    const receiptOption=!editing&&archivedCalculations.has(v)&&v.depositDate
+      ?["depositDate","تاريخه","date",1]:["agencyChoice","الوكالة","choice",1];
+    grid([[cash||external?"cashReceived":"deposit","الواصل","money",amountWeight],receiptOption],left,rowY(1),wide);y=rowY(2);
     if(exchange&&!contract){grid([["exchangeOldDebt","ذمة المركبة القديمة"]],left,y,wide);y+=rowHeight;}
     y+=sectionGap;lane("الدفعات",right,y,half);
     const list=cash||external?"cashPayments":"extras";
@@ -347,6 +349,7 @@ const FormPaper = {
     return svg;
   },
   displayValue(s){
+    if(s.key==="agencyChoice")return s.options.find(([key])=>key===s.value)?.[1].split(" · ")[0]||"";
     let v=s.options?s.options.find(([key])=>key===s.value)?.[1]??s.value:s.value;
     if(s.type==="checkbox"||s.type==="manual")return (s.type==="manual"?v==="1":v===true)?"✓":"";
     if(s.type==="plate")return Plate.clean(v);
@@ -494,6 +497,7 @@ const FormPaper = {
     field("formFees","الرسوم",true);
     // Follow the full sheet's receipt field, including manual exchange settlements.
     field(fields.has("cashReceived")?"cashReceived":"deposit","المبلغ الواصل",true);
+    field("agencyChoice","الوكالة");
     if(SalesForms.needsSeller(v))field("formSellerId","موظف المبيعات");
     section("تفاصيل إضافية","clipboard");
     field("mileage","العداد",true);
@@ -578,7 +582,11 @@ const FormPaper = {
         else{if(["date","tel"].includes(s.type))input.type=s.type;if(["money","number"].includes(s.type))input.inputMode="numeric";input.value=s.value;}
         if(input.tagName==="INPUT"&&input.type!=="checkbox")this.prepareNumber(input,s);
         if(s.type==="plate")Plate.bind(input);
-        if(s.type==="vin")input.dir="ltr";
+        if(s.key==="agencyChoice")AgencyChoice.paint(input,f.data);
+        if(s.type==="vin"){
+          input.dir="ltr";input.autocapitalize="characters";input.spellcheck=false;
+          input.title="يُستنتج الموديل من الخانة العاشرة للشاصي الكامل. يمكنك تصحيحه يدوياً.";
+        }
         if(s.key==="formSellerId"&&Cloud.enabled)SalesForms.sellerOptions(input,f);
         if(s.key==="branch"){
           if(adapter)input.disabled=true;
@@ -587,7 +595,6 @@ const FormPaper = {
         if(s.key==="companyId"&&(f.revising||f.first_release)&&!adapter)input.disabled=true;
         if(simple){
           if(s.type==="textarea")input.rows=2;
-          if(s.type==="vin"){input.autocapitalize="characters";input.spellcheck=false;}
           if(s.key==="warrantyYears")input.disabled=!!f.data.noWarranty;
           s.mount.append(input);
         }else{
@@ -633,17 +640,16 @@ const FormPaper = {
           if(s.key==="firstDate"){
             input.value=syncInstallmentStart(f.data,input.value);
           }
-          if(s.key==="depositDate"){
-            f.data.depositAuto=!input.value;
-            if(f.data.depositAuto)f.data.depositDate=input.value=f.data.contractDate||today();
-          }
+          if(s.key==="formFees"||s.key==="agencyChoice")
+            AgencyChoice.paint(page.querySelector('[data-key="agencyChoice"]'),f.data);
+          if(s.type==="vin")VehicleYear.apply(f.data,s.key,page);
           if(!input.value&&s.key==="externalWaiverDate")input.value=External.waiverDate(f.data);
           if(s.key==="phaseEnabled"&&input.checked&&!f.data.phaseSecondCount)
             f.data.phaseSecondCount=String(Math.max(0,amount(f.data.count)-amount(f.data.phaseCount)-1));
           if(s.key.startsWith("cashPayments."))f.data.cashSplit=f.data.cashPayments.some(r=>amount(r?.amount)>0);
           if(s.key.startsWith("extras.")){const row=f.data.extras[s.key.split(".")[1]];row.enabled=amount(row.amount)>0;}
           if(s.type==="plate")FormPaper.updateRegion(page,f.data,s.key);
-          if(["plate","model","plateRegionOverride","companyId"].includes(s.key))
+          if(["plate","model","vin","plateRegionOverride","companyId"].includes(s.key))
             FormPaper.routeSalesCompany(f,viewer,captured);
           SalesForms.dirty();
           if(["companyId","contractType","phaseEnabled","exchangeManual"].includes(s.key))
@@ -983,7 +989,13 @@ const ContractPaper={
     }else{SalesForms.set(d,key,value);updateInputPreview();}
     if(field.type==="date")input.value=FormPaper.dateValue(d,key);
     if(field.type==="plate")FormPaper.updateRegion(this.host,d,key);
-    if(["model","plate","plateRegionOverride"].includes(key)){
+    if(key==="agencyChoice"||key==="formFees")
+      AgencyChoice.paint(this.host.querySelector('[data-key="agencyChoice"]'),d);
+    if(field.type==="vin"){
+      const year=VehicleYear.apply(d,key,this.host),model=$(key==="oldVin"?"oldModel":"model");
+      if(year!==null){if(model)model.value=year;updateInputPreview();}
+    }
+    if(["model","plate","plateRegionOverride","vin"].includes(key)){
       await Plate.routeDocument(data);
       if(d!==data)return;
     }

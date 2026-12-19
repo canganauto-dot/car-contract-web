@@ -9,7 +9,8 @@ const Schedule = {
       rows = [];
     const add = (label, value, date) =>
       rows.push({ label, value, date: date || "" });
-    if (r.deposit > 0) add("المقدمة", r.deposit, archivedCalculations.has(data) ? data.depositDate : receivedDate(data));
+    const priorDate = archivedCalculations.has(data) && data.depositDate;
+    if (r.deposit > 0 && priorDate) add("المقدمة", r.deposit, priorDate);
     for (const x of data.extras || [])
       if (amount(x.amount) > 0)
         add(x.label || "دفعة إضافية", amount(x.amount), x.date);
@@ -32,9 +33,9 @@ const Schedule = {
           addMonths(data.firstDate, i * r.interval),
         );
       }
-    return rows.sort((a, b) =>
-      (a.date || "9999").localeCompare(b.date || "9999"),
-    );
+    rows.sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"));
+    if (r.deposit > 0 && !priorDate) rows.unshift({label:"المقدمة",value:r.deposit,date:""});
+    return rows;
   },
   template(scene) {
     if (scene.scheduleTemplate) {

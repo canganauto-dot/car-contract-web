@@ -34,10 +34,10 @@ const serve = require("./server.cjs");
       await page.evaluate(() => Services.createContract());
       const defaults = await page.evaluate(() => ({
         issued: d.contractDate, first: d.firstDate, expectedFirst: addMonths(d.contractDate, 1),
-        otherDates: [d.depositDate, d.extras[0].date, d.cashPayments[0].date],
+        otherDates: [d.extras[0].date, d.cashPayments[0].date],
       }));
       assert.equal(defaults.first, defaults.expectedFirst);
-      assert.deepEqual(defaults.otherDates, Array(3).fill(defaults.issued));
+      assert.deepEqual(defaults.otherDates, Array(2).fill(defaults.issued));
       const anchors=await page.evaluate(()=>{
         const original=d.contractDate,dates=[];
         for(const date of ["2027-01-31","2028-01-31","2028-12-15"]){
@@ -62,7 +62,7 @@ const serve = require("./server.cjs");
         const field=$("firstDate");field.value="";field.dispatchEvent(new Event("change"));
         return [...result,d.firstAuto,d.firstDate===addMonths(original,1)];
       }),[false,"2028-03-18",true,true]);
-      for (const key of ["buyerIdDate", "guarantorIdDate", "depositDate", "extras.0.date", "firstDate"]) {
+      for (const key of ["buyerIdDate", "guarantorIdDate", "extras.0.date", "firstDate"]) {
         assert.deepEqual(await date(key).locator("input[placeholder]").evaluateAll(parts =>
           parts.map(part => part.placeholder)), ["dd", "mm", "yyyy"]);
         assert(await date(key).evaluate(group => {
@@ -89,9 +89,24 @@ const serve = require("./server.cjs");
         parts.map(input => input.value)), ["28", "02", "2027"]);
       await fill("extras.0.amount","500000");
       await setDate("extras.0.date","12052027");
-      await setDate("depositDate","03042027");
-      assert.deepEqual(await page.evaluate(()=>[d.firstAuto,d.firstDate,d.depositDate,d.extras[0].date]),
-        [true,"2027-02-28","2027-04-03","2027-05-12"]);
+      assert.equal(await field("depositDate").count(),0);
+      await fill("formFees","525000");
+      assert.equal(await field("agencyChoice").getAttribute("data-required"),"true");
+      assert.equal(await field("agencyChoice").evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(212, 244, 228)");
+      await field("agencyChoice").selectOption("no");
+      assert.equal(await field("agencyChoice").getAttribute("data-required"),"false");
+      await field("agencyChoice").selectOption("");
+      await fill("formFees","300000");
+      assert.equal(await field("agencyChoice").getAttribute("data-required"),"false");
+      await fill("vin","LS5A2DKE7TA969756");
+      assert.equal(await field("model").inputValue(),"2026");
+      await fill("vin","LS5A2");
+      assert.equal(await field("model").inputValue(),"");
+      await fill("vin","LS5A2DKE7TA969756");
+      await fill("model","2025");
+      assert.equal(await page.evaluate(()=>d.model),"2025");
+      assert.deepEqual(await page.evaluate(()=>[d.firstAuto,d.firstDate,d.extras[0].date]),
+        [true,"2027-02-28","2027-05-12"]);
       const restored=await page.evaluate(()=>{
         const saved={...d,manualContractDate:true,total:"4000000",deposit:"500000",count:"3",payment:"1000000",
           firstAuto:true,firstDate:"2027-06-12"};
@@ -125,7 +140,6 @@ const serve = require("./server.cjs");
         parts.map(input=>input.value)),["28","02","2027"]);
       await setDate("firstDate", "05/04/2027");
       await setDate("extras.0.date","20072027");
-      await setDate("depositDate","21072027");
       await setIssueDate("2027-02-15");
       assert.deepEqual(await page.evaluate(() => [d.firstDate,normalizeData(JSON.parse(ContractFiles.pack(d)).data).firstDate]),
         ["2027-04-05","2027-04-05"]);
@@ -227,6 +241,11 @@ const serve = require("./server.cjs");
 
         await field("contractType").selectOption("exchange");
         await field("oldCar").waitFor();
+        await fill("oldVin","LS5A2DKE7PA969757");
+        assert.equal(await field("oldModel").inputValue(),"2023");
+        await fill("vin","LS5A2DKE7TA969756");
+        assert.equal(await field("model").inputValue(),"2026");
+        assert.equal(await field("oldModel").inputValue(),"2023");
         await field("phaseEnabled").check();
         await page.locator('#pages [data-node="exchange-phase-two"]').waitFor({ state:"attached" });
         for(const suffix of ["one","two"]){

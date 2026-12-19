@@ -107,7 +107,6 @@ const AppearanceOriginals = {
   "deposit-label": { color: "rgb(17, 17, 17)", fill: "transparent" },
   deposit: { color: "rgb(17, 17, 17)", fill: "transparent" },
   depositWords: { color: "rgb(17, 17, 17)", fill: "transparent" },
-  depositDate: { color: "rgb(17, 17, 17)", fill: "transparent" },
   "extra-label-0": { color: "rgb(17, 17, 17)", fill: "transparent" },
   "extra-money-0": { color: "rgb(17, 17, 17)", fill: "transparent" },
   "extra-words-0": { color: "rgb(17, 17, 17)", fill: "transparent" },

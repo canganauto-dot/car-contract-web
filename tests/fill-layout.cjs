@@ -74,15 +74,15 @@ const serve = require("./server.cjs");
       let blocked=false;
       try{await ArchiveOutput.verifyDrafts([{kind:"draft",data:invalid}],true);}catch(e){blocked=e.message.includes("للقسط الأخير");}
       const previous={...d};
-      d.depositAuto=false;d.contractDate=d.depositDate="2026-10-01";
+      d.contractDate="2026-10-01";
       Services.dateChanged("2026-10-02");
-      const retained=d.depositDate;
+      const retained=receivedDate(d);
       Object.assign(d,previous);
       const imported=normalizeData({...invalid,depositDate:"2026-12-16",depositAuto:undefined});
-      return [archived.last,edited.last,edited.errors.length,blocked,retained,imported.depositAuto];
+      return [archived.last,edited.last,edited.errors.length,blocked,retained,"depositDate" in imported];
     });
-    assert.deepEqual(historical,[5000000,0,1,true,"2026-10-01",false]);
-    console.log("PASS historical overage retained, invalid new schedule blocked, explicit and imported dates preserved");
+    assert.deepEqual(historical,[5000000,0,1,true,"2026-10-02",false]);
+    console.log("PASS historical overage retained, invalid new schedule blocked, legacy receipts preserved and obsolete receipt dates stripped from active drafts");
     const switchResult=await page.evaluate(async()=>{
       const select=$("archiveContractType");
       select.value="exchange";const first=select.onchange({target:select});

@@ -40,7 +40,7 @@ BEGIN
    ASSERT (r->>'copied')::boolean AND r->>'record'<>issued_key AND r->>'number'<>original->>'number';
    ASSERT public.sales_forms(employee,'move_contract',m)=r;
    ASSERT (SELECT current_revision_id=revision FROM app.contracts WHERE client_key=issued_key);
-   ASSERT (SELECT custom_fields=original FROM app.revisions WHERE id=revision);
+   ASSERT (SELECT contract_private.revision_data(rv)=original FROM app.revisions rv WHERE id=revision);
    ASSERT (SELECT draft_owner=employee AND draft->>'companyId'=a FROM contract_private.workspace_records WHERE client_key=r->>'record');
   END LOOP;
  END LOOP;

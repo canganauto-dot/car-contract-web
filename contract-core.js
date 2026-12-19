@@ -99,7 +99,7 @@ function variableBase(r = calculate(d),compact=false) {
     address: c.address || "بغداد - الدورة",
     phone: c.phone || "",
     date: dateLabel(d.contractDate),
-    depositDate: dateLabel(d.depositDate),
+    depositDate: archivedCalculations.has(d)&&d.depositDate?dateLabel(d.depositDate):"",
     firstDate: dateLabel(d.firstDate),
     lastDate: dateLabel(r.lastDate),
     agencyDate: f.hasAgent?dateLabel(f.agencyDate):"",
@@ -226,7 +226,6 @@ const dataDefs = {
   paymentInputs: [
     ["total", "المبلغ الكلي", "money"],
     ["deposit", "المقدمة", "money"],
-    ["depositDate", "تاريخ المقدمة", "date"],
   ],
   installmentInputs: [
     ["count", "عدد الأقساط مع الأخير", "number"],
@@ -577,12 +576,8 @@ function normalizeData(raw, { archived = false } = {}) {
   if(typeof result.standaloneBook==="number")result.standaloneBook=String(result.standaloneBook);
   if (archived) {
     archivedCalculations.add(result);
+    if(raw.depositDate)result.depositDate=raw.depositDate;
     if (raw.paymentPlanVersion === 2) result.paymentPlanVersion = 2;
-  }
-  else {
-    result.depositAuto = !raw.depositDate ||
-      (raw.depositAuto !== false && raw.depositDate === result.contractDate);
-    if (!raw.depositDate) result.depositDate = result.contractDate;
   }
   result.firstAuto = !raw.firstDate || raw.firstAuto === true;
   if (!archived || !raw.firstDate) syncInstallmentStart(result);

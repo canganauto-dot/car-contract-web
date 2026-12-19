@@ -117,7 +117,7 @@ const SalesForms = {
         if(!Cloud.restricted){
           this.archiveTab=this.dropdown("الأرشيف",()=>{
             const selected=this.mainSection==="archive"&&(this.filterState("archive").collection||"contracts");
-            return this.archiveSections.map(([key,label,icon])=>[label,()=>this.visit("archive",key),selected===key,null,icon]);
+            return this.archiveSections.filter(([key])=>key!=="agencies"||AgencyRegister.allowed()).map(([key,label,icon])=>[label,()=>this.visit("archive",key),selected===key,null,icon]);
           },"shell-archive-trigger","archiveBox");
           nav.append(this.archiveTab);
         }
@@ -137,7 +137,7 @@ const SalesForms = {
       this.center.append(this.commands);
     }
   },
-  archiveSections:[["contracts","عقود","face"],["ownership","نقل ملكية","transfer"],["letters","كتب","sheets"]],
+  archiveSections:[["contracts","عقود","face"],["ownership","نقل ملكية","transfer"],["letters","كتب","sheets"],["agencies","الوكالات","clipboard"]],
   async visit(tab,target){
     const state=this.filterState("archive"),changingCollection=target&&target!==(state.collection||"contracts");
     if(tab===this.currentTab&&!changingCollection&&this.listing&&!this.panel.hidden&&!this.active&&$("settingsDrawer").hidden)return;
@@ -374,6 +374,11 @@ const SalesForms = {
     this.showContent("refresh-required");
   },
   async open(tab="forms",useLoaded=false,quiet=false,returning=false){
+    if(quiet&&this.contentView==="agencies"&&tab==="archive"&&this.listTicket&&!this.listTicket.aborted&&AgencyRegister.allowed()){
+      if(this.content.contains(document.activeElement)||document.querySelector(".agency-dialog[open]"))return;
+      this.listUpdated=Date.now();
+      return AgencyRegister.open(this,this.listTicket,true);
+    }
     if(Cloud.hr){tab="forms";this.formTab="published";}
     if(tab==="archive"&&!Cloud.canBrowseArchive())tab=Cloud.restricted?"forms":"drafts";
     this.historyTabs??=[];
@@ -407,6 +412,11 @@ const SalesForms = {
       this.active=null;
       this.registerLocation={tab,collection};
       const filter=this.filterState(tab),transfers=tab==="archive"&&filter.collection==="ownership";
+      if(tab==="archive"&&collection==="agencies"&&AgencyRegister.allowed()){
+        if(!quiet){this.header(tab);this.selected.clear();this.printSelection=null;this.status.textContent="";}
+        await AgencyRegister.open(this,ticket,quiet);
+        return;
+      }
       const key=JSON.stringify([Cloud.accessScope(),tab,transfers,this.registerBranch,filter.period,filter.custom,filter.from,filter.to,this.formTab==="history"]);
       const cached=Cloud.documentPages?null:this.registerCache?.get(key);
       if(!quiet){
@@ -480,7 +490,7 @@ const SalesForms = {
     return nav;
   },
   header(tab){
-    const archive={contracts:"أرشيف العقود",letters:"أرشيف الكتب",ownership:"أرشيف نقل الملكية"};
+    const archive={contracts:"أرشيف العقود",letters:"أرشيف الكتب",ownership:"أرشيف نقل الملكية",agencies:"أرشيف الوكالات"};
     const titles={forms:Cloud.hr?"كشف المبيعات":"الفورمات",drafts:"مسودات العقود والكتب",
       archive:archive[this.filterState("archive").collection]||archive.contracts};
     this.shell(titles[tab],tab,undefined,true);

@@ -259,7 +259,7 @@ const serve = require("./server.cjs");
     await row.waitFor({ state: "detached" });
     await serve.collection(register,"كتب");
     const key="archive-test-1";
-    const revisions=async()=> (await db.query("select r.id,r.custom_fields data,r.previous_revision_id from app.revisions r join app.contracts c on c.id=r.contract_id where c.client_key=$1 order by r.revision_no",[key])).rows;
+    const revisions=async()=> (await db.query("select r.id,contract_private.revision_data(r) data,r.previous_revision_id from app.revisions r join app.contracts c on c.id=r.contract_id where c.client_key=$1 order by r.revision_no",[key])).rows;
     const [original]=await revisions();
     await register.getByRole("button",{name:"إجراءات "+names[1],exact:true}).click();
     await register.getByRole("button",{name:"تعديل",exact:true}).click();

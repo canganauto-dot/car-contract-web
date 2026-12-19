@@ -40,7 +40,6 @@ class WorkspaceUI {
       "phaseCount",
       "phasePayment",
       "phaseSecondCount",
-      "depositDate",
       ...Array.from({ length: 4 }, (_, i) => "extra-date-" + i),
     ];
     const values = new Set(cfg.requiredFields || defaults),
@@ -104,7 +103,6 @@ class WorkspaceUI {
       } else required.add("count");
       if (r.secondCount > 0) required.add("payment");
     }
-    if (!cash && r.deposit > 0) required.add("depositDate");
     const extras = [...$("extraEditors").children];
     for (const input of $("cards").querySelectorAll("input,select,textarea")) {
       const row = input.closest(".extra-card");
@@ -135,7 +133,6 @@ class WorkspaceUI {
           ].includes(key)
         )
           needed = needed && r.remaining > 0;
-        if (key === "depositDate") needed = needed && r.deposit > 0;
         if (key.startsWith("cash-date-") || key.startsWith("cash-amount-")) {
           const item = d.cashPayments[Number(key.split("-").pop())];
           needed = needed && !!(item?.amount || item?.date);
@@ -352,7 +349,6 @@ class WorkspaceUI {
       paymentInputs: [
         ["total", "المبلغ الكلي", 12],
         ["deposit", "الواصل", 12],
-        ["depositDate", "تاريخ الواصل", 12],
       ],
       installmentInputs: [
         ["payment", "قيمة القسط", 6],

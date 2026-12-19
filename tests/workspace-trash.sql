@@ -39,7 +39,7 @@ BEGIN
  issued:=(ans->>'revision')::uuid;ASSERT issued<>prior;
  SELECT t.id INTO STRICT item FROM contract_private.trash t WHERE t.record=rec AND kind='revision' AND t.payload->>'revision'=prior::text;
  PERFORM public.workspace_trash(worker,'trash_restore',p||jsonb_build_object('id',item));
- ASSERT EXISTS(SELECT FROM app.contracts c JOIN app.revisions r ON r.id=c.current_revision_id JOIN app.revision_finance f ON f.revision_id=r.id WHERE c.client_key=rec AND r.previous_revision_id=issued AND f.total=500 AND r.custom_fields->>'notes' IS NULL);
+ ASSERT EXISTS(SELECT FROM app.contracts c JOIN app.revisions r ON r.id=c.current_revision_id JOIN app.revision_finance f ON f.revision_id=r.id WHERE c.client_key=rec AND r.previous_revision_id=issued AND f.total=500 AND contract_private.revision_data(r)->>'notes' IS NULL);
  SELECT jsonb_build_object('revision',c.current_revision_id,'version',w.version) INTO ans FROM app.contracts c JOIN contract_private.workspace_records w USING(client_key) WHERE c.client_key=rec;
  ASSERT public.contract_archive(worker,'download',upload||ans)=to_jsonb(signed_path);
  ASSERT public.workspace_documents(worker,p||'{"mode":"entry","kind":"printed"}')#>>'{rows,0,signed}'='true';

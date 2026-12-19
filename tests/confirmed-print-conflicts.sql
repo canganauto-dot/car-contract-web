@@ -39,7 +39,7 @@ BEGIN
  ASSERT EXISTS(SELECT FROM contract_private.reservations WHERE client_key=rec AND label=number);
  ASSERT EXISTS(SELECT FROM contract_private.workspace_records WHERE client_key=rec AND draft=saved AND draft_owner=b);
  third_issue:=public.contract_archive(b,'issue',jsonb_set(p,'{data,buyer}','"Last print"')||jsonb_build_object('printRequest',request_b));
- ASSERT EXISTS(SELECT FROM app.contracts c JOIN app.revisions r ON r.id=c.current_revision_id WHERE c.client_key=rec AND r.id=(third_issue->>'revision')::uuid AND r.custom_fields->>'buyer'='Last print' AND r.previous_revision_id=(second_issue->>'revision')::uuid);
+ ASSERT EXISTS(SELECT FROM app.contracts c JOIN app.revisions r ON r.id=c.current_revision_id WHERE c.client_key=rec AND r.id=(third_issue->>'revision')::uuid AND contract_private.revision_data(r)->>'buyer'='Last print' AND r.previous_revision_id=(second_issue->>'revision')::uuid);
  ASSERT EXISTS(
   SELECT FROM jsonb_array_elements(public.workspace_documents(a,'{"company":"bakheet","mode":"archive","collection":"contracts","size":100}')->'rows') row
   JOIN app.employees issuer ON issuer.id=b

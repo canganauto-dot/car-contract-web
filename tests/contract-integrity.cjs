@@ -193,7 +193,7 @@ const { PGlite } = require("@electric-sql/pglite");
     const snapshot = async (id) =>
       (
         await db.query(
-          "select to_jsonb(r) as revision,to_jsonb(f) as finance,(select jsonb_agg(s order by ordinal) from app.payment_schedule s where s.revision_id=r.id) as ledger,(select jsonb_agg(d order by version) from app.documents d where d.revision_id=r.id) as files from app.revisions r join app.revision_finance f on f.revision_id=r.id where r.id=$1",
+          "select (to_jsonb(r)-'issued_form_id') as revision,to_jsonb(f) as finance,(select jsonb_agg(s order by ordinal) from app.payment_schedule s where s.revision_id=r.id) as ledger,(select jsonb_agg(d order by version) from app.documents d where d.revision_id=r.id) as files from app.revisions r join app.revision_finance f on f.revision_id=r.id where r.id=$1",
           [id],
         )
       ).rows[0];
@@ -314,12 +314,12 @@ const { PGlite } = require("@electric-sql/pglite");
     ]) {
       const v = await archive("issue", await request(d));
       const { finance, ledger } = await snapshot(v.revision);
-      check(finance.initial_date, base.depositDate);
-      check(ledger[0].due_date, base.depositDate);
+      check(finance.initial_date, d.contractDate);
+      check(ledger[0].due_date, d.contractDate);
       check(projection({ ...d, depositDate: "" }).finance.depositDate, d.contractDate);
-      assert.throws(() => projection({ ...d, depositDate: "2026-02-29" }));
+      check(projection({ ...d, depositDate: "2026-02-29" }).finance.depositDate, d.contractDate);
     }
-    console.log("PASS receipt dates, explicit and automatic, in all modes");
+    console.log("PASS receipt dates follow contract date, in all modes");
     for (const value of ["5000000", "6000000"])
       assert.throws(() => projection({ ...loan, payment: value }), /للقسط الأخير/);
     assert.throws(
@@ -342,8 +342,8 @@ const { PGlite } = require("@electric-sql/pglite");
     // Exercise DB constraints independently of the function's validation.
     const badAmount = overpay(await request(loan));
     const badDate = await request(base);
-    badDate.finance.depositDate = base.contractDate;
-    badDate.finance.rows[0].date = base.contractDate;
+    badDate.finance.depositDate = base.depositDate;
+    badDate.finance.rows[0].date = base.depositDate;
     const badParty = await request(base);
     badParty.parties[0].name = "Old buyer";
     const badSchedule = await request({

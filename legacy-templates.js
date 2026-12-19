@@ -155,7 +155,7 @@ function contract() {
       T("deposit-label", "المقدمة:", "span", "label") +
       T("deposit", "{{deposit}}", "span", "amount-box") +
       T("depositWords", "{{depositWords}}", "span", "words-box") +
-      T("depositDate", "{{depositDate}}", "span", "date-box") +
+      (archivedCalculations.has(d)&&d.depositDate?T("depositDate", "{{depositDate}}", "span", "date-box"):"") +
       "</div>" +
       '<div id="extraPrinted">' +
       extra +

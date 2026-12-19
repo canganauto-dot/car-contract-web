@@ -4,6 +4,62 @@ const {randomUUID,createHash}=require("node:crypto");
 const {PGlite}=require("@electric-sql/pglite"),{chromium}=require("playwright");
 const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js"),serve=require("./server.cjs");
 
+// An authenticated browser backed by the same migrated, temporary database.
+const agency = async (page,reg) => {
+  const open=async()=>{
+    await reg.locator(".shell-archive-trigger").click();
+    await page.getByRole("button",{name:"الوكالات",exact:true}).click();
+    await reg.locator(".agency-bar").waitFor();
+  };
+  await open();
+  const dialog=page.locator(".agency-dialog[open]").last();
+  const btn=title=>page.getByRole("button",{name:title,exact:true});
+  const add=async(name,vin,received)=>{
+    await btn("+ وكالة").click();
+    await dialog.locator('[name="name"]').fill(name);
+    await dialog.locator('[name="vin"]').fill(vin);
+    await dialog.locator('[name="plate"]').fill("11A12345");
+    await dialog.locator('[name="notes"]').fill("وكالة تجريبية");
+    if(received)await dialog.locator('[name="received"]').check();
+    await btn("حفظ").click();
+    await reg.locator(".agency-item").filter({hasText:name}).waitFor();
+  };
+  await add("عميل أول","LS5A2DKE7TA123456",true);
+  await add("عميل ثان","LS5A2DKE7VA123457",false);
+  const search=reg.locator(".agency-bar input");
+  await search.fill("١٢٣٤٥٧");assert.equal(await reg.locator(".agency-item").count(),1);
+  await search.fill("");
+  await btn("إصدار طلب وكالات").click();
+  assert.equal(await dialog.locator('input:checked').count(),1);
+  await btn("معاينة الطلب (1)").click();
+  const frame=page.frameLocator(".agency-preview iframe");
+  await frame.locator("tbody tr").first().waitFor();
+  assert.equal(await frame.locator("tbody tr").count(),1);
+  const print=btn("طباعة الطلب");
+  await page.waitForFunction(()=>!document.querySelector(".agency-preview footer button")?.disabled);
+  if(process.env.AGENCY_PREVIEW)await page.screenshot({path:"work/agency-sheet.png",animations:"disabled"});
+  await frame.locator("body").evaluate(el=>el.ownerDocument.defaultView.print=()=>{});
+  await print.click();await btn("لم تتم الطباعة").click();
+  await btn("إصدار طلب وكالات").click();await btn("معاينة الطلب (1)").click();
+  await frame.locator("body").evaluate(el=>el.ownerDocument.defaultView.print=()=>{});
+  await print.click();await btn("تمت الطباعة").click();
+  await btn("تعديل الطلب").waitFor();
+  await reg.locator(".agency-item").filter({hasText:"عميل ثان"}).click();
+  await dialog.locator('[name="received"]').check();await btn("حفظ").click();
+  await reg.locator(".agency-item").filter({hasText:"عميل ثان"}).getByText("واصل",{exact:true}).waitFor();
+  await btn("تعديل الطلب").click();
+  await dialog.locator('input:not(:checked)').check();
+  await btn("معاينة الطلب (2)").click();await frame.locator("tbody tr").nth(1).waitFor();
+  await frame.locator("body").evaluate(el=>el.ownerDocument.defaultView.print=()=>{});
+  await btn("طباعة واستبدال").click();await btn("تمت الطباعة").click();
+  await reg.locator(".agency-group").filter({hasText:"تعديل 1"}).waitFor();
+  await page.setViewportSize({width:390,height:844});
+  if(process.env.AGENCY_PREVIEW)await page.screenshot({path:"work/agency-phone.png"});
+  assert(await reg.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await page.setViewportSize({width:1280,height:720});
+  await page.evaluate(()=>SalesForms.visit("archive","contracts"));
+  console.log("PASS agency archive in browser, manual receipt, VIN search, printed rows, cancel, confirm, same-number correction, mobile");
+};
 (async()=>{
  const db=new PGlite(),company="bakheet",branch="الدورة",admin=randomUUID(),staff=randomUUID(),peer=randomUUID(),other=randomUUID(),manager=randomUUID(),seller=randomUUID();
  let browser,server;
@@ -77,7 +133,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js"),serve=require("./
   const correction=await issue(peer,unchanged,{...normal.draft,notes:"تصحيح من موظف آخر"},first.version);
   assert.notEqual(correction.revision,first.revision);
   assert.equal(await rpc("contract_archive",admin,"download",file),signedPath);
-  assert.deepEqual((await db.query("select custom_fields from app.revisions where id=$1",[revision])).rows[0].custom_fields,printed);
+  assert.deepEqual((await db.query("select contract_private.revision_data(rv) as custom_fields from app.revisions rv where id=$1",[revision])).rows[0].custom_fields,printed);
   console.log("PASS numbered copies, printed fields, signed original, retry, unchanged issue, term changes, manager approval, private and branch access");
 
   server=await serve(path.resolve(process.argv[2]||"work/repeat-contract-hosted"),{staticHost:true});
@@ -91,6 +147,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js"),serve=require("./
       const fixtures={login:{access_token:"dummy",refresh_token:"dummy",expires_at:Date.now()/1000+3600,account:profile},session:profile,layout_revision:"0",layouts:{revision:"0",layouts:{}},paper_fields:{},agent_directory:[],alerts:[],form_sellers:[]};
       let result;
       if(Object.hasOwn(fixtures,p.action))result=fixtures[p.action];
+      else if(p.action.startsWith("agency_"))result=await rpc("agency_register",admin,p.action,p);
       else if(p.action==="archive_edit_check")result=await rpc("workspace_tools",admin,p.action,p);
       else if(p.action==="document_page")result=(await db.query("select public.workspace_documents($1,$2) as v",[admin,p])).rows[0].v;
       else if(p.action==="diagnostic_report")result=await rpc("workspace_diagnostics",admin,p.action,p);
@@ -107,6 +164,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js"),serve=require("./
   await page.getByRole("button",{name:"تسجيل الدخول",exact:true}).click();
   await page.waitForFunction(()=>typeof SalesForms!=="undefined"&&SalesForms.listing);
   const reg=page.locator("#salesWorkspace");
+  await agency(page,reg);
   const originalRow=reg.getByRole("row").filter({has:page.locator(".register-detail").getByText(printed.number,{exact:true})});
   await originalRow.getByRole("button",{name:data.buyer,exact:true}).click();
   await page.locator("#archiveViewer iframe").waitFor();

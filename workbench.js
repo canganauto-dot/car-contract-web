@@ -6,7 +6,7 @@ const BookEntry = {
     ["parties","الأطراف",["externalSeller","externalBuyer","buyer","buyerPhone","buyerId","buyerIdDate","buyerIdFrom","buyerAddress","district","street","house",...dataDefs.guarantorInputs.map(([key])=>key)]],
     ["oldVehicle","المركبة القديمة",dataDefs.oldVehicleInputs.map(([key])=>key)],
     ["vehicle","المركبة",["car","model","color","plate","mileage","vin","brand","externalKeys","warrantyYears"]],
-    ["payment","الدفع",["total","deposit","depositDate","cashReceived","cashDueDate","payment","count","firstDate"]],
+    ["payment","الدفع",["total","deposit","cashReceived","cashDueDate","payment","count","firstDate"]],
     ["content","تفاصيل الكتاب",["bookBody"]],
     ["notes","الملاحظات",["cashTransferNote","notes","note"]],
     ["signatures","التوقيع",["manager","organizer","agent","agencyNo","agencyDate","agencyFrom"]]
@@ -695,7 +695,11 @@ const Workbench = {
           if (spec?.source === "toggle") (d.bookValues ||= {})[key]=input.checked;
           else if (dynamic) (d.bookValues ||= {})[key] = input.value;
           else d[key] = input.value;
-          if(["plate","model","oldPlate","oldModel"].includes(key))this.routeBook();
+          if(key==="vin"||key==="oldVin"){
+            const year=VehicleYear.apply(d,key),target=$("bookInput-"+(key==="vin"?"model":"oldModel"));
+            if(year!==null&&target)target.value=year;
+          }
+          if(["plate","model","oldPlate","oldModel","vin","oldVin"].includes(key))this.routeBook();
           updateInputPreview();
         };
         l.append(input);
