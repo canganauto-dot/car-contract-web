@@ -85,6 +85,10 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
      const row=forms.get(p.id);assert.equal(dept,"sales");assert.equal(p.version,row.version);
      row.data=p.data;row.version++;row.approved=null;data={version:row.version};
    }
+   else if(p.action==="form_remove_published"){
+     const f=forms.get(p.id);assert.equal(dept,"sales");assert(f?.published&&f.mine===true);assert.equal(p.version,f.version);
+     data={version:f.version+1};forms.delete(p.id);
+   }
    else if(p.action==="form_approve"){const f=forms.get(p.id);f.approved=f.changed;f.version++;data={version:f.version};}
    else if(p.action==="form_convert"){const f=forms.get(p.id);if(f.linked)data={state:"printed",record:archived.record};else{f.linked=true;contractDraft={record:"fixture-contract",draft:{...f.data,recordId:"fixture-contract",number:"F-1",numberBranch:f.branch,companyId:"bakheet"},version:1,changed:f.changed};data={record:contractDraft.record};}}
    else if(p.action==="number"){
@@ -173,6 +177,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     const id="seller-page-"+i;
     forms.set(id,{...ownDraft,id,published:issued,seller_name:"بائع أول",author_name:"بائع أول",organizer_name:"منظّم الفحص",data:{buyer:i===128?"حسن حمزة عبد الله":"استمارة "+i}});
   }
+  Object.assign(forms.get("seller-page-128"),{linked:true,approved:issued});
   firstRegister();
   {
     const seller=panel.locator(".forms-actions").getByRole("combobox",{name:"البائع",exact:true});
@@ -201,6 +206,32 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     await search.fill("  ـ  ");assert.equal(await table.locator("tbody tr").count(),25);
     await search.fill("");assert.equal(await table.locator("tbody tr").count(),25);
     await page.setViewportSize(viewport);
+    const name="حسن حمزة عبد الله";
+    await search.fill(name);
+    const row=table.locator("tbody tr").first();
+    const permissions=await page.evaluate(()=>{
+      const f=SalesForms.rows.find(r=>r.id==="seller-page-128");
+      return [SalesForms.canApprove(f),...[{}, {mine:false}, {mine:undefined}, {branch:"فرع آخر"}, {history_only:true}, {removed_at:f.published}].map(change=>SalesForms.canDeleteIssued({...f,...change}))];
+    });
+    assert.deepEqual(permissions,[false,true,false,false,false,false,false]);
+    await row.getByRole("button",{name:"إجراءات "+name}).click();
+    await row.getByRole("button",{name:"حذف الاستمارة",exact:true}).click();
+    await page.locator("#feedbackCancel").click();
+    assert(forms.has("seller-page-128"));
+    await row.getByRole("button",{name,exact:true}).click();
+    await panel.getByRole("button",{name:"حذف الاستمارة",exact:true}).click();
+    assert.match(await page.locator("#feedbackMessage").innerText(),/المحذوفات/);
+    await page.locator("#feedbackAccept").click();
+    await page.waitForFunction(()=>!SalesForms.active&&!SalesForms.rows.some(f=>f.id==="seller-page-128"));
+    assert(!forms.has("seller-page-128"));
+    await search.fill("استمارة 129");
+    await table.locator("tbody tr").first().getByRole("checkbox").check();
+    await panel.getByRole("button",{name:"حذف المحدد",exact:true}).click();
+    await page.locator("#feedbackAccept").click();
+    await page.waitForFunction(()=>!SalesForms.rows.some(f=>f.id==="seller-page-129"));
+    assert(!forms.has("seller-page-129"));
+    await search.fill("");
+    console.log("PASS seller publication removal, cancel, detail, bulk, scope and refreshed list");
   }
   for(let i=0;i<130;i++)forms.delete("seller-page-"+i);
   console.log("PASS sales staff have no seller filter, see the actual organizer and can search all pages");

@@ -104,6 +104,10 @@ BEGIN
  ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(peer,'forms_list',args)) x WHERE x->>'id'=form_id::text);
  ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(author_id,'forms_list',args)) x WHERE x->>'id'=form_id::text);
  BEGIN PERFORM public.sales_forms(author_id,'form_read',args);RAISE EXCEPTION 'previous seller read form';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ BEGIN
+  PERFORM public.sales_forms(author_id,'form_remove_published',jsonb_set(args,'{data,formSellerId}',to_jsonb(author_id))||'{"version":5,"mine":true}');
+  RAISE EXCEPTION 'previous seller deleted reassigned form';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(boss,'form_history',args)) h
    WHERE h->>'action'='form_correct' AND h#>>'{snapshot,seller_name}'='موظف المبيعات');
  UPDATE contract_private.sales_forms SET first_release=now()-interval '121 minutes' WHERE id=form_id;
@@ -111,6 +115,7 @@ BEGIN
    RAISE EXCEPTION 'changed after deadline';EXCEPTION WHEN SQLSTATE 'P3002' THEN NULL;END;
  result:=public.sales_forms(clerk,'form_convert',args||'{"version":5}');
  ASSERT public.workspace_documents(clerk,jsonb_build_object('company','bakheet','mode','entry','record',result->>'record'))#>>'{rows,0,data,formSellerId}'=peer::text;
+ ASSERT public.sales_forms(peer,'form_remove_published',args||'{"version":6}')->>'version'='7';
  -- A salesperson may prepare a new form for a colleague. The publisher loses archive access.
  args:=jsonb_set(args||jsonb_build_object('id',gen_random_uuid(),'version',0),'{data,formSellerId}',to_jsonb(peer));
  PERFORM public.sales_forms(author_id,'form_save',args);

@@ -68,6 +68,14 @@ BEGIN
  -- The live form can change, move or be withdrawn. Its historical receipt
  -- continues to render the exact original with the original hash.
  fields:=contract_private.revision_data(saved);
+ BEGIN
+  PERFORM public.sales_forms(seller,'form_remove_published',jsonb_build_object('company','bakheet','id',f.id,'version',f.version))
+    FROM contract_private.sales_forms f WHERE f.contract_key=rec;
+  ASSERT EXISTS(SELECT FROM contract_private.sales_forms WHERE contract_key=rec AND removed_at IS NOT NULL);
+  ASSERT contract_private.revision_data(saved)=fields;
+  ASSERT public.workspace_documents(actor,jsonb_build_object('company','bakheet','mode','entry','kind','printed','record',rec,'revision',saved.id))#>>'{rows,0,data,buyer}'='Test';
+  RAISE SQLSTATE 'P0999';
+ EXCEPTION WHEN SQLSTATE 'P0999' THEN NULL; END;
  UPDATE contract_private.sales_forms SET data=data||'{"buyer":"Later","total":"901","lateField":true}' WHERE contract_key=rec;
  ASSERT contract_private.revision_data(saved)=fields AND fields->>'buyer'='Test';
  ASSERT EXISTS (SELECT FROM contract_private.issued_forms i JOIN contract_private.form_sources s ON s.id=i.source_id

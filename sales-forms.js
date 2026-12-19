@@ -1265,7 +1265,7 @@ const SalesForms = {
           menuItems.push(["sheets","كتابة نسخة جديدة",()=>this.copyForm(r)]);
         if(forms&&this.canOpenContract(r))rowActions.append(this.contractAction(r));
         if(!r.history_only&&!r.removed_at&&(forms&&r.published||tab==="archive")&&this.canDeleteIssued(r))
-          icon("trash","حذف من الأرشيف",()=>this.requestDelete([r],forms));
+          icon("trash",forms?"حذف الاستمارة":"حذف من الأرشيف",()=>this.requestDelete([r],forms));
         if(forms&&!r.published&&!r.removed_at){if(r.mine!==false&&this.canWriteRow(r))icon("upload","نشر",()=>this.publishRow(r));icon("trash","حذف",()=>this.requestDelete([r],true));}
         if(!forms&&!drafts&&(!r.ownership||r.source&&r.ownership.standalone)&&Cloud.canEditDocument(r.source||r.entry))
           icon("edit","تعديل",()=>Archive.rewrite(r.source||r.entry));
@@ -1358,7 +1358,10 @@ const SalesForms = {
     });
   },
   canDeleteIssued(row){
-    if(!row.entry)return this.canApprove(row);
+    if(!row.entry){
+      if(!row.published||row.removed_at||row.history_only||Cloud.readOnlyForms)return false;
+      return this.canApprove(row)||(this.ownSalesForms&&row.mine===true&&this.canWriteRow(row));
+    }
     return Cloud.canEditDocument(row.source||row.entry,{archiveAction:true});
   },
   async requestDelete(rows,forms){
@@ -1391,10 +1394,13 @@ const SalesForms = {
   async deleteRows(rows,forms){
     if(!rows.length)return;
     const archived=rows.some(r=>r.published||r.entry?.kind==="printed");
-    const message=archived
-      ?" من الأرشيف؟ تُحفظ النسخ الصادرة في سجل التدقيق."+(forms?"":" يشمل الحذف مسودة التعديل الخاصة بك إن وجدت.")
-      :" من مسوداتك؟";
-    if(!await Feedback.ask("تأكيد حذف "+rows.length+message))return;
+    if(forms&&archived&&rows.some(r=>!this.canDeleteIssued(r)))throw Error("لا تملك صلاحية حذف إحدى الاستمارات المحددة.");
+    const message=forms&&archived
+      ?(rows.length===1?"نقل الاستمارة إلى المحذوفات؟":"نقل الاستمارات المحددة إلى المحذوفات؟")+" تبقى العقود المرتبطة بها في الأرشيف."
+      :"تأكيد حذف "+rows.length+(archived
+        ?" من الأرشيف؟ تُحفظ النسخ الصادرة في سجل التدقيق. يشمل الحذف مسودة التعديل الخاصة بك إن وجدت."
+        :" من مسوداتك؟");
+    if(!await Feedback.ask(message))return;
     let removed=0;
     try{
       for(const row of rows){
@@ -1842,11 +1848,8 @@ const SalesForms = {
     }else if(readOnly&&f.published){
       if(!locked&&f.can_withdraw)this.commands.append(this.button("سحب إلى مسوداتي",()=>this.reviewAction(f,"form_withdraw","ستعود الاستمارة إلى مسوداتك ويُلغى اعتمادها. تنتهي مهلة إعادة النشر في "+this.time(new Date(f.edit_until||Date.parse(f.first_release)+2*60*60000))+". هل تريد سحبها؟")));
       if(this.canCorrect(f))this.commands.append(this.button(f.can_edit_own?"تعديل استمارتي":"تصحيح الاستمارة",()=>{f.revising=true;this.edit();}));
-      if(manager){
-        this.commands.append(this.tool("سجل النسخ","history",()=>this.history(f)));
-
-      }
-      if(manager)this.commands.append(this.tool("حذف المنشورة","trash",()=>this.reviewAction(f,"form_remove_published","حذف الاستمارة من المنشورات وحفظها في سجل المحذوفات؟")));
+      if(manager)this.commands.append(this.tool("سجل النسخ","history",()=>this.history(f)));
+      if(this.canDeleteIssued(f))this.commands.append(this.tool("حذف الاستمارة","trash",()=>this.requestDelete([f],true)));
     }
     if(!readOnly&&!f.revising)submit=this.button("نشر",()=>Activity.blocking("جارٍ نشر الاستمارة",async()=>{
       this.publication(v);

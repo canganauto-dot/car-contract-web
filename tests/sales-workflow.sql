@@ -132,7 +132,21 @@ BEGIN
   ASSERT NOT (public.sales_forms(sales,'form_read',sample)->>'can_edit_own')::boolean;
   BEGIN PERFORM public.sales_forms(sales,'form_correct',sample||'{"version":4}');RAISE EXCEPTION 'late edit';EXCEPTION WHEN SQLSTATE 'P3002' THEN NULL;END;
  END;
- BEGIN PERFORM public.sales_forms(sales,'form_remove_published',p||'{"version":3}');RAISE EXCEPTION 'sales deleted publication';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ -- The organizer is not the seller. Only the assigned seller and managers may remove this publication.
+ ASSERT (public.sales_forms(sales,'form_read',p)->>'mine')::boolean;
+ ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(sales,'forms_list',p)) e
+   WHERE e->>'id'=p->>'id' AND (e->>'mine')::boolean);
+ BEGIN PERFORM public.sales_forms(clerk,'form_remove_published',p||'{"version":3}');RAISE EXCEPTION 'organizer deleted publication';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ BEGIN PERFORM public.sales_forms(money,'form_remove_published',p||'{"version":3}');RAISE EXCEPTION 'finance deleted publication';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ BEGIN PERFORM public.sales_forms(sales,'form_remove_published',p||'{"version":2}');RAISE EXCEPTION 'stale deletion';EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL;END;
+ BEGIN
+  ASSERT public.sales_forms(sales,'form_remove_published',p||'{"version":3}')->>'version'='4';
+  ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(sales,'forms_list',p)) e WHERE e->>'id'=p->>'id');
+  ASSERT EXISTS(SELECT FROM app.audit_events WHERE entity_id=p->>'id' AND actor_id=sales AND action='form_remove_published');
+  ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.workspace_trash(boss,'trash_list',p)) item WHERE item->>'kind'='form');
+  ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.contract_archive(clerk,'list',p)) e WHERE e->>'record'=key);
+  RAISE SQLSTATE 'P0999';
+ EXCEPTION WHEN SQLSTATE 'P0999' THEN NULL; END;
  PERFORM public.sales_forms(boss,'form_remove_published',p||'{"version":3}');
  ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.workspace_trash(boss,'trash_list',p)) item WHERE item->>'kind'='form');
  BEGIN PERFORM public.sales_forms(money,'form_read',p);RAISE EXCEPTION 'finance read trash';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
@@ -182,4 +196,16 @@ BEGIN
  ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(clerk,'alerts',p)) n WHERE n->>'kind'='published' AND n->>'branch'=p->>'branch' AND n->>'form_id' IS NULL);
  ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.sales_forms(money,'alerts',p)) n WHERE n->>'branch'=p->>'branch');
  BEGIN PERFORM public.sales_forms(clerk,'form_read',p);RAISE EXCEPTION 'opened unassigned branch form';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ -- This seller can still see the form after the branch becomes read-only.
+ BEGIN
+  INSERT INTO contract_private.employee_writing_branches(workspace,employee,branch_id)
+    VALUES(contract_private.permission_scope(company),sales,b);
+  ASSERT public.sales_forms(sales,'form_read',p)->>'mine'='true';
+  ASSERT NOT contract_private.can_write_branch(company,other_branch,sales);
+  BEGIN
+   PERFORM public.sales_forms(sales,'form_remove_published',p||'{"version":2,"branch":"الدورة"}');
+   RAISE EXCEPTION 'owner deleted a publication in a read-only branch';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  RAISE SQLSTATE 'P0999';
+ EXCEPTION WHEN SQLSTATE 'P0999' THEN NULL; END;
 END $test$;
