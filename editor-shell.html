@@ -41,17 +41,26 @@
         display:block !important; position:fixed; inset:0; width:100vw; height:100dvh;
         z-index:2147483647; background:#17222d; color:#9abed9; pointer-events:none;
       }
-      html[data-starting] body > #startupThread.cloud-signin{display:grid!important;place-items:center;pointer-events:auto;overflow:auto;padding:20px;background:linear-gradient(120deg,#102632,#163a43 55%,#18484b)}
-      #startupThread.cloud-signin form{box-sizing:border-box;width:min(24rem,100%);padding:clamp(20px,4vw,34px);border-radius:12px;background:#fafcfc;color:#183541;box-shadow:0 18px 80px #081b2940;display:grid;gap:14px;font:18px/1.35 Alyamama,sans-serif}
-      #startupThread.cloud-signin label{display:grid;gap:4px}
-      #startupThread.cloud-signin h1{font:700 30px/1.35 Alyamama,sans-serif;margin:0 0 6px;padding-bottom:12px;border-bottom:1px solid #d7e1e4}
-      #startupThread.cloud-signin input:not([type=checkbox]){box-sizing:border-box;width:100%;height:40px;padding:4px 9px;background:white;color:#152e3b;border:1px solid #b9cbd0;border-radius:5px;font:inherit}
-      #startupThread.cloud-signin input:focus-visible{outline:2px solid #36898b;outline-offset:1px}
-      #startupThread.cloud-signin input[type=checkbox]{accent-color:#225c60;vertical-align:middle}
-      #startupThread.cloud-signin button{position:static;transform:none;padding:8px;background:#20545b;color:#fff;border:0;border-radius:6px;font:inherit;cursor:pointer}
-      #startupThread.cloud-signin button[type=button]{background:#e7eff0;color:#244650}
-      #startupThread.cloud-signin output:empty{display:none}
-      #startupThread.cloud-signin > .wait-dots{display:none}
+      html[data-starting] body > #startupThread.cloud-signin{box-sizing:border-box;pointer-events:auto;overflow:auto;padding:18px;background:#fcfcfa;color:#0b2d3c}
+      #startupThread.cloud-signin form{box-sizing:border-box;width:min(390px,100%);display:grid;gap:18px;text-align:right;font:17px/1.45 "Segoe UI",Arial,sans-serif}
+      #startupThread.cloud-signin label,#startupThread.cloud-signin .login-field{display:grid;gap:7px;font:inherit}
+      #startupThread.cloud-signin h1{font:700 34px/1.35 "Segoe UI",Arial,sans-serif;margin:0 0 10px}
+      #startupThread.cloud-signin input:not([type=checkbox]){box-sizing:border-box;width:100%;min-width:0;height:52px;padding:4px 12px;background:white;color:#142f40;border:1px solid #ccd6d8;border-radius:11px;font:inherit}
+      #startupThread.cloud-signin button{position:static;transform:none;padding:10px;background:#103d4d;color:white;border:0;border-radius:11px;font:inherit;cursor:pointer}
+      #startupThread.cloud-signin button[type=button]{background:transparent;color:#124f60}
+      #startupThread.cloud-signin output:empty,#startupThread.cloud-signin > .wait-dots{display:none}
+      #startupThread.cloud-signin .login-field>span{display:flex;align-items:center;position:relative}
+      #startupThread.cloud-signin .login-field>span>svg{position:absolute;right:16px;pointer-events:none}
+      #startupThread.cloud-signin .login-field input:not([type=checkbox]){padding:4px 47px;text-align:right}
+      #startupThread.cloud-signin form.staff-login .login-remember{display:flex;align-items:center;gap:9px}
+      #startupThread.cloud-signin svg{flex:none;vertical-align:middle;stroke-linecap:round;stroke-linejoin:round}
+      #startupThread [data-eye][aria-pressed=false] .eye-slash{display:none}
+      #startupThread.cloud-signin button[data-eye]{position:absolute;left:4px}
+      @media(min-width:791px) and (min-height:561px) and (min-aspect-ratio:4/5){
+        html[data-starting] body > #startupThread.cloud-signin{grid-template-columns:minmax(415px,45fr) 55fr}
+        #startupThread.cloud-signin::before{content:"";grid-column:2;grid-row:1;place-self:stretch;border-radius:22px;background:#082b38}
+        #startupThread.cloud-signin form{width:min(390px,100% - 68px);grid-column:1;grid-row:1}
+      }
       #startupThread{place-items:center}
       html[data-starting] body > #startupThread{display:grid!important}
       #startupThread button{pointer-events:auto}

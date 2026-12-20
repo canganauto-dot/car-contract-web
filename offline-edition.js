@@ -140,6 +140,7 @@ const OfflineEdition = {
     config.design.uiDefaults = clone(UIPreferences.value);
     const html = await (await this.resource("index.html")).text();
     const page = new DOMParser().parseFromString(html,"text/html");
+    page.getElementById("staffLogin")?.remove();
     if(permissions.offlineCatalog)for(const option of page.querySelectorAll("#archiveContractType option")){
       if(!permissions.offlineCatalog.includes("contract:"+option.value))option.remove();
     }

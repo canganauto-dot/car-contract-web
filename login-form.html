@@ -1,12 +1,29 @@
 <template id="staffLogin">
-  <form method="post">
-    <h1>منظومة عقود السيارات</h1>
-    <label>اسم المستخدم<input name="username" dir="ltr" autocomplete="username" required></label>
-    <label>كلمة المرور<input name="password" type="password" autocomplete="current-password" required></label>
-    <label><span><input name="remember" type="checkbox"> تذكّر دخولي على هذا الجهاز</span></label>
-    <button type="submit">تسجيل الدخول</button><output role="status"></output>
-    <button type="button">طلب حساب موظف</button>
+  <form method="post" class="staff-login" aria-labelledby="loginHeading">
+    <div class="login-system">منظومة عقود السيارات</div>
+    <h1 id="loginHeading">تسجيل الدخول</h1>
+    <label class="login-field">اسم المستخدم
+      <span>
+        <svg width="20" height="20" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></svg>
+        <input name="username" dir="ltr" autocomplete="username" autocapitalize="none" spellcheck="false" enterkeyhint="next" required>
+      </span>
+    </label>
+    <div class="login-field">
+      <label for="loginPassword">كلمة المرور</label>
+      <span>
+        <svg width="20" height="20" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg>
+        <input id="loginPassword" name="password" dir="ltr" type="password" autocomplete="current-password" enterkeyhint="go" required>
+        <button type="button" data-eye disabled aria-label="إظهار كلمة المرور" aria-controls="loginPassword" aria-pressed="false">
+          <svg width="21" height="21" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 12q10-16 20 0-10 16-20 0Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="M3 3l18 18"/></svg>
+        </button>
+      </span>
+    </div>
+    <label class="login-remember"><input name="remember" type="checkbox">تذكّر دخولي على هذا الجهاز</label>
+    <output role="status" aria-live="polite"></output>
+    <button type="submit">تسجيل الدخول<svg width="20" height="20" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12H3m7-7-7 7 7 7"/></svg></button>
+    <button type="button" data-request>طلب حساب موظف</button>
   </form>
+  <link rel="stylesheet" href="assets/css/login.css" media="screen">
 </template>
 <script data-hosted-entry>
 (() => {
@@ -18,14 +35,13 @@
   try { if (sessionStorage.getItem("contract-auth") || localStorage.getItem("contract-auth")) return; } catch { return; }
   const host = document.getElementById("startupThread");
   const form = document.getElementById("staffLogin").content.firstElementChild.cloneNode(true);
-  const request = form.querySelector('button[type="button"]');
   function queue(action) {
     form.dataset.pending = action;
     form.querySelector("output").textContent = "جارٍ تحميل ملفات الموقع…";
     for (const button of form.querySelectorAll("button")) button.disabled = true;
   }
   form.onsubmit = event => { event.preventDefault(); queue("login"); };
-  request.onclick = () => queue("request");
+  form.querySelector("[data-request]").onclick = () => queue("request");
   host.classList.add("cloud-signin");
   host.append(form);
   document.body.inert = false;

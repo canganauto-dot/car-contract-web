@@ -156,6 +156,14 @@ def build(output):
     for name, members in bundles.items():
         files['assets/js/'+name] = b'\n;\n'.join(files['assets/js/'+part] for part in members)
     if hosted:
+        # Keep sign-in assets separate from the printable document and offline pack.
+        login_css = read('login.css')
+        for name in ('Alyamama.woff2', 'bakheet.webp', 'baghdad.webp', 'baghdad-small.webp'):
+            asset = SOURCE / 'assets' / 'login' / name
+            content = asset.read_bytes()
+            files['assets/login/' + asset.name] = content
+            login_css = login_css.replace('../login/' + asset.name, '../login/' + asset.name + '?v=' + hashlib.sha256(content).hexdigest()[:12])
+        files['assets/css/login.css'] = login_css.encode('utf-8')
         files['assets/js/hosted-entry.js'] = files['assets/js/hosted-auth.js'] + b'\n;\n' + read('hosted-entry.js').encode('utf-8')
         seed_digest = hashlib.sha256(files['assets/js/seed.js'])
         shell = shell.replace('</head>', '<meta name="contract-seed-build" content="' +

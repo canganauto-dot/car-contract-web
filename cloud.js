@@ -461,36 +461,63 @@ const Cloud = {
     const host=document.getElementById("startupThread"),early=host.querySelector("form"),old=[...host.childNodes].filter(node=>node!==early);
     document.body.inert=false;host.classList.add("cloud-signin");
     const form=early||document.getElementById("staffLogin").content.firstElementChild.cloneNode(true);
-    const request=form.querySelector('button[type="button"]'),pending=form.dataset.pending;
+    const request=form.querySelector("[data-request]"),pending=form.dataset.pending;
+    const password=form.elements.password,eye=form.querySelector("[data-eye]");
+    const setVisible=visible=>{
+      password.type=visible?"text":"password";
+      eye.setAttribute("aria-pressed",String(visible));
+      eye.setAttribute("aria-label",visible?"إخفاء كلمة المرور":"إظهار كلمة المرور");
+    };
+    eye.onclick=()=>setVisible(password.type==="password");
+    const note=form.querySelector("output");
+    const inform=(message,state="error")=>{note.dataset.state=state;note.textContent=message;};
     delete form.dataset.pending;
+    // A remembered session or an already queued login can go straight to the scanner.
+    const decorate=()=>{
+      const css=document.getElementById("staffLogin").content.querySelector("link");
+      if(css)document.head.append(css);
+    };
+    if(pending!=="login")decorate();
     for(const button of form.querySelectorAll("button"))button.disabled=false;
-    form.querySelector("output").textContent="";
+    inform("");
     request.onclick=()=>{
+      setVisible(false);
+      password.value="";
+      inform("");
       const apply=document.createElement("form");apply.innerHTML='<h1>طلب حساب موظف</h1><label>الاسم الكامل<input name="name" required maxlength="120"></label><label>اسم المستخدم<input name="username" dir="ltr" required maxlength="40"></label><input type="hidden" name="company" value="bakheet"><button>إرسال للمدير</button><button type="button">العودة للدخول</button><output role="status"></output>';
-      apply.querySelector('[type="button"]').onclick=()=>host.replaceChildren(form);
-      apply.onsubmit=async ev=>{ev.preventDefault();const submit=apply.querySelector("button");submit.disabled=true;
-        try{await this.call("request_access",Object.fromEntries(new FormData(apply)),false);host.replaceChildren(form);form.querySelector("output").textContent="وصل طلبك. بعد الموافقة، يسلّمك المدير كلمة المرور.";}
-        catch(e){apply.querySelector("output").textContent=e.message;}finally{submit.disabled=false;}};
+      apply.method="post";
+      const back=apply.querySelector('[type="button"]');
+      back.onclick=()=>{host.replaceChildren(form);request.focus();};
+      apply.onsubmit=async ev=>{ev.preventDefault();const submit=apply.querySelector("button");if(submit.disabled)return;
+        apply.querySelector("output").textContent="";
+        submit.disabled=back.disabled=true;submit.setAttribute("aria-busy","true");
+        try{await this.call("request_access",Object.fromEntries(new FormData(apply)),false);host.replaceChildren(form);inform("وصل طلبك. بعد الموافقة، يسلّمك المدير كلمة المرور.","success");}
+        catch(e){apply.querySelector("output").textContent=e.message;}finally{submit.disabled=back.disabled=false;submit.removeAttribute("aria-busy");}};
       host.replaceChildren(apply);apply.elements.name.focus();
     };
     if(!early)host.replaceChildren(form);
-    if(!form.contains(document.activeElement)&&!pending)form.elements.username.focus();
-    await new Promise(resolve=>{form.onsubmit=async e=>{e.preventDefault();const button=form.querySelector("button");if(button.disabled)return;request.disabled=button.disabled=true;button.setAttribute("aria-busy","true");const dots=document.querySelector("#taskProgress .wait-dots").cloneNode(true);button.append(dots);
+    if(!form.contains(document.activeElement)&&!pending&&matchMedia("(pointer:fine)").matches)form.elements.username.focus({preventScroll:true});
+    await new Promise(resolve=>{form.onsubmit=async e=>{e.preventDefault();const button=form.querySelector('[type="submit"]');if(button.disabled)return;
+      inform("");setVisible(false);
+      request.disabled=eye.disabled=button.disabled=true;
+      button.setAttribute("aria-busy","true");
+      const dots=document.querySelector("#taskProgress .wait-dots").cloneNode(true);button.append(dots);
       try{
         this.remember=form.elements.remember.checked;
         const username=form.elements.username.value,current=form.elements.password.value;
         let session=await this.call("login",{username,password:current},false);
         if(session.passwordChangeRequired){
+          decorate();
           form.elements.password.value="";
           const next=await this.askNewPassword(host,form,username,current);
           if(!next){form.elements.password.focus();return;}
-          form.querySelector("output").textContent="تم تغيير كلمة المرور.";
+          inform("تم تغيير كلمة المرور.","success");
           session=await this.call("login",{username,password:next},false);
         }
         this.accept(session);form.elements.password.value="";resolve();
       }
-      catch(error){form.querySelector("output").textContent=error.message;form.elements.password.select();}
-      finally{dots.remove();request.disabled=button.disabled=false;button.removeAttribute("aria-busy");}
+      catch(error){decorate();inform(error.message);form.elements.password.select();}
+      finally{dots.remove();request.disabled=eye.disabled=button.disabled=false;button.removeAttribute("aria-busy");}
     };
       if(pending==="login")form.requestSubmit();else if(pending==="request")request.click();
     });
