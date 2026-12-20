@@ -1,6 +1,17 @@
 {
   "compatibility_date": "2026-11-01",
   "preview_urls": false,
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "invocation_logs": false,
+      "persist": true
+    },
+    "traces": { "enabled": false }
+  },
   "r2_buckets": [
     {
       "binding": "ARCHIVE",

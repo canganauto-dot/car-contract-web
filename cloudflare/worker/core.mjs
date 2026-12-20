@@ -1,3 +1,4 @@
+import { startDiagnostic } from "./diagnostics.mjs";
 import { expireTrash } from "./trash.mjs";
 import { drain } from "./notifications.mjs";
 import { upload } from "./upload.mjs";
@@ -20,31 +21,40 @@ export default class ContractCore extends WorkerEntrypoint {
   // Accept only a trusted Worker service binding. Keep the site and the
   // management API on the existing backend until write parity and cutover.
   async requestOperation(input, bearer, clientAddress) {
+    const finish = startDiagnostic(input);
     if (!input || typeof input.action !== "string")
-      return new Response(null, { status: 400 });
+      return finish(new Response(null, { status: 400 }));
     const headers = { "Cache-Control": "private, no-store" };
     try {
       const data = await operation(this.env, input, bearer, clientAddress);
-      if (data instanceof Response) return data;
+      if (data instanceof Response) return finish(data);
       if (data == null)
-        return Response.json(
-          { error: "لم يتم العثور على المستند." },
-          { status: 404, headers },
+        return finish(
+          Response.json(
+            { error: "لم يتم العثور على المستند." },
+            { status: 404, headers },
+          ),
         );
-      return Response.json(data, { headers });
+      return finish(Response.json(data, { headers }));
     } catch (e) {
       if (
         e instanceof AuthError ||
         e instanceof Conflict ||
         e instanceof NumberError
       )
-        return Response.json(
-          { error: e.message, archiveDraftVersion: e.archiveDraftVersion },
-          { status: e.status, headers },
+        return finish(
+          Response.json(
+            { error: e.message, archiveDraftVersion: e.archiveDraftVersion },
+            { status: e.status, headers },
+          ),
+          e,
         );
-      return Response.json(
-        { error: "تعذّر إكمال الطلب." },
-        { status: 500, headers },
+      return finish(
+        Response.json(
+          { error: "تعذّر إكمال الطلب." },
+          { status: 500, headers },
+        ),
+        e,
       );
     }
   }
@@ -57,19 +67,23 @@ export default class ContractCore extends WorkerEntrypoint {
     ]);
   }
   async signedPDF(input, bearer, bytes) {
+    const finish = startDiagnostic(input, true);
     const headers = { "Cache-Control": "private, no-store" };
     try {
       const ok = await upload(this.env, bearer, input, bytes);
-      return Response.json(ok, { headers });
+      return finish(Response.json(ok, { headers }));
     } catch (e) {
       if (e instanceof AuthError || e instanceof Conflict)
-        return Response.json(
-          { error: e.message },
-          { status: e.status, headers },
+        return finish(
+          Response.json({ error: e.message }, { status: e.status, headers }),
+          e,
         );
-      return Response.json(
-        { error: "تعذّر حفظ الملف. أعد المحاولة." },
-        { status: 503, headers },
+      return finish(
+        Response.json(
+          { error: "تعذّر حفظ الملف. أعد المحاولة." },
+          { status: 503, headers },
+        ),
+        e,
       );
     }
   }
