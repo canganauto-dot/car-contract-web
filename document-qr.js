@@ -211,6 +211,6 @@ const DocumentQR={
     $("saveStatus").textContent=data.pendingQr?.length?"الباركود بانتظار استيراد ملف JSON في الموقع":"باركود التحقق جاهز";
   },
   verifyLocal(){
-    location.replace("./reader/index.html?id="+encodeURIComponent(new URLSearchParams(location.search).get("verify")||""));
+    location.replace("./reader/?id="+encodeURIComponent(new URLSearchParams(location.search).get("verify")||""));
   }
 };

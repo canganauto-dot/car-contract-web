@@ -2,7 +2,7 @@
 const assert=require("node:assert/strict"),fs=require("node:fs/promises"),os=require("node:os"),path=require("node:path");
 const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve=require("./server.cjs");
 (async()=>{
- const server=await serve(path.resolve(process.env.CONTRACT_TEST_BUILD||"dist")),temp=await fs.mkdtemp(path.join(os.tmpdir(),"contracts-offline-upload-"));
+ const server=await serve(path.resolve(process.env.CONTRACT_TEST_BUILD||"dist"),{cleanUrls:process.env.TEST_CLOUDFLARE==="1"}),temp=await fs.mkdtemp(path.join(os.tmpdir(),"contracts-offline-upload-"));
  const browser=await chromium.launch({channel:process.env.TEST_BROWSER_CHANNEL||"msedge"});
  const writes=new Map(),numbers=new Map();let logins=0,rejectDraft=false;
  const account={userId:"employee",name:"موظف تجريبي",formsWorkspace:true,companies:[{id:"bakheet",name:"لؤلؤة البخيت",sharedBrand:true,role:"administrator",department:"contracts",branches:[{id:"branch",name:"الدورة"}],branchRoles:{}}]};

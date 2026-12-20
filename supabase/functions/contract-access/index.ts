@@ -7,9 +7,10 @@ const root = Deno.env.get("SUPABASE_URL")!;
 const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const anon = Deno.env.get("SUPABASE_ANON_KEY")!;
 const origin = "https://canganauto-dot.github.io";
-const headers = {"Access-Control-Allow-Origin":origin,"Vary":"Origin","Cache-Control":"no-store",
+// Only production origins. Never authorize arbitrary Pages previews or share headers across requests.
+const webOrigins = new Set([origin,"https://bakheet-contracts.pages.dev"]);
+const responseHeaders = {"Vary":"Origin","Cache-Control":"no-store",
  "Access-Control-Allow-Headers":"authorization,apikey,content-type","Access-Control-Allow-Methods":"POST,OPTIONS","Content-Type":"application/json"};
-const reply=(status:number,data:unknown)=>new Response(JSON.stringify(data ?? null),{status,headers});
 class Failure extends Error {constructor(public status:number,message:string,public archiveDraftVersion?:number){super(message)}}
 async function upstream(path:string,method:string,key:string,body?:unknown,bearer=key){
  const response=await fetch(root+path,{method,headers:{apikey:key,Authorization:"Bearer "+bearer,"Content-Type":"application/json"},
@@ -221,7 +222,7 @@ async function upload(req:Request){
   }
   if(transfer)await scan("ownership_scan_publish",meta);else await archive(user.id,"publish_file",meta);
  }
- return reply(200,true);
+ return true;
 }
 // Restrict outbound Web Push traffic to browser-operated delivery services.
 function pushDestination(raw:string){
@@ -276,12 +277,15 @@ function queuePush(){
  const job=drainAvailablePush().catch(()=>console.warn("Push delivery pending"));if(runtime)runtime.waitUntil(job);
 }
 Deno.serve(async(req)=>{
- if(req.headers.has("Origin") && req.headers.get("Origin")!==origin)return reply(403,{error:"عنوان الموقع غير مسموح."});
- if(req.method==="OPTIONS")return new Response(null,{status:204,headers:{...headers,
-  ...(req.headers.get("Origin")===origin?{"Access-Control-Max-Age":"300"}:{})}});
+ const source=req.headers.get("Origin");
+ if(source!==null&&!webOrigins.has(source))
+  return Response.json({error:"عنوان الموقع غير مسموح."},{status:403,headers:responseHeaders});
+ const headers=source===null?responseHeaders:{...responseHeaders,"Access-Control-Allow-Origin":source};
+ const reply=(status:number,data:unknown)=>new Response(JSON.stringify(data ?? null),{status,headers});
+ if(req.method==="OPTIONS")return new Response(null,{status:204,headers:{...headers,"Access-Control-Max-Age":"300"}});
  if(req.method!=="POST")return reply(405,{error:"طريقة غير صالحة."});
  try{
-  if(req.headers.get("content-type")?.startsWith("application/pdf"))return await upload(req);
+  if(req.headers.get("content-type")?.startsWith("application/pdf"))return reply(200,await upload(req));
   if(!req.headers.get("content-type")?.startsWith("application/json"))return reply(415,{error:"نوع طلب غير مدعوم."});
   if(Number(req.headers.get("content-length"))>18000000)return reply(413,{error:"الملف كبير."});
   const input=await req.text();if(input.length>18000000)return reply(413,{error:"الملف كبير."});

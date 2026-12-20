@@ -27,7 +27,7 @@ button.onclick=e=>{
   if(!e.isTrusted||!sourceOrigin)return;
   if(id&&win&&!win.closed){win.focus();return;}
   id=crypto.randomUUID();upload=null;error=null;
-  const url=new URL("index.html",location.href);url.searchParams.set("offline-upload",id);
+  const url=new URL("./",location.href);url.searchParams.set("offline-upload",id);
   win=window.open(url,"_blank");
   if(!win){notify("offline-popup-blocked");return;}
   notify("offline-request",{id});

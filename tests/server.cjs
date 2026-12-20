@@ -36,7 +36,7 @@ function faceFixtures(root, keepApproved) {
     [manifestPath, Buffer.from(JSON.stringify(manifest))]]);
 }
 
-module.exports = async function serve(root, { sampleFaces = false, staticHost = false } = {}) {
+module.exports = async function serve(root, { sampleFaces = false, staticHost = false, cleanUrls = false } = {}) {
   root = path.resolve(root);
   const overrides = sampleFaces ? faceFixtures(root,sampleFaces==="missing") : new Map();
   // Browser regression suites share templates only within this disposable server.
@@ -80,6 +80,12 @@ module.exports = async function serve(root, { sampleFaces = false, staticHost = 
     let file;
     try {
       const url = new URL(req.url, "http://localhost");
+      if (cleanUrls && ["/index.html","/offline-send.html"].includes(url.pathname)) {
+        res.writeHead(308,{Location:(url.pathname==="/index.html"?"/":"/offline-send")+url.search}).end();
+        return;
+      }
+      if (cleanUrls && url.pathname==="/offline-send") url.pathname="/offline-send.html";
+      if (url.pathname==="/reader/") url.pathname="/reader/index.html";
       file = path.resolve(
         root,
         "." +

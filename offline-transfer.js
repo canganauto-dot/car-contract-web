@@ -5,7 +5,7 @@ const OfflineTransfer={
   site(){return new URL(seed.uploadSite||"https://canganauto-dot.github.io/car-contract-web/");},
   send(data){
     if(!data)return;
-    const site=this.site(),id=crypto.randomUUID(),url=new URL("index.html",site);
+    const site=this.site(),id=crypto.randomUUID(),url=new URL("./",site);
     url.searchParams.set(this.param,id);
     const target=window.open(url.href,"_blank");
     if(!target){Feedback.notice("اسمح بفتح نافذة الموقع، أو احفظ ملف JSON واستورده من الموقع.");return;}
@@ -40,6 +40,13 @@ const OfflineTransfer={
     if(raw.standaloneBook&&upload.kind==="form")throw Error("لا يمكن حفظ الكتاب كاستمارة مبيعات.");
     return raw;
   },
+  legacySender(){
+    // Cloudflare serves the same control at /offline-send after a redirect.
+    try{
+      const sender=window.opener?.location.href;
+      return ["offline-send.html","offline-send"].some(path=>sender===new URL(path,location.href).href);
+    }catch{return false;}
+  },
   async collect(id){
     const key="contract-transfer:"+id;
     const saved=sessionStorage.getItem(key);
@@ -47,8 +54,7 @@ const OfflineTransfer={
     const opener=window.opener;
     if(!opener||window.top!==window)throw Error("افتح المستند من النسخة غير المتصلة واضغط «رفع إلى الموقع».");
     // Older offline editions send from the site's own control. New ones open the site from a local HTML file.
-    let legacy=false;
-    try{legacy=opener.location.href===new URL("offline-send.html",location.href).href;}catch{}
+    const legacy=this.legacySender();
     return new Promise((resolve,reject)=>{
       const done=()=>{clearTimeout(timer);removeEventListener("message",receive);};
       const timer=setTimeout(()=>{done();reject(Error("تعذّر استلام الملف. ارجع إلى النسخة غير المتصلة وأعد الرفع."));},25000);
@@ -152,7 +158,7 @@ const OfflineTransfer={
   },
   done(id,message){
     sessionStorage.removeItem("contract-transfer:"+id);sessionStorage.removeItem("contract-transfer:"+id+":approved");
-    try{if(window.opener?.location.href===new URL("offline-send.html",location.href).href)window.opener.postMessage({type:"offline-done",id},location.origin);}catch{}
+    try{if(this.legacySender())window.opener.postMessage({type:"offline-done",id},location.origin);}catch{}
     history.replaceState(null,"",new URL("./",location.href));this.screen(message);
   },
   async finish(upload){

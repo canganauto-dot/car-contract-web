@@ -304,13 +304,25 @@ async function run(browser, ref) {
           assert.ok(!trace.slice(old).some(op => op.startsWith("/storage/")));
         }
       }
-      const allowed = await fetch(edge.url, { method: "OPTIONS", headers: { Origin: allowedOrigin }});
-      assert.equal(allowed.status, 204);
-      assert.equal(allowed.headers.get("access-control-max-age"), "300");
-      const denied = await fetch(edge.url, { method: "OPTIONS", headers: { Origin: "https://other.invalid" }});
-      assert.equal(denied.status, 403);
-      assert.equal(denied.headers.get("access-control-max-age"), null);
-      assert.equal(denied.headers.get("access-control-allow-origin"), allowedOrigin);
+      const pages = "https://bakheet-contracts.pages.dev";
+      await Promise.all([allowedOrigin, pages, allowedOrigin, pages].map(async Origin => {
+        const allowed = await fetch(edge.url, {method:"OPTIONS", headers:{Origin}});
+        assert.equal(allowed.status, 204);
+        assert.equal(allowed.headers.get("access-control-max-age"), "300");
+        assert.equal(allowed.headers.get("access-control-allow-origin"), Origin);
+        assert.equal(allowed.headers.get("vary"), "Origin");
+        const session = await fetch(edge.url, {method:"POST", headers:{Origin,"Content-Type":"application/json"},
+          body:JSON.stringify({action:"session"})});
+        assert.equal(session.status, 401);
+        assert.equal(session.headers.get("access-control-allow-origin"), Origin);
+      }));
+      for (const Origin of ["https://other.invalid", "null", pages+".invalid", "https://preview.bakheet-contracts.pages.dev"]) {
+        const denied = await fetch(edge.url, {method:"OPTIONS",headers:{Origin}});
+        assert.equal(denied.status, 403);
+        assert.equal(denied.headers.get("access-control-max-age"), null);
+        assert.equal(denied.headers.get("access-control-allow-origin"), null);
+      }
+      console.log("PASS independent GitHub and Cloudflare production origins, isolated CORS headers and rejected previews");
       console.log("PASS request sharing, authorization, eight-character passwords, data-only issuance, and signed/unsigned previews");
     }
     return report;

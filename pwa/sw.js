@@ -9,7 +9,9 @@ async function saveShell(response){
   if(isShell(response))await (await caches.open(shellCache)).put(shellURL,response);
 }
 self.addEventListener("install",event=>event.waitUntil((async()=>{
-  try{await saveShell(await fetch(shellURL,{cache:"force-cache",credentials:"omit"}));}catch{}
+  // Pages redirects /index.html to the directory. Fetch the canonical URL and
+  // keep the existing cache key so the first visit also primes the fallback.
+  try{await saveShell(await fetch(self.registration.scope,{cache:"no-cache",credentials:"omit"}));}catch{}
   await self.skipWaiting();
 })()));
 self.addEventListener("activate",event=>event.waitUntil((async()=>{
