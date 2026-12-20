@@ -30,10 +30,15 @@ function measure(checks) {
     const linear=v=>(v/=255)<=0.04045?v/12.92:((v+0.055)/1.055)**2.4;
     return linear(r)*0.2126+linear(g)*0.7152+linear(b)*0.0722;
   }
+  function fills(style) {
+    // The background color is a fallback. Test each visible gradient stop as well.
+    const stops=style.backgroundImage.match(/(?:rgb|color)\([^)]+\)/g)||[];
+    return [...new Set([style.backgroundColor,...stops])];
+  }
   function background(element) {
     for(let p=element;p;p=p.parentElement){
-      const color=getComputedStyle(p).backgroundColor;
-      if(color!=="rgba(0, 0, 0, 0)"&&color!=="transparent")return color;
+      const style=getComputedStyle(p),color=style.backgroundColor;
+      if(color!=="rgba(0, 0, 0, 0)"&&color!=="transparent")return fills(style);
     }
     throw Error("No background: "+element.tagName);
   }
@@ -48,14 +53,20 @@ function measure(checks) {
           throw Error("Unexpected button border: "+selector);
       }
     }
-    const fore=style[property],back=background(surface?document.querySelector(surface):el);
-    const a=luminance(fore),b=luminance(back);
-    return {selector,property,fore,back,ratio:(Math.max(a,b)+0.05)/(Math.min(a,b)+0.05)};
+    const fg=property==="backgroundColor"?fills(style):[style[property]];
+    const bg=background(surface?document.querySelector(surface):el);
+    let weakest={ratio:Infinity};
+    for(const fore of fg)for(const back of bg){
+      const a=luminance(fore),b=luminance(back);
+      const ratio=(Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
+      if(ratio<weakest.ratio)weakest={selector,property,fore,back,ratio};
+    }
+    return weakest;
   });
 }
 
 (async()=>{
-  const server=await serve(path.resolve(__dirname,"../dist"),{staticHost:true});
+  const server=await serve(process.env.CONTRACT_TEST_BUILD||path.resolve(__dirname,"../dist"),{staticHost:true});
   const browser=await chromium.launch(process.env.TEST_BROWSER_CHANNEL?{channel:process.env.TEST_BROWSER_CHANNEL}:{});
   const min={text:Infinity,control:Infinity,fill:Infinity};
   function verify(palette,values) {
@@ -86,6 +97,7 @@ function measure(checks) {
     const setTheme=key=>app.evaluate(id=>UIPreferences.set("theme",id),key);
     await app.locator(".document-register .register-upload").first().waitFor();
     const archiveChecks=[
+      ["#workspaceHeader .shell-create.sales-primary"],["#workspaceHeader .shell-create:not(.sales-primary)"],
       ["#workspaceHeader h1"],["#workspaceHeader .workspace-navigation button[aria-current=true]"],
       ["#workspaceHeader .workspace-menu summary"],["#salesWorkspace .register-search input"],
       ["#workspaceHeader .workspace-menu summary","backgroundColor","#workspaceHeader"],
@@ -100,7 +112,7 @@ function measure(checks) {
     if(output)fs.mkdirSync(output,{recursive:true});
     for(const key of ids){
       await setTheme(key);verify(key,await app.evaluate(measure,archiveChecks));
-      if(output&&(key==="silver"||key==="black-gold")){
+      if(output&&["silver","black-gold","midnight","rose","pure-black","deep-ocean"].includes(key)){
         await app.setViewportSize(key==="silver"?{width:390,height:800}:{width:1280,height:820});
         await app.screenshot({path:path.join(output,"archive-"+key+".png")});
       }

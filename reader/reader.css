@@ -12,11 +12,11 @@
 .qr-view button:focus-visible{outline:3px solid var(--ui-focus,#384b60);outline-offset:3px}
 .qr-view .qr-camera .qr-pick:focus-visible{outline:3px solid white;box-shadow:0 0 0 7px #18212c}
 .qr-view .qr-camera output{position:absolute;inset-inline:12px;bottom:calc(max(1rem,env(safe-area-inset-bottom)) + 64px);max-width:28rem;width:fit-content;margin:0 auto;padding:.45em .9em;border-radius:.6em;background:#16222de0;color:white;text-align:center;font:inherit}
-.qr-view .qr-result{position:absolute;inset:0;overflow:auto;overscroll-behavior:contain;background:var(--ui-canvas,#dce0e5)}
+.qr-view .qr-result{position:absolute;inset:0;overflow:auto;overscroll-behavior:contain;background:var(--ui-backdrop,#dce0e5)}
 .qr-view .qr-result-content{
   width:min(34rem,calc(100% - 24px));margin:clamp(12px,3vh,32px) auto max(16px,env(safe-area-inset-bottom));
   padding:clamp(14px,3vw,26px);border:1px solid var(--ui-divider,#a4adb6);border-block-start:3px solid var(--ui-accent,#384b60);
-  border-radius:12px;background:var(--ui-surface,#f8f9fb);color:var(--ui-ink,#1d232a);font-size:calc(18px * var(--ui-scale,1));
+  border-radius:12px;background:var(--ui-panel,#f8f9fb);color:var(--ui-ink,#1d232a);font-size:calc(18px * var(--ui-scale,1));
 }
 .qr-view #issuer{display:grid;place-items:center;margin:0 auto;width:fit-content;max-width:100%;font-weight:700}
 .qr-view #issuer img{display:block;max-width:100%;width:clamp(124px,36vw,180px);height:64px;object-fit:contain;border-radius:5px;background:#fff;padding:5px 9px}
@@ -33,7 +33,7 @@
 .qr-view .qr-result nav{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin-block-start:1em}
 .qr-view .qr-result nav:not(:has(button:not([hidden]))){display:none}
 .qr-view .qr-result nav button{margin:0;padding:.35em 1.3em;min-height:44px;border:0;border-radius:7px;background:var(--ui-button);color:var(--ui-ink,#1d232a);font:inherit;font-weight:700;cursor:pointer}
-.qr-view .qr-result nav button[data-next],.qr-view .qr-result nav button:only-of-type{background:var(--ui-accent,#384b60);color:var(--ui-accent-ink,#fff)}
+.qr-view .qr-result nav button[data-next],.qr-view .qr-result nav button:only-of-type{background:var(--ui-primary,#384b60);color:var(--ui-accent-ink,#fff)}
 .qr-view .qr-result nav button:hover{text-decoration:underline;text-underline-offset:.16em}
 
 body.agent-scan{height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr)}

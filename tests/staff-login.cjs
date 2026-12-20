@@ -25,6 +25,10 @@ async function check(browser,site,tag){
   try{
     await page.goto(site,{waitUntil:"networkidle"});
     await page.waitForFunction(()=>[...document.fonts].some(f=>f.family==="BakheetLogin"&&f.status==="loaded"));
+    for(const filename of ["uni-t.webp","uni-t-cabin.webp","bakheet.webp"]){
+      assert(await page.evaluate(name=>performance.getEntriesByType("resource")
+        .some(item=>new URL(item.name).pathname.endsWith("/assets/login/"+name)&&item.decodedBodySize>0),filename),tag+" missing "+filename);
+    }
     for(const [width,height] of [[1366,800],[1920,1080],[1024,768],[820,1180],[390,844],[360,740],[320,568],[844,390],[390,375]]){
       await page.setViewportSize({width,height});
       const sizes=await form.evaluate(f=>{
@@ -34,7 +38,7 @@ async function check(browser,site,tag){
           separate:items[0].bottom<=items[1].top&&items[1].bottom<=items[3].top&&items[3].bottom<=items[4].top};
       });
       assert(sizes.top>=-1&&sizes.overflow<=1&&sizes.inside&&sizes.separate,tag+" "+width+" "+JSON.stringify(sizes));
-      if(process.env.LOGIN_SCREENSHOTS&&[1366,390,820,1024].includes(width)&&height>=768)
+      if(process.env.LOGIN_SCREENSHOTS&&[1366,390,820,1024,844,1920].includes(width)&&height>=390)
         await page.screenshot({path:path.join(process.env.LOGIN_SCREENSHOTS,tag+"-"+width+".png"),animations:"disabled"});
     }
     await page.setViewportSize({width:390,height:844});

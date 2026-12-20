@@ -4,14 +4,14 @@
   :is(#salesWorkspace,#toolbar,#settingsDrawer)>#workspaceHeader{
     --shell-hit:38px;
     --shell-line:color-mix(in srgb,var(--ui-ink) 14%,var(--ui-surface));
-    --shell-wash:color-mix(in srgb,var(--ui-accent) 10%,var(--ui-surface));
+    --shell-wash:color-mix(in srgb,var(--ui-accent) 12%,var(--ui-surface));
     --shell-pad:max(20px,calc((100% - 1440px)/2));
     box-sizing:border-box;position:sticky;inset-block-start:0;z-index:12;isolation:isolate;
     display:grid;grid-template-columns:minmax(185px,1fr) minmax(0,auto) minmax(185px,1fr);
     align-items:center;gap:16px;direction:rtl;width:100%;max-width:none;margin:0;
     padding:max(9px,env(safe-area-inset-top)) max(var(--shell-pad),env(safe-area-inset-right)) 9px max(var(--shell-pad),env(safe-area-inset-left));
     font:500 18px/1.2 Alyamama,sans-serif;color:var(--ui-ink);
-    background:var(--ui-surface);border:0;border-radius:0;
+    background:var(--ui-bar);border:0;border-radius:0;
     box-shadow:0 1px 0 var(--shell-line),0 4px 14px #00000009;
   }
   #workspaceHeader :is(.shell-identity,.shell-center,.workspace-navigation,.shell-commands,.shell-create-group,.shell-utilities){
@@ -56,21 +56,21 @@
     background:var(--shell-wash)!important;color:var(--ui-accent)!important;font-weight:700!important;
   }
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .shell-create{
-    padding-inline:12px;gap:6px;background:var(--ui-button-fill);
+    padding-inline:12px;gap:6px;background:var(--ui-button);
   }
   #workspaceHeader .create-plus{line-height:1;font:400 20px/1 Arial,sans-serif}
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .sales-primary{
-    background:var(--ui-accent);color:var(--ui-accent-ink);font-weight:700!important;
+    background:var(--ui-primary);color:var(--ui-accent-ink);font-weight:700!important;
   }
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader :is(button,summary):hover:not(:disabled){
     background:var(--ui-hover);color:var(--ui-ink);
   }
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .shell-create-group:has([aria-expanded=true]) .shell-create[aria-expanded=false]{
-    background:var(--ui-button-fill);color:var(--ui-ink)
+    background:var(--ui-button);color:var(--ui-ink)
   }
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .shell-create[aria-expanded=true],
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .sales-primary:hover:not(:disabled){
-    background:var(--ui-accent);color:var(--ui-accent-ink);box-shadow:0 2px 9px color-mix(in srgb,var(--ui-accent) 32%,transparent)
+    background:var(--ui-primary);color:var(--ui-accent-ink);box-shadow:0 2px 9px color-mix(in srgb,var(--ui-accent) 32%,transparent)
   }
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader :is(.shell-create,.shell-archive-trigger)>svg:last-child{
     width:13px;height:13px;stroke-width:2
@@ -83,7 +83,7 @@
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .inbox-toggle{position:relative}
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader [data-alert-count]:not(:empty){
     position:absolute;inset:-3px auto auto -3px;min-width:17px;padding:1px 4px;border-radius:9px;
-    background:var(--ui-accent);color:var(--ui-accent-ink);font:700 13px/1.2 Alyamama,sans-serif
+    background:var(--ui-primary);color:var(--ui-accent-ink);font:700 13px/1.2 Alyamama,sans-serif
   }
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader :focus-visible{outline:2px solid var(--ui-accent);outline-offset:1px}
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-menu{
@@ -92,13 +92,13 @@
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-menu:not(:first-child){
     margin-inline-start:5px;padding-inline-start:10px;border-inline-start:1px solid var(--shell-line)
   }
-  :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-menu>summary{background:var(--ui-button-fill)}
-  :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-menu[open]>summary{background:var(--ui-accent);color:var(--ui-accent-ink)}
+  :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-menu>summary{background:var(--ui-button)}
+  :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-menu[open]>summary{background:var(--ui-primary);color:var(--ui-accent-ink)}
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-menu>div,
   #workspaceHeader .shell-dropdown:popover-open{
     box-sizing:border-box;min-width:min(12rem,calc(100cqi - 24px));max-width:calc((100vw - 16px)/var(--ui-scale,1));
     padding:6px;overflow:auto;border:0;border-radius:14px;box-shadow:0 0 0 1px var(--shell-line),0 12px 32px #0003;
-    background:var(--ui-surface);color:var(--ui-ink);overscroll-behavior:contain;
+    background:var(--ui-panel);color:var(--ui-ink);overscroll-behavior:contain;
   }
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-menu>div{
     position:absolute;inset-block-start:calc(100% + 9px);inset-inline:auto 0;min-width:min(14rem,calc(100cqi - 24px));
@@ -130,7 +130,7 @@
     background:color-mix(in srgb,var(--book-color) 10%,var(--ui-surface))
   }
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .shell-dropdown button:is(:hover,:focus-visible):not(:disabled){
-    background:var(--ui-accent);color:var(--ui-accent-ink);box-shadow:0 1px 7px color-mix(in srgb,var(--ui-accent) 32%,transparent);
+    background:var(--ui-primary);color:var(--ui-accent-ink);box-shadow:0 1px 7px color-mix(in srgb,var(--ui-accent) 32%,transparent);
   }
   #workspaceHeader .shell-dropdown button.has-book-color:is(:hover,:focus-visible)::before{box-shadow:0 0 0 1.5px var(--ui-accent-ink)}
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .shell-dropdown input[type=search]{
@@ -156,7 +156,7 @@
     @keyframes shell-reveal{from{opacity:.4;translate:0 -3px}to{opacity:1;translate:none}}
   }
   #salesWorkspace>#workspaceHeader .shell-commands .form-contract-action{
-    color:var(--ui-accent-ink);background:var(--ui-accent);padding-inline:10px
+    color:var(--ui-accent-ink);background:var(--ui-primary);padding-inline:10px
   }
   #workspaceHeader .shell-save{position:relative;min-width:0;max-width:62%}
   #toolbar>#workspaceHeader .shell-save:not([open]) summary{background:transparent;color:var(--ui-muted)}

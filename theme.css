@@ -63,14 +63,14 @@
     --archive-wash: var(--ui-subtle);
     --entry-bg: var(--ui-subtle);
     --field-bg: var(--ui-field);
-    background: var(--ui-canvas);
+    background: var(--ui-backdrop);
     color: var(--ui-ink);
   }
 
   [data-palette] body :is(#toolbar, #settingsDrawer, #settingsTabs, #settingsDrawer > header,
     #editorPanel, #workbench, .fill-layout-panel, #tokenSuggestions, #shapePicker, .app-menu,
     .preview-controls, #archiveFilters, #boxColorPalette, #archiveViewer, dialog) {
-    background: var(--ui-surface);
+    background: var(--ui-panel);
     color: var(--ui-ink);
     border-color: var(--ui-border);
   }
@@ -84,7 +84,7 @@
   [data-palette] body #pageRail {background: var(--ui-subtle) !important}
 
   [data-palette] #canvas {
-    background: var(--ui-canvas);
+    background: var(--ui-backdrop);
     border-color: var(--ui-border);
   }
 
@@ -171,7 +171,7 @@
   [data-palette] :is(#printShortcut, #viewEdit, #loadContract, #exportShortcut),
   [data-palette] .app-ui button:is(.primary, .active, [aria-selected="true"], [aria-pressed="true"]):not(.paper *, .palette-swatch),
   [data-palette] .app-ui .page-item.active button {
-    background: var(--ui-accent) !important;
+    background: var(--ui-primary) !important;
     border: 0;
     color: var(--ui-accent-ink) !important;
   }
@@ -190,7 +190,7 @@
   }
 
   [data-palette] #editorPanel :is([data-format], [data-align], .nine-align button):is(.active,[aria-pressed="true"]) {
-    background:var(--ui-accent);color:var(--ui-accent-ink);box-shadow:none;
+    background:var(--ui-primary);color:var(--ui-accent-ink);box-shadow:none;
   }
 
   [data-palette] #editorPanel :is([data-format], [data-align]) .ui-icon,
@@ -529,7 +529,7 @@
     position:fixed;inset:0;box-sizing:border-box;zoom:1;width:100%;height:100%;
     max-inline-size:none;max-block-size:none;max-width:none;max-height:none;
     display:grid;place-items:center;margin:0;padding:0;border:0;border-radius:0;
-    background:var(--ui-canvas,#182431);color:var(--ui-ink);cursor:progress;
+    background:var(--ui-backdrop,#182431);color:var(--ui-ink);cursor:progress;
   }
   dialog.operation-wait::backdrop {background:var(--ui-canvas,#182431)}
   dialog.operation-wait .loading-state {color:inherit}

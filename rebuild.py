@@ -158,7 +158,7 @@ def build(output):
     if hosted:
         # Keep sign-in assets separate from the printable document and offline pack.
         login_css = read('login.css')
-        for name in ('Alyamama.woff2', 'bakheet.webp', 'baghdad.webp', 'baghdad-small.webp'):
+        for name in ('Alyamama.woff2', 'bakheet.webp', 'uni-t.webp', 'uni-t-cabin.webp'):
             asset = SOURCE / 'assets' / 'login' / name
             content = asset.read_bytes()
             files['assets/login/' + asset.name] = content
