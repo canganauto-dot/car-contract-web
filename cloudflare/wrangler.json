@@ -1,0 +1,20 @@
+{
+  "compatibility_date": "2026-11-01",
+  "preview_urls": false,
+  "r2_buckets": [
+    {
+      "binding": "ARCHIVE",
+      "bucket_name": "bakheet-contracts-archive"
+    }
+  ],
+  "name": "bakheet-contracts-core",
+  "workers_dev": false,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_id": "4ad7e19a-5f7c-434d-85c3-3c8d5e54af32",
+      "database_name": "bakheet-contracts"
+    }
+  ],
+  "main": "worker/core.mjs"
+}

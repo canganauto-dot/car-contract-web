@@ -1,0 +1,404 @@
+import { AuthError } from "./auth.mjs";
+import { branchPolicy } from "./access.mjs";
+import { jsonObject, sha256 } from "./data.mjs";
+
+const fields =
+  "recordId companyId printCompanyId number numberBranch buyer externalBuyer externalSeller externalBuyerCompany externalSellerCompany bookTitle standaloneBook templateId contractType vin car total organizer cashReceived deposit cashPayments extras exchangeManual plate model color".split(
+    " ",
+  );
+const summary = (data) =>
+  Object.fromEntries(
+    fields.filter((k) => Object.hasOwn(data, k)).map((k) => [k, data[k]]),
+  );
+
+// Modern revisions point at a frozen form, or at its live version until
+// the first edit. Older revisions keep their complete fields inline.
+export async function revisionData(db, row) {
+  if (!row.issued_form_id) return jsonObject(db, row.custom_fields);
+  const form = await db
+    .prepare(
+      `
+   SELECT f.source_id,f.fields,f.omitted,coalesce(s.sealed,live.data) AS source
+   FROM contract_private__issued_forms f
+   LEFT JOIN contract_private__form_sources s ON s.id=f.source_id
+   LEFT JOIN contract_private__sales_forms live ON live.id=s.live_form
+   WHERE f.id=? AND f.company_id=? AND f.branch_id=?`,
+    )
+    .bind(row.issued_form_id, row.company_id, row.branch_id)
+    .first();
+  if (!form || (form.source_id && !form.source))
+    throw Error("Missing issued form");
+  const fixed = await jsonObject(db, form.fields);
+  if (!form.source_id) return fixed;
+  const original = await jsonObject(db, form.source);
+  for (const key of JSON.parse(form.omitted ?? "[]")) delete original[key];
+  return { ...original, ...fixed };
+}
+
+const signed = `EXISTS(SELECT 1 FROM app__documents doc
+ WHERE doc.purpose='signed_pdf' AND doc.company_id=r.company_id AND doc.branch_id=r.branch_id
+ AND doc.revision_id IN (r.id,(SELECT source_id FROM contract_private__restored_revisions WHERE revision_id=r.id)))`;
+
+async function scopesFor(db, id, p) {
+  const { results } = await db
+    .prepare(
+      `
+ SELECT co.code FROM app__companies c JOIN app__companies co
+ ON co.id=c.id OR (co.shared_brand AND c.shared_brand)
+ JOIN app__company_memberships m ON m.company_id=c.id AND m.active=1
+ WHERE c.code=? AND c.active=1 AND co.active=1 AND m.employee_id=?
+ AND (m.role='administrator' OR m.department IN ('contracts','management') OR (?='picker' AND m.department='sales'))
+ ORDER BY co.code`,
+    )
+    .bind(p.company, id, p.mode)
+    .all();
+  if (!results.length) throw new AuthError(403);
+  const grants = new Map();
+  for (const r of results) {
+    const policies = await branchPolicy(db, id, r.code);
+    for (const [key, value] of policies)
+      if (
+        value.contracts ||
+        (p.mode === "picker" && value.member && value.department === "sales")
+      )
+        grants.set(key, { ...value, brand: r.code });
+  }
+  return grants;
+}
+function timestamp(value) {
+  if (!value) return null;
+  // Preserve the microseconds used by PostgreSQL pagination cursors.
+  return String(value)
+    .replace(" ", "T")
+    .replace(/([+-][0-9]{2})$/, "$1:00");
+}
+
+export async function readDocument(db, id, p) {
+  const grants = await scopesFor(db, id, { company: p.company, mode: "entry" });
+  const row = await db
+    .prepare(
+      `SELECT r.id,r.company_id,r.branch_id,r.contract_id,r.revision_no,r.company_snapshot,r.print_layout_digest
+ FROM app__contracts c JOIN app__revisions r ON c.id=r.contract_id AND c.company_id=r.company_id AND c.branch_id=r.branch_id
+ WHERE c.client_key=? AND r.id=? AND c.archive_removed_at IS NULL AND r.state='finalized'`,
+    )
+    .bind(p.record, p.revision)
+    .first();
+  const grant = grants.get(row?.branch_id);
+  if (
+    !grant?.archive ||
+    grant.brand !== p.company ||
+    grant.company !== row.company_id
+  )
+    throw new AuthError(403);
+  const settings = await db
+    .prepare(
+      "SELECT settings FROM contract_private__print_layouts WHERE company_id=? AND digest=?",
+    )
+    .bind(row.company_id, row.print_layout_digest)
+    .first();
+  if (row.print_layout_digest && !settings) throw Error("Missing print layout");
+  const config = {
+    ...(await jsonObject(db, settings?.settings)),
+    ...(await jsonObject(db, row.company_snapshot)),
+  };
+  const { results } = await db
+    .prepare(
+      `SELECT id,company_id,branch_id,custom_fields,issued_form_id,finalized_at,${signed} AS signed
+  FROM app__revisions r WHERE contract_id=? AND company_id=? AND branch_id=? AND state='finalized' AND revision_no<? ORDER BY revision_no DESC`,
+    )
+    .bind(row.contract_id, row.company_id, row.branch_id, row.revision_no)
+    .all();
+  const history = [];
+  for (const r of results)
+    history.push({
+      data: await revisionData(db, r),
+      revision: r.id,
+      changed: timestamp(r.finalized_at),
+      signed: !!r.signed,
+    });
+  return { config, history };
+}
+
+export async function documents(db, id, p) {
+  const mode = p.mode;
+  if (!["archive", "drafts", "picker", "entry", "links"].includes(mode))
+    throw new AuthError(400);
+  if (mode === "links" && (!Array.isArray(p.records) || p.records.length > 25))
+    throw new AuthError(400);
+  const size =
+    mode === "entry"
+      ? 1
+      : Math.max(1, Math.min(100, Number.isInteger(p.size) ? p.size : 25));
+  const grants = await scopesFor(db, id, p);
+  const scope = await sha256(
+    new TextEncoder().encode(JSON.stringify([id, p.company, [...grants]])),
+  );
+  if (p.scope != null && p.scope !== scope) return { scopeChanged: true };
+  const entries = [];
+  const branches = [...grants.keys()];
+  if (!branches.length) return { rows: [], scope, more: false };
+  const placeholders = branches.map(() => "?").join(",");
+  const filters = [];
+  const args = [...branches];
+  if (mode === "entry") {
+    filters.push("a.client_key=?");
+    args.push(p.record);
+  }
+  if (p.branch) {
+    filters.push("a.branch_name=?");
+    args.push(p.branch);
+  }
+  if (mode === "links") {
+    if (!p.records.length) return { rows: [], scope, more: false };
+    filters.push(
+      "a.client_key IN (" + p.records.map(() => "?").join(",") + ")",
+    );
+    args.push(...p.records);
+  }
+  const { results } = await db
+    .prepare(
+      `
+  SELECT a.client_key AS record,a.branch_id,a.company_id,a.branch_name AS branch,w.version,
+    w.draft_owner,w.modified,w.draft,r.id AS revision,r.finalized_at,r.custom_fields,r.issued_form_id,
+    r.organizer_snapshot,CASE WHEN typeof(r.company_snapshot)='text' THEN json_extract(r.company_snapshot,'$.fixed.organizer') END AS organizer, CASE WHEN typeof(r.company_snapshot)='blob' THEN r.company_snapshot END AS legacy_config,
+    emp.display_name AS author,wrote.display_name AS publisher,
+    f.data AS form_data,f.author_label,f.author AS form_author,ms.department AS form_department,
+    ${signed} AS signed,
+    (SELECT group_concat(t.page_id) FROM contract_private__transfer_prints t WHERE t.revision_id=r.id) AS pages
+  FROM contract_private__reservations a JOIN contract_private__workspace_records w USING(client_key)
+  JOIN app__employees emp ON emp.id=a.assigned_by
+  LEFT JOIN app__contracts c ON c.client_key=a.client_key AND c.company_id=a.company_id AND c.branch_id=a.branch_id
+  LEFT JOIN app__revisions r ON r.contract_id=c.id AND r.company_id=a.company_id AND r.branch_id=a.branch_id AND r.state='finalized'
+     AND r.id=coalesce(?,c.current_revision_id)
+  LEFT JOIN app__employees wrote ON wrote.id=r.finalized_by
+  LEFT JOIN contract_private__repeat_contracts rep ON rep.client_key=a.client_key
+  LEFT JOIN contract_private__sales_forms f ON f.contract_key=a.client_key OR f.id=rep.form_id
+  LEFT JOIN app__company_memberships ms ON ms.employee_id=f.author AND ms.company_id=f.company_id
+  WHERE a.branch_id IN (${placeholders}) AND c.archive_removed_at IS NULL
+    ${filters.map((x) => " AND " + x).join("")}`,
+    )
+    .bind(mode === "entry" ? (p.revision ?? null) : null, ...args)
+    .all();
+  const dateAllowed = (when) =>
+    when &&
+    (!p.from || Date.parse(when) >= Date.parse(p.from)) &&
+    (!p.until || Date.parse(when) < Date.parse(p.until));
+  for (const row of results) {
+    const grant = grants.get(row.branch_id);
+    if (!grant?.contracts || grant.company !== row.company_id) continue;
+    if (
+      row.draft &&
+      ["entry", "picker", "drafts"].includes(mode) &&
+      (mode !== "entry" || !p.kind || p.kind === "draft") &&
+      (row.draft_owner === id || (mode === "drafts" && grant.manager)) &&
+      dateAllowed(row.modified)
+    )
+      entries.push({
+        row,
+        grant,
+        type: "draft",
+        changed: timestamp(row.modified),
+      });
+    if (
+      row.revision &&
+      grant.archive &&
+      ["entry", "archive", "links"].includes(mode) &&
+      (mode !== "entry" || !p.kind || p.kind === "printed") &&
+      dateAllowed(row.finalized_at)
+    )
+      entries.push({
+        row,
+        grant,
+        type: "printed",
+        changed: timestamp(row.finalized_at),
+      });
+  }
+  if (mode === "picker") {
+    const forms = await db
+      .prepare(
+        `SELECT s.branch_id,s.company_id,s.id AS record,s.data AS draft,s.changed,s.version,b.name AS branch FROM contract_private__sales_forms s
+      JOIN app__branches b ON b.id=s.branch_id AND b.company_id=s.company_id
+      WHERE s.author=? AND s.branch_id IN (${placeholders}) AND s.published IS NULL AND s.removed_at IS NULL
+      AND NOT (s.first_release IS NULL AND s.contract_key IS NOT NULL AND EXISTS(SELECT 1 FROM app__contracts c WHERE c.client_key=s.contract_key AND c.archive_removed_at IS NOT NULL))`,
+      )
+      .bind(id, ...branches)
+      .all();
+    for (const row of forms.results)
+      if (dateAllowed(row.changed))
+        entries.push({
+          row,
+          grant: grants.get(row.branch_id),
+          type: "form",
+          changed: timestamp(row.changed),
+        });
+  }
+  function microseconds(time) {
+    const fractional = String(time).match(/\.(\d+)/)?.[1] ?? "";
+    return (
+      Date.parse(time) * 1000 + Number(fractional.padEnd(6, "0").slice(3, 6))
+    );
+  }
+  const compare = (a, b) => (a > b ? 1 : a < b ? -1 : 0);
+  const sort = (a, b) =>
+    microseconds(b.changed) - microseconds(a.changed) ||
+    compare(b.row.record, a.row.record) ||
+    compare(b.type, a.type);
+  entries.sort((a, b) =>
+    mode === "entry" ? compare(a.type, b.type) : sort(a, b),
+  );
+  const rows = [];
+  const names = new Map();
+  for (const { row, grant, type, changed } of entries) {
+    if (
+      p.before &&
+      sort(
+        { row, type, changed },
+        { row: { record: p.cursor }, type: p.cursorKind, changed: p.before },
+      ) <= 0
+    )
+      continue;
+    const printed = type === "printed";
+    const data = printed
+      ? await revisionData(db, row)
+      : await jsonObject(db, row.draft);
+    const book = !["", "false"].includes(String(data.standaloneBook ?? ""));
+    if (
+      mode === "archive" &&
+      (book !== (p.collection === "letters") ||
+        (book && row.pages?.split(",").includes(String(data.standaloneBook))))
+    )
+      continue;
+    if (rows.length === size) return { rows, scope, more: true };
+    const source = await jsonObject(db, row.form_data);
+    const sellerId =
+      source.formSellerId ||
+      (row.form_department === "sales" ? row.form_author : null);
+    let seller = sellerId ? row.author_label : null;
+    if (!seller && sellerId) {
+      if (!names.has(sellerId))
+        names.set(
+          sellerId,
+          (
+            await db
+              .prepare("SELECT display_name FROM app__employees WHERE id=?")
+              .bind(sellerId)
+              .first()
+          )?.display_name,
+        );
+      seller = names.get(sellerId);
+    }
+    if (mode === "entry" && !data.formSellerId && seller)
+      Object.assign(data, { formSellerId: sellerId, formSellerName: seller });
+    const organizer =
+      printed && ["archive", "links"].includes(mode)
+        ? row.organizer ||
+          (row.legacy_config &&
+            (await jsonObject(db, row.legacy_config)).fixed?.organizer) ||
+          row.organizer_snapshot ||
+          null
+        : null;
+    rows.push({
+      record: row.record,
+      type,
+      branch: row.branch,
+      company: grant.brand,
+      changed,
+      version: row.version,
+      revision: printed ? row.revision : null,
+      seller:
+        (seller || data.formSellerName || (book ? row.author : null)) ?? null,
+      organizer,
+      publisher: mode === "archive" && !book ? row.publisher : null,
+      signed: printed && !!row.signed,
+      foreignDraft:
+        type === "draft" && mode === "drafts" && row.draft_owner !== id,
+      codes:
+        mode === "links"
+          ? Object.values(data.verificationCodes || {})
+              .map((v) => v.id)
+              .filter(Boolean)
+          : null,
+      data: mode === "entry" ? data : summary(data),
+    });
+    if (mode === "entry") break;
+  }
+  return { rows, scope, more: false };
+}
+
+// Compatibility path for clients that still use the old record cursor.
+export async function listRecords(db, id, p) {
+  const grants = await scopesFor(db, id, { company: p.company, mode: "entry" });
+  const scopes = [...grants.keys()];
+  if (!scopes.length) return [];
+  const permitted = [...grants]
+    .filter(([, g]) => g.archive)
+    .map(([branch]) => branch);
+  const { results } = await db
+    .prepare(
+      `SELECT a.client_key AS record,a.branch_id,a.company_id,w.version,
+  CASE WHEN w.draft_owner=? THEN w.draft END AS draft,
+  CASE WHEN w.draft_owner=? THEN w.modified ELSE r.finalized_at END AS changed,
+  r.id AS revision,r.finalized_at,r.custom_fields,r.issued_form_id,${signed} AS signed,
+  emp.display_name AS author,s.data AS form_data,s.author_label,s.author AS form_author,cm.department
+ FROM contract_private__reservations a JOIN contract_private__workspace_records w USING(client_key)
+ JOIN app__employees emp ON emp.id=a.assigned_by
+ LEFT JOIN app__contracts c ON c.client_key=a.client_key AND c.company_id=a.company_id AND c.branch_id=a.branch_id
+ LEFT JOIN app__revisions r ON r.id=c.current_revision_id AND r.contract_id=c.id AND r.state='finalized'
+   AND r.company_id=a.company_id AND r.branch_id=a.branch_id AND a.branch_id IN (SELECT value FROM json_each(?))
+ LEFT JOIN contract_private__sales_forms s ON s.contract_key=a.client_key
+ LEFT JOIN app__company_memberships cm ON cm.company_id=s.company_id AND cm.employee_id=s.author
+ WHERE a.client_key>? AND a.branch_id IN (SELECT value FROM json_each(?)) AND c.archive_removed_at IS NULL
+ AND ((w.draft_owner=? AND w.draft IS NOT NULL) OR r.id IS NOT NULL) ORDER BY a.client_key LIMIT 16`,
+    )
+    .bind(
+      id,
+      id,
+      JSON.stringify(permitted),
+      p.after ?? "",
+      JSON.stringify(scopes),
+      id,
+    )
+    .all();
+  const items = [];
+  for (const row of results) {
+    const scope = grants.get(row.branch_id);
+    if (!scope?.contracts || scope.company !== row.company_id) continue;
+    const printed = row.revision ? await revisionData(db, row) : null;
+    const draft = row.draft != null ? await jsonObject(db, row.draft) : null;
+    let seller = printed?.formSellerName || draft?.formSellerName;
+    if (!seller && row.form_data) {
+      const data = await jsonObject(db, row.form_data);
+      const uid =
+        data.formSellerId || (row.department === "sales" && row.form_author);
+      if (uid)
+        seller =
+          row.author_label ||
+          (
+            await db
+              .prepare("SELECT display_name FROM app__employees WHERE id=?")
+              .bind(uid)
+              .first()
+          )?.display_name;
+    }
+    if (
+      !seller &&
+      !["", "false"].includes(
+        String(printed?.standaloneBook ?? draft?.standaloneBook ?? ""),
+      )
+    )
+      seller = row.author;
+    items.push({
+      record: row.record,
+      version: row.version,
+      draft,
+      changed: timestamp(row.changed),
+      printed,
+      revision: row.revision,
+      issuedAt: timestamp(row.finalized_at),
+      signed: !!row.signed,
+      seller: seller || null,
+      company: scope.brand,
+    });
+  }
+  return items;
+}

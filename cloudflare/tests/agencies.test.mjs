@@ -1,0 +1,137 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { fixture } from "./db.mjs";
+import { agencies } from "../worker/agencies.mjs";
+
+function setup(t) {
+  const db = fixture();
+  t.after(() => db.db.close());
+  db.db.exec(`
+ ALTER TABLE app__companies ADD COLUMN name TEXT;
+ UPDATE app__companies SET name=code;
+ UPDATE contract_private__branch_document_defaults SET rules='{}';
+ INSERT INTO app__branch_memberships VALUES('co','b','user',1,'employee');
+ CREATE TABLE contract_private__agency_items(id TEXT PRIMARY KEY,workspace TEXT,branch_id TEXT,form_id TEXT,receipt TEXT,overrides TEXT,received INTEGER,completed INTEGER,memo TEXT,active INTEGER,version INTEGER,created_at TEXT,batch_id TEXT);
+ CREATE TABLE contract_private__agency_batches(id TEXT PRIMARY KEY,branch_ids TEXT,workspace TEXT,issue_year INTEGER,seq INTEGER,created_at TEXT,updated_at TEXT,revision INTEGER,issued_by TEXT,print_rows TEXT,request_text TEXT,UNIQUE(workspace,issue_year,seq));
+ CREATE TABLE contract_private__agency_preferences(workspace TEXT PRIMARY KEY,minimum INTEGER,maximum INTEGER,title TEXT,wording TEXT,version INTEGER,changed_by TEXT);
+ CREATE TABLE contract_private__agency_confirmations(request_id TEXT PRIMARY KEY,actor_id TEXT,token TEXT,batch_id TEXT,revision INTEGER,confirmed_at TEXT);
+ CREATE TABLE contract_private__agency_leases(workspace TEXT,issue_year INTEGER,seq INTEGER,request_id TEXT UNIQUE,token TEXT,actor_id TEXT,expires_at TEXT,PRIMARY KEY(workspace,issue_year,seq));
+ CREATE TABLE app__revisions(id TEXT,company_id TEXT,branch_id TEXT,custom_fields TEXT,issued_form_id TEXT);
+ CREATE TABLE contract_private__sales_forms(id TEXT,data TEXT,company_id TEXT);
+ CREATE TABLE app__audit_events(company_id TEXT,branch_id TEXT,actor_id TEXT,action TEXT,entity_type TEXT,entity_id TEXT,occurred_at TEXT,detail TEXT);
+ `);
+  const call = (action, params = {}) =>
+    agencies(db, "user", {
+      action: "agency_" + action,
+      workspace: "bakheet",
+      ...params,
+    });
+  const create = (branch = "A", received = true) =>
+    call("save", {
+      branch,
+      company: "other",
+      vin: "123",
+      name: "تجربة",
+      received,
+    });
+  const job = async (ids, batch) => {
+    const preview = await call("preview", { ids, batch });
+    return { token: preview.token, ids, batch, request: crypto.randomUUID() };
+  };
+  return { db: db.db, call, create, job };
+}
+test("a printed agency list stays frozen and no new list can take a leased number", async (t) => {
+  const { call, create, job } = setup(t);
+  const a = await create(),
+    b = await create("B"),
+    c = await create("A", false);
+  await assert.rejects(job([c.id]), { status: 409 });
+  const p = await job([b.id, a.id]);
+  await call("prepare", p);
+  await assert.rejects(call("prepare", await job([a.id])), { status: 409 });
+  const first = await call("confirm", p);
+  assert.deepEqual(await call("confirm", p), first);
+  assert.equal(
+    (await call("list")).items.filter((i) => i.batch === first.batch).length,
+    2,
+  );
+  const original = () =>
+    call("preview", { batch: first.batch, original: true });
+  assert.deepEqual(
+    (await original()).rows.map((r) => r.branch),
+    ["A", "B"],
+  );
+  const next = await call("save", {
+    branch: "A",
+    id: a.id,
+    version: 2,
+    memo: "ملاحظة",
+  });
+  assert.equal(next.version, 3);
+  assert.equal((await original()).rows[0].memo, "");
+  const correction = await job([a.id, b.id], first.batch);
+  const preview = await call("prepare", correction);
+  assert.equal(preview.number, 1);
+  assert.equal(preview.rows[0].memo, "ملاحظة");
+  const revised = await call("confirm", correction);
+  assert.equal(revised.revision, 2);
+  assert.equal((await original()).rows[0].memo, "ملاحظة");
+});
+test("partial branch restrictions prevent printing or editing a composite batch, completion remains possible", async (t) => {
+  const { db, call, create, job } = setup(t);
+  const a = await create(),
+    b = await create("B"),
+    p = await job([a.id, b.id]);
+  await call("prepare", p);
+  const { batch } = await call("confirm", p);
+  db.exec("DELETE FROM app__branch_memberships WHERE branch_id='b'");
+  const list = await call("list");
+  assert.equal(list.items.length, 1);
+  assert.equal(list.batches[0].printable, false);
+  await assert.rejects(call("preview", { original: true, batch }), {
+    status: 403,
+  });
+  await assert.rejects(
+    call("save", { branch: "A", id: a.id, version: 2, memo: "x" }),
+    { status: 409 },
+  );
+  await call("save", { branch: "A", id: a.id, version: 2, completed: true });
+  db.exec("UPDATE app__company_memberships SET department='sales'");
+  await assert.rejects(call("list"), { status: 403 });
+});
+test("expired leases, stale contents, settings and seven day window", async (t) => {
+  const { db, call, create, job } = setup(t);
+  const settings = {
+    minimum: 500000,
+    maximum: null,
+    title: "طلب",
+    wording: "نص",
+    version: 0,
+  };
+  await assert.rejects(call("settings", settings), { status: 403 });
+  db.exec("UPDATE app__company_memberships SET role='administrator'");
+  assert.equal((await call("settings", settings)).version, 1);
+  await assert.rejects(call("settings", settings), { status: 409 });
+  const a = await create(),
+    p = await job([a.id]);
+  await call("prepare", p);
+  db.exec("UPDATE contract_private__agency_leases SET expires_at='2000-01-01'");
+  await assert.rejects(call("confirm", p), { status: 409 });
+  await call("prepare", p);
+  await call("cancel", p);
+  await assert.rejects(call("confirm", p), { status: 409 });
+  await call("save", { id: a.id, branch: "A", version: 1, memo: "تعديل" });
+  await assert.rejects(call("prepare", p), { status: 409 });
+  const p2 = await job([a.id]);
+  await call("prepare", p2);
+  const { batch } = await call("confirm", p2);
+  db.exec(
+    "UPDATE contract_private__agency_batches SET created_at='2000-01-01 12:00:00+00'",
+  );
+  await assert.rejects(job([a.id], batch), { status: 409 });
+  assert.equal(
+    (await call("save", { id: a.id, branch: "A", version: 3, completed: true }))
+      .completed,
+    true,
+  );
+});

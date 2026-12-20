@@ -1,0 +1,217 @@
+import { PDFDocument } from "pdf-lib";
+import { actor, AuthError } from "./auth.mjs";
+import { canIssue, branchPolicy } from "./access.mjs";
+import { revisionData } from "./archive.mjs";
+import { timestampUTC } from "./workspace.mjs";
+import { Conflict } from "./management.mjs";
+import { sha256 } from "./data.mjs";
+
+const document = `SELECT r.id AS revision_id,r.company_id,r.branch_id,r.custom_fields,r.issued_form_id,
+  d.object_key,d.sha256,d.byte_size
+ FROM app__contracts c JOIN app__revisions r ON r.id=c.current_revision_id AND r.contract_id=c.id
+    AND r.company_id=c.company_id AND r.branch_id=c.branch_id AND r.state='finalized'
+ LEFT JOIN app__documents d ON d.revision_id=r.id AND d.purpose='signed_pdf'
+ WHERE c.client_key=? AND r.id=? AND c.archive_removed_at IS NULL AND c.voided_at IS NULL
+ ORDER BY d.version DESC LIMIT 1`;
+const scan = `SELECT t.unit_id,t.revision_id,t.company_id,t.branch_id,s.object_key,s.sha256,s.byte_size
+ FROM cf_transfer_files t LEFT JOIN contract_private__transfer_scans s ON s.version_id=t.scan_id
+ WHERE t.company=? AND t.unit_id=? AND t.revision_id IS ? AND t.standalone=0`;
+
+async function target(db, bearer, p) {
+  const user = await actor(db, bearer);
+  const row = await (
+    p.transfer
+      ? db.prepare(scan).bind(p.company, p.transfer, p.revision || null)
+      : db.prepare(document).bind(p.record, p.revision)
+  ).first();
+  const scope = (await branchPolicy(db, user.id, p.company)).get(
+    row?.branch_id,
+  );
+  if (!scope?.contracts || !scope.archive || scope.company !== row.company_id)
+    throw new AuthError(403);
+  const data = p.transfer
+    ? { standaloneBook: "0" }
+    : await revisionData(db, row);
+  if (!(await canIssue(db, scope, data))) throw new AuthError(403);
+  return {
+    ...row,
+    user: user.id,
+    target: JSON.stringify([
+      row.company_id,
+      row.branch_id,
+      row.revision_id,
+      row.unit_id ?? null,
+    ]),
+  };
+}
+
+async function completed(db, row, request, digest) {
+  const prior = await db
+    .prepare(
+      "SELECT digest,target FROM cf_upload_receipts WHERE actor=? AND request=?",
+    )
+    .bind(row.user, request)
+    .first();
+  if (prior && (prior.digest !== digest || prior.target !== row.target))
+    throw new Conflict();
+  return !!prior;
+}
+
+// Settlement in D1 is a single transaction after private object storage. No
+// deletion of an uncommitted object here: a concurrent retry can still use it.
+export async function upload(env, bearer, p, bytes) {
+  if (env.WRITE_MODE !== "enabled") throw new AuthError(403);
+  if (
+    p.purpose !== "signed_pdf" ||
+    typeof p.request !== "string" ||
+    !/^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(
+      p.request,
+    ) ||
+    (!p.transfer && (!p.record || !p.revision)) ||
+    !(bytes instanceof ArrayBuffer) ||
+    bytes.byteLength > 15000000 ||
+    new TextDecoder().decode(bytes.slice(0, 5)) !== "%PDF-"
+  )
+    throw new AuthError(400);
+  const db = env.DB,
+    first = await target(db, bearer, p);
+  const digest = await sha256(bytes);
+  if (await completed(db, first, p.request, digest)) return true;
+  let pages;
+  try {
+    pages = (
+      await PDFDocument.load(bytes, {
+        updateMetadata: false,
+        throwOnInvalidObject: true,
+      })
+    ).getPageCount();
+    if (!pages) throw new Error();
+  } catch {
+    throw new AuthError(400);
+  }
+  const same = first.sha256 === digest && first.byte_size === bytes.byteLength;
+  const requestHash = await sha256(
+    new TextEncoder().encode(
+      JSON.stringify([first.target, first.user, p.request, digest]),
+    ),
+  );
+  const key = same
+    ? first.object_key
+    : "signed/" + requestHash.slice(0, 2) + "/" + requestHash + ".pdf";
+  const stored = same
+    ? null
+    : await env.ARCHIVE.put(key, bytes, {
+        onlyIf: new Headers({ "If-None-Match": "*" }),
+        sha256: digest,
+        httpMetadata: { contentType: "application/pdf" },
+      });
+  if (!stored) {
+    const existing = await env.ARCHIVE.get(key);
+    if (
+      !existing ||
+      existing.size !== bytes.byteLength ||
+      (await sha256(await existing.arrayBuffer())) !== digest
+    )
+      throw new Conflict();
+  } else if (stored.size !== bytes.byteLength) throw new Conflict();
+  const row = await target(db, bearer, p);
+  if (row.user !== first.user || row.target !== first.target)
+    throw new AuthError(403);
+  if (await completed(db, row, p.request, digest)) return true;
+  if (row.object_key !== first.object_key) throw new Conflict();
+  const at = timestampUTC();
+  // Recheck the revision, uploader session and last version inside the batch.
+  const live = p.transfer ? scan : document;
+  const args = p.transfer
+    ? [p.company, p.transfer, p.revision || null]
+    : [p.record, p.revision];
+  const claim = db
+    .prepare(
+      `INSERT INTO cf_upload_receipts(actor,request,target,digest,object_key,published_at)
+   SELECT ?,?,?,?,?,? FROM (${live}) AS current JOIN cf_sessions ss ON ss.employee=?
+   WHERE current.company_id=? AND current.branch_id=? AND current.object_key IS ?
+     AND ss.token_hash=? AND ss.expires>? AND ss.refresh_expires>?
+   ON CONFLICT(actor,request) DO NOTHING RETURNING request`,
+    )
+    .bind(
+      row.user,
+      p.request,
+      row.target,
+      digest,
+      key,
+      at,
+      ...args,
+      row.user,
+      row.company_id,
+      row.branch_id,
+      row.object_key,
+      await sha256(new TextEncoder().encode(bearer)),
+      Date.now(),
+      Date.now(),
+    );
+  const tasks = [claim];
+  if (!same) {
+    const uid = crypto.randomUUID();
+    tasks.push(
+      p.transfer
+        ? db
+            .prepare(
+              `INSERT INTO contract_private__transfer_scans
+    (company_id,branch_id,unit_id,revision_id,request_id,actor_id,sha256,byte_size,object_key,created_at)
+    SELECT ?,?,?,?,?,?,?,?,?,? WHERE changes()=1`,
+            )
+            .bind(
+              row.company_id,
+              row.branch_id,
+              row.unit_id,
+              row.revision_id,
+              p.request,
+              row.user,
+              digest,
+              bytes.byteLength,
+              key,
+              at,
+            )
+        : db
+            .prepare(
+              `INSERT INTO app__documents
+    (id,company_id,branch_id,revision_id,purpose,version,object_key,sha256,byte_size,mime_type,page_count,created_by,created_at)
+    SELECT ?,?,?,?,'signed_pdf',(SELECT coalesce(max(version),0)+1 FROM app__documents WHERE revision_id=? AND purpose='signed_pdf'),
+      ?,?,?,'application/pdf',?,?,? WHERE changes()=1`,
+            )
+            .bind(
+              uid,
+              row.company_id,
+              row.branch_id,
+              row.revision_id,
+              row.revision_id,
+              key,
+              digest,
+              bytes.byteLength,
+              pages,
+              row.user,
+              at,
+            ),
+    );
+    tasks.push(
+      db
+        .prepare(
+          `INSERT INTO app__audit_events(company_id,branch_id,actor_id,action,entity_type,entity_id,request_id,occurred_at,detail)
+    SELECT ?,?,?,'upload',?,?,?,?,'{}' WHERE changes()=1`,
+        )
+        .bind(
+          row.company_id,
+          row.branch_id,
+          row.user,
+          p.transfer ? "ownership_signed_pdf" : "documents",
+          p.transfer ? row.unit_id : uid,
+          p.request,
+          at,
+        ),
+    );
+  }
+  const [receipt] = await db.batch(tasks);
+  if (!receipt.results.length && !(await completed(db, row, p.request, digest)))
+    throw new Conflict();
+  return true;
+}

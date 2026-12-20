@@ -1,0 +1,104 @@
+import { drain } from "./notifications.mjs";
+import { upload } from "./upload.mjs";
+import { NumberError } from "./numbers.mjs";
+import { Conflict } from "./management.mjs";
+import { operation } from "./operations.mjs";
+import { AuthError } from "./auth.mjs";
+import { WorkerEntrypoint } from "cloudflare:workers";
+import { unpack, sha256 } from "./data.mjs";
+import { branchPolicy } from "./access.mjs";
+
+// Private service binding only. No public route, URL, customer input or secrets.
+export default class ContractCore extends WorkerEntrypoint {
+  fetch() {
+    return new Response(null, {
+      status: 404,
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
+  // Accept only a trusted Worker service binding. Keep the site and the
+  // management API on the existing backend until write parity and cutover.
+  async requestOperation(input, bearer, clientAddress) {
+    if (!input || typeof input.action !== "string")
+      return new Response(null, { status: 400 });
+    const headers = { "Cache-Control": "private, no-store" };
+    try {
+      const data = await operation(this.env, input, bearer, clientAddress);
+      if (data instanceof Response) return data;
+      if (data == null)
+        return Response.json(
+          { error: "لم يتم العثور على المستند." },
+          { status: 404, headers },
+        );
+      return Response.json(data, { headers });
+    } catch (e) {
+      if (
+        e instanceof AuthError ||
+        e instanceof Conflict ||
+        e instanceof NumberError
+      )
+        return Response.json(
+          { error: e.message },
+          { status: e.status, headers },
+        );
+      return Response.json(
+        { error: "تعذّر إكمال الطلب." },
+        { status: 500, headers },
+      );
+    }
+  }
+  async scheduled() {
+    await drain(this.env);
+  }
+  async signedPDF(input, bearer, bytes) {
+    const headers = { "Cache-Control": "private, no-store" };
+    try {
+      const ok = await upload(this.env, bearer, input, bytes);
+      return Response.json(ok, { headers });
+    } catch (e) {
+      if (e instanceof AuthError || e instanceof Conflict)
+        return Response.json(
+          { error: e.message },
+          { status: e.status, headers },
+        );
+      return Response.json(
+        { error: "تعذّر حفظ الملف. أعد المحاولة." },
+        { status: 503, headers },
+      );
+    }
+  }
+  async check() {
+    const db = this.env.DB;
+    const summary = await db
+      .prepare(
+        "SELECT count(*) AS tables,sum(rows_total) AS rows FROM cf_snapshot",
+      )
+      .first();
+    const invalid = await db.prepare("PRAGMA foreign_key_check").first();
+    const sample = await db
+      .prepare(
+        "SELECT layout FROM app__template_versions WHERE typeof(layout)='blob' LIMIT 1",
+      )
+      .first();
+    const layout = sample ? JSON.parse(await unpack(db, sample.layout)) : null;
+    const orphan = await branchPolicy(
+      db,
+      "00000000-0000-0000-0000-000000000000",
+      "bakheet",
+    );
+    const file = await db
+      .prepare(
+        "SELECT object_key,byte_size,sha256 FROM app__documents WHERE purpose='signed_pdf' ORDER BY byte_size LIMIT 1",
+      )
+      .first();
+    const pdf = file ? await this.env.ARCHIVE.get(file.object_key) : null;
+    const validPDF =
+      !!pdf &&
+      pdf.size === file.byte_size &&
+      (await sha256(await pdf.arrayBuffer())) === file.sha256;
+    return {
+      ...summary,
+      integrity: !invalid && !!layout && !orphan.size && validPDF,
+    };
+  }
+}

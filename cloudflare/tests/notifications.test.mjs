@@ -1,0 +1,129 @@
+import { fixture } from "./db.mjs";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { deviceAction, drain, pushKey } from "../worker/notifications.mjs";
+async function setup(t) {
+  const DB = fixture(),
+    db = DB.db;
+  t.after(() => db.close());
+  db.exec(`ALTER TABLE app__employees ADD COLUMN display_name TEXT;
+ UPDATE app__employees SET display_name='Test';
+ CREATE TABLE contract_private__form_devices(endpoint TEXT PRIMARY KEY, recipient TEXT, auth_key TEXT, p256dh TEXT, tested_at TEXT);
+ CREATE TABLE contract_private__form_push_queue(endpoint TEXT REFERENCES contract_private__form_devices(endpoint) ON DELETE CASCADE, alert_id INTEGER, lease TEXT, retry_after TEXT, expires_at TEXT, PRIMARY KEY(endpoint,alert_id));
+ CREATE TABLE contract_private__form_alerts(id INTEGER PRIMARY KEY,kind TEXT,seen INTEGER,recipient TEXT,company_id TEXT,branch_id TEXT,form_id TEXT,created_at TEXT,event_actor_name TEXT);
+ CREATE TABLE contract_private__sales_forms(id TEXT, data TEXT, author TEXT, published TEXT, removed_at TEXT);
+ INSERT INTO contract_private__sales_forms VALUES('form','{"vin":"example"}','user',CURRENT_TIMESTAMP,NULL);`);
+  db.exec(
+    readFileSync(new URL("../worker/activate.sql", import.meta.url), "utf8"),
+  );
+  const pair = await crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" },
+    true,
+    ["sign", "verify"],
+  );
+  const client = await crypto.subtle.generateKey(
+    { name: "ECDH", namedCurve: "P-256" },
+    true,
+    ["deriveBits"],
+  );
+  const env = {
+    DB,
+    FORM_VAPID_JWK: JSON.stringify(
+      await crypto.subtle.exportKey("jwk", pair.privateKey),
+    ),
+    WRITE_MODE: "enabled",
+    SEND_PUSH: "enabled",
+  };
+  const subscription = {
+    action: "push_subscribe",
+    endpoint: "https://fcm.googleapis.com/fcm/send/fixture",
+    auth: Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString(
+      "base64url",
+    ),
+    p256dh: Buffer.from(
+      await crypto.subtle.exportKey("raw", client.publicKey),
+    ).toString("base64url"),
+  };
+  const queue = () =>
+    db.exec(
+      "INSERT INTO contract_private__form_alerts VALUES(NULL,'published',0,'user','co','a','form',CURRENT_TIMESTAMP,'demo')",
+    );
+  return { env, queue, subscription, db };
+}
+test("subscription stays bound to its owner and provider, key cannot reveal the signing identity", async (t) => {
+  const { env, subscription: p, db } = await setup(t);
+  assert.deepEqual(Object.keys(pushKey(env)), ["key"]);
+  assert.equal(pushKey(env).key.length, 87);
+  await assert.rejects(
+    deviceAction(env, "user", {
+      ...p,
+      endpoint: "https://example.invalid/device",
+    }),
+    { status: 400 },
+  );
+  await deviceAction(env, "user", p);
+  db.exec(
+    "INSERT INTO app__employees VALUES('second',1,'demo'); INSERT INTO app__company_memberships VALUES('second','co',1,'staff','contracts')",
+  );
+  await assert.rejects(deviceAction(env, "second", p), { status: 403 });
+  await deviceAction(env, "second", { ...p, action: "push_unsubscribe" });
+  assert.equal(
+    db.prepare("SELECT count(*) n FROM contract_private__form_devices").get().n,
+    1,
+  );
+});
+test("notifications use an encrypted payload, retry lease, and recheck branch permissions", async (t) => {
+  const { env, subscription: p, db, queue } = await setup(t);
+  await deviceAction(env, "user", p);
+  let count = 0;
+  const http = async (url, opts) => {
+    count++;
+    assert.equal(url, p.endpoint);
+    assert.equal(opts.redirect, "error");
+    assert.equal(
+      new Headers(opts.headers).get("content-encoding"),
+      "aes128gcm",
+    );
+    assert.equal(
+      Buffer.from(opts.body).includes(Buffer.from("example")),
+      false,
+    );
+    return new Response(null, { status: count === 1 ? 503 : 201 });
+  };
+  queue();
+  assert.equal(await drain({ ...env, SEND_PUSH: "off" }, http), 0);
+  assert.equal(await drain(env, http), 1);
+  assert.equal(await drain(env, http), 0);
+  db.exec("UPDATE contract_private__form_push_queue SET retry_after='2000'");
+  assert.equal(await drain(env, http), 1);
+  assert.equal(count, 2);
+  assert.equal(
+    db.prepare("SELECT count(*) n FROM contract_private__form_push_queue").get()
+      .n,
+    0,
+  );
+  queue();
+  db.exec("UPDATE app__branch_memberships SET active=0");
+  assert.equal(await drain(env, http), 1);
+  assert.equal(count, 2);
+});
+test("no messages to stale devices, seen alerts or disabled staging", async (t) => {
+  const { env, subscription: p, db, queue } = await setup(t);
+  await deviceAction(env, "user", p);
+  queue();
+  db.exec("UPDATE contract_private__form_alerts SET seen=1");
+  let count = 0;
+  const gone = async () => {
+    count++;
+    return new Response(null, { status: 410 });
+  };
+  assert.equal(await drain(env, gone), 0);
+  queue();
+  await drain(env, gone);
+  assert.equal(count, 1);
+  assert.equal(
+    db.prepare("SELECT count(*) n FROM contract_private__form_devices").get().n,
+    0,
+  );
+});

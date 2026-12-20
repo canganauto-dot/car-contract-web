@@ -1,0 +1,492 @@
+import { AuthError } from "./auth.mjs";
+import { documents } from "./archive.mjs";
+import { jsonObject, unpack } from "./data.mjs";
+import { branchPolicy } from "./access.mjs";
+
+async function staff(db, actor, company) {
+  const member = await db
+    .prepare(
+      `
+  SELECT c.id,c.code,c.shared_brand,m.role,m.department
+  FROM app__company_memberships m JOIN app__companies c ON c.id=m.company_id AND c.active=1
+  JOIN app__employees e ON e.id=m.employee_id AND e.active=1
+  WHERE m.employee_id=? AND c.code=? AND m.active=1`,
+    )
+    .bind(actor, company)
+    .first();
+  if (!member || member.department === "agent") throw new AuthError(403);
+  return member;
+}
+const stamp = (v) =>
+  !v
+    ? null
+    : String(v)
+        .replace(" ", "T")
+        .replace(/([+-]\d\d)$/, "$1:00");
+const monthAt = (value) => {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Baghdad",
+    year: "numeric",
+    month: "2-digit",
+  }).formatToParts(new Date(stamp(value)));
+  return (
+    parts.find((x) => x.type === "year").value +
+    "-" +
+    parts.find((x) => x.type === "month").value
+  );
+};
+const safeText = (value) => (value == null ? null : String(value));
+
+export async function formsList(db, actor, p, detail = false) {
+  const source = await staff(db, actor, p.company);
+  if (p.scope === "removed") return [];
+  if (p.scope === "history" && source.department === "hr") return [];
+  if (p.scope === "history") throw new AuthError(403);
+  if (p.month && !/^[1-9][0-9]{3}-(?:0[1-9]|1[0-2])$/.test(p.month))
+    throw new AuthError(400);
+  const hr = source.department === "hr";
+  const { results } = await db
+    .prepare(
+      `
+ SELECT s.*,b.name AS branch,c.code AS company,author.display_name AS authored,organizer.display_name AS organized,
+        approver.display_name AS reviewer,owner.department AS owner_department,role.department AS staff_department
+ FROM contract_private__sales_forms s JOIN app__companies c ON c.id=s.company_id AND c.active=1
+ JOIN app__company_memberships role ON role.company_id=c.id AND role.active=1 AND role.employee_id=?
+ JOIN app__branches b ON b.id=s.branch_id AND b.company_id=c.id AND b.active=1
+ JOIN app__employees author ON author.id=s.author
+ LEFT JOIN app__employees organizer ON organizer.id=s.original_author
+ LEFT JOIN app__employees approver ON approver.id=s.approver
+ LEFT JOIN app__company_memberships owner ON owner.company_id=c.id AND owner.employee_id=s.author
+ WHERE (c.id=? OR (?=1 AND c.shared_brand=1)) AND s.removed_at IS NULL
+ AND NOT(s.first_release IS NULL AND s.contract_key IS NOT NULL AND EXISTS(
+     SELECT 1 FROM app__contracts ct WHERE ct.client_key=s.contract_key AND ct.archive_removed_at IS NOT NULL))
+ ORDER BY s.changed DESC,s.id`,
+    )
+    .bind(actor, source.id, source.shared_brand)
+    .all();
+  const memberships = new Map(),
+    people = new Map(),
+    items = [];
+  const before = p.before ? Date.parse(p.before) : null;
+  const cursor = (x) =>
+    String(x)
+      .match(/\.(\d+)/)?.[1]
+      .padEnd(6, "0") ?? "000000";
+  for (const r of results) {
+    if (items.length >= 100 && !detail) break;
+    if (detail && r.id !== p.id) continue;
+    const listed = r.published ?? r.created_at;
+    if (p.month && monthAt(listed) !== p.month) continue;
+    if (before != null) {
+      const when = Date.parse(stamp(r.changed));
+      if (
+        when > before ||
+        (when === before &&
+          (cursor(r.changed) > cursor(p.before) ||
+            (cursor(r.changed) === cursor(p.before) && r.id <= p.cursor)))
+      )
+        continue;
+    }
+    if (!memberships.has(r.company))
+      memberships.set(r.company, await branchPolicy(db, actor, r.company));
+    const grant = memberships.get(r.company).get(r.branch_id);
+    if (
+      hr
+        ? !r.published || r.staff_department !== "hr"
+        : !grant?.member || ["agent", "hr"].includes(grant.department)
+    )
+      continue;
+    const data = await jsonObject(db, r.data);
+    const owner = data.formSellerId || r.author;
+    const mine = (r.published ? owner : r.author) === actor;
+    if (!hr) {
+      if (grant.department === "sales" && !mine) continue;
+      if (
+        !r.published &&
+        !grant.manager &&
+        !(r.author === actor && grant.department !== "finance")
+      )
+        continue;
+    }
+    const seller =
+      data.formSellerId || (r.owner_department === "sales" ? r.author : null);
+    if (seller && !people.has(seller)) {
+      const name = await db
+        .prepare(
+          "SELECT e.display_name, h.username FROM app__employees e LEFT JOIN contract_private__handles h ON h.employee=e.id WHERE e.id=?",
+        )
+        .bind(seller)
+        .first();
+      people.set(seller, name);
+    }
+    const person = people.get(seller);
+    const base = {
+      id: r.id,
+      version: r.version,
+      company: r.company,
+      branch: r.branch,
+      changed: stamp(r.changed),
+      listed_on: stamp(listed),
+      published: stamp(r.published),
+      approved: stamp(r.approved),
+      rejected_at: stamp(r.rejected_at),
+      approved_by: r.approver_label ?? r.reviewer,
+      organizer_name: r.organized ?? r.authored,
+      printCompanyId: safeText(data.printCompanyId),
+      kind: safeText(data.contractType),
+      car: safeText(data.car),
+      vin: safeText(data.vin),
+      total: safeText(data.total),
+    };
+    if (hr) {
+      const outside = data.contractType === "external";
+      const buyer = outside
+        ? (!data.externalBuyerCompany && data.externalBuyer?.trim()) ||
+          (!data.externalSellerCompany && data.externalSeller?.trim()) ||
+          (!data.externalSellerCompany &&
+            !data.externalBuyerCompany &&
+            data.buyer) ||
+          ""
+        : (data.buyer ?? "");
+      items.push({
+        ...base,
+        buyer,
+        seller_name: person?.display_name ?? null,
+        seller_login: person?.username ?? null,
+        ...(detail
+          ? {
+              data,
+              first_release: stamp(r.first_release),
+              approval_note: r.approval_note,
+              rejection_note: r.rejection_note,
+              author_name: r.authored,
+              can_edit_own: false,
+              can_withdraw: false,
+              mine: false,
+            }
+          : {}),
+      });
+    } else {
+      items.push({
+        ...base,
+        mine,
+        approval_note: r.approval_note,
+        removed_at: null,
+        first_release: stamp(r.first_release),
+        my_approval: r.approver == null ? null : r.approver === actor,
+        can_edit_own: !!(
+          r.published &&
+          !r.rejected_at &&
+          !r.contract_key &&
+          grant.department === "sales" &&
+          owner === actor &&
+          Date.now() < Date.parse(stamp(r.first_release)) + 7200000
+        ),
+        author_name: r.author_label ?? r.authored,
+        seller_name: person ? r.author_label || person.display_name : "",
+        linked: r.contract_key != null,
+        buyer: data.buyer || data.externalBuyer || data.externalSeller || "",
+      });
+    }
+  }
+  return items;
+}
+export async function alerts(db, actor, p) {
+  const source = await staff(db, actor, p.company);
+  if (source.department === "hr") return [];
+  if (p.action === "alerts_seen") {
+    const through = Number(p.through);
+    if (!Number.isSafeInteger(through) || through < 0) throw new AuthError(400);
+    await db
+      .prepare(
+        `UPDATE contract_private__form_alerts SET seen=1 WHERE recipient=? AND id<=? AND seen=0
+   AND company_id IN (SELECT id FROM app__companies WHERE id=? OR (shared_brand=1 AND ?=1))`,
+      )
+      .bind(actor, through, source.id, source.shared_brand)
+      .run();
+  }
+  const { results } = await db
+    .prepare(
+      `
+  SELECT n.id,n.kind,n.seen,n.created_at,n.event_actor_name,n.branch_id,n.form_id,b.name AS branch,c.code AS company,
+      s.author,s.data,s.published,s.removed_at,e.display_name,m.role,
+      EXISTS(SELECT 1 FROM app__branch_memberships bm WHERE bm.employee_id=n.recipient
+        AND bm.company_id=n.company_id AND bm.active=1 AND bm.role='branch_manager') AS manager
+  FROM contract_private__form_alerts n JOIN app__companies c ON c.id=n.company_id AND c.active=1
+  JOIN app__company_memberships m ON m.employee_id=n.recipient AND m.company_id=c.id AND m.active=1
+  JOIN app__branches b ON b.id=n.branch_id AND b.company_id=c.id AND b.active=1
+  JOIN contract_private__sales_forms s ON s.id=n.form_id JOIN app__employees e ON e.id=s.author
+  WHERE n.recipient=? AND (c.id=? OR (c.shared_brand=1 AND ?=1))
+    AND (? IS NULL OR n.id<?) AND (? IS NULL OR n.id=?) ORDER BY n.id DESC`,
+    )
+    .bind(
+      actor,
+      source.id,
+      source.shared_brand,
+      p.beforeId ?? null,
+      p.beforeId ?? null,
+      p.onlyPushId ?? null,
+      p.onlyPushId ?? null,
+    )
+    .all();
+  let unread = 0;
+  const list = [],
+    policies = new Map(),
+    forms = new Map();
+  for (const r of results) {
+    if (list.length >= 25 && (p.beforeId != null || r.seen)) continue;
+    if (!policies.has(r.company))
+      policies.set(r.company, await branchPolicy(db, actor, r.company));
+    const grant = policies.get(r.company).get(r.branch_id);
+    const release = ["published", "updated"].includes(r.kind);
+    const ownerEvent = ["approved", "rejected"].includes(r.kind);
+    if (!forms.has(r.form_id))
+      forms.set(r.form_id, await jsonObject(db, r.data));
+    const data = forms.get(r.form_id);
+    const allowed =
+      (release && (r.role === "administrator" || r.manager)) ||
+      (grant?.member &&
+        ((["contracts", "finance"].includes(grant.department) &&
+          (release || r.kind === "approved")) ||
+          (ownerEvent && (data.formSellerId || r.author) === actor)));
+    if (!allowed) continue;
+    if (!r.seen) unread++;
+    if (list.length >= 25) continue;
+    const visible = grant?.member && r.published && !r.removed_at;
+    const details = visible
+      ? {
+          publisher: r.event_actor_name ?? r.display_name,
+          car: safeText(data.car),
+          vin: safeText(data.vin),
+          model: safeText(data.model),
+          price: safeText(data.total),
+        }
+      : null;
+    list.push({
+      id: r.id,
+      kind: r.kind,
+      created_at: stamp(r.created_at),
+      seen: !!r.seen,
+      company: r.company,
+      branch: r.branch,
+      details,
+      form_id: visible ? r.form_id : null,
+    });
+  }
+  if (list.length && p.beforeId == null) list[0].unread_count = unread;
+  return list;
+}
+
+export async function editorLink(db, id, p) {
+  const row = await db
+    .prepare(
+      `SELECT t.branch_id,t.company_id,t.assigned_by,w.draft,w.draft_owner,w.draft_removed_at,
+ c.current_revision_id,c.archive_removed_at,c.kind,rep.form_id AS repeat_id,f.id,f.author,f.branch_id AS form_branch,
+ f.published,f.rejected_at,f.removed_at,f.editor_origin,f.version,co.code AS form_company
+ FROM contract_private__reservations t LEFT JOIN contract_private__workspace_records w USING(client_key)
+ LEFT JOIN app__contracts c ON c.client_key=t.client_key AND c.company_id=t.company_id AND c.branch_id=t.branch_id
+ LEFT JOIN contract_private__repeat_contracts rep ON rep.client_key=t.client_key
+ LEFT JOIN contract_private__sales_forms f ON f.contract_key=t.client_key
+ LEFT JOIN app__companies co ON co.id=f.company_id
+ WHERE t.client_key=?`,
+    )
+    .bind(p.editorRecord)
+    .first();
+  const grant = (await branchPolicy(db, id, p.company)).get(row?.branch_id);
+  if (
+    !grant?.contracts ||
+    grant.company !== row.company_id ||
+    row.archive_removed_at ||
+    (!row.current_revision_id &&
+      (row.draft_removed_at || (row.draft_owner ?? row.assigned_by) !== id))
+  )
+    throw new AuthError(403);
+  const data = await jsonObject(db, row.draft);
+  if (
+    row.kind === "letter" ||
+    !["", "false"].includes(String(data.standaloneBook ?? "")) ||
+    row.repeat_id
+  )
+    return { available: false };
+  if (row.id) {
+    const other = (await branchPolicy(db, id, row.form_company)).get(
+      row.form_branch,
+    );
+    const allowed =
+      row.published &&
+      !row.rejected_at &&
+      (!row.current_revision_id ||
+        grant.manager ||
+        grant.department === "contracts");
+    const own =
+      row.editor_origin &&
+      ((row.author === id && !row.rejected_at) ||
+        (row.published &&
+          (grant.admin || (row.rejected_at && other?.manager))));
+    if (
+      !other?.member ||
+      other.code !== grant.code ||
+      row.removed_at ||
+      !(allowed || own)
+    )
+      return { available: false };
+  }
+  return {
+    available: true,
+    published: !!row.published,
+    version: row.version ?? 0,
+  };
+}
+export async function formDetail(db, id, p) {
+  const source = await staff(db, id, p.company);
+  if (p.editorRecord) return editorLink(db, id, p);
+  if (!p.id) throw new AuthError(403);
+  const row = await db
+    .prepare(
+      `
+  SELECT s.*,b.name AS branch,e.display_name AS employee,a.display_name AS reviewer,
+    h.username AS user_name,ah.username AS approved_login,m.department AS original_department
+  FROM contract_private__sales_forms s JOIN app__branches b ON b.id=s.branch_id AND b.company_id=s.company_id
+  JOIN app__employees e ON e.id=s.author
+  LEFT JOIN app__employees a ON a.id=s.approver
+  LEFT JOIN contract_private__handles h ON h.employee=e.id
+  LEFT JOIN contract_private__handles ah ON ah.employee=a.id
+  LEFT JOIN app__company_memberships m ON m.company_id=s.company_id AND m.employee_id=s.author
+  WHERE s.id=? AND s.company_id=? AND s.removed_at IS NULL AND b.active=1
+   AND NOT(s.first_release IS NULL AND s.contract_key IS NOT NULL AND EXISTS(
+    SELECT 1 FROM app__contracts c WHERE c.client_key=s.contract_key AND c.archive_removed_at IS NOT NULL))`,
+    )
+    .bind(p.id, source.id)
+    .first();
+  if (!row) throw new AuthError(403);
+  if (source.department === "hr") {
+    const [item] = await formsList(
+      db,
+      id,
+      { company: p.company, id: p.id },
+      true,
+    );
+    if (!item) throw new AuthError(403);
+    return item;
+  }
+  const grant = (await branchPolicy(db, id, p.company)).get(row.branch_id);
+  if (!grant?.member || grant.company !== source.id) throw new AuthError(403);
+  if (!row.published && (row.author !== id || grant.department === "finance"))
+    throw new AuthError(403);
+  const data = await jsonObject(db, row.data);
+  const owner = data.formSellerId || row.author;
+  if (row.published && grant.department === "sales" && owner !== id)
+    throw new AuthError(403);
+  const sellerId =
+    data.formSellerId ||
+    (row.original_department === "sales" ? row.author : null);
+  const seller = sellerId
+    ? await db
+        .prepare("SELECT display_name FROM app__employees WHERE id=?")
+        .bind(sellerId)
+        .first()
+    : null;
+  const result = {
+    id: row.id,
+    company: p.company,
+    branch: row.branch,
+    data,
+    version: row.version,
+    changed: stamp(row.changed),
+    published: stamp(row.published),
+    approved: stamp(row.approved),
+    first_release: stamp(row.first_release),
+    created_at: stamp(row.created_at),
+    author_label: row.author_label,
+    approver_label: row.approver_label,
+    author_name: row.author_label ?? row.employee,
+    approved_by: row.approver_label,
+    my_approval: row.approver == null ? null : row.approver === id,
+    approval_note: row.approval_note,
+    rejected_at: stamp(row.rejected_at),
+    rejection_note: row.rejection_note,
+    removed_at: null,
+    linked: !!row.contract_key,
+    original_author: row.original_author,
+    editor_origin: row.editor_origin === 1,
+    seller_name: seller ? row.author_label || seller.display_name : null,
+  };
+  if (row.published) {
+    const deadline = row.first_release
+      ? new Date(Date.parse(stamp(row.first_release)) + 7200000)
+      : null;
+    const edit = !!(
+      deadline &&
+      deadline.getTime() > Date.now() &&
+      owner === id &&
+      grant.department === "sales" &&
+      !row.rejected_at &&
+      !row.contract_key
+    );
+    return {
+      ...result,
+      mine: owner === id,
+      can_withdraw: edit,
+      can_edit_own: edit,
+      edit_until: deadline?.toISOString() ?? null,
+    };
+  }
+  if (result.author_name === row.user_name)
+    result.author_name =
+      row.employee === row.user_name ? "الاسم غير مكتمل" : row.employee;
+  result.approved_by ??= row.reviewer;
+  if (result.approved_by && result.approved_by === row.approved_login)
+    result.approved_by =
+      row.reviewer === row.approved_login ? "الاسم غير مكتمل" : row.reviewer;
+  return {
+    ...result,
+    approver: row.approver,
+    rejected_by: row.rejected_by,
+    branch_id: row.branch_id,
+    republished_at: stamp(row.republished_at),
+  };
+}
+
+export async function formPhoto(db, id, p) {
+  let fid, refs;
+  if (p.record) {
+    const page = await documents(db, id, {
+      company: p.company,
+      mode: "entry",
+      record: p.record,
+    });
+    if (!page.rows.length) throw new AuthError(403);
+    const row = await db
+      .prepare(
+        `SELECT f.id,f.data,f.branch_id,c.code FROM contract_private__sales_forms f JOIN app__companies c ON c.id=f.company_id
+   WHERE f.removed_at IS NULL AND (f.contract_key=? OR f.id=(SELECT form_id FROM contract_private__repeat_contracts WHERE client_key=?))`,
+      )
+      .bind(p.record, p.record)
+      .first();
+    if (
+      !row ||
+      !(await branchPolicy(db, id, row.code)).get(row.branch_id)?.member
+    )
+      throw new AuthError(403);
+    fid = row.id;
+    refs = (await jsonObject(db, row.data)).formPhotos ?? [];
+  } else {
+    const form = await formDetail(db, id, { company: p.company, id: p.id });
+    fid = form.id;
+    refs = form.data.formPhotos ?? [];
+  }
+  if (!p.photo) return refs;
+  if (!refs.some((v) => v.id === p.photo)) throw new AuthError(403);
+  const photo = await db
+    .prepare(
+      "SELECT jpeg FROM contract_private__form_photos WHERE form_id=? AND id=?",
+    )
+    .bind(fid, p.photo)
+    .first();
+  if (!photo) throw new AuthError(403);
+  const bytes = new Uint8Array(await unpack(db, photo.jpeg));
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 8192)
+    text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(text);
+}
