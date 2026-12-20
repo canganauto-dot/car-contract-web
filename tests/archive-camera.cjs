@@ -12,7 +12,11 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
      g.fillStyle="#3a3c40";g.fillRect(0,0,1280,720);
      g.fillStyle="#e3e4e0";g.beginPath();g.moveTo(455,65);g.lineTo(860,108);g.lineTo(800,650);g.lineTo(430,607);g.closePath();g.fill();
      g.fillStyle="#222";for(let y=160;y<570;y+=30)g.fillRect(492,y,270,3);
+     // A heavier inner printed frame competes with the actual page.
+     g.strokeStyle="#161617";g.lineWidth=10;g.beginPath();g.moveTo(486,118);g.lineTo(816,155);
+     g.lineTo(770,603);g.lineTo(465,566);g.closePath();g.stroke();
      g.fillStyle="#2344aa";g.fillRect(710,554,44,20);
+     g.fillStyle="#bc2121";g.fillRect(456,278,12,42);
     }else{g.fillStyle="red";g.fillRect(0,0,1280,720);g.fillStyle="lime";g.fillRect(377,0,526,720);}
    };
    paint();window.paintInterval=setInterval(paint,85);
@@ -21,6 +25,24 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     const stream=source.captureStream(12);window.fixtureTrack=stream.getVideoTracks()[0];return stream;
    };
    navigator.mediaDevices.enumerateDevices=async()=>["back","front"].map(deviceId=>({kind:"videoinput",deviceId}));
+   window.previewSamples=[];
+   $("signedCapture").addEventListener("click",()=>{
+     const video=$("signedVideo"),box=video.getBoundingClientRect();
+     const scale=Math.max(box.width/video.videoWidth,box.height/video.videoHeight);
+     const polygon=document.querySelector("#signedFrame .scan-outline polygon");
+     const screenPoints=polygon.parentElement.hasAttribute("data-paper-found")?
+       Array.from(polygon.points,p=>p.matrixTransform(polygon.getScreenCTM())):
+       [{x:box.left,y:box.top},{x:box.right,y:box.top},{x:box.right,y:box.bottom},{x:box.left,y:box.bottom}];
+     const corners=screenPoints.map(p=>({x:(p.x-box.left-box.width/2)/scale+video.videoWidth/2,
+       y:(p.y-box.top-box.height/2)/scale+video.videoHeight/2}));
+     previewSamples.push(corners);
+   },true);
+   window.extraSearches=0;
+   const search=DocumentScan.find;
+   DocumentScan.find=function(...args){
+     if(ContractFiles.capturing)extraSearches++;
+     return search.apply(this,args);
+   };
    ContractFiles.open({data:{}});
   });
   const signed=page.locator("#signedDialog"),portrait=page.locator("#cameraDialog");
@@ -43,7 +65,8 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   await signed.getByRole("button",{name:"شبكة المحاذاة"}).click();
   assert(await signed.locator(".capture-grid").isVisible());
   await page.locator("#signedCapture").click();assert(await signed.locator("[data-captured]").count());
-  await page.waitForFunction(()=>ContractFiles.shots.length===1);
+  await page.waitForFunction(()=>ContractFiles.shots.length===1&&!ContractFiles.capturing);
+  assert.equal(await page.evaluate(()=>window.extraSearches),0);
   const info=await page.evaluate(async()=>{
    const video=$("signedVideo").getBoundingClientRect(),im=new Image();im.src=ContractFiles.shots[0];await im.decode();
    const c=document.createElement("canvas");c.width=im.width;c.height=im.height;const g=c.getContext("2d");g.drawImage(im,0,0);
@@ -133,14 +156,29 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   await signed.locator(".scan-outline[data-paper-found]").waitFor();
   await page.waitForFunction(()=>!$("signedCapture").disabled);
   await page.locator("#signedCapture").press("Enter");await page.waitForFunction(()=>ContractFiles.shots.length===2);
+  const agreement=await page.evaluate(()=>{
+    const saved=ContractFiles.shots.map(src=>ContractFiles.sources.get(src));
+    const mismatch=saved.map((source,i)=>Math.max(...source.corners.map((p,k)=>
+      Math.hypot(p.x-previewSamples[i][k].x,p.y-previewSamples[i][k].y))));
+    const real=[[455,65],[860,108],[800,650],[430,607]];
+    const paper=Math.max(...saved[1].corners.map((p,k)=>Math.hypot(p.x-real[k][0],p.y-real[k][1])));
+    return {mismatch,paper,reviews:saved.map(s=>s.review),extraSearches};
+  });
+  console.log("Saved vs visible corners (px)",agreement);
+  assert.equal(agreement.extraSearches,0);
+  assert.deepEqual(agreement.reviews,[true,false]);
+  assert(agreement.mismatch[0]<1.5&&agreement.mismatch[1]<.1&&agreement.paper<14);
   const scan=await page.evaluate(async()=>{
     const url=ContractFiles.shots[1],file=await (await fetch(url)).blob(),image=await createImageBitmap(file);
     const canvas=document.createElement("canvas");canvas.width=210;canvas.height=297;
     const ctx=canvas.getContext("2d");ctx.drawImage(image,0,0,210,297);
     const corners=[[6,6],[204,6],[204,291],[6,291]].map(([x,y])=>ctx.getImageData(x,y,1,1).data[0]);
-    const result={ratio:image.width/image.height,size:file.size,type:file.type,corners,local:url.startsWith("blob:")};
+    const left=ctx.getImageData(0,0,20,297).data;let red=0;
+    for(let i=0;i<left.length;i+=4)if(left[i]>left[i+1]+65&&left[i]>left[i+2]+65)red++;
+    const result={ratio:image.width/image.height,size:file.size,type:file.type,corners,local:url.startsWith("blob:"),red};
     image.close();return result;
   });
+  assert(scan.red>24,'a mark outside the interior frame must remain on the scanned sheet');
   assert(scan.local&&scan.type==="image/jpeg"&&scan.size<120000);
   assert(Math.abs(scan.ratio-210/297)<.003&&scan.corners.every(v=>v>215),JSON.stringify(scan));
   console.log("PASS live video detects the sheet and stores a locally rectified portrait A4 JPEG");

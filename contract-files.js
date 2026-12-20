@@ -144,25 +144,29 @@ const ContractFiles = {
     const camera=this.camera;
     camera.frame.insertAdjacentHTML("beforeend",'<svg class="scan-outline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polygon vector-effect="non-scaling-stroke"/></svg>');
     this.outline=camera.frame.querySelector(".scan-outline polygon");
+    camera.resetGuide=()=>DocumentScan.clearGuide(this.outline);
+    camera.video.addEventListener("resize",camera.resetGuide);
+    document.addEventListener("visibilitychange",()=>{if(document.hidden)camera.resetGuide();});
     $("signedCapture").onclick = async () => {
       if(this.uploading||this.capturing||camera.shutter.disabled)return;
       const video=this.camera.video;
-      if(!video.videoWidth||!video.videoHeight)return;
+      if(video.readyState<2||!video.videoWidth||!video.videoHeight)return;
       const session=camera.session;
       const current=()=>camera.dialog.open&&camera.session===session;
       const canvas=this.frame(video,video.videoWidth,video.videoHeight);
+      const selection=DocumentScan.captureGuide(camera,this.outline,canvas);
       const capture=this.capturing=Symbol();
       const flash=camera.feedback("التُقطت الصفحة "+(this.shots.length+1));
       this.showShots();
       try{
         await Activity.afterPaint();
-        if(current())await this.addPage(canvas,true,current);
+        if(current())await this.addPage(canvas,current,selection);
       }catch(error){
         if(current())await Feedback.error(error);
       }finally{
         canvas.width=canvas.height=0;
         await flash;
-        if(this.capturing===capture){this.capturing=null;if(camera.dialog.open)this.showShots();}
+        if(this.capturing===capture){this.capturing=null;camera.resetGuide();if(camera.dialog.open)this.showShots();}
       }
     };
     $("signedFinish").onclick = () => this.attach(this.shots);
@@ -173,7 +177,6 @@ const ContractFiles = {
       if(this.shotReview?.open)this.shotReview.close();
       this.sources.clear();
       clearInterval(this.guideTimer);
-      delete this.outline.parentElement.dataset.paperFound;
       this.capturing=null;
       for(const src of this.shots)URL.revokeObjectURL(src);
       this.shots=[];this.showShots();
@@ -193,10 +196,8 @@ const ContractFiles = {
     ctx.drawImage(image,0,0,canvas.width,canvas.height);
     return canvas;
   },
-  pageBounds(w,h,center){
-    const width=center?Math.min(w,h*210/297):w,height=center?width*297/210:h;
-    const x=(w-width)/2,y=(h-height)/2;
-    return [{x,y},{x:w-1-x,y},{x:w-1-x,y:h-1-y},{x,y:h-1-y}];
+  pageBounds(w,h){
+    return [{x:0,y:0},{x:w-1,y:0},{x:w-1,y:h-1},{x:0,y:h-1}];
   },
   async renderPage(image,corners){
     const corrected=DocumentScan.rectify(image,corners,true);
@@ -206,27 +207,31 @@ const ContractFiles = {
       return await this.jpeg(corrected);
     }finally{corrected.width=corrected.height=0;}
   },
-  async addPage(canvas,camera,current){
+  photoSelection(canvas){
     const {width:w,height:h}=canvas;
-    const found=DocumentScan.find(canvas,w,h,camera)||(!camera&&w>h*1.3&&DocumentScan.find(canvas,w,h,true));
-    let corners=found||this.pageBounds(w,h,camera);
-    // A sideways sheet must be rotated, never squeezed to portrait.
+    let corners=DocumentScan.find(canvas,w,h,false)||(w>h*1.3&&DocumentScan.find(canvas,w,h,true));
+    if(!corners)return null;
     const length=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-    if(found&&length(found[0],found[1])>length(found[0],found[3])*1.15)
-      corners=[found[3],...found.slice(0,3)];
+    if(length(corners[0],corners[1])>length(corners[0],corners[3])*1.15)
+      corners=[corners[3],...corners.slice(0,3)];
+    return {corners,review:false};
+  },
+  async addPage(canvas,current,selection=this.photoSelection(canvas)){
+    const {width:w,height:h}=canvas;
+    const {corners,review}=selection||{corners:this.pageBounds(w,h),review:true};
     // Retain only a compressed local source until the dialog closes. Never
     // apply a second correction to an already corrected or enhanced image.
     const blob=await this.jpeg(canvas,.94);
     if(!current())return;
     let result;
-    if(found||camera)result=await this.renderPage(canvas,corners);
+    if(selection)result=await this.renderPage(canvas,corners);
     else{
       // No confident border in a gallery photo: retain the full image.
       this.enhanceScan(canvas);result=await this.jpeg(canvas);
     }
     if(!current())return;
     const src=URL.createObjectURL(result);
-    this.sources.set(src,{blob,corners,review:!found,width:w,height:h});
+    this.sources.set(src,{blob,corners,review,width:w,height:h});
     this.shots.push(src);
     this.showShots();
   },
@@ -244,7 +249,7 @@ const ContractFiles = {
           image.src=url;await image.decode();
           if(!current())return;
           frame=this.frame(image,image.naturalWidth,image.naturalHeight);
-          await this.addPage(frame,false,current);
+          await this.addPage(frame,current);
         }finally{
           URL.revokeObjectURL(url);image.removeAttribute("src");
           if(frame)frame.width=frame.height=0;
@@ -337,7 +342,7 @@ const ContractFiles = {
         button.textContent=i===0?"١":"";
       });
     };
-    dialog.querySelector("[data-full]").onclick=()=>{corners=this.pageBounds(w,h,false);fit(true);draw();};
+    dialog.querySelector("[data-full]").onclick=()=>{corners=this.pageBounds(w,h);fit(true);draw();};
     dialog.querySelector("[data-turn]").onclick=()=>{corners.unshift(corners.pop());draw();};
     dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();
     apply.onclick=async()=>{
@@ -446,6 +451,7 @@ const ContractFiles = {
     $("signedDevice").disabled = this.capturing!=null;
   },
   previewShot(src,pageNumber) {
+    this.camera.resetGuide();
     if(!this.shotReview){
       const dialog=this.shotReview=document.createElement("dialog");
       dialog.className="scan-review capture-studio";dialog.dir="rtl";
@@ -498,7 +504,7 @@ const ContractFiles = {
     this.guideTimer=setInterval(()=>{
       if(!this.capturing&&!this.uploading&&!this.shotReview?.open)
         DocumentScan.guide(this.camera,this.outline);
-    },420);
+    },200);
   },
   async attach(files) {
     if(this.uploading||!files.length)return;
