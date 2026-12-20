@@ -1,8 +1,8 @@
 // Keep the form's native ISO values for schedules, JSON and archive comparisons.
 const EntryDates = {
-  paper(native, label, key) {
+  paper(native, label, key, {filter = false} = {}) {
     const wrap = document.createElement("span");
-    wrap.className = "paper-date";
+    wrap.className = filter ? "filter-date" : "paper-date";
     wrap.dir = "ltr";
     wrap.setAttribute("role", "group");
     wrap.setAttribute("aria-label", label);
@@ -20,7 +20,7 @@ const EntryDates = {
       input.dataset.datePart = hint;
       input.setAttribute("aria-label", label + " · " + names[index]);
       input.onfocus = () => input.select();
-      if (index === 0) input.dataset.key = key;
+      if (index === 0 && key) input.dataset.key = key;
       if (index < 2) {
         const steps = document.createElement("span");
         steps.className = "paper-date-steps";
@@ -54,13 +54,15 @@ const EntryDates = {
       const value = [year,month.padStart(2,"0"),day.padStart(2,"0")].join("-");
       return calendarDateParts(value) ? value : null;
     };
-    const write = value => {
-      if (native.value !== value) {
-        native.value = value;
+    const write = (value, normalize = true) => {
+      const changed = native.value !== value;
+      if (changed) native.value = value;
+      if (normalize && filter) update();
+      if (changed) {
         native.dispatchEvent(new Event("input",{bubbles:true}));
         native.dispatchEvent(new Event("change",{bubbles:true}));
       }
-      update();
+      if (normalize && !filter) update();
     };
     const shift = (index, direction) => {
       const base = iso() || native.value || today();
@@ -78,7 +80,8 @@ const EntryDates = {
       const focusNext=()=>fields[index+1]?.focus();
       input.oninput=event=>{
         if(event.isComposing)return;
-        const raw=normalizeDigits(input.value).trim();
+        let raw=normalizeDigits(input.value).trim();
+        if(filter && /^\d{4}-\d{2}-\d{2}$/.test(raw)) raw=raw.split("-").reverse().join("/");
         const split=/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2}|\d{4})$/.exec(raw);
         const compact=/^(\d{2})(\d{2})(\d{2}|\d{4})$/.exec(raw);
         if(split||compact){
@@ -102,12 +105,66 @@ const EntryDates = {
       if(wrap.contains(event.relatedTarget))return;
       const value=iso();
       if(value===null){
+        if(filter)return;
         update();
         Feedback.notice("تاريخ غير صالح. أدخل اليوم والشهر والسنة.");
       }else write(value);
     });
     update();
-    return {wrap,native,update};
+    return {wrap,native,update,fields,iso,write};
+  },
+  filterRange(from, to) {
+    const controls = [from,to].map(native => {
+      const box = native.parentElement, label = box.textContent.trim();
+      box.classList.add("filter-date-field");
+      const title = document.createElement("span"), clear = document.createElement("button");
+      title.textContent = label;
+      clear.type = "button";
+      clear.className = "filter-date-clear";
+      clear.setAttribute("aria-label", "مسح " + label);
+      clear.title = clear.getAttribute("aria-label");
+      title.append(clear);
+      box.replaceChildren(title,native);
+      native.hidden = true;
+      const control = this.paper(native,label,null,{filter:true});
+      clear.onclick = () => {
+        control.write("");
+        validate();
+        control.fields[0].focus();
+      };
+      control.wrap.addEventListener("input",event => {
+        if (event.target !== native) {
+          // Keep the ISO filter in sync without padding a partly typed day or year.
+          event.stopPropagation();
+          const value = control.iso();
+          if (value !== null) control.write(value,false);
+        }
+        validate();
+      });
+      return {...control,clear};
+    });
+    const validate = () => {
+      const [start,end] = controls.map(control => control.iso());
+      controls.forEach(({fields,clear},index) => {
+        const invalid = (index ? end : start) === null;
+        const reversed = index === 1 && start && end && end < start;
+        const message = invalid ? "أدخل تاريخًا صحيحًا باليوم والشهر والسنة."
+          : reversed ? "تاريخ النهاية يسبق تاريخ البداية." : "";
+        fields[0].setCustomValidity(message);
+        clear.disabled = !fields.some(input => input.value);
+      });
+    };
+    validate();
+    return {
+      focus: () => controls[0].fields[0].focus(),
+      reset() {
+        for (const control of controls) {
+          control.native.value = "";
+          control.update();
+        }
+        validate();
+      }
+    };
   },
   sync(root = document) {
     const scope=root===document ? "#toolbar .entry-date, .document-meta .entry-date, #fillPanel .entry-date" : ".entry-date";
@@ -123,7 +180,7 @@ const EntryDates = {
     }
     const selector=root===document ? '#toolbar input[type=date], .document-meta input[type=date], #fillPanel input[type=date]' : 'input[type=date]';
     for (const native of root.querySelectorAll(selector)) {
-      if(native.closest(".paper-date"))continue;
+      if(native.closest(".paper-date,.filter-date"))continue;
       if (!native.parentElement.classList.contains("entry-date")) this.attach(native);
       const text=native.parentElement.querySelector(".date-text");
       if (document.activeElement!==text) text.value=dateLabel(native.value);

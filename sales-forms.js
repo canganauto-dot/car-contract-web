@@ -660,11 +660,11 @@ const SalesForms = {
     pick.onchange=()=>{if(pick.value){state.custom=pick.value;change();}};
     const range=this.el("form");range.className="register-range";
     const dateInput=(label,value)=>{
-      const box=this.el("label",label),input=this.el("input");input.type="date";input.value=value||"";box.append(input);range.append(box);return input;
+      const box=this.el("div",label),input=this.el("input");input.type="date";input.value=value||"";box.append(input);range.append(box);return input;
     };
     const from=dateInput("من تاريخ",state.from),to=dateInput("إلى تاريخ",state.to);
     const apply=this.el("button","تطبيق الفلتر");apply.type="submit";apply.className="apply-register-filter";range.append(apply);
-    const bounds=()=>{from.max=to.value;to.min=from.value;};bounds();from.oninput=to.oninput=bounds;
+    const dates=EntryDates.filterRange(from,to);
     range.onsubmit=e=>{
       e.preventDefault();state.from=from.value;state.to=to.value;
       period.value=state.period=from.value||to.value?"range":state.period==="range"?"all":state.period;
@@ -676,9 +676,9 @@ const SalesForms = {
       pick.hidden=period.value!=="custom";
       if(period.value==="range"){
         if(openRange)openRange();else range.hidden=false;
-        from.focus();return;
+        dates.focus();return;
       }
-      state.shown=25;state.period=period.value;state.from=from.value="";state.to=to.value="";bounds();
+      state.shown=25;state.period=period.value;state.from=state.to="";dates.reset();
       if(!openRange)range.hidden=true;
       change();
     };
@@ -852,7 +852,7 @@ const SalesForms = {
     const online=Cloud.formsReady,brands=online?Cloud.brands:cfg.companies;
     const catalogs=roles?[["forms","الاستمارات المنشورة"]]:[["","كل الأرشيف"],["contracts","العقود"],["letters","الكتب"],["ownership","نقل الملكية"],["forms","الاستمارات المنشورة"]];
     const inputs={};
-    const field=(key,title,control)=>{const label=this.el("label",title);label.append(control);fields.append(label);inputs[key]=control;return control;};
+    const field=(key,title,control)=>{const box=this.el(control.type==="date"?"div":"label",title);box.append(control);fields.append(box);inputs[key]=control;return control;};
     field("scope","السجل",this.select("السجل",catalogs.filter(([key])=>online||key!=="forms"),catalogs[0][0]));
     const filter=(key,title,options)=>field(key,title,this.select(title,[["","الكل"],...options],""));
     filter("branch","الفرع",[...new Set(online?brands.flatMap(c=>c.branches.map(b=>b.name)):Services.library.entries.map(e=>e.data.numberBranch).filter(Boolean))].map(b=>[b,b]));
@@ -867,7 +867,9 @@ const SalesForms = {
     const close=this.el("button","رجوع");close.type="button";close.onclick=()=>dialog.close();
     const submit=this.el("button","تنزيل Excel");submit.type="submit";
     footer.append(submit,close);form.append(this.el("h2","تصدير كشف"),fields,status,footer);dialog.append(form);document.body.append(dialog);
-    const until=(a,b)=>{inputs[a].oninput=()=>{inputs[b].min=inputs[a].value;};inputs[b].oninput=()=>{inputs[a].max=inputs[b].value;};};until("from","to");until("min","max");
+    EntryDates.filterRange(inputs.from,inputs.to);
+    inputs.min.oninput=()=>{inputs.max.min=inputs.min.value;};
+    inputs.max.oninput=()=>{inputs.min.max=inputs.max.value;};
     dialog.onclose=()=>{controller.abort();dialog.remove();};dialog.showModal();
     form.onsubmit=async e=>{e.preventDefault();const f=Object.fromEntries(Object.entries(inputs).map(([k,input])=>[k,input.value.trim()]));
       submit.disabled=true;status.textContent="جارٍ جمع السجلات…";

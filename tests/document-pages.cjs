@@ -184,7 +184,7 @@ async function run(browser, directory, paged, size, verify){
         const filterIssues=await register.locator(".forms-register").evaluate(panel=>{
           const size=getComputedStyle(panel.querySelector(".register-search input")).fontSize;
           const controls=panel.querySelectorAll(".register-month span,.register-filters :is(input,select,button)");
-          return [...controls].filter(el=>getComputedStyle(el).fontSize!==size||el.scrollWidth>el.clientWidth+1)
+          return [...controls].filter(el=>!el.hidden&&(getComputedStyle(el).fontSize!==size||el.scrollWidth>el.clientWidth+1||!el.clientHeight))
             .map(el=>el.ariaLabel||el.closest("label")?.firstChild.textContent||el.textContent);
         });
         assert.deepEqual(filterIssues,[],"filter typography at "+width+"px, "+scale+"%: "+filterIssues.join(", "));
@@ -253,8 +253,29 @@ async function run(browser, directory, paged, size, verify){
       await register.getByRole("button",{name:"حد الفترة 0",exact:true}).waitFor();
       assert.equal(await register.locator("tbody tr").count(),3);
       await selection.selectOption("range");
-      await register.getByLabel("من تاريخ",{exact:true}).fill(previous);
-      await register.getByLabel("إلى تاريخ",{exact:true}).fill(rows[0].changed.slice(0,10));
+      const start=register.getByRole("group",{name:"من تاريخ",exact:true});
+      const end=register.getByRole("group",{name:"إلى تاريخ",exact:true});
+      const fillDate=(group,iso)=>group.getByPlaceholder("dd").fill(iso.split("-").reverse().join("/"));
+      const values=group=>group.locator("[data-date-part]").evaluateAll(parts=>parts.map(input=>input.value));
+      const rangeForm=register.locator("#registerDateRange");
+      assert.deepEqual(await values(start),["","",""]);
+      await start.getByPlaceholder("dd").pressSequentially("٣١٠١٢٠٢٨");
+      await start.getByRole("button",{name:"من تاريخ · زيادة الشهر"}).click();
+      assert.deepEqual(await values(start),["29","02","2028"]);
+      await start.getByPlaceholder("dd").press("ArrowUp");
+      assert.deepEqual(await values(start),["01","03","2028"]);
+      await start.getByRole("button",{name:"من تاريخ · إنقاص اليوم"}).click();
+      assert.deepEqual(await values(start),["29","02","2028"]);
+      await fillDate(end,"2028-02-30");
+      assert.equal(await rangeForm.evaluate(f=>f.checkValidity()),false);
+      await end.getByPlaceholder("dd").fill("2028-02-28");
+      assert.deepEqual(await values(end),["28","02","2028"]);
+      assert.equal(await rangeForm.evaluate(f=>f.checkValidity()),false);
+      await register.getByRole("button",{name:"مسح إلى تاريخ"}).click();
+      assert.deepEqual(await values(end),["","",""]);
+      assert.equal(await rangeForm.evaluate(f=>f.checkValidity()),true);
+      await fillDate(start,previous);
+      await fillDate(end,rows[0].changed.slice(0,10));
       const apply=register.getByRole("button",{name:"تطبيق الفلتر"});
       assert(await apply.evaluate(b=>b.parentElement.lastElementChild===b&&b.form?.id==="registerDateRange"));
       await apply.click();
@@ -298,7 +319,12 @@ async function run(browser, directory, paged, size, verify){
       assert.equal(await trash.locator(".recycle-item").count(),112);
       await trash.locator(".date-order").click();
       assert.equal(await trash.locator(".recycle-item strong").first().textContent(),"مسودة 111");
-      await trash.getByLabel("تاريخ السجل").selectOption("previous");
+      const trashPeriod=trash.getByLabel("تاريخ السجل");
+      await trashPeriod.selectOption("range");
+      const trashStart=trash.getByRole("group",{name:"من تاريخ",exact:true,includeHidden:true});
+      await fillDate(trashStart,"2028-02-29");
+      await trashPeriod.selectOption("previous");
+      assert.deepEqual(await values(trashStart),["","",""]);
       assert.equal(await trash.locator(".recycle-item").count(),0);
       await trash.getByLabel("تاريخ السجل").selectOption("current");
       assert.equal(await trash.locator(".recycle-item").count(),112);
@@ -331,7 +357,7 @@ async function run(browser, directory, paged, size, verify){
   }finally{await context.close();server.close();}
 }
 (async()=>{
-  const browser=await chromium.launch({channel:"msedge"});
+  const browser=await chromium.launch({channel:process.env.TEST_BROWSER_CHANNEL||"msedge"});
   try{
     const [before,after]=process.argv.slice(2);
     if(before&&!after){await run(browser,before,true,140,true);return;}

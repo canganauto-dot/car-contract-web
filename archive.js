@@ -100,8 +100,10 @@ const Archive = {
       };
       const refresh = () => this.refresh();
       $("archiveSearch").oninput = refresh;
-      $("archiveFilters").oninput = refresh;
-      $("archiveFilters").onreset = () => setTimeout(refresh, 0);
+      const filters = $("archiveFilters");
+      const dates = EntryDates.filterRange(filters.elements.fromDate, filters.elements.toDate);
+      filters.oninput = refresh;
+      filters.onreset = () => setTimeout(() => { dates.reset(); refresh(); }, 0);
       $("archiveFilters").onsubmit = (event) => event.preventDefault();
       $("allArchive").onchange = (e) =>
         this.selectRows(this.visible, e.target.checked);

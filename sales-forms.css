@@ -49,18 +49,17 @@
 #salesWorkspace .register-filters{display:flex;align-items:end;flex-wrap:wrap;gap:8px;padding:10px 18px 14px;border-block-start:1px solid var(--reg-line);background:var(--reg-soft)}
 #salesWorkspace .forms-register .apply-register-filter{margin-inline-start:auto;padding-inline:14px;min-height:36px;background:var(--ui-primary,#236879);color:var(--ui-accent-ink,#fff);border:0;border-radius:6px;font-weight:700;white-space:nowrap}
 #salesWorkspace .forms-register .apply-register-filter:focus-visible{outline:2px solid currentColor;outline-offset:2px}
-#salesWorkspace :is(.register-filters,.register-range) label{
+#salesWorkspace .register-filters>label,#salesWorkspace .register-range .filter-date-field{
   display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0;
   font:inherit;font-size:calc(var(--register-size) - 2px);line-height:1.25
 }
 #salesWorkspace .register-filters>label{flex:1 1 100px}
 #salesWorkspace .register-range{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:8px;margin:0;flex:0 1 276px;min-width:0}
 #salesWorkspace .forms-register>.register-range{grid-template-columns:repeat(2,minmax(0,145px)) auto;justify-content:start;padding:10px}
-#salesWorkspace .register-range input{padding:3px 6px;border:1px solid var(--ui-control-edge);border-radius:6px;color:var(--reg-ink);background:var(--reg-surface)}
-#salesWorkspace .register-filters select,#salesWorkspace .register-range input,#salesWorkspace .forms-actions input[type=month]{
+#salesWorkspace .register-filters select,#salesWorkspace .forms-actions input[type=month]{
   font:inherit;font-size:var(--register-size);min-width:0;min-height:36px;line-height:1.15
 }
-#salesWorkspace .register-filters select,#salesWorkspace .register-range input{width:100%;padding-inline:5px;text-overflow:ellipsis}
+#salesWorkspace .register-filters select{width:100%;padding-inline:5px;text-overflow:ellipsis}
 #salesWorkspace button[aria-controls=registerFilters][aria-expanded=true]{background:var(--reg-soft);border-color:var(--ui-accent)}
 #salesWorkspace input[type=checkbox]{width:16px;height:16px;accent-color:var(--ui-accent);cursor:pointer}
 #salesWorkspace .forms-lists table{width:100%;border-collapse:collapse;background:transparent;color:inherit;table-layout:fixed}
