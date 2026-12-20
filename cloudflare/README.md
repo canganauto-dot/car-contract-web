@@ -2,21 +2,22 @@
 
 ## Deployment state
 
-This directory contains the private migration service and database conversion tools. The existing Pages application still uses the original service for production. The D1 target is a point-in-time staging copy. Do not publish a new application endpoint or retire the source while the parity gate remains open.
+The production website, application API, login, database, private documents and scheduled tasks run in the Bakheet Cloudflare account. GitHub stores source and the redirects required for QR codes printed before the move. The original PostgreSQL service is retained as a recovery source with its two functions in maintenance mode and its two scheduled jobs stopped. It is no longer an application writer.
 
-| Component | Current use |
+| Component | Purpose |
 | --- | --- |
-| bakheet-contracts.pages.dev | Existing live static application |
-| bakheet-contracts | D1 staging database, private binding DB |
-| bakheet-contracts-archive | Private R2 storage, binding ARCHIVE |
-| bakheet-contracts-core | Private Worker with no public or preview URLs. Direct HTTP returns 404. |
-| Production PostgreSQL and Storage | Authoritative until a coordinated switch |
+| bakheet-contracts.pages.dev | Hosted application, API under /api/contract-access and public QR reader under /reader/ |
+| bakheet-contracts | Private D1 database bound as DB |
+| bakheet-contracts-archive | Private R2 archive bound as ARCHIVE |
+| bakheet-contracts-core | Private service and one-minute scheduler. No public or preview route. |
+| GitHub Pages | Redirects the old site and reader to the Cloudflare URLs |
+| Original PostgreSQL and Storage | Frozen recovery copies. Never automatically synchronize them over live D1. |
 
 The repository contains no snapshots, production user records, object names, credentials or private keys. Keep private exports outside the repository, including transient SQLite and SQL files. The Windows recovery copies use the original Windows user's DPAPI profile. Retain the profile and the protected backups together until an independent restore has been tested. An encrypted file copied to another PC alone will not be usable.
 
 ## What the conversion preserves
 
-The source inventory covers application and private tables, selected identity columns for existing login verification, and object metadata. The original full backup also contains platform tables. Session tokens, password recovery tokens and platform administration tables are excluded from the runtime copy. Users will need to sign in again on cutover. Large values are referenced by a binary marker, SHA-256 of the uncompressed bytes and a value type. They are gzip-compressed and split into 35,000-byte chunks in cf_payload. The Worker checks the digest on read.
+The source inventory covers application and private tables, selected identity columns for existing login verification, and object metadata. The original full backup also contains platform tables. Session tokens, password recovery tokens and platform administration tables are excluded from the runtime copy. The first visit after cutover requires a fresh login. Large values are referenced by a binary marker, SHA-256 of the uncompressed bytes and a value type. They are gzip-compressed and split into 35,000-byte chunks in cf_payload. The Worker checks the digest on read.
 
 Database constraints, authorization routines, triggers, and scheduled jobs from PostgreSQL require separate implementation. D1 table counts alone cannot validate these. Original drafts, signed objects, contract revisions and form versions stay in the source during migration.
 
@@ -48,14 +49,24 @@ For an offline comparison use migration/check_restore.py with a loopback-only ve
 
 ## Private staging controls
 
-The live site must never be pointed at a partial port. The Worker accepts calls via a trusted service binding. It has no public HTTP API. The migration config omits WRITE_MODE and SEND_PUSH. Do not set these in a snapshot receiving deltas. Session handling and download auditing maintain their own state. PDF upload, draft and management mutations require WRITE_MODE set to enabled. Delivery also requires SEND_PUSH set to enabled and a valid FORM_VAPID_JWK secret. Only run worker/activate.sql after the final import. Its queue trigger is intentionally absent from migration snapshots. Do not create a real push schedule for a rehearsal.
+The live site must never be pointed at a partial port. The Worker accepts calls via a trusted service binding. It has no public HTTP API. The migration config omits WRITE_MODE and SEND_PUSH. Deploy production only from cloudflare/wrangler.live.json and preserve the existing secrets. Do not set these in a snapshot receiving deltas. Session handling and download auditing maintain their own state. PDF upload, draft and management mutations require WRITE_MODE set to enabled. Delivery also requires SEND_PUSH set to enabled and a valid FORM_VAPID_JWK secret. Only run worker/activate.sql after the final import. Its queue trigger is intentionally absent from migration snapshots. Do not create a real push schedule for a rehearsal.
 
 worker/runtime.sql creates service-local session, rate limit, transaction and upload receipt state. worker/archive.sql creates archive views. These must be present on isolated synthetic targets. Use a separate database, bucket and private Worker for write integration tests. Require a successful retry of the same upload and request ID, download byte equality, branch denial, stale draft conflict and an idempotent agency confirmation. Never use a production session or recipient for those tests.
 
-The original endpoint accepts passwords up to 128 characters. New credentials in this port are limited to 72 UTF-8 bytes to avoid silent truncation by bcrypt. Existing accounts keep their sign-in verifier. Resolve the new-password length behavior before cutover. Users who rely on an active session must plan for a fresh sign-in. The Web Push job has no public retry endpoint. Schedule and test it against consenting test devices separately.
+The original endpoint accepts passwords up to 128 characters. New credentials in this port are limited to 72 UTF-8 bytes to avoid silent truncation by bcrypt. Existing accounts keep their sign-in verifier. Longer new passwords are rejected at creation or rotation. Users who rely on an active session must plan for a fresh sign-in. The Web Push job has no public retry endpoint. Schedule and test it against consenting test devices separately.
 
-## Verification checkpoint on 20 December 2026
+## Production deployment
 
-The source restore and private migration mirror were compared at separate checkpoints. The detailed behavior sample uses the first restored source database. The last full D1 export comparison at 12:18:42 Baghdad source time covered 25,608 rows across 78 tables plus 1,609 payload chunks. R2 had 222 verified source objects. These numbers describe snapshots and do not imply continuing synchronization.
+Production Pages builds set CONTRACT_HOSTED=1. Cloudflare sets CF_PAGES=1. For a direct production upload build with CONTRACT_CLOUDFLARE_API=1 as well. Keep wrangler.json at the root. Only production has the BAKHEET service binding. Preview environments must not be given the production service.
 
-The disposable private integration service processed a dummy login, branch number allocation and denial, repeated draft saves, stale edit conflict, agency save, preview, prepare and repeated confirmation, PDF upload twice with exact retrieval, logout and denied session reuse. These tests did not publish, delete or sign an actual contract. The private migration service did not accept application writes.
+Use the checked-in Worker dependencies and deploy the API separately when backend logic changes. A Pages push does not publish the private Worker. The one-minute job checks push delivery, trash retention and expired login sessions. The push identity is a Cloudflare secret. Never add its contents to a config file. Keep the synthetic test service separate and do not enable real notifications there.
+
+## Cutover verification on 20 December 2026
+
+At 13:22:05 Baghdad time the paused source contained 25,700 imported records across 78 tables. The verified private archive contained 222 objects, 711,645,983 bytes. The Cloudflare restore includes 30 accounts and excludes old session tokens. The snapshot manifest is a record of the import. Do not use it as a current count after normal work resumes.
+
+The full isolated comparison covered 7,980 branch permission decisions, 720 QR results, 518 ownership checks, 230 archive reads and 7 photo comparisons. Synthetic integration checks included login, branch denial, numbering, form creation, two-page ownership printing, repeated confirmation, document recovery, private PDF upload with exact-byte retrieval and session revocation. The login and initial archive view were checked in Chromium and Firefox with a synthetic account. Delivery to an employee's device was not tested.
+
+Old offline exports that still point at the GitHub origin can be imported through the JSON file option. Use a freshly downloaded offline edition for automatic transfer to the new origin.
+
+Once writes are enabled, do not resume the legacy service or restore a source snapshot over production. If an incident occurs, pause writes first and preserve all changes after the migration boundary. Reconcile new D1 records and R2 files before rollback.
