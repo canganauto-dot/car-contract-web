@@ -99,7 +99,7 @@ const DocumentQR={
     if(current)foot.append(this.button("حذف الباركود",()=>{editor.checkpoint();this.remove(p);editor.selection.clear();editor.render();editor.persist();dlg.close();}));
     foot.append(this.button("إلغاء",()=>dlg.close()));dlg.append(grid,foot);dlg.showModal();
   },
-  scanUrl(code){if(code.appOnly)return code.id;return code.local?"http://127.0.0.1:8088/?verify="+code.id:"https://canganauto-dot.github.io/QR/?id="+code.id;},
+  scanUrl(code){if(code.appOnly)return code.id;return code.local?"http://127.0.0.1:8088/?verify="+code.id:"https://bakheet-contracts.pages.dev/reader/?id="+code.id;},
   cache:new Map(),
   picture(code){
     const url=this.scanUrl(code);if(this.cache.has(url))return this.cache.get(url);

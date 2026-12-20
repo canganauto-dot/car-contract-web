@@ -2,7 +2,7 @@
 const OfflineTransfer={
   param:"offline-upload",
   id(){const id=new URLSearchParams(location.search).get(this.param);return /^[\da-f-]{36}$/i.test(id||"")?id:null;},
-  site(){return new URL(seed.uploadSite||"https://canganauto-dot.github.io/car-contract-web/");},
+  site(){return new URL(seed.uploadSite||"https://bakheet-contracts.pages.dev/");},
   send(data){
     if(!data)return;
     const site=this.site(),id=crypto.randomUUID(),url=new URL("./",site);

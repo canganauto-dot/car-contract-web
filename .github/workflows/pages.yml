@@ -50,9 +50,17 @@ jobs:
       - name: Verify single and bulk archive removal in Chromium
         timeout-minutes: 3
         run: node tests/archive-removal.cjs
+      - name: Preserve old printed links without running a second application
+        run: |
+          mkdir -p legacy/reader
+          cp cloudflare/legacy.html legacy/index.html
+          cp cloudflare/legacy.html legacy/reader/index.html
+          cp cloudflare/legacy.html legacy/offline-send.html
+          cp cloudflare/legacy-sw.js legacy/sw.js
+          touch legacy/.nojekyll
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: dist
+          path: legacy
           include-hidden-files: true
 
   deploy:

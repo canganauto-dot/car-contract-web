@@ -443,6 +443,12 @@ const Cloud = {
     this.remember=!sessionStorage.getItem("contract-auth") && !!localStorage.getItem("contract-auth");
     window.addEventListener("storage",event=>{if(this.remember && event.key==="contract-auth" && (!event.newValue || JSON.parse(event.newValue).userId!==this.tokens?.userId))location.reload();});
     try{this.tokens=JSON.parse((this.remember?localStorage:sessionStorage).getItem("contract-auth")||"null");}catch{this.tokens=null;}
+    // Old saved logins belong to the previous provider. Keep the user's work
+    // intact and ask for a fresh sign-in without forwarding any legacy token.
+    if(this.tokens && this.endpoint.endsWith("/api/contract-access") &&
+      ![this.tokens.access_token,this.tokens.refresh_token].every(t=>typeof t==="string"&&/^[0-9a-f]{64}$/.test(t))){
+      sessionStorage.removeItem("contract-auth");localStorage.removeItem("contract-auth");this.tokens=null;
+    }
     let firstAttempt=true;
     while(this.tokens){
       try{

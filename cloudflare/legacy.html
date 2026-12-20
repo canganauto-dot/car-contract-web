@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>عقود البخيت</title>
+<script>
+  const home="https://bakheet-contracts.pages.dev/";
+  const query=new URLSearchParams(location.search);
+  const next=new URL(location.pathname.includes("/reader/")?"reader/":"",home);
+  const id=query.get("id")||query.get("verify");
+  if(id&&/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id)){
+    next.pathname="/reader/";next.searchParams.set("id",id);
+  }
+  if(!query.has("offline-upload"))location.replace(next.href);
+</script>
+<body>
+<p>انتقلت المنظومة إلى موقعها الجديد. لإرسال مستند من نسخة قديمة، احفظ ملف البيانات ثم استورده من الموقع الجديد.</p>
+<a href="https://bakheet-contracts.pages.dev/" rel="noreferrer">فتح الموقع</a>
+</body></html>

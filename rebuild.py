@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 SOURCE = Path(__file__).resolve().parent
 CLOUD_META = '<meta name="contract-cloud" content="https://qckqgpfwvnzfkkuwgnxh.supabase.co/functions/v1/contract-access">'
-CLOUDFLARE_API = os.environ.get('CONTRACT_CLOUDFLARE_API') == '1'
+CLOUDFLARE_API = os.environ.get('CONTRACT_CLOUDFLARE_API', os.environ.get('CF_PAGES')) == '1'
 if CLOUDFLARE_API:
     CLOUD_META = '<meta name="contract-cloud" content="https://bakheet-contracts.pages.dev/api/contract-access">'
 SCRIPTS = [

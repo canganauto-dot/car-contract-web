@@ -165,7 +165,7 @@ const OfflineEdition = {
       if (!path.split("?")[0].endsWith("/seed.js")) return code;
       const at = code.indexOf("\nconst ContractAssets=");
       if (at < 0) throw Error("تعذرت قراءة موارد القوالب.");
-      const uploadSite=Cloud.enabled?new URL("./",location.href).href:"https://canganauto-dot.github.io/car-contract-web/";
+      const uploadSite=Cloud.enabled?new URL("./",location.href).href:"https://bakheet-contracts.pages.dev/";
       return "const ContractSeed=" + JSON.stringify({offline:true,appearanceId,workspaceCollapsed,transferCompanies,...permissions,offlineBranch,offlineScope,uploadSite,localQr:Cloud.enabled&&new URL(Cloud.endpoint).hostname==="127.0.0.1",config}) + ";" + code.slice(at);
     }));
     // Package the same resources used by the running site. Keep executable code
