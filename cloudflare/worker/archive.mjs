@@ -77,8 +77,9 @@ export async function readDocument(db, id, p) {
   const grants = await scopesFor(db, id, { company: p.company, mode: "entry" });
   const row = await db
     .prepare(
-      `SELECT r.id,r.company_id,r.branch_id,r.contract_id,r.revision_no,r.company_snapshot,r.print_layout_digest
+      `SELECT r.id,r.company_id,r.branch_id,r.contract_id,r.revision_no,r.company_snapshot,r.print_layout_digest,r.finalized_at,r.custom_fields,r.issued_form_id,c.kind,c.current_revision_id,l.settings,${signed} AS signed
  FROM app__contracts c JOIN app__revisions r ON c.id=r.contract_id AND c.company_id=r.company_id AND c.branch_id=r.branch_id
+ LEFT JOIN contract_private__print_layouts l ON l.company_id=r.company_id AND l.digest=r.print_layout_digest
  WHERE c.client_key=? AND r.id=? AND c.archive_removed_at IS NULL AND r.state='finalized'`,
     )
     .bind(p.record, p.revision)
@@ -90,15 +91,10 @@ export async function readDocument(db, id, p) {
     grant.company !== row.company_id
   )
     throw new AuthError(403);
-  const settings = await db
-    .prepare(
-      "SELECT settings FROM contract_private__print_layouts WHERE company_id=? AND digest=?",
-    )
-    .bind(row.company_id, row.print_layout_digest)
-    .first();
-  if (row.print_layout_digest && !settings) throw Error("Missing print layout");
+  if (row.print_layout_digest && !row.settings)
+    throw Error("Missing print layout");
   const config = {
-    ...(await jsonObject(db, settings?.settings)),
+    ...(await jsonObject(db, row.settings)),
     ...(await jsonObject(db, row.company_snapshot)),
   };
   const { results } = await db
@@ -116,7 +112,57 @@ export async function readDocument(db, id, p) {
       changed: timestamp(r.finalized_at),
       signed: !!r.signed,
     });
-  return { config, history };
+  const fields = await revisionData(db, row);
+  const result = {
+    config,
+    history,
+    signed: !!row.signed,
+    issuedAt: timestamp(row.finalized_at),
+    transferExcluded: fields.transferExcluded === true,
+  };
+  if (row.kind !== "letter" && row.current_revision_id === row.id) {
+    const { results: links } = await db
+      .prepare(
+        `SELECT s.id,s.branch_id FROM contract_private__sales_forms s
+     JOIN app__branches b ON b.id=s.branch_id AND b.company_id=s.company_id
+     WHERE b.code=? AND (s.contract_key=? OR s.id=(SELECT form_id FROM contract_private__repeat_contracts WHERE client_key=?))
+     AND s.approved IS NOT NULL AND s.published IS NOT NULL AND s.rejected_at IS NULL AND s.removed_at IS NULL`,
+      )
+      .bind(grant.code, p.record, p.record)
+      .all();
+    const form = links.find((v) => grants.get(v.branch_id)?.member);
+    if (form) result.repeatFormId = form.id;
+  }
+  if (p.includeTimeline === true) {
+    const { results: events } = await db
+      .prepare(
+        `WITH rev AS (
+      SELECT id,revision_no,finalized_at,finalized_by FROM app__revisions WHERE contract_id=? AND state='finalized' AND revision_no<=?
+    ),codes AS (
+      SELECT id,issued_at,issued_by FROM public__ownership_qr WHERE company=? AND branch_id=? AND record_key=?
+    ), events(kind,at,employee,version,tie) AS (
+      SELECT CASE WHEN revision_no=1 THEN 'issued' ELSE 'revised' END,finalized_at,finalized_by,revision_no,id FROM rev
+      UNION ALL SELECT 'signed',d.created_at,d.created_by,r.revision_no,d.id FROM rev r JOIN app__documents d ON d.revision_id=r.id AND d.purpose='signed_pdf'
+      UNION ALL SELECT 'qr_issued',issued_at,issued_by,NULL,id FROM codes
+      UNION ALL SELECT CASE WHEN a.action='ownership_remove' THEN 'qr_removed'
+      WHEN json_extract(a.detail,'$.approved')=1 THEN 'qr_approved' ELSE 'qr_revoked' END,a.occurred_at,a.actor_id,NULL,cast(a.id AS TEXT)
+      FROM codes q JOIN app__audit_events a ON a.company_id=? AND a.branch_id=? AND a.entity_id=q.id AND a.entity_type='document_qr'
+      WHERE a.action='ownership_remove' OR (a.action='qr_status' AND json_type(a.detail,'$.approved') IS NOT NULL)
+    ) SELECT h.kind,h.at,e.display_name AS actor,h.version FROM events h LEFT JOIN app__employees e ON e.id=h.employee ORDER BY h.at DESC,h.kind,h.tie`,
+      )
+      .bind(
+        row.contract_id,
+        row.revision_no,
+        p.company,
+        row.branch_id,
+        p.record,
+        row.company_id,
+        row.branch_id,
+      )
+      .all();
+    result.timeline = events.map((e) => ({ ...e, at: timestamp(e.at) }));
+  }
+  return result;
 }
 
 export async function documents(db, id, p) {

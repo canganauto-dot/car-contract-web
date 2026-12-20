@@ -111,3 +111,30 @@ export async function layouts(db, actor, params) {
   }
   return response;
 }
+
+export async function layoutInfo(db, id, p) {
+  const scope = await workspace(db, id, p.company);
+  if (p.action === "layout_revision") {
+    if (
+      scope.role !== "administrator" &&
+      !["management", "contracts"].includes(scope.department)
+    )
+      throw new AuthError(403);
+    return scope.revision;
+  }
+  const { results } = await db
+    .prepare(
+      `SELECT t.template_key,v.layout FROM app__templates t JOIN app__template_versions v
+    ON t.id=v.template_id AND v.company_id=t.company_id AND v.version=(SELECT max(version) FROM app__template_versions WHERE template_id=t.id)
+    WHERE t.company_id=? AND t.template_key LIKE 'contract:%'`,
+    )
+    .bind(scope.id)
+    .all();
+  const out = {};
+  for (const row of results) {
+    const obj = await jsonObject(db, row.layout);
+    if (Object.hasOwn(obj, "paperFields"))
+      out[row.template_key] = obj.paperFields;
+  }
+  return out;
+}

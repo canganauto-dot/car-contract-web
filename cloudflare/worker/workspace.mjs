@@ -36,7 +36,7 @@ export async function checkEditor(db, id, p) {
   return true;
 }
 
-function same(left, right) {
+export function same(left, right) {
   if (left === right) return true;
   if (
     !left ||

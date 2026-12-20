@@ -27,6 +27,22 @@ export function fixture() {
   db.exec(
     readFileSync(new URL("../worker/runtime.sql", import.meta.url), "utf8"),
   );
+  return wrapper(db);
+}
+export function staging(t) {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  for (const name of [
+    "schema.sql",
+    "../worker/runtime.sql",
+    "../worker/archive.sql",
+    "sample.sql",
+  ]) {
+    db.exec(readFileSync(new URL(name, import.meta.url), "utf8"));
+  }
+  return wrapper(db);
+}
+function wrapper(db) {
   return {
     db,
     prepare(sql) {

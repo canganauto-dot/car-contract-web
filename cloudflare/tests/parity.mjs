@@ -5,8 +5,9 @@ import { members } from "../worker/staff.mjs";
 import { agencies } from "../worker/agencies.mjs";
 import { transfers } from "../worker/ownership.mjs";
 import { verifyCode } from "../worker/qr.mjs";
-import { documents, listRecords } from "../worker/archive.mjs";
-import { layouts } from "../worker/layouts.mjs";
+import { documents, listRecords, readDocument } from "../worker/archive.mjs";
+import { directory, formPreference } from "../worker/branches.mjs";
+import { layouts, layoutInfo } from "../worker/layouts.mjs";
 import { profile } from "../worker/session.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { DatabaseSync } from "node:sqlite";
@@ -44,6 +45,7 @@ const d1 = {
 const {
   comparisons,
   profiles,
+  extraSettings = [],
   directories = [],
   linkedForms = [],
   expectedPages = [],
@@ -54,6 +56,7 @@ const {
   sales = [],
   details = [],
   ownership = [],
+  reads = [],
 } = JSON.parse(readFileSync(0, "utf8"));
 let total = 0,
   allow = 0;
@@ -89,6 +92,19 @@ for (const [
     check(field, access?.[field], result);
   for (const { data, ok } of templates)
     check("issue", await canIssue(d1, access, data), ok);
+}
+let matchedSettings = 0;
+for (const [id, action, params, expected] of extraSettings) {
+  const p = { ...params, action };
+  const actual =
+    action === "agent_directory"
+      ? await directory(d1, id, p)
+      : ["preferred", "routing"].includes(action)
+        ? await formPreference(d1, id, p, false)
+        : await layoutInfo(d1, id, p);
+  if (!isDeepStrictEqual(actual, expected))
+    differences[action] = (differences[action] || 0) + 1;
+  else matchedSettings++;
 }
 let staffCount = 0;
 for (const [id, params, expected] of directories) {
@@ -347,6 +363,30 @@ if (ownership.length) {
     }
   }
 }
+for (const [uid, p, base] of reads) {
+  const { config, ...result } = await readDocument(d1, uid, p);
+  function canonical(v) {
+    if (Array.isArray(v)) return "[" + v.map(canonical).join(",") + "]";
+    if (v && typeof v === "object")
+      return (
+        "{" +
+        Object.keys(v)
+          .sort()
+          .map((k) => JSON.stringify(k) + ":" + canonical(v[k]))
+          .join(",") +
+        "}"
+      );
+    return JSON.stringify(v);
+  }
+  result.digest = (await import("node:crypto"))
+    .createHash("sha256")
+    .update(canonical(config))
+    .digest("hex");
+  for (const k of new Set([...Object.keys(base), ...Object.keys(result)])) {
+    if (!isDeepStrictEqual(result[k], base[k]))
+      differences["revision_" + k] = (differences["revision_" + k] || 0) + 1;
+  }
+}
 let matchedCodes = 0;
 for (const [id, staff, expected] of qr) {
   const actual = await verifyCode(d1, id, staff);
@@ -380,6 +420,7 @@ console.log(
     allow,
     deny: total - allow,
     differences,
+    matchedSettings,
     staffCount,
     linkCount,
     agencyCount,
@@ -389,6 +430,7 @@ console.log(
     pages,
     items,
     templates,
+    archiveReads: reads.length,
     matchedCodes,
     ownershipCases,
     forms,

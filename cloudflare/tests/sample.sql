@@ -1,0 +1,12 @@
+INSERT INTO auth__users(id,is_sso_user,is_anonymous) VALUES('demo',0,0);
+INSERT INTO app__employees VALUES('demo','موظف تجريبي',1,CURRENT_TIMESTAMP);
+INSERT INTO contract_private__handles VALUES('demo','demofixture');
+INSERT INTO app__companies(id,code,name,legal_name,active,created_at,shared_brand,brand_profile,plate_company_routing) VALUES('test','bakheet','test','test',1,CURRENT_TIMESTAMP,1,'{}',1);
+INSERT INTO app__branches(id,company_id,code,name,active) VALUES('br','test','X','A',1),('br2','test','Y','B',1);
+INSERT INTO app__company_memberships VALUES('test','demo','staff',1,1,'contracts');
+INSERT INTO app__branch_memberships VALUES('test','br','demo','employee',1);
+INSERT INTO app__templates VALUES('tpl','test','dummy','dummy','cash');
+INSERT INTO app__template_versions VALUES('ver','test','tpl',1,'{}','{}','1','0','demo',CURRENT_TIMESTAMP);
+INSERT INTO app__contracts(id,company_id,branch_id,kind,created_by,created_at,client_key) VALUES('doc','test','br','cash','demo',CURRENT_TIMESTAMP,'archived');
+INSERT INTO app__revisions(id,company_id,branch_id,contract_id,revision_no,state,lock_version,template_version_id,contract_date,contract_time,date_manually_set,time_manually_set,timezone,company_snapshot,organizer_snapshot,notes,transfer_note,no_warranty,custom_fields,print_options,calculation_version,finalized_by,finalized_at) VALUES('rev','test','br','doc',1,'finalized',1,'ver','2026-01-01','00:00',0,0,'Asia/Baghdad','{}','Example','','',0,'{"contractType":"cash"}','{}','v1','demo',CURRENT_TIMESTAMP);
+UPDATE app__contracts SET current_revision_id='rev' WHERE id='doc';

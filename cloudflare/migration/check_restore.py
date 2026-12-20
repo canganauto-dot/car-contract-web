@@ -133,10 +133,38 @@ def compare(cn, sqlite_path):
         )
         ref["qr"] = c.fetchall()
         sales = []
+        ref["extraSettings"] = []
         for actor, pr in profiles.items():
             co = pr["companies"][0]
             if co["department"] == "agent":
                 continue
+            for action in (
+                "agent_directory",
+                "paper_fields",
+                "layout_revision",
+                "preferred",
+                "routing",
+            ):
+                p = {"company": co["id"]}
+                if (
+                    action == "layout_revision"
+                    and co["role"] != "administrator"
+                    and co["department"] not in ("management", "contracts")
+                ):
+                    continue
+                if action in ("preferred", "routing"):
+                    if action == "routing":
+                        p["plateRouting"] = None
+                    c.execute(
+                        "select public.form_brand_preference(%s,%s)",
+                        (actor, json.dumps(p)),
+                    )
+                else:
+                    c.execute(
+                        "select public.workspace_tools(%s,%s,%s)",
+                        (actor, action, json.dumps(p)),
+                    )
+                ref["extraSettings"].append([actor, action, p, c.fetchone()[0]])
             for action in ("forms_list", "alerts"):
                 p = {"company": co["id"]}
                 c.execute(
@@ -249,6 +277,49 @@ def compare(cn, sqlite_path):
                         [actor, {**p, "action": "ownership_open"}, c.fetchone()[0]]
                     )
         ref["ownership"] = ownership
+        c.execute("""select distinct on (r.print_layout_digest,doc.kind, r.revision_no>1)
+            doc.client_key,co.code,r.id
+            from app.contracts doc join app.revisions r on r.id=doc.current_revision_id
+            join app.companies co on co.id=doc.company_id
+            where doc.archive_removed_at is null and r.state='finalized'
+            order by r.print_layout_digest,doc.kind,r.revision_no>1,r.revision_no desc""")
+        ref["reads"] = []
+        for record, brand, rid in c.fetchall():
+            p = {
+                "company": brand,
+                "record": record,
+                "revision": rid,
+                "includeTimeline": True,
+            }
+            c.execute("savepoint read_back")
+            try:
+                c.execute(
+                    "select public.contract_archive(%s,'read',%s)",
+                    (admin, json.dumps(p)),
+                )
+                response = c.fetchone()[0]
+                config = response.pop("config")
+
+                def normalize(obj):
+                    if isinstance(obj, float) and obj.is_integer():
+                        return int(obj)
+                    if isinstance(obj, list):
+                        return [normalize(v) for v in obj]
+                    if isinstance(obj, dict):
+                        return {k: normalize(v) for k, v in obj.items()}
+                    return obj
+
+                response["digest"] = hashlib.sha256(
+                    json.dumps(
+                        normalize(config),
+                        sort_keys=True,
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ).encode()
+                ).hexdigest()
+                ref["reads"].append([admin, p, response])
+            finally:
+                c.execute("rollback to savepoint read_back")
 
     finally:
         cn.rollback()

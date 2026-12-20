@@ -169,3 +169,42 @@ export async function reserve(db, actor, p) {
   }
   throw new NumberError();
 }
+
+// Include this plan in the caller's transaction so a failed conversion can
+// never leave a reservation or advance the branch counter by itself.
+export async function planClaim(db, id, scope, record, prefix = "") {
+  if (!scope?.contracts || !scope.writing) throw new AuthError(403);
+  const year = yearAt(new Date());
+  const { candidate: n } = await db
+    .prepare(available)
+    .bind(scope.name, 0, year, scope.name, 0, year)
+    .first();
+  const number = format(prefix, n, 0);
+  return {
+    number,
+    numberYear: year,
+    statements: [
+      db
+        .prepare(
+          `INSERT INTO contract_private__reservations(client_key,company_id,branch_id,assigned_by,branch_name,ordinal,offline,label,issued,number_year)
+     VALUES(?,?,?,?,?,?,0,?,0,?)`,
+        )
+        .bind(
+          record,
+          scope.company,
+          scope.branch,
+          id,
+          scope.name,
+          n,
+          number,
+          year,
+        ),
+      db
+        .prepare(
+          `INSERT INTO contract_private__branch_serials(branch_name,offline,number_year,following) VALUES(?,0,?,?)
+    ON CONFLICT(branch_name,offline,number_year) DO UPDATE SET following=max(following,excluded.following)`,
+        )
+        .bind(scope.name, year, n + 1),
+    ],
+  };
+}

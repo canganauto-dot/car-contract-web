@@ -1,3 +1,4 @@
+import { expireTrash } from "./trash.mjs";
 import { drain } from "./notifications.mjs";
 import { upload } from "./upload.mjs";
 import { NumberError } from "./numbers.mjs";
@@ -38,7 +39,7 @@ export default class ContractCore extends WorkerEntrypoint {
         e instanceof NumberError
       )
         return Response.json(
-          { error: e.message },
+          { error: e.message, archiveDraftVersion: e.archiveDraftVersion },
           { status: e.status, headers },
         );
       return Response.json(
@@ -48,7 +49,7 @@ export default class ContractCore extends WorkerEntrypoint {
     }
   }
   async scheduled() {
-    await drain(this.env);
+    await Promise.all([drain(this.env), expireTrash(this.env)]);
   }
   async signedPDF(input, bearer, bytes) {
     const headers = { "Cache-Control": "private, no-store" };

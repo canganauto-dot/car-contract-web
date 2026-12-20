@@ -1,6 +1,14 @@
+import {
+  listTrash,
+  manageTrash,
+  removeDocument,
+  removeTransfer,
+} from "./trash.mjs";
+import { changeForm, assignSeller, convertForm } from "./form-changes.mjs";
 import { login, refresh, actor, logout, AuthError } from "./auth.mjs";
 import { profile } from "./session.mjs";
-import { layouts, templateCatalog } from "./layouts.mjs";
+import { directory, createBranch, formPreference } from "./branches.mjs";
+import { layouts, templateCatalog, layoutInfo } from "./layouts.mjs";
 import { alerts, formsList, formDetail, formPhoto } from "./forms.mjs";
 import { verifyCode } from "./qr.mjs";
 import {
@@ -63,13 +71,43 @@ export async function operation(env, p, bearer, address) {
     p.action === "ownership_branches"
   )
     return transfers(db, user.id, p);
+  if (p.action === "form_brand_preference")
+    return formPreference(db, user.id, p, env.WRITE_MODE === "enabled");
+  if (p.action === "layout_revision" || p.action === "paper_fields")
+    return layoutInfo(db, user.id, p);
+  if (p.action === "agent_directory") return directory(db, user.id, p);
   if (p.action === "members") return members(db, user.id, p);
   if (p.action === "agency_list" || p.action === "agency_preview")
     return agencies(db, user.id, p);
   if (p.action === "list") return listRecords(db, user.id, p);
   if (p.action === "archive_edit_check") return checkEditor(db, user.id, p);
+  if (p.action === "trash_list") return listTrash(db, user.id, p);
   // Fail closed on imported snapshots. Never mix live writes with synchronization.
   if (env.WRITE_MODE === "enabled") {
+    if (
+      p.action === "remove" ||
+      p.action === "remove_issued" ||
+      p.action === "trash_staff_draft"
+    )
+      return removeDocument(db, user.id, p);
+    if (p.action === "ownership_remove") return removeTransfer(db, user.id, p);
+    if (p.action === "trash_restore" || p.action === "trash_purge")
+      return manageTrash(db, user.id, p);
+    if (p.action === "assign_form_seller") return assignSeller(db, user.id, p);
+    if (p.action === "form_convert") return convertForm(db, user.id, p);
+    if (
+      p.action === "form_save" ||
+      p.action === "form_delete" ||
+      p.action === "form_publish" ||
+      p.action === "form_correct" ||
+      p.action === "form_reject" ||
+      p.action === "form_remove_published" ||
+      p.action === "form_approve" ||
+      p.action === "form_withdraw"
+    )
+      return changeForm(db, user.id, p);
+    if (p.action === "agent_directory_save") return directory(db, user.id, p);
+    if (p.action === "province_create") return createBranch(db, user.id, p);
     if (p.action === "writing_branch") return writingBranch(db, user.id, p);
     if (p.action === "schedule_passwords") return schedule(db, user.id, p);
     if (p.action === "password" || p.action === "reset")
