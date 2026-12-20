@@ -142,31 +142,27 @@ const ContractFiles = {
       facingMode:{ideal:"environment"},width:{ideal:2560},height:{ideal:2560},aspectRatio:{ideal:210/297}
     });
     const camera=this.camera;
-    camera.frame.insertAdjacentHTML("beforeend",'<svg class="scan-outline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polygon vector-effect="non-scaling-stroke"/></svg>');
-    this.outline=camera.frame.querySelector(".scan-outline polygon");
-    camera.resetGuide=()=>DocumentScan.clearGuide(this.outline);
-    camera.video.addEventListener("resize",camera.resetGuide);
-    document.addEventListener("visibilitychange",()=>{if(document.hidden)camera.resetGuide();});
     $("signedCapture").onclick = async () => {
       if(this.uploading||this.capturing||camera.shutter.disabled)return;
       const video=this.camera.video;
       if(video.readyState<2||!video.videoWidth||!video.videoHeight)return;
       const session=camera.session;
       const current=()=>camera.dialog.open&&camera.session===session;
-      const canvas=this.frame(video,video.videoWidth,video.videoHeight);
-      const selection=DocumentScan.captureGuide(camera,this.outline,canvas);
+      // Capture the visible A4 frame once. Printed borders never affect the crop.
+      const canvas=camera.capture(210/297,1,2340,2340);
+      if(!canvas)return;
       const capture=this.capturing=Symbol();
       const flash=camera.feedback("التُقطت الصفحة "+(this.shots.length+1));
       this.showShots();
       try{
         await Activity.afterPaint();
-        if(current())await this.addPage(canvas,current,selection);
+        if(current())await this.addPage(canvas,current);
       }catch(error){
         if(current())await Feedback.error(error);
       }finally{
         canvas.width=canvas.height=0;
         await flash;
-        if(this.capturing===capture){this.capturing=null;camera.resetGuide();if(camera.dialog.open)this.showShots();}
+        if(this.capturing===capture){this.capturing=null;if(camera.dialog.open)this.showShots();}
       }
     };
     $("signedFinish").onclick = () => this.attach(this.shots);
@@ -176,7 +172,6 @@ const ContractFiles = {
       if(this.cropDialog?.open)this.cropDialog.close();
       if(this.shotReview?.open)this.shotReview.close();
       this.sources.clear();
-      clearInterval(this.guideTimer);
       this.capturing=null;
       for(const src of this.shots)URL.revokeObjectURL(src);
       this.shots=[];this.showShots();
@@ -188,8 +183,9 @@ const ContractFiles = {
     if(!blob)throw Error("تعذّر تجهيز صورة الصفحة.");
     return blob;
   },
-  frame(image,width,height){
-    const scale=Math.min(1,2600/Math.max(width,height)),canvas=document.createElement("canvas");
+  photoCanvas(image){
+    const width=image.naturalWidth,height=image.naturalHeight;
+    const scale=Math.min(1,2340/Math.max(width,height)),canvas=document.createElement("canvas");
     canvas.width=Math.max(2,Math.round(width*scale));canvas.height=Math.max(2,Math.round(height*scale));
     const ctx=canvas.getContext("2d");
     ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
@@ -200,38 +196,24 @@ const ContractFiles = {
     return [{x:0,y:0},{x:w-1,y:0},{x:w-1,y:h-1},{x:0,y:h-1}];
   },
   async renderPage(image,corners){
-    const corrected=DocumentScan.rectify(image,corners,true);
+    const corrected=DocumentScan.rectify(image,corners);
     if(!corrected)throw Error("حرّك النقاط إلى زوايا الورقة الأربع.");
     try{
       this.enhanceScan(corrected);
       return await this.jpeg(corrected);
     }finally{corrected.width=corrected.height=0;}
   },
-  photoSelection(canvas){
+  async addPage(canvas,current){
     const {width:w,height:h}=canvas;
-    let corners=DocumentScan.find(canvas,w,h,false)||(w>h*1.3&&DocumentScan.find(canvas,w,h,true));
-    if(!corners)return null;
-    const length=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-    if(length(corners[0],corners[1])>length(corners[0],corners[3])*1.15)
-      corners=[corners[3],...corners.slice(0,3)];
-    return {corners,review:false};
-  },
-  async addPage(canvas,current,selection=this.photoSelection(canvas)){
-    const {width:w,height:h}=canvas;
-    const {corners,review}=selection||{corners:this.pageBounds(w,h),review:true};
     // Retain only a compressed local source until the dialog closes. Never
     // apply a second correction to an already corrected or enhanced image.
     const blob=await this.jpeg(canvas,.94);
     if(!current())return;
-    let result;
-    if(selection)result=await this.renderPage(canvas,corners);
-    else{
-      // No confident border in a gallery photo: retain the full image.
-      this.enhanceScan(canvas);result=await this.jpeg(canvas);
-    }
+    this.enhanceScan(canvas);
+    const result=await this.jpeg(canvas);
     if(!current())return;
     const src=URL.createObjectURL(result);
-    this.sources.set(src,{blob,corners,review,width:w,height:h});
+    this.sources.set(src,{blob,corners:this.pageBounds(w,h),width:w,height:h});
     this.shots.push(src);
     this.showShots();
   },
@@ -248,7 +230,7 @@ const ContractFiles = {
         try{
           image.src=url;await image.decode();
           if(!current())return;
-          frame=this.frame(image,image.naturalWidth,image.naturalHeight);
+          frame=this.photoCanvas(image);
           await this.addPage(frame,current);
         }finally{
           URL.revokeObjectURL(url);image.removeAttribute("src");
@@ -272,8 +254,7 @@ const ContractFiles = {
     const photo=dialog.querySelector(".scan-photo"),image=photo.querySelector("img"),polygon=photo.querySelector("polygon");
     const apply=dialog.querySelector("[data-apply]"),url=URL.createObjectURL(source.blob);
     let corners=source.corners.map(p=>({...p}));
-    // Fit the detected paper plus working room, especially on wide sensors.
-    // All edits still use original image coordinates.
+    // Reopen a manual selection with some surrounding space to move the handles.
     let left,top,viewW,viewH;
     const fit=full=>{
       const extent=(key,max)=>{
@@ -354,7 +335,7 @@ const ContractFiles = {
         const index=this.shots.indexOf(src);
         if(!dialog.open||index<0)return;
         const next=URL.createObjectURL(blob);
-        this.sources.delete(src);this.sources.set(next,{...source,corners:chosen,review:false});
+        this.sources.delete(src);this.sources.set(next,{...source,corners:chosen});
         this.shots[index]=next;this.showShots();
         dialog.close();this.previewShot(next,index+1);
         URL.revokeObjectURL(src);
@@ -403,21 +384,16 @@ const ContractFiles = {
   },
   async imageBytes(file){
     const url=URL.createObjectURL(file),image=new Image();
+    let canvas;
     try{
       image.src=url;await image.decode();
-      const w=image.naturalWidth,h=image.naturalHeight;
-      let c=DocumentScan.page(image,w,h);
-      if(!c){
-        const scale=Math.min(1,2340/Math.max(w,h));
-        c=document.createElement("canvas");c.width=Math.max(1,Math.round(w*scale));c.height=Math.max(1,Math.round(h*scale));
-        const ctx=c.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,c.width,c.height);
-        ctx.drawImage(image,0,0,c.width,c.height);
-      }
-      this.enhanceScan(c);
-      const blob=await new Promise(resolve=>c.toBlob(resolve,"image/jpeg",0.84));
-      if(!blob)throw Error("تعذّرت قراءة صورة الصفحة.");
-      return blob.arrayBuffer();
-    }finally{URL.revokeObjectURL(url);}
+      canvas=this.photoCanvas(image);
+      this.enhanceScan(canvas);
+      return (await this.jpeg(canvas)).arrayBuffer();
+    }finally{
+      if(canvas)canvas.width=canvas.height=0;
+      URL.revokeObjectURL(url);
+    }
   },
   showShots() {
     const list = $("signedShots");
@@ -439,19 +415,10 @@ const ContractFiles = {
       };
       tile.append(b,remove);list.append(tile);
     });
-    let hint=$("scanHint");
-    if(!hint){
-      hint=document.createElement("button");hint.id="scanHint";hint.type="button";
-      hint.textContent="حدود غير واضحة · راجع القصّ";
-      hint.onclick=()=>{const i=this.shots.findIndex(src=>this.sources.get(src)?.review);if(i>=0){this.previewShot(this.shots[i],i+1);this.editBounds(this.shots[i]);}};
-      $("signedStage").append(hint);
-    }
-    hint.hidden=!this.shots.some(src=>this.sources.get(src)?.review);
     $("signedFinish").disabled = this.capturing!=null||!this.shots.length;
     $("signedDevice").disabled = this.capturing!=null;
   },
   previewShot(src,pageNumber) {
-    this.camera.resetGuide();
     if(!this.shotReview){
       const dialog=this.shotReview=document.createElement("dialog");
       dialog.className="scan-review capture-studio";dialog.dir="rtl";
@@ -500,11 +467,6 @@ const ContractFiles = {
     $("signedStatus").textContent=this.folder?"مجلد الحفظ: "+this.folder.name:"";
     $("signedDialog").showModal();
     this.camera.start();
-    clearInterval(this.guideTimer);
-    this.guideTimer=setInterval(()=>{
-      if(!this.capturing&&!this.uploading&&!this.shotReview?.open)
-        DocumentScan.guide(this.camera,this.outline);
-    },200);
   },
   async attach(files) {
     if(this.uploading||!files.length)return;

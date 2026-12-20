@@ -37,7 +37,6 @@ class CaptureView {
     window.addEventListener("pagehide", () => {this.stop();if(dialog.open)dialog.close();});
   }
   stop() {
-    this.resetGuide?.();
     this.session = null;
     this.feedbackId = null;
     this.stream?.getTracks().forEach(track => track.stop());
