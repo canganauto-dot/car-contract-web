@@ -1,0 +1,125 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { staging } from "./db.mjs";
+import { transfers } from "../worker/ownership.mjs";
+
+function setup(t) {
+  const db = staging(t);
+  const put = db.db.prepare(`INSERT INTO public__ownership_qr
+    (id,buyer,vin,company,issued_by,issued_at,branch_id,record_key,sheet_key,details,
+     approved,hidden_keys,revision,ownership_letter,app_only)
+    VALUES(?,'Example','TEST','bakheet','demo',?,?,?,'book:0/0',?,1,'[]',1,1,1)`);
+  const add = (id, at, branch = "br") =>
+    put.run(
+      id,
+      at,
+      branch,
+      "record-" + id,
+      JSON.stringify([{ key: "buyer", label: "Buyer", value: "Sample " + id }]),
+    );
+  const list = (params = {}, actor = "demo") =>
+    transfers(db, actor, {
+      action: "ownership_list",
+      company: "bakheet",
+      ...params,
+    });
+  return { db, add, list };
+}
+
+test("ownership first page uses an exclusive Baghdad deadline without a cursor", async (t) => {
+  const { db, add, list } = setup(t);
+  add("prior", "2026-12-31 20:59:59.999999+00");
+  add("boundary", "2026-12-31 21:00:00+00");
+  add("after", "2026-12-31 21:00:00.000001+00");
+  add("other", "2026-12-31 20:59:59.999999+00", "br2");
+  const before = "2027-01-01T00:00:00+03:00";
+  const changes = db.db.prepare("SELECT total_changes() n").get().n;
+  for (const p of [
+    { before },
+    { before, cursor: null },
+    { before: "2026-12-31T21:00:00Z" },
+    { before, branch: "A", search: "sample prior" },
+  ]) {
+    assert.deepEqual(
+      (await list(p)).map((r) => r.id),
+      ["prior"],
+    );
+  }
+  assert.deepEqual(
+    (await list()).map((r) => r.id),
+    ["after", "boundary", "prior"],
+  );
+  assert.deepEqual(await list({ before, branch: "B" }), []);
+  await assert.rejects(list({ before }, "unknown"), { status: 403 });
+  assert.equal(db.db.prepare("SELECT total_changes() n").get().n, changes);
+});
+
+test("ownership pagination preserves microseconds, equal times, and every ID through search", async (t) => {
+  const { add, list } = setup(t);
+  const ids = Array.from(
+    { length: 51 },
+    (_, i) => "unit" + String(i).padStart(2, "0"),
+  );
+  for (const [i, id] of ids.entries())
+    add(id, "2026-12-19 06:30:01." + (i % 2 ? "123000" : "123") + "+00");
+  add("later", "2026-12-19 06:30:01.123001+00");
+  add("earlier", "2026-12-19 06:30:01.122999+00");
+  for (const search of ["", "sample"]) {
+    const seen = [];
+    let cursor = { before: "2026-12-20T00:00:00+03:00" };
+    for (const size of [25, 25, 3]) {
+      const rows = await list({ ...cursor, search });
+      assert.equal(rows.length, size);
+      seen.push(...rows.map((r) => r.id));
+      const end = rows.at(-1);
+      cursor = { before: end.issued_at, cursor: end.id };
+    }
+    assert.deepEqual(seen, ["later", ...ids, "earlier"]);
+    assert.deepEqual(await list({ ...cursor, search }), []);
+  }
+});
+
+test("ownership rejects malformed page bounds without an internal error", async (t) => {
+  const { list } = setup(t);
+  for (const p of [
+    { before: "invalid" },
+    { before: "2026-12-21T00:00:00Z", cursor: {} },
+    { before: 123 },
+  ]) {
+    await assert.rejects(list(p), { status: 400 });
+  }
+});
+
+test("agent can list and open dated ownership entries without receiving edit rights", async (t) => {
+  const { db, add, list } = setup(t);
+  db.db.exec(
+    "UPDATE app__company_memberships SET department='agent' WHERE employee_id='demo'",
+  );
+  add("visible", "2026-12-15 02:30:00.100000+00");
+  add("hidden", "2026-12-15 02:30:00.300000+00");
+  db.db.exec(
+    "UPDATE public__ownership_qr SET archive_removed_at=CURRENT_TIMESTAMP WHERE id='hidden'",
+  );
+  const [entry, ...rest] = await list({
+    before: "2027-01-01T00:00:00+03:00",
+    branch: "A",
+  });
+  assert.equal(rest.length, 0);
+  assert.equal(entry.id, "visible");
+  assert.equal(entry.can_change, false);
+  const opened = await transfers(db, "demo", {
+    action: "ownership_open",
+    company: "bakheet",
+    id: entry.unit_id,
+  });
+  assert.equal(opened.id, entry.unit_id);
+  assert.equal(opened.branch, "A");
+  await assert.rejects(
+    transfers(db, "demo", {
+      action: "ownership_open",
+      company: "bakheet",
+      id: "hidden",
+    }),
+    { status: 403 },
+  );
+});

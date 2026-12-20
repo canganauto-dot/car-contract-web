@@ -26,6 +26,26 @@ const normalize = (s) =>
       "",
     );
 const toISO = (s) => s.replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00");
+// D1 stores UTC with a variable number of fractional digits. Use the same
+// six-digit key for filtering and ordering, including ties across page breaks.
+const issuedKey = `(replace(substr(t.issued_at,1,19),'T',' ') || '.' ||
+  CASE WHEN substr(t.issued_at,20,1)='.'
+    THEN substr(replace(rtrim(substr(t.issued_at,21),'Z'),'+00','') || '000000',1,6)
+    ELSE '000000' END)`;
+
+function beforeKey(value) {
+  if (typeof value !== "string") throw new AuthError(400);
+  const date = new Date(toISO(value));
+  if (!Number.isFinite(date.getTime())) throw new AuthError(400);
+  // Convert the Baghdad end date to UTC. Date alone loses sub-millisecond
+  // precision from imported timestamps used as continuation cursors.
+  const fraction = value.match(/\.(\d+)/)?.[1] ?? "";
+  return (
+    date.toISOString().slice(0, 23).replace("T", " ") +
+    fraction.padEnd(6, "0").slice(3, 6)
+  );
+}
+
 async function transferAccess(db, actor, company, agentOnly) {
   const { results } = await db
     .prepare(
@@ -91,14 +111,19 @@ export async function transfers(db, actor, p) {
       sql += " AND t.branch=?";
       values.push(p.branch);
     }
-    if (p.before) {
-      const before = String(p.before)
-        .replace("T", " ")
-        .replace(/(?:Z|\+00:00)$/, "+00");
-      sql += " AND (t.issued_at<? OR (t.issued_at=? AND t.id>?))";
-      values.push(before, before, p.cursor);
+    if (p.before != null && p.before !== "") {
+      const before = beforeKey(p.before);
+      if (p.cursor == null) {
+        // The first page has an exclusive date bound but no record ID.
+        sql += ` AND ${issuedKey}<?`;
+        values.push(before);
+      } else {
+        if (typeof p.cursor !== "string" || !p.cursor) throw new AuthError(400);
+        sql += ` AND (${issuedKey}<? OR (${issuedKey}=? AND t.id>?))`;
+        values.push(before, before, p.cursor);
+      }
     }
-    sql += " ORDER BY t.issued_at DESC,t.id";
+    sql += ` ORDER BY ${issuedKey} DESC,t.id`;
     if (!p.search) sql += " LIMIT 25";
   }
   const rows = await db
