@@ -22,6 +22,17 @@ const base = {
 function setup(t) {
   const db = staging(t);
   db.db
+    .prepare(
+      "INSERT INTO contract_private__print_seeds VALUES(?,?,CURRENT_TIMESTAMP)",
+    )
+    .run(
+      "a".repeat(64),
+      JSON.stringify({
+        config: { design: {} },
+        hashes: { "*": base.baseHash },
+      }),
+    );
+  db.db
     .exec(`INSERT INTO auth__users(id,is_sso_user,is_anonymous) VALUES('manager',0,0);
  INSERT INTO app__employees VALUES('manager','مدير تجريبي',1,CURRENT_TIMESTAMP);
  INSERT INTO app__company_memberships VALUES('test','manager','administrator',1,1,'contracts');`);
@@ -149,4 +160,45 @@ test("switching a draft brand keeps its branch and number and clears document-bo
   );
   assert.deepEqual(copy.verificationCodes, {});
   assert.equal(copy.companyId, "second");
+});
+
+test("publish and brand updates pin immutable editions for all shared brands", async (t) => {
+  const db = setup(t),
+    printBuild = "a".repeat(64);
+  await assert.rejects(
+    review(db, "manager", {
+      ...base,
+      action: "publish",
+      printBuild: "b".repeat(64),
+    }),
+    { status: 409 },
+  );
+  const first = await review(db, "manager", {
+    ...base,
+    action: "publish",
+    printBuild,
+  });
+  assert.equal(first.printAvailable, true);
+  const versions = () =>
+    db.db
+      .prepare(
+        "select version_key,settings from contract_private__print_editions join contract_private__print_layouts using(company_id,digest) order by contract_private__print_editions.rowid",
+      )
+      .all();
+  const before = versions();
+  assert.equal(before.length, 1);
+  assert.ok(JSON.parse(before[0].settings).design.documentLayouts[base.scope]);
+  for (const name of ["Second", "Edited"]) {
+    await saveBrand(db, "manager", { brand: { id: "second", name } });
+    for (const company of ["bakheet", "second"])
+      assert.equal(
+        (await layouts(db, "demo", { company, printBuild })).printAvailable,
+        true,
+      );
+  }
+  const after = versions();
+  assert.equal(after.length, 5);
+  assert.deepEqual(after[0], before[0]);
+  assert.equal(JSON.parse(after[1].settings).companies[1].name, "Second");
+  assert.equal(JSON.parse(after[4].settings).companies[1].name, "Edited");
 });

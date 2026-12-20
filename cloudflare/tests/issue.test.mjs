@@ -233,3 +233,82 @@ test("repeat sale is idempotent, price changes require a fresh approval", async 
   });
   assert.ok((await issue(db, "demo", payload)).revision);
 });
+
+import { documents } from "../worker/archive.mjs";
+test("a changed edition or fixed print setting creates a distinct reprint", async (t) => {
+  const db = setup(t);
+  let baseRevision;
+  for (const [n, label] of [
+    [1, "one"],
+    [2, "two"],
+    [2, "three"],
+  ]) {
+    const digest = Buffer.alloc(32, n),
+      designVersion = String(n).repeat(64) + ":0";
+    db.db
+      .prepare(
+        "INSERT OR IGNORE INTO contract_private__print_layouts VALUES(?,?,?)",
+      )
+      .run("test", digest, JSON.stringify({ design: { name: "V" + n } }));
+    db.db
+      .prepare(
+        "INSERT OR IGNORE INTO contract_private__print_editions VALUES(?,?,?)",
+      )
+      .run("test", designVersion, digest);
+    const q = {
+      ...p,
+      baseRevision,
+      designVersion,
+      config: {
+        fixed: { organizer: label },
+        issuedOwnershipPages: p.config.issuedOwnershipPages,
+      },
+      printRequest: crypto.randomUUID(),
+    };
+    const res = await issue(db, "demo", q);
+    assert.notEqual(res.revision, baseRevision);
+    assert.equal((await issue(db, "demo", q)).revision, res.revision);
+    const read = await readDocument(db, "demo", {
+      ...q,
+      revision: res.revision,
+    });
+    assert.equal(read.config.fixed.organizer, label);
+    assert.equal(read.config.design.name, "V" + n);
+    baseRevision = res.revision;
+  }
+});
+test("archive applies UTC date, branch and microsecond cursor before pagination", async (t) => {
+  const db = setup(t);
+  const first = await issue(db, "demo", p);
+  db.db.exec(
+    "INSERT INTO contract_private__reservations VALUES('archived','test','br','demo','A',1,0,'1',1,2026);INSERT INTO contract_private__workspace_records(client_key,version,modified) VALUES('archived',1,CURRENT_TIMESTAMP);UPDATE app__revisions SET finalized_at=CASE WHEN id='rev' THEN '2026-12-19 12:00:00.123001+00' ELSE '2026-12-19 12:00:00.123+00' END",
+  );
+  const query = {
+    mode: "archive",
+    company: "bakheet",
+    size: 1,
+    from: "2026-12-19T15:00:00+03:00",
+    until: "2026-12-20T00:00:00Z",
+  };
+  const page = await documents(db, "demo", query);
+  assert.equal(page.more, true);
+  const [row] = page.rows;
+  assert.equal(row.record, "archived");
+  const next = await documents(db, "demo", {
+    ...query,
+    before: row.changed,
+    cursor: row.record,
+    cursorKind: row.type,
+  });
+  assert.equal(next.more, false);
+  assert.equal(next.rows[0].revision, first.revision);
+  for (const extra of [
+    { branch: "B" },
+    { collection: "letters" },
+    { until: "2026-12-19T12:00:00.123Z" },
+  ])
+    assert.deepEqual(
+      (await documents(db, "demo", { ...query, ...extra })).rows,
+      [],
+    );
+});

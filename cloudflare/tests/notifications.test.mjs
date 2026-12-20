@@ -80,7 +80,8 @@ test("notifications use an encrypted payload, retry lease, and recheck branch pe
   const http = async (url, opts) => {
     count++;
     assert.equal(url, p.endpoint);
-    assert.equal(opts.redirect, "error");
+    assert.equal(opts.redirect, "manual");
+    assert.equal(new Request(url, opts).redirect, "manual");
     assert.equal(
       new Headers(opts.headers).get("content-encoding"),
       "aes128gcm",
@@ -126,4 +127,32 @@ test("no messages to stale devices, seen alerts or disabled staging", async (t) 
     db.prepare("SELECT count(*) n FROM contract_private__form_devices").get().n,
     0,
   );
+});
+
+import { alerts } from "../worker/forms.mjs";
+test("alerts retain unread counts, cursor and active branch restrictions", async (t) => {
+  const { env, db, queue } = await setup(t);
+  for (let i = 0; i < 35; i++) queue();
+  const query = { company: "bakheet" };
+  const first = await alerts(env.DB, "user", query);
+  assert.equal(first.length, 25);
+  assert.equal(first[0].unread_count, 35);
+  assert.equal(first[0].details.vin, "example");
+  assert.equal(
+    (await alerts(env.DB, "user", { ...query, beforeId: first.at(-1).id }))
+      .length,
+    10,
+  );
+  assert.equal(
+    (await alerts(env.DB, "user", { ...query, onlyPushId: 7 }))[0].id,
+    7,
+  );
+  await alerts(env.DB, "user", {
+    ...query,
+    action: "alerts_seen",
+    through: 34,
+  });
+  assert.equal((await alerts(env.DB, "user", query))[0].unread_count, 1);
+  db.exec("UPDATE app__branches SET active=0");
+  assert.deepEqual(await alerts(env.DB, "user", query), []);
 });

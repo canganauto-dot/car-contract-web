@@ -247,3 +247,28 @@ test("admin assigns a salesperson without losing the original author or allowing
   assert.equal(read().author, "sales");
   assert.equal(read().original_author, "user");
 });
+
+import { formsList } from "../worker/forms.mjs";
+test("history lists the last saved snapshot for managers only", async (t) => {
+  const { db, call, q, data, id } = setup(t);
+  await call("sales", "save", 0);
+  await call("sales", "publish", 1);
+  await call("sales", "correct", 2, { data: { ...data, buyer: "Published" } });
+  q.prepare("UPDATE contract_private__sales_forms SET data=?").run(
+    JSON.stringify({ buyer: "Private" }),
+  );
+  const query = { company: "bakheet", scope: "history" };
+  const items = await formsList(db, "manager", query);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].id, id);
+  assert.equal(items[0].buyer, data.buyer);
+  assert.deepEqual(await formsList(db, "sales", query), []);
+  assert.deepEqual(
+    await formsList(db, "manager", {
+      ...query,
+      before: items[0].changed,
+      cursor: id,
+    }),
+    [],
+  );
+});

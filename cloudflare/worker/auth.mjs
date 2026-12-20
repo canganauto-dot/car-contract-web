@@ -164,9 +164,8 @@ export async function login(db, input, address, rotate = false) {
   return s.payload;
 }
 
-async function makeSession() {
+async function makeSession(refresh = token()) {
   const access = token(),
-    refresh = token(),
     start = Date.now(),
     expiry = start + accessLifetime;
   return {
@@ -197,9 +196,16 @@ export async function actor(db, bearer) {
   return row;
 }
 
-export async function refresh(db, refreshToken) {
+export async function refresh(db, refreshToken, rotation) {
   if (!valid(refreshToken)) throw new AuthError();
-  const s = await makeSession();
+  if (rotation !== undefined && !valid(rotation)) throw new AuthError(400);
+  // A client can retain the successor before sending. Never authorize a
+  // consumed token again, even if a reply is lost. Legacy clients omit rotation.
+  const s = await makeSession(
+    rotation
+      ? await digest("bakheet-refresh-v1:" + refreshToken + ":" + rotation)
+      : undefined,
+  );
   const updated = await db
     .prepare(
       "UPDATE cf_sessions SET token_hash=?,refresh_hash=?,expires=min(?,refresh_expires) WHERE session_id IN (SELECT s.session_id FROM cf_sessions s JOIN auth__users u ON u.id=s.employee " +

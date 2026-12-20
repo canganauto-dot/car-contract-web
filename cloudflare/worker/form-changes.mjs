@@ -278,11 +278,14 @@ export function changeRow(db, row, old) {
     return db
       .prepare(
         "UPDATE contract_private__sales_forms SET " +
-          fields.map((k) => k + "=?").join(",") +
+          fields
+            .slice(1)
+            .map((k) => k + "=?")
+            .join(",") +
           " WHERE id=? AND version=? AND removed_at IS NULL AND company_id=? AND branch_id=? AND contract_key IS ?",
       )
       .bind(
-        ...values,
+        ...values.slice(1),
         row.id,
         old.version,
         old.company_id,

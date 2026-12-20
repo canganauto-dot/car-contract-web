@@ -581,14 +581,21 @@ async function perform(db, id, p) {
     conflict();
   const busy = r.draft != null && r.draft_owner !== id;
   if (busy && (!confirmed || !old)) conflict();
-  const duplicate = old && same(data, old) && (!r.draft || busy);
+  const layout = await pinLayout(db, g, p, r, jobs);
+  if (!layout) return { needsLayout: true };
+  const { digest, config } = layout;
+  // A new confirmation with different paper settings is a separate print.
+  // An exact retry already returned the original receipt above.
+  const duplicate =
+    old &&
+    same(data, old) &&
+    (!r.draft || busy) &&
+    hex(asBlob(r.print_layout_digest)) === hex(digest) &&
+    same(config, await jsonObject(db, r.company_snapshot));
   const version = r.version ?? 0;
   if (!duplicate && !confirmed && version !== p.version) conflict();
   const key = duplicate ? r.current_revision_id : uuid();
   const model = project(data);
-  const layout = await pinLayout(db, g, p, r, jobs);
-  if (!layout) return { needsLayout: true };
-  const { digest, config } = layout;
   const sale = book
     ? null
     : await formPlan(

@@ -194,11 +194,68 @@ export async function documents(db, id, p) {
   );
   if (p.scope != null && p.scope !== scope) return { scopeChanged: true };
   const entries = [];
-  const branches = [...grants.keys()];
+  const branches = [...grants.keys()].filter(
+    (key) =>
+      mode !== "archive" ||
+      (grants.get(key).contracts && grants.get(key).archive),
+  );
   if (!branches.length) return { rows: [], scope, more: false };
   const placeholders = branches.map(() => "?").join(",");
   const filters = [];
   const args = [...branches];
+  if (mode === "drafts" || mode === "picker")
+    filters.push("w.draft IS NOT NULL");
+  if (mode === "archive") {
+    // Select the page before joining files, sales and staff. Imported UTC
+    // timestamps have variable fractional precision, including microseconds.
+    const stamp =
+      "replace(substr(r.finalized_at,1,19),'T',' ')||'.'||CASE WHEN substr(r.finalized_at,20,1)='.' THEN substr(replace(rtrim(substr(r.finalized_at,21),'Z'),'+00','')||'000000',1,6) ELSE '000000' END";
+    const key = "(" + stamp + ")";
+    const boundary = (v, cursor = false) => {
+      const d = new Date(v);
+      if (!Number.isFinite(d.getTime())) throw new AuthError(400);
+      return (
+        d.toISOString().slice(0, 23).replace("T", " ") +
+        (cursor
+          ? (String(v).match(/\.(\d+)/)?.[1] || "").padEnd(6, "0").slice(3, 6)
+          : "000")
+      );
+    };
+    const letters = p.collection === "letters";
+    const conditions = [
+      `c.branch_id IN (${placeholders})`,
+      "c.archive_removed_at IS NULL",
+      "r.state='finalized'",
+      letters ? "c.kind='letter'" : "c.kind<>'letter'",
+    ];
+    args.push(...branches);
+    if (p.branch) {
+      conditions.push("a.branch_name=?");
+      args.push(p.branch);
+    }
+    if (p.from) {
+      conditions.push(key + ">=?");
+      args.push(boundary(p.from));
+    }
+    if (p.until) {
+      conditions.push(key + "<?");
+      args.push(boundary(p.until));
+    }
+    if (p.before && p.cursor && p.cursorKind === "printed") {
+      conditions.push("(" + key + ",c.client_key)<(?,?)");
+      args.push(boundary(p.before, true), p.cursor);
+    }
+    // Some legacy letters use a different letter_key. The snapshot and
+    // transfer pages below determine visibility before limiting that list.
+    const limit =
+      !letters && (!p.before || (p.cursor && p.cursorKind === "printed"));
+    filters.push(`a.client_key IN (SELECT c.client_key FROM app__contracts c
+      JOIN app__revisions r ON r.id=c.current_revision_id AND r.contract_id=c.id AND r.company_id=c.company_id AND r.branch_id=c.branch_id
+      JOIN contract_private__reservations a ON a.client_key=c.client_key AND a.branch_id=c.branch_id AND a.company_id=c.company_id
+      JOIN contract_private__workspace_records w ON w.client_key=c.client_key
+      WHERE ${conditions.join(" AND ")} ${limit ? "ORDER BY " + key + " DESC,c.client_key DESC LIMIT ?" : ""})`);
+    if (limit) args.push(size + 1);
+  }
   if (mode === "entry") {
     filters.push("a.client_key=?");
     args.push(p.record);

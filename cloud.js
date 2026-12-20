@@ -163,7 +163,7 @@ const Cloud = {
   },
   async request(action,data={},authenticated=true,signal){
     const lifetime=this.requestTimeout(action)+30000;
-    if(authenticated && this.tokens && this.tokens.expires_at*1000 < Date.now()+lifetime)await this.renew(lifetime);
+    if(authenticated && this.tokens && (this.tokens.rotation||this.tokens.expires_at*1000 < Date.now()+lifetime))await this.renew(lifetime);
     signal?.throwIfAborted();
     const token=authenticated?this.tokens?.access_token:undefined;
     const body=JSON.stringify({...data,company:data.company || this.company?.id,action});
@@ -206,7 +206,11 @@ const Cloud = {
         if(response.status===409&&Number.isSafeInteger(result?.archiveDraftVersion))
           throw Object.assign(Error(result.error),{status:409,archiveDraftVersion:result.archiveDraftVersion,reported:true});
         const error=Diagnostics.failure(Object.assign(Error(result?.error||""),{status:response.status}),action);
-        if(authenticated&&response.status===401&&this.tokens?.access_token===token){this.clearLogin();location.reload();}
+        if(authenticated&&response.status===401&&this.tokens?.access_token===token){
+          const saved=this.remember&&JSON.parse(localStorage.getItem("contract-auth")||"null");
+          if(saved&&saved.userId===this.tokens.userId&&saved.access_token!==token)this.tokens=saved;
+          else if(!this.refreshing && !this.tokens.rotation){this.clearLogin();location.reload();}
+        }
         throw error;
       }
       return result;
@@ -421,6 +425,30 @@ const Cloud = {
     (this.remember?localStorage:sessionStorage).setItem("contract-auth",JSON.stringify(this.tokens));
     this.setAccount(s.account);
   },
+  async rotateSession(){
+    const current=this.tokens;
+    if(!this.endpoint.endsWith("/api/contract-access")||!crypto.subtle)
+      return this.call("refresh",{refresh_token:current.refresh_token},false);
+    const storage=this.remember?localStorage:sessionStorage;
+    const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
+    // Save the candidate before sending. If the response is lost, either
+    // the previous or the next token is valid. Never log either value.
+    const attempt=async (token,rotation)=>{
+      const input=new TextEncoder().encode("bakheet-refresh-v1:"+token+":"+rotation);
+      const next=hex(new Uint8Array(await crypto.subtle.digest("SHA-256",input)));
+      if(this.tokens!==current)throw Error("تغيّرت جلسة الدخول.");
+      Object.assign(current,{refresh_token:token,rotation,next});
+      storage.setItem("contract-auth",JSON.stringify(current));
+      return this.call("refresh",{refresh_token:token,rotation},false);
+    };
+    const random=()=>hex(crypto.getRandomValues(new Uint8Array(32)));
+    const pending=current.rotation;
+    try{return await attempt(current.refresh_token,pending||random());}
+    catch(error){
+      if(!pending||error.status!==401)throw error;
+      return attempt(current.next,random());
+    }
+  },
   renew(lifetime=60000){
     if(!this.refreshing){
       const refresh=async()=>{
@@ -428,10 +456,21 @@ const Cloud = {
           const saved=JSON.parse(localStorage.getItem("contract-auth")||"null");
           if(!saved)throw Error("انتهت جلسة الدخول.");
           this.tokens=saved;
-          if(this.tokens.expires_at*1000>Date.now()+lifetime)return;
+          if(!saved.rotation&&this.tokens.expires_at*1000>Date.now()+lifetime)return;
         }
-        try{this.accept(await this.call("refresh",{refresh_token:this.tokens.refresh_token},false));}
-        catch(error){if([400,401,403].includes(error.status)){this.clearLogin();location.reload();}throw error;}
+        const started=this.tokens;
+        const active=()=>this.tokens===started && (!this.remember||JSON.parse(localStorage.getItem("contract-auth")||"null")?.access_token===started.access_token);
+        try{
+          let result;
+          try{result=await this.rotateSession();}
+          catch(error){
+            if(!active() || !this.tokens?.rotation || navigator.onLine===false || !["network","timeout","response","server"].includes(error.diagnostic))throw error;
+            result=await this.rotateSession();
+          }
+          if(!active())throw Error("Session changed");
+          this.accept(result);
+        }
+        catch(error){if(active()&&[400,401,403].includes(error.status)){this.clearLogin();location.reload();}throw error;}
         return true;
       };
       this.refreshing=(this.remember && navigator.locks?navigator.locks.request("contracts-auth-refresh",refresh):refresh()).finally(()=>{this.refreshing=null;});
@@ -441,7 +480,12 @@ const Cloud = {
   async gate(){
     if(!this.enabled)return;
     this.remember=!sessionStorage.getItem("contract-auth") && !!localStorage.getItem("contract-auth");
-    window.addEventListener("storage",event=>{if(this.remember && event.key==="contract-auth" && (!event.newValue || JSON.parse(event.newValue).userId!==this.tokens?.userId))location.reload();});
+    window.addEventListener("storage",event=>{
+      if(!this.remember||event.key!=="contract-auth")return;
+      const next=JSON.parse(event.newValue||"null");
+      if(!next||next.userId!==this.tokens?.userId)location.reload();
+      else if(!this.refreshing)this.tokens=next;
+    });
     try{this.tokens=JSON.parse((this.remember?localStorage:sessionStorage).getItem("contract-auth")||"null");}catch{this.tokens=null;}
     // Old saved logins belong to the previous provider. Keep the user's work
     // intact and ask for a fresh sign-in without forwarding any legacy token.
@@ -452,7 +496,7 @@ const Cloud = {
     let firstAttempt=true;
     while(this.tokens){
       try{
-        const refreshed=this.tokens.expires_at*1000<Date.now()+60000 && await this.renew();
+        const refreshed=(this.tokens.rotation||this.tokens.expires_at*1000<Date.now()+60000) && await this.renew();
         if(!refreshed)this.setAccount(await this.call("session"));
         if(this.company)return;
         break;
@@ -659,7 +703,7 @@ const Cloud = {
   },
   async fileResponse(entry,purpose,blob,signal){
     const lifetime=blob?210000:120000;
-    if(this.tokens.expires_at*1000<Date.now()+lifetime)await this.renew(lifetime);
+    if(this.tokens.rotation||this.tokens.expires_at*1000<Date.now()+lifetime)await this.renew(lifetime);
     const meta={company:entry.data.companyId,record:entry.data.recordId,revision:entry.cloudRevision||"",purpose,...(entry.transferId?{transfer:entry.transferId}:{})};
     const url=new URL(this.endpoint);
     if(blob){if(blob.size>15000000)throw Error("حجم النسخة يتجاوز ١٥ ميغابايت.");url.search=new URLSearchParams({...meta,request:crypto.randomUUID()});}

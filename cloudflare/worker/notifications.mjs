@@ -70,10 +70,13 @@ async function send(env, device, body, http) {
   );
   const response = await http(endpoint, {
     ...payload,
-    redirect: "error",
+    // workerd at our compatibility date rejects "error". Never follow a
+    // redirect carrying a signed provider request.
+    redirect: "manual",
     signal: AbortSignal.timeout(8000),
   });
   await response.body?.cancel();
+  if (!response.ok) console.warn("Push provider status", response.status);
   return response.ok
     ? "sent"
     : [404, 410].includes(response.status)
@@ -205,6 +208,11 @@ export async function drain(env, http = fetch) {
       }
     } catch (e) {
       if (e instanceof AuthError && e.status === 403) outcome = "skip";
+      else
+        console.warn(
+          "Push attempt failed",
+          e instanceof TypeError ? "transport" : "delivery",
+        );
     }
     if (outcome === "gone")
       await db

@@ -55,7 +55,7 @@ export async function operation(env, p, bearer, address) {
     tokens =
       p.action === "login"
         ? await login(db, p, address)
-        : await refresh(db, p.refresh_token);
+        : await refresh(db, p.refresh_token, p.rotation);
     if (tokens.passwordChangeRequired) return tokens;
     bearer = tokens.access_token;
   }

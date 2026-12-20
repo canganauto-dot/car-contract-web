@@ -3,6 +3,7 @@ import { AuthError } from "./auth.mjs";
 import { stillAdmin, username } from "./accounts.mjs";
 import { branchPolicy } from "./access.mjs";
 import { admin } from "./staff.mjs";
+import { prepareEdition } from "./editions.mjs";
 import { retirementTimes } from "./layouts.mjs";
 import { atomic, expect } from "./transaction.mjs";
 import { Conflict } from "./management.mjs";
@@ -296,7 +297,14 @@ async function publish(db, id, org, p, jobs, now) {
     ),
     audit(db, c, id, "publish", "templates", template, now),
   );
+  await prepareEdition(db, id, c, org.brand, reply.revision, jobs, {
+    scope: p.scope,
+    layout,
+    baseHash: p.baseHash,
+    build: p.printBuild,
+  });
   await atomic(db, jobs);
+  reply.printAvailable = true;
   return reply;
 }
 export async function review(db, id, p) {
@@ -409,6 +417,7 @@ export async function saveBrand(db, id, p) {
   ).first();
   if (existing && (!existing.shared_brand || !existing.active)) deny();
   if (existing) await admin(db, id, brand.id);
+  const revision = uuid();
   const jobs = [stillAdmin(db, id, scope.id)],
     dest = existing?.id ?? uuid(),
     now = timestampUTC(),
@@ -478,10 +487,14 @@ export async function saveBrand(db, id, p) {
       db,
       "INSERT INTO contract_private__layout_heads(company_id,revision) VALUES(?,?) ON CONFLICT(company_id) DO UPDATE SET revision=excluded.revision",
       scope.id,
-      uuid(),
+      revision,
     ),
     audit(db, dest, id, "brand_save", "companies", dest, now),
   );
+  await prepareEdition(db, id, scope.id, "bakheet", revision, jobs, {
+    brand,
+    dest,
+  });
   await atomic(db, jobs);
   return true;
 }

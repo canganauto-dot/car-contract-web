@@ -54,7 +54,11 @@ function wrapper(db) {
         first() {
           return stmt.get() ?? null;
         },
-        bind(...p) {
+        bind(...values) {
+          // D1 accepts ArrayBuffer. Node SQLite requires an ArrayBuffer view.
+          const p = values.map((x) =>
+            x instanceof ArrayBuffer ? new Uint8Array(x) : x,
+          );
           return {
             first() {
               return stmt.get(...p) ?? null;

@@ -131,3 +131,48 @@ test("large field integrity, text impersonation and missing data", async (t) => 
   db.db.exec("DELETE FROM cf_payload");
   await assert.rejects(unpack(db, ref), /Missing/);
 });
+
+import { runInNewContext } from "node:vm";
+import { readFileSync as readClient } from "node:fs";
+test("browser recovers a dropped rotation reply without accepting a replay", async (t) => {
+  const { db, user } = setup(t);
+  const s = readClient(new URL("../../cloud.js", import.meta.url), "utf8");
+  const methods = s.slice(
+    s.indexOf("  async rotateSession("),
+    s.indexOf("  async gate("),
+  );
+  let stored,
+    calls = 0;
+  const client = runInNewContext("({" + methods + "})", {
+    crypto,
+    TextEncoder,
+    navigator: { onLine: true },
+    sessionStorage: {
+      setItem: (k, x) => {
+        stored = JSON.parse(x);
+      },
+    },
+  });
+  const original = await login(db, user, "test");
+  Object.assign(client, {
+    tokens: original,
+    endpoint: "https://example.invalid/api/contract-access",
+    accept(result) {
+      this.tokens = result;
+    },
+    async call(action, p) {
+      assert.equal(stored.rotation, p.rotation);
+      const result = await refresh(db, p.refresh_token, p.rotation);
+      if (++calls === 1)
+        throw Object.assign(Error("lost"), { diagnostic: "network" });
+      return result;
+    },
+  });
+  await Promise.all([client.renew(), client.renew()]);
+  assert.equal(calls, 2);
+  assert.equal(client.tokens.refresh_token, stored.next);
+  assert.equal((await actor(db, client.tokens.access_token)).id, "user");
+  await assert.rejects(refresh(db, original.refresh_token, original.rotation), {
+    status: 401,
+  });
+});
