@@ -11,6 +11,19 @@ const summary = (data) =>
     fields.filter((k) => Object.hasOwn(data, k)).map((k) => [k, data[k]]),
   );
 
+export function indexFields(data) {
+  const result = summary(data);
+  for (const k of ["formSellerId", "formSellerName"])
+    if (Object.hasOwn(data, k)) result[k] = data[k];
+  if (data.verificationCodes)
+    result.verificationCodes = Object.fromEntries(
+      Object.entries(data.verificationCodes).map(([k, v]) => [
+        k,
+        { id: v?.id },
+      ]),
+    );
+  return JSON.stringify(result);
+}
 // Modern revisions point at a frozen form, or at its live version until
 // the first edit. Older revisions keep their complete fields inline.
 export async function revisionData(db, row) {
@@ -205,8 +218,8 @@ export async function documents(db, id, p) {
     .prepare(
       `
   SELECT a.client_key AS record,a.branch_id,a.company_id,a.branch_name AS branch,w.version,
-    w.draft_owner,w.modified,w.draft,r.id AS revision,r.finalized_at,r.custom_fields,r.issued_form_id,
-    r.organizer_snapshot,CASE WHEN typeof(r.company_snapshot)='text' THEN json_extract(r.company_snapshot,'$.fixed.organizer') END AS organizer, CASE WHEN typeof(r.company_snapshot)='blob' THEN r.company_snapshot END AS legacy_config,
+    w.draft_owner,w.modified,w.draft,r.id AS revision,r.finalized_at,CASE WHEN ix.revision_id IS NULL THEN r.custom_fields END AS custom_fields,r.issued_form_id,ix.fields indexed_fields,
+    r.organizer_snapshot,CASE WHEN ix.revision_id IS NOT NULL THEN ix.organizer WHEN typeof(r.company_snapshot)='text' THEN json_extract(r.company_snapshot,'$.fixed.organizer') END AS organizer, CASE WHEN ix.revision_id IS NULL AND typeof(r.company_snapshot)='blob' THEN r.company_snapshot END AS legacy_config,
     emp.display_name AS author,wrote.display_name AS publisher,
     f.data AS form_data,f.author_label,f.author AS form_author,ms.department AS form_department,
     ${signed} AS signed,
@@ -216,6 +229,7 @@ export async function documents(db, id, p) {
   LEFT JOIN app__contracts c ON c.client_key=a.client_key AND c.company_id=a.company_id AND c.branch_id=a.branch_id
   LEFT JOIN app__revisions r ON r.contract_id=c.id AND r.company_id=a.company_id AND r.branch_id=a.branch_id AND r.state='finalized'
      AND r.id=coalesce(?,c.current_revision_id)
+  LEFT JOIN cf_revision_index ix ON ix.revision_id=r.id AND ?=1
   LEFT JOIN app__employees wrote ON wrote.id=r.finalized_by
   LEFT JOIN contract_private__repeat_contracts rep ON rep.client_key=a.client_key
   LEFT JOIN contract_private__sales_forms f ON f.contract_key=a.client_key OR f.id=rep.form_id
@@ -223,7 +237,11 @@ export async function documents(db, id, p) {
   WHERE a.branch_id IN (${placeholders}) AND c.archive_removed_at IS NULL
     ${filters.map((x) => " AND " + x).join("")}`,
     )
-    .bind(mode === "entry" ? (p.revision ?? null) : null, ...args)
+    .bind(
+      mode === "entry" ? (p.revision ?? null) : null,
+      +(mode !== "entry"),
+      ...args,
+    )
     .all();
   const dateAllowed = (when) =>
     when &&
@@ -305,7 +323,9 @@ export async function documents(db, id, p) {
       continue;
     const printed = type === "printed";
     const data = printed
-      ? await revisionData(db, row)
+      ? row.indexed_fields
+        ? JSON.parse(row.indexed_fields)
+        : await revisionData(db, row)
       : await jsonObject(db, row.draft);
     const book = !["", "false"].includes(String(data.standaloneBook ?? ""));
     if (

@@ -67,14 +67,12 @@ export function formFields(source, strictPhoto = true) {
   for (const key of ["extras", "cashPayments"]) {
     const rows = source[key];
     if (!Array.isArray(rows)) continue;
-    data[key] = rows
-      .slice(0, 4)
-      .map((r) => ({
-        amount: String(r?.amount ?? ""),
-        date: String(r?.date ?? ""),
-        label: String(r?.label ?? "دفعة"),
-        enabled: !!r?.amount,
-      }));
+    data[key] = rows.slice(0, 4).map((r) => ({
+      amount: String(r?.amount ?? ""),
+      date: String(r?.date ?? ""),
+      label: String(r?.label ?? "دفعة"),
+      enabled: !!r?.amount,
+    }));
   }
   return data;
 }

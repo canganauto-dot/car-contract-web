@@ -1,6 +1,7 @@
 // Compare the migrated permissions to an isolated restore of the source.
 // Input is streamed by the private runner. Never print identities or form data.
 import { alerts, formsList, formDetail, formPhoto } from "../worker/forms.mjs";
+import { buildIndex } from "../migration/read-index.mjs";
 import { members } from "../worker/staff.mjs";
 import { agencies } from "../worker/agencies.mjs";
 import { transfers } from "../worker/ownership.mjs";
@@ -58,6 +59,11 @@ const {
   ownership = [],
   reads = [],
 } = JSON.parse(readFileSync(0, "utf8"));
+db.exec(
+  "PRAGMA temp_store=MEMORY; CREATE TEMP TABLE cf_revision_index(revision_id TEXT PRIMARY KEY,fields TEXT,organizer TEXT)",
+);
+for (const { item } of await buildIndex(db))
+  db.prepare("INSERT INTO cf_revision_index VALUES(?,?,?)").run(...item);
 let total = 0,
   allow = 0;
 const differences = {};

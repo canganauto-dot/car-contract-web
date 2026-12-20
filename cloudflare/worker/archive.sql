@@ -90,3 +90,11 @@ CREATE VIEW IF NOT EXISTS cf_transfer_files AS
        (SELECT source_id FROM contract_private__restored_revisions WHERE revision_id=t.revision_id),t.revision_id) END
     ORDER BY d.version DESC LIMIT 1) AS document_id
  FROM cf_transfer_register t;
+-- Only for lists. Originals and print configuration still come from the immutable revision.
+CREATE TABLE IF NOT EXISTS cf_revision_index(
+ revision_id TEXT PRIMARY KEY REFERENCES app__revisions(id) ON DELETE CASCADE,
+ fields TEXT NOT NULL CHECK(json_valid(fields)), organizer TEXT
+);
+CREATE INDEX IF NOT EXISTS cf_form_link ON contract_private__sales_forms(contract_key);
+CREATE INDEX IF NOT EXISTS cf_transfer_reference ON public__ownership_qr(record_key,branch_id,archive_removed_at);
+CREATE INDEX IF NOT EXISTS cf_branch_issues ON app__contracts(branch_id,current_revision_id) WHERE archive_removed_at IS NULL;

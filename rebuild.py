@@ -10,6 +10,9 @@ from urllib.parse import urlsplit
 
 SOURCE = Path(__file__).resolve().parent
 CLOUD_META = '<meta name="contract-cloud" content="https://qckqgpfwvnzfkkuwgnxh.supabase.co/functions/v1/contract-access">'
+CLOUDFLARE_API = os.environ.get('CONTRACT_CLOUDFLARE_API') == '1'
+if CLOUDFLARE_API:
+    CLOUD_META = '<meta name="contract-cloud" content="https://bakheet-contracts.pages.dev/api/contract-access">'
 SCRIPTS = [
     'offline-edition.js', 'offline-transfer.js', 'pages-templates.js', 'shared-defaults.js', 'branch-numbers.js', 'contract-templates.js', 'sheet-library.js', 'document-qr.js', 'entry-dates.js', 'web-resources.js', 'smart-tables.js', 'workbench.js', 'excel-export.js',
     'letters.js', 'appearance-originals.js', 'box-appearance.js',
@@ -188,6 +191,9 @@ def build(output):
     if 'rejectStamp' in assets:
         files[assets['rejectStamp']] = stamp.read_bytes()
     if os.environ.get('CONTRACT_HOSTED') == '1':
+        if CLOUDFLARE_API:
+            files['_worker.js'] = (SOURCE/'cloudflare/gateway.mjs').read_bytes()
+            files['_routes.json'] = b'{"version":1,"include":["/api/contract-access"],"exclude":[]}'
         files['offline-send.html'] = (SOURCE/'offline-send.html').read_bytes()
         files['reader/decoder.js'] = b'/*' + (SOURCE/'vendor/jsQR-LICENSE').read_bytes() + b'*/\n' + (SOURCE/'vendor/jsQR.js').read_bytes()
         files['reader/reader.css'] = (read('interface-colors.css') + '\n' + read('reader/reader.css')).encode('utf-8')

@@ -49,9 +49,10 @@ async function transferAccess(db, actor, company, agentOnly) {
 }
 
 const query = `
- SELECT t.*,r.custom_fields,r.issued_form_id,q.details,l.fields
+ SELECT t.*,CASE WHEN ix.revision_id IS NULL THEN r.custom_fields END custom_fields,ix.fields indexed_fields,r.issued_form_id,q.details,l.fields
  FROM cf_transfer_files t
  LEFT JOIN app__revisions r ON r.id=t.revision_id AND r.company_id=t.company_id AND r.branch_id=t.branch_id
+ LEFT JOIN cf_revision_index ix ON ix.revision_id=r.id AND ?=1
  LEFT JOIN public__ownership_qr q ON q.id=t.id AND t.paper_only=0
  LEFT JOIN contract_private__ownership_letter_content l ON l.id=q.id
  WHERE (t.revision_id IS NOT NULL OR t.scan_id IS NOT NULL OR NOT EXISTS (
@@ -102,13 +103,17 @@ export async function transfers(db, actor, p) {
   }
   const rows = await db
     .prepare(sql)
-    .bind(...values)
+    .bind(+!open, ...values)
     .all();
   const result = [];
   for (const row of rows.results) {
     const grant = grants.get(row.branch_id);
     if (!grant || grant.company !== row.company_id) continue;
-    const data = row.revision_id ? await revisionData(db, row) : {};
+    const data = row.indexed_fields
+      ? JSON.parse(row.indexed_fields)
+      : row.revision_id
+        ? await revisionData(db, row)
+        : {};
     const fields = await display(db, row, data);
     const ids = JSON.parse(row.page_ids);
     const signed = row.document_id != null || row.scan_id != null;

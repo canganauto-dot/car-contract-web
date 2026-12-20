@@ -48,6 +48,12 @@ function wrapper(db) {
     prepare(sql) {
       const stmt = db.prepare(sql);
       return {
+        all() {
+          return { results: stmt.all() };
+        },
+        first() {
+          return stmt.get() ?? null;
+        },
         bind(...p) {
           return {
             first() {

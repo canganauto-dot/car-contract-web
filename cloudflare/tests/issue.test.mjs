@@ -1,0 +1,235 @@
+import { staging } from "./db.mjs";
+import { issue } from "../worker/issue.mjs";
+import { readDocument, revisionData } from "../worker/archive.mjs";
+import { repeat } from "../worker/repeat.mjs";
+import { reserve } from "../worker/numbers.mjs";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+const seller = "11111111-1111-4111-8111-111111111111";
+const p = {
+  action: "issue",
+  record: "new",
+  version: 0,
+  company: "bakheet",
+  data: {
+    contractType: "cash",
+    number: "2",
+    numberBranch: "A",
+    companyId: "bakheet",
+    recordId: "new",
+    buyer: "تجريبي",
+    formSellerId: seller,
+    vin: "AA1",
+    cashReceived: "500",
+    total: "500",
+    contractDate: "2026-12-19",
+    formFees: "525",
+  },
+  config: {
+    design: { payload: "نص".repeat(50000) },
+    issuedOwnershipPages: [{ id: 0, name: "نقل ملكية" }],
+  },
+  confirmedPrint: true,
+  printRequest: crypto.randomUUID(),
+};
+function setup(t) {
+  const db = staging(t);
+  db.db.exec(`
+ INSERT INTO auth__users(id,is_sso_user,is_anonymous) VALUES('${seller}',0,0);
+ INSERT INTO app__employees VALUES('${seller}','بائع تجريبي',1,CURRENT_TIMESTAMP);
+ INSERT INTO app__company_memberships VALUES('test','${seller}','staff',1,1,'sales');
+ INSERT INTO app__branch_memberships VALUES('test','br','${seller}','employee',1);
+ INSERT INTO contract_private__reservations VALUES('new','test','br','demo','A',2,0,'2',0,2026);
+ `);
+  return db;
+}
+test("replayed print preserves a single form, receipt, schedule, transfer, and agency item", async (t) => {
+  const db = setup(t);
+  const first = await issue(db, "demo", p);
+  assert.equal(first.formPublishedNow, true);
+  const retry = await issue(db, "demo", p);
+  assert.equal(retry.revision, first.revision);
+  assert.equal(retry.formPublishedNow, undefined);
+  for (const table of [
+    "contract_private__issued_forms",
+    "contract_private__sales_forms",
+    "contract_private__print_confirmations",
+    "contract_private__agency_items",
+    "contract_private__transfer_prints",
+    "app__payment_schedule",
+  ])
+    assert.equal(
+      db.db.prepare("select count(*) n from " + table).get().n,
+      1,
+      table,
+    );
+  const rev = db.db
+    .prepare("select * from app__revisions where id=?")
+    .get(first.revision);
+  const fields = await revisionData(db, rev);
+  assert.equal(fields.buyer, p.data.buyer);
+  assert.equal(fields.formSellerName, "بائع تجريبي");
+  const read = await readDocument(db, "demo", {
+    ...p,
+    revision: first.revision,
+  });
+  assert.deepEqual(read.config, p.config);
+  await assert.rejects(
+    issue(db, "demo", { ...p, data: { ...p.data, buyer: "آخر" } }),
+    { status: 409 },
+  );
+});
+test("replacing a printed copy preserves prior data and the old signed-file source", async (t) => {
+  const db = setup(t);
+  const first = await issue(db, "demo", p);
+  const other = await issue(db, "demo", {
+    ...p,
+    printRequest: crypto.randomUUID(),
+    data: { ...p.data, buyer: "اسم جديد" },
+    baseRevision: first.revision,
+    layoutFrom: first.revision,
+    config: { fixed: { x: 7 } },
+  });
+  assert.notEqual(first.revision, other.revision);
+  const read = await readDocument(db, "demo", {
+    ...p,
+    revision: other.revision,
+  });
+  assert.equal(read.config.fixed.x, 7);
+  assert.equal(read.history[0].data.buyer, p.data.buyer);
+  assert.equal((await issue(db, "demo", p)).superseded, true);
+  assert.equal(
+    db.db
+      .prepare(
+        "select count(*) n from contract_private__trash where kind='revision'",
+      )
+      .get().n,
+    1,
+  );
+});
+test("first issue without confirmation saves form privately and reprint confirms using frozen data", async (t) => {
+  const db = setup(t);
+  const issued = await issue(db, "demo", { ...p, confirmedPrint: false });
+  assert.ok(issued.formSaved);
+  assert.ok(!issued.formPublished);
+  const result = await issue(db, "demo", {
+    ...p,
+    action: "confirm_archive_print",
+    revision: issued.revision,
+    data: { buyer: "tampered" },
+  });
+  assert.equal(result.formPublishedNow, true);
+  assert.equal(
+    JSON.parse(
+      db.db.prepare("select data from contract_private__sales_forms").get()
+        .data,
+    ).buyer,
+    p.data.buyer,
+  );
+});
+test("missing seller, forbidden role, stale reservation and invalid totals leave no partial record", async (t) => {
+  const db = setup(t);
+  await assert.rejects(issue(db, seller, p), { status: 403 });
+  await assert.rejects(
+    issue(db, "demo", { ...p, data: { ...p.data, number: "3" } }),
+    { status: 409 },
+  );
+  for (const patch of [
+    { total: "0" },
+    { formSellerId: "" },
+    { contractDate: "2026-02-31" },
+  ])
+    await assert.rejects(
+      issue(db, "demo", { ...p, data: { ...p.data, ...patch } }),
+      { status: 400 },
+    );
+  assert.equal(
+    db.db.prepare("select issued from contract_private__reservations").get()
+      .issued,
+    0,
+  );
+});
+test("multi-page transfer is one unit with no sales form", async (t) => {
+  const db = setup(t);
+  const data = {
+    ...p.data,
+    standaloneBook: 12001,
+    bookTitle: "نقل ملكية من زبون إلى آخر",
+  };
+  const config = {
+    issuedOwnershipPages: [
+      { id: 12001, name: data.bookTitle },
+      { id: 0, name: "نقل ملكية" },
+    ],
+  };
+  const result = await issue(db, "demo", { ...p, data, config });
+  const units = db.db.prepare("select * from cf_transfer_register").all();
+  assert.equal(units.length, 1);
+  assert.equal(units[0].revision_id, result.revision);
+  assert.deepEqual(JSON.parse(units[0].page_ids), [12001, 0]);
+  assert.equal(
+    db.db.prepare("select count(*) n from contract_private__sales_forms").get()
+      .n,
+    0,
+  );
+});
+test("repeat sale is idempotent, price changes require a fresh approval", async (t) => {
+  const db = setup(t);
+  const first = await issue(db, "demo", p);
+  db.db.exec(
+    "update contract_private__sales_forms set approved=CURRENT_TIMESTAMP",
+  );
+  const form = db.db
+    .prepare("select id from contract_private__sales_forms")
+    .get();
+  const input = {
+    company: p.company,
+    id: form.id,
+    action: "repeat_create",
+    revision: first.revision,
+    record: p.record,
+    request: crypto.randomUUID(),
+  };
+  const next = await repeat(db, "demo", input);
+  assert.equal(await repeat(db, "demo", input), next);
+  const draft = JSON.parse(
+    db.db
+      .prepare(
+        "select draft from contract_private__workspace_records where client_key=?",
+      )
+      .get(next).draft,
+  );
+  const deal = { ...draft, total: "600", cashReceived: "600" };
+  const payload = {
+    ...p,
+    record: next,
+    version: 1,
+    data: deal,
+    printRequest: crypto.randomUUID(),
+  };
+  await assert.rejects(issue(db, "demo", payload), { status: 409 });
+  await assert.rejects(
+    reserve(db, "demo", {
+      company: p.company,
+      branch: "A",
+      record: next,
+      mode: "verify",
+      number: deal.number,
+      deal,
+    }),
+    { status: 409 },
+  );
+  db.db.exec(
+    "update app__branch_memberships set role='branch_manager' where employee_id='demo'",
+  );
+  const rows = await repeat(db, "demo", { ...input, action: "repeat_list" });
+  const pending = rows.find((v) => v.record === next).pending;
+  assert.equal(pending.price, "600");
+  await repeat(db, "demo", {
+    ...input,
+    record: next,
+    action: "repeat_approve",
+    terms: pending,
+  });
+  assert.ok((await issue(db, "demo", payload)).revision);
+});

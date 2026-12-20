@@ -24,8 +24,13 @@ if __name__ == "__main__":
     print(
         "Detected actions", len(known), "Routed in private staging", len(known & wired)
     )
-    print("Not routed:", ", ".join(sorted(known - wired)))
+    # Both legacy endpoints must stay unreachable from Pages. Initial setup
+    # is over. Push redelivery is the private Worker's scheduler.
+    retired = {"bootstrap", "push_retry"}
+    missing = known - wired - retired
+    print("Retired public endpoints:", ", ".join(sorted(retired)))
+    print("Not routed:", ", ".join(sorted(missing)))
     print(
         "This inventory does not cover binary uploads, scheduled jobs, or behavior parity."
     )
-    sys.exit(1 if known - wired else 0)
+    sys.exit(1 if missing or retired & wired else 0)

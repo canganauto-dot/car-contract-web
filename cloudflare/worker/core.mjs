@@ -4,7 +4,7 @@ import { upload } from "./upload.mjs";
 import { NumberError } from "./numbers.mjs";
 import { Conflict } from "./management.mjs";
 import { operation } from "./operations.mjs";
-import { AuthError } from "./auth.mjs";
+import { AuthError, expire } from "./auth.mjs";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { unpack, sha256 } from "./data.mjs";
 import { branchPolicy } from "./access.mjs";
@@ -49,7 +49,12 @@ export default class ContractCore extends WorkerEntrypoint {
     }
   }
   async scheduled() {
-    await Promise.all([drain(this.env), expireTrash(this.env)]);
+    if (this.env.WRITE_MODE !== "enabled") return;
+    await Promise.all([
+      drain(this.env),
+      expireTrash(this.env),
+      expire(this.env.DB),
+    ]);
   }
   async signedPDF(input, bearer, bytes) {
     const headers = { "Cache-Control": "private, no-store" };

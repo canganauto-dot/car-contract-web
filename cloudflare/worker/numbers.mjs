@@ -1,3 +1,4 @@
+import { checkRepeat } from "./repeat.mjs";
 import { branchPolicy, canIssue } from "./access.mjs";
 import { AuthError } from "./auth.mjs";
 export class NumberError extends Error {
@@ -101,8 +102,20 @@ export async function reserve(db, actor, p) {
       )
         throw new AuthError(403);
       // A repeat sale must pass a separate approval transaction before printing.
-      if (row.repeated && ["print_number", "verify"].includes(mode))
+      if (
+        row.repeated &&
+        ["print_number", "verify"].includes(mode) &&
+        (!p.deal || typeof p.deal !== "object")
+      )
         throw new NumberError();
+      if (row.repeated && ["print_number", "verify"].includes(mode))
+        await checkRepeat(
+          db,
+          { ...scope, brand: p.company },
+          actor,
+          { client_key: p.record },
+          p.deal,
+        );
       if (mode === "claim" || wanted === row.label) return result(row);
       if (
         mode === "print_number" &&

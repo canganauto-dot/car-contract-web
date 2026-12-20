@@ -39,7 +39,7 @@ export async function templateCatalog(db, actor, code) {
   const catalog = await jsonObject(db, history[0]?.layout);
   return catalog.retiredTemplates ?? [];
 }
-async function retirementTimes(db, id) {
+export async function retirementTimes(db, id) {
   const history = await catalogHistory(db, id);
   const result = Object.create(null);
   const pending = new Set();

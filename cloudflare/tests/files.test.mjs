@@ -14,6 +14,7 @@ async function setup(t) {
   db.exec(`
  CREATE TABLE app__revisions(id TEXT PRIMARY KEY,contract_id TEXT,company_id TEXT,branch_id TEXT,
   state TEXT,custom_fields TEXT,finalized_at TEXT);
+ CREATE TABLE contract_private__sales_forms(contract_key TEXT);
  CREATE TABLE app__contracts(id TEXT,kind TEXT,company_id TEXT,branch_id TEXT,client_key TEXT,current_revision_id TEXT,archive_removed_at TEXT);
  CREATE TABLE app__documents(id TEXT,company_id TEXT,branch_id TEXT,revision_id TEXT,version INTEGER,purpose TEXT,sha256 TEXT,byte_size INTEGER,object_key TEXT);
  CREATE TABLE contract_private__restored_revisions(revision_id TEXT,source_id TEXT);

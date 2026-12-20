@@ -1,3 +1,9 @@
+import { editStaff } from "./accounts.mjs";
+import { move } from "./move.mjs";
+import { review, requestAccess, saveBrand } from "./review.mjs";
+import { issue } from "./issue.mjs";
+import { repeat } from "./repeat.mjs";
+import { issueQR, changeQR } from "./qr-write.mjs";
 import {
   listTrash,
   manageTrash,
@@ -35,6 +41,8 @@ import { download } from "./files.mjs";
 // Internal service entry only. Do not trust JSON user/role claims, endpoints or paths.
 export async function operation(env, p, bearer, address) {
   const db = env.DB;
+  if (p.action === "request_access" && env.WRITE_MODE === "enabled")
+    return requestAccess(db, p);
   if (p.action === "push_key") return pushKey(env);
   if (p.action === "qr_verify") return verifyCode(db, p.id);
   if (p.action === "rotate_password" && env.WRITE_MODE === "enabled")
@@ -83,7 +91,28 @@ export async function operation(env, p, bearer, address) {
   if (p.action === "archive_edit_check") return checkEditor(db, user.id, p);
   if (p.action === "trash_list") return listTrash(db, user.id, p);
   // Fail closed on imported snapshots. Never mix live writes with synchronization.
+  if (p.action === "repeat_list") return repeat(db, user.id, p);
+  if (p.action === "pending" || p.action === "inspect")
+    return review(db, user.id, p);
   if (env.WRITE_MODE === "enabled") {
+    if (p.action === "move_contract") return move(db, user.id, p);
+    if (p.action === "create" || p.action === "update")
+      return editStaff(db, user.id, p);
+    if (
+      p.action === "publish" ||
+      p.action === "propose" ||
+      p.action === "reject" ||
+      p.action === "approve_design"
+    )
+      return review(db, user.id, p);
+    if (p.action === "brand_save") return saveBrand(db, user.id, p);
+    if (p.action === "repeat_create" || p.action === "repeat_approve")
+      return repeat(db, user.id, p);
+    if (p.action === "issue" || p.action === "confirm_archive_print")
+      return issue(db, user.id, p);
+    if (p.action === "qr_issue") return issueQR(db, user.id, p);
+    if (p.action === "qr_change" || p.action === "ownership_correct")
+      return changeQR(db, user.id, p);
     if (
       p.action === "remove" ||
       p.action === "remove_issued" ||

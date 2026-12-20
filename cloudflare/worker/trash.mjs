@@ -368,7 +368,8 @@ export async function savePrevious(db, g, brand, record, old, now) {
     JSON.stringify(ids),
   ).all();
   for (const q of codes) {
-    q.details = await jsonObject(db, q.details);
+    q.details =
+      q.details == null ? [] : JSON.parse(await unpack(db, q.details));
     if (q.letter) q.letter = JSON.parse(await unpack(db, q.letter));
   }
   return trashRow(
@@ -454,6 +455,12 @@ async function restoreRevision(db, id, t, g, r, payload, now, brand) {
     );
   }
   jobs.push(
+    stmt(
+      db,
+      "INSERT INTO cf_revision_index SELECT ?,fields,organizer FROM cf_revision_index WHERE revision_id=?",
+      next,
+      old.id,
+    ),
     stmt(
       db,
       "INSERT INTO cf_large_revision_keys SELECT ?,book,verification_codes FROM cf_large_revision_keys WHERE revision_id=?",

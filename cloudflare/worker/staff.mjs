@@ -7,7 +7,7 @@ import { timestampUTC } from "./workspace.mjs";
 const adminQuery = `SELECT c.id,c.code,CASE WHEN c.shared_brand=1 THEN (SELECT id FROM app__companies WHERE shared_brand=1 AND code='bakheet' AND active=1) ELSE c.id END AS workspace
  FROM app__companies c JOIN app__company_memberships m ON m.company_id=c.id AND m.role='administrator' AND m.active=1
  JOIN app__employees e ON e.id=m.employee_id AND e.active=1 WHERE e.id=? AND c.code=? AND c.active=1`;
-async function admin(db, id, company) {
+export async function admin(db, id, company) {
   const grant = await db.prepare(adminQuery).bind(id, company).first();
   if (!grant?.workspace) throw new AuthError(403);
   return grant;
@@ -17,7 +17,7 @@ const matchAdmin = (db, id, company) =>
 const belongs = `SELECT company_id FROM app__company_memberships target WHERE target.employee_id=? AND NOT EXISTS(
  SELECT 1 FROM app__company_memberships peer JOIN app__companies b ON b.id=peer.company_id AND b.active=1
  WHERE peer.company_id=target.company_id AND peer.employee_id=? AND peer.active=1 AND peer.role='administrator')`;
-async function allManaged(db, id, company, target) {
+export async function allManaged(db, id, company, target) {
   const scope = await admin(db, id, company);
   const present = await db
     .prepare(
