@@ -192,6 +192,7 @@ def build(output):
         files[assets['rejectStamp']] = stamp.read_bytes()
     if os.environ.get('CONTRACT_HOSTED') == '1':
         if CLOUDFLARE_API:
+            files['_headers'] = (SOURCE/'cloudflare/pages-headers.txt').read_bytes()
             files['_worker.js'] = (SOURCE/'cloudflare/gateway.mjs').read_bytes()
             files['_routes.json'] = b'{"version":1,"include":["/api/contract-access"],"exclude":[]}'
         files['offline-send.html'] = (SOURCE/'offline-send.html').read_bytes()

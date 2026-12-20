@@ -81,9 +81,8 @@ async function displayAlert(info){
   try{
   let body={test:"تم التحقق من وصول إشعارات منظومة العقود إلى هذا الجهاز",published:"تم نشر فورمة",updated:"تم تعديل الفورمة",approved:"تم اعتماد استمارة",rejected:"رُفضت استمارة"}[info.kind]||"لديك تحديث في سجل الاستمارات";
   const d=info.details;if(d){
-    const date=d.created_at&&new Date(d.created_at),when=date&&Number.isFinite(+date)?date.toLocaleString("en-GB",{timeZone:"Asia/Baghdad",dateStyle:"short",timeStyle:"short"}):"";
     if(d.publisher)body+=" · "+d.publisher;
-    body+=[d.branch,when].filter(Boolean).map(v=>" · "+v).join("")+"\n"+[[d.car,d.model].filter(Boolean).join(" "),d.vin&&"الشاصي "+d.vin,d.price&&"السعر "+d.price+" د.ع"].filter(Boolean).join(" · ");
+    if(d.branch)body+=" · "+d.branch;
   }
   const tag=info.kind==="test"&&info.receipt?"form-device-"+info.receipt:"form-alert-"+(info.id||"inbox");
   await self.registration.showNotification("منظومة العقود",{body,lang:"ar",dir:"rtl",icon:"./icon-192.png",tag});

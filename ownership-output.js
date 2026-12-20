@@ -30,7 +30,7 @@ const OwnershipOutput={
   },
   async signed(packet,signal){
     if(Cloud.tokens.expires_at*1000<Date.now()+60000)await Cloud.renew();
-    const response=await fetch(Cloud.endpoint,{method:"POST",credentials:"omit",redirect:"error",signal:Cloud.readTimeout(signal,90000),
+    const response=await fetch(Cloud.endpoint,{method:"POST",credentials:"same-origin",redirect:"error",signal:Cloud.readTimeout(signal,90000),
       headers:{"Content-Type":"application/json",Authorization:"Bearer "+Cloud.tokens.access_token},
       body:JSON.stringify({action:"ownership_file",company:packet.company,id:packet.id,revision:packet.revision})});
     if(!response.ok)throw Object.assign(Error("تعذّر فتح النسخة الموقعة."),{status:response.status});

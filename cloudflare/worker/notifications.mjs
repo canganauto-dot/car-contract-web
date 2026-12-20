@@ -182,23 +182,13 @@ export async function drain(env, http = fetch) {
       const notice = list.find((n) => n.id === job.alert_id && !n.seen);
       if (!notice) outcome = "skip";
       else {
+        // Device banners can be read on a locked screen.
         const details = notice.details
           ? {
-              ...notice.details,
-              created_at: notice.created_at,
-              branch: notice.branch,
+              publisher: String(notice.details.publisher || "").slice(0, 100),
+              branch: String(notice.branch || "").slice(0, 100),
             }
           : null;
-        if (details)
-          for (const [key, limit] of Object.entries({
-            publisher: 100,
-            vin: 80,
-            car: 100,
-            model: 30,
-            price: 40,
-          }))
-            if (details[key] != null)
-              details[key] = String(details[key]).slice(0, limit);
         outcome = await send(
           env,
           device,

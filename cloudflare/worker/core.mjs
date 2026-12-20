@@ -45,7 +45,12 @@ export default class ContractCore extends WorkerEntrypoint {
         return finish(
           Response.json(
             { error: e.message, archiveDraftVersion: e.archiveDraftVersion },
-            { status: e.status, headers },
+            {
+              status: e.status,
+              headers: e.retryAfter
+                ? { ...headers, "Retry-After": String(e.retryAfter) }
+                : headers,
+            },
           ),
           e,
         );

@@ -49,29 +49,91 @@ const currentSession =
   current +
   " AND (d.valid_after IS NULL OR julianday(CASE WHEN substr(d.valid_after,-3)='+00' THEN d.valid_after||':00' ELSE d.valid_after END)<=julianday(s.started/1000.0,'unixepoch'))";
 
+// A counter expires relative to the first attempt, not a shared clock boundary.
+// Reserve before bcrypt so parallel requests cannot race past the limit.
 export async function checkLimit(db, address, name) {
   if (!address || typeof address !== "string" || address.length > 128)
     throw new AuthError();
-  const keys = await Promise.all([
-    digest("ip/" + address),
-    digest("account/" + name),
-  ]);
-  const now = Math.floor(Date.now() / (5 * minute));
-  const limits = await db.batch(
-    keys.map((k) =>
+  const now = Date.now();
+  const reserve = async (subject, cap, lock) => {
+    const key = await digest(subject);
+    const row = await db
+      .prepare(
+        `
+      INSERT INTO cf_login_limits(subject,window,attempts) VALUES(?,?,1)
+      ON CONFLICT(subject) DO UPDATE SET
+        window=CASE WHEN window<=? THEN excluded.window WHEN attempts+1=? THEN ? ELSE window END,
+        attempts=CASE WHEN window<=? THEN 1 ELSE attempts+1 END
+      WHERE window<=? OR attempts<?
+      RETURNING attempts,window`,
+      )
+      .bind(
+        key,
+        now + 10 * minute,
+        now,
+        cap,
+        now + lock * minute,
+        now,
+        now,
+        cap,
+      )
+      .first();
+    if (!row) {
+      const prior = await db
+        .prepare("SELECT window FROM cf_login_limits WHERE subject=?")
+        .bind(key)
+        .first();
+      throw blocked(prior?.window ?? now + minute);
+    }
+    return { key, cap, ...row };
+  };
+  const blocked = (until) => {
+    const err = new AuthError(429);
+    err.retryAfter = Math.max(1, Math.ceil((until - Date.now()) / 1000));
+    err.message =
+      "محاولات دخول كثيرة. أعد المحاولة بعد " +
+      Math.ceil(err.retryAfter / 60) +
+      " دقيقة.";
+    return err;
+  };
+  const ip = await reserve("ip/" + address, 50, 10);
+  // Requests rejected before password verification must not slowly lock the
+  // entire office out because one employee keeps retrying a paused account.
+  const releaseAddress = () => [
+    db
+      .prepare(
+        "DELETE FROM cf_login_limits WHERE subject=? AND window=? AND attempts=1",
+      )
+      .bind(ip.key, ip.window),
+    db
+      .prepare(
+        "UPDATE cf_login_limits SET attempts=attempts-1 WHERE subject=? AND window=? AND attempts>1",
+      )
+      .bind(ip.key, ip.window),
+  ];
+  let account;
+  try {
+    account = await reserve("account/" + name, 5, 15);
+  } catch (error) {
+    await db.batch(releaseAddress());
+    throw error;
+  }
+  return async (valid) => {
+    if (!valid) {
+      if (account.attempts >= account.cap) throw blocked(account.window);
+      if (ip.attempts >= ip.cap) throw blocked(ip.window);
+      throw new AuthError();
+    }
+    // Do not clear failures from other users sharing the office network.
+    await db.batch([
       db
         .prepare(
-          `
-   INSERT INTO cf_login_limits(subject, window, attempts) VALUES (?,?,1)
-   ON CONFLICT(subject) DO UPDATE SET
-   attempts=CASE WHEN window=excluded.window THEN attempts+1 ELSE 1 END,window=excluded.window
-   RETURNING attempts`,
+          "DELETE FROM cf_login_limits WHERE subject=? AND window=? AND attempts=?",
         )
-        .bind(k, now),
-    ),
-  );
-  if (limits[0].results[0].attempts > 100 || limits[1].results[0].attempts > 10)
-    throw new AuthError(429);
+        .bind(account.key, account.window, account.attempts),
+      ...releaseAddress(),
+    ]);
+  };
 }
 
 // address must come from Cloudflare request metadata, never JSON or forwarded user input.
@@ -87,7 +149,7 @@ export async function login(db, input, address, rotate = false) {
     !password
   )
     throw new AuthError();
-  await checkLimit(db, address, name);
+  const finish = await checkLimit(db, address, name);
   const account = await db
     .prepare(
       "SELECT u.id, u.encrypted_password AS pw, d.due_at, julianday(CASE WHEN substr(d.due_at,-3)='+00' THEN d.due_at||':00' ELSE d.due_at END)<=julianday('now') AS due FROM auth__users u JOIN contract_private__handles h ON h.employee=u.id " +
@@ -97,7 +159,7 @@ export async function login(db, input, address, rotate = false) {
     .bind(name)
     .first();
   const matches = bcrypt.compareSync(password, account?.pw || dummy);
-  if (!matches || !account?.pw) throw new AuthError();
+  await finish(matches && !!account?.pw);
   if (rotate) {
     if (!account.due) throw new AuthError(403);
     const next = input.newPassword;
@@ -237,8 +299,6 @@ export async function expire(db) {
   const now = Date.now();
   return db.batch([
     db.prepare("DELETE FROM cf_sessions WHERE refresh_expires<=?").bind(now),
-    db
-      .prepare("DELETE FROM cf_login_limits WHERE window<?")
-      .bind(Math.floor(now / (5 * minute)) - 1),
+    db.prepare("DELETE FROM cf_login_limits WHERE window<?").bind(now),
   ]);
 }

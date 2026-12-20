@@ -3,7 +3,7 @@ const assert=require("node:assert/strict"),path=require("node:path"),fs=require(
 const {chromium,devices}=require("playwright"),serve=require("./server.cjs");
 const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
 (async()=>{
- const server=await serve(process.env.CONTRACT_TEST_BUILD || path.resolve(__dirname,"../work/forms-hosted")),browser=await chromium.launch({channel:"msedge"});
+ const server=await serve(process.env.CONTRACT_TEST_BUILD || path.resolve(__dirname,"../work/forms-hosted")),browser=await chromium.launch({channel:process.env.TEST_BROWSER_CHANNEL||"msedge"});
  try{
   const ctx=await browser.newContext({acceptDownloads:true}),forms=new Map(),errors=[];
   let dept="sales",version=0,contractDraft,brandPriority="imad";
@@ -1636,10 +1636,11 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await page.evaluate(()=>FormInbox.open());assert.equal(readThrough,9001);
   assert(await page.locator("[data-alert-count]").evaluateAll(items=>items.every(i=>!i.textContent.trim())));
   const inbox=page.locator("#accountInbox");
-  assert.equal(await inbox.locator('.inbox-entry[data-event="updated"] strong').textContent(),"تم تعديل الفورمة · موظف تجريبي");
-  assert.equal(await inbox.locator('.inbox-entry[data-event="published"] strong').textContent(),"تم نشر فورمة · موظف تجريبي");
+  assert.equal(await inbox.locator('.inbox-entry[data-event="updated"] strong').textContent(),"تم تعديل الفورمة");
+  assert.equal(await inbox.locator('.inbox-entry[data-event="published"] strong').textContent(),"تم نشر فورمة");
   assert.equal(await inbox.locator(".inbox-entry").count(),10);
-  assert(await inbox.getByText("LABVIN772",{exact:true}).first().isVisible());
+  assert.match(await inbox.locator(".inbox-entry small").first().textContent(),/موظف تجريبي/);
+  assert(!(await inbox.innerText()).includes("LABVIN772"));
   assert(!(await inbox.innerText()).includes("الشاصي"));assert(!(await inbox.innerText()).includes("السعر"));
   await inbox.getByRole("button",{name:"إظهار المزيد"}).click();assert.equal(await inbox.locator(".inbox-entry").count(),20);
   await inbox.getByRole("button",{name:"إظهار المزيد"}).click();await inbox.locator(".inbox-entry").nth(29).waitFor();assert.equal(await inbox.locator(".inbox-entry").count(),30);

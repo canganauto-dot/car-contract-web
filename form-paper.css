@@ -147,9 +147,9 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
 }
 @media print{#paperActionDock,#paperActions{display:none!important}}
 .home-mode .output-controls,.design-mode .output-controls,.design-mode .document-create{display:none}
-#settingsDrawer.settings-screen:not([hidden]){position:fixed!important;inset:0!important;width:100%!important;max-width:none!important;height:100dvh!important;transform:none!important;z-index:10000;overflow:auto;display:block!important;background:var(--ui-surface,#f8fafb);box-sizing:border-box;padding:clamp(12px,3vw,32px)}
+#settingsDrawer.settings-screen:not([hidden]){position:fixed!important;inset:0!important;width:auto!important;max-width:none!important;height:auto!important;max-height:none!important;min-height:0;transform:none!important;z-index:10000;overflow:hidden;display:flex!important;flex-direction:column;background:var(--ui-surface,#f8fafb);box-sizing:border-box;padding:clamp(12px,3vw,32px)}
 .settings-screen>header,.settings-screen #settingsContent{max-width:880px;margin:auto}
-.settings-screen #settingsContent{display:block;overflow:visible;height:auto;padding:0}
+.settings-screen #settingsContent{display:block;flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;box-sizing:border-box;padding:0 6px max(44px,env(safe-area-inset-bottom));scroll-padding-block:12px 44px}
 .settings-screen #settingsTabs,.settings-screen [hidden]{display:none!important}
 .settings-group{margin-block:1rem}.settings-group>h3{font-size:1.2em}
 .settings-option{border-block-end:1px solid #8296a355;padding:6px 10px}
@@ -201,7 +201,7 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
 /* Scale interface panels once. Document canvases and print pages keep their own geometry. */
 @media screen{
   :where(body>.app-ui,body>dialog,#salesWorkspace,#startupThread,#accountInbox,#shapePicker,#boxColorPalette,#tokenSuggestions,.workspace>#fillPanel,.workspace>#editorPanel,.workspace>#pageRail,#canvas>.preview-controls){zoom:var(--ui-scale,1)}
-  body>#settingsDrawer.settings-screen:not([hidden]){height:auto!important;max-height:none}
+
   body>dialog{max-inline-size:calc((100vw - 16px) / var(--ui-scale,1));max-block-size:calc((100dvh - 16px) / var(--ui-scale,1))}
 }
 .forms-register .register-detail{display:block;font-size:.82em;line-height:1.3;font-weight:400;opacity:.78;margin-block-start:2px}

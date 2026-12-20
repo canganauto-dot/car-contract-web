@@ -3,7 +3,14 @@ import assert from "node:assert/strict";
 import bcrypt from "bcryptjs";
 import { gzipSync } from "node:zlib";
 import { fixture } from "./db.mjs";
-import { login, refresh, actor, logout } from "../worker/auth.mjs";
+import {
+  login,
+  refresh,
+  actor,
+  logout,
+  expire,
+  checkLimit,
+} from "../worker/auth.mjs";
 import { branchPolicy, canIssue } from "../worker/access.mjs";
 import { unpack, sha256 } from "../worker/data.mjs";
 function setup(t) {
@@ -75,11 +82,59 @@ test("deactivate and reactivate revokes both tokens", async (t) => {
 });
 test("login throttling applies before credential verification", async (t) => {
   const { db, user } = setup(t);
-  for (let i = 0; i < 10; i++)
+  for (let i = 0; i < 4; i++)
     await assert.rejects(login(db, { ...user, password: "wrong" }, "test"), {
       status: 401,
     });
+  await assert.rejects(
+    login(db, { ...user, password: "wrong" }, "test"),
+    (e) => e.status === 429 && e.retryAfter > 890 && e.retryAfter <= 900,
+  );
   await assert.rejects(login(db, user, "other"), { status: 429 });
+  for (let i = 0; i < 52; i++)
+    await assert.rejects(
+      login(db, { ...user, username: " EXAMPLE " }, "other"),
+      { status: 429 },
+    );
+  await assert.rejects(login(db, { ...user, username: "different" }, "other"), {
+    status: 401,
+  });
+  db.db.exec("UPDATE cf_login_limits SET window=0");
+  for (let i = 0; i < 6; i++)
+    assert.ok((await login(db, user, "test")).access_token);
+  await expire(db);
+  assert.equal(
+    db.db.prepare("SELECT count(*) AS n FROM cf_login_limits").get().n,
+    0,
+  );
+});
+test("a successful sign-in resets consecutive failures only for its own user", async (t) => {
+  const { db, user } = setup(t);
+  for (let x = 0; x < 4; x++)
+    await assert.rejects(
+      login(db, { ...user, password: "mistake" }, "office"),
+      { status: 401 },
+    );
+  assert.ok((await login(db, user, "office")).access_token);
+  await assert.rejects(login(db, { ...user, password: "mistake" }, "office"), {
+    status: 401,
+  });
+});
+test("shared branch network and simultaneous login attempts", async (t) => {
+  const { db, user } = setup(t);
+  const attempts = await Promise.allSettled(
+    Array.from({ length: 9 }, (_, i) =>
+      checkLimit(db, "net" + i, user.username),
+    ),
+  );
+  assert.equal(attempts.filter((a) => a.status === "fulfilled").length, 5);
+  assert.equal(attempts.filter((a) => a.reason?.status === 429).length, 4);
+  for (let i = 0; i < 50; i++) await checkLimit(db, "branch", "another" + i);
+  await assert.rejects(checkLimit(db, "branch", "unrelated"), { status: 429 });
+  assert.equal(
+    typeof (await checkLimit(db, "elsewhere", "unrelated")),
+    "function",
+  );
 });
 test("individual issue permission does not grant archive, company or branch access", async (t) => {
   const { db } = setup(t);

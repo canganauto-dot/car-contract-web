@@ -17,6 +17,65 @@ const publicActions = new Set([
   "rotate_password",
   "push_key",
 ]);
+// A tab remembers only a public session selector. The two credentials stay
+// together in a host-only HttpOnly cookie. Different tabs can use different accounts.
+const selector = /^cookie\.([a-f0-9]{32})$/;
+const keyFormat = /^[a-f0-9]{64}$/;
+const cookieName = (id) => "__Host-bakheet-" + id;
+function readSession(request, id) {
+  const prefix = cookieName(id) + "=";
+  const entry = (request.headers.get("cookie") || "")
+    .split(/;\s*/)
+    .find((c) => c.startsWith(prefix));
+  const [access, refresh, remember] =
+    entry?.slice(prefix.length).split(".") || [];
+  if (!keyFormat.test(access) || !keyFormat.test(refresh)) return null;
+  return { access, refresh, remember: remember === "1" };
+}
+function setSession(id, value, lifetime) {
+  return (
+    cookieName(id) +
+    "=" +
+    value +
+    "; Path=/; HttpOnly; Secure; SameSite=Strict" +
+    (lifetime === null ? "" : "; Max-Age=" + lifetime)
+  );
+}
+async function signIn(response, id, remember) {
+  if (!response.ok) return response;
+  const result = await response.json();
+  if (result.passwordChangeRequired)
+    return Response.json(
+      { passwordChangeRequired: true },
+      { headers: noStore },
+    );
+  const { access_token, refresh_token, expires_at, account } = result;
+  if (
+    !keyFormat.test(access_token) ||
+    !keyFormat.test(refresh_token) ||
+    !account
+  )
+    return maintenance();
+  id ??= crypto.randomUUID().replaceAll("-", "");
+  const cookie = setSession(
+    id,
+    [access_token, refresh_token, +remember].join("."),
+    remember ? 1209600 : null,
+  );
+  return Response.json(
+    { sessionKey: "cookie." + id, expires_at, account },
+    { headers: { ...noStore, "Set-Cookie": cookie } },
+  );
+}
+async function recover(secret, rotation) {
+  const data = new TextEncoder().encode(
+    "bakheet-refresh-v1:" + secret + ":" + rotation,
+  );
+  return Array.from(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", data)),
+    (b) => b.toString(16).padStart(2, "0"),
+  ).join("");
+}
 async function limited(request, limit) {
   if (Number(request.headers.get("content-length")) > limit)
     throw new RangeError();
@@ -61,8 +120,14 @@ export default {
       ?.split(";")[0]
       .trim()
       .toLowerCase();
-    const bearer =
+    const ticket =
       request.headers.get("authorization")?.match(/^Bearer (\S+)$/i)?.[1] ?? "";
+    const ref = selector.exec(ticket)?.[1];
+    const session = ref ? readSession(request, ref) : null;
+    if (ref && !session) return failure(401, "انتهت جلسة الدخول.");
+    if (ref && origin !== url.origin)
+      return failure(403, "مصدر الطلب غير مسموح.");
+    const bearer = session?.access ?? ticket;
     const address = request.headers.get("CF-Connecting-IP");
     if (!address) return bad();
     try {
@@ -106,7 +171,39 @@ export default {
         return failure(401, "سجّل الدخول.");
       delete input.actor;
       delete input.bearer;
-      return await env.BAKHEET.requestOperation(input, bearer, address);
+      const invoke = () => env.BAKHEET.requestOperation(input, bearer, address);
+      if (input.action === "login" || input.action === "refresh") {
+        if (origin !== url.origin) return failure(403, "مصدر الطلب غير مسموح.");
+        const renew = input.action === "refresh";
+        if (renew && session) input.refresh_token = session.refresh;
+        let reply = await invoke();
+        // Retry only a lost renewal, using its per-attempt proof and the same
+        // successor derivation as the private service. Never restore an old token.
+        if (
+          renew &&
+          session &&
+          reply.status === 401 &&
+          input.recover === true &&
+          keyFormat.test(input.rotation)
+        ) {
+          await reply.body?.cancel();
+          input.refresh_token = await recover(session.refresh, input.rotation);
+          delete input.rotation;
+          reply = await invoke();
+        }
+        return signIn(
+          reply,
+          renew ? ref : undefined,
+          renew && session ? session.remember : input.remember === true,
+        );
+      }
+      const reply = await invoke();
+      if (input.action === "logout" && ref && reply.ok) {
+        const headers = new Headers(reply.headers);
+        headers.append("Set-Cookie", setSession(ref, "", 0));
+        return new Response(reply.body, { status: reply.status, headers });
+      }
+      return reply;
     } catch (e) {
       if (e instanceof RangeError)
         return failure(413, "حجم الطلب أكبر من المسموح.");

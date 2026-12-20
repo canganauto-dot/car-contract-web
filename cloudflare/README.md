@@ -1,5 +1,13 @@
 # Bakheet Cloudflare migration
 
+## Browser sessions and login limits
+
+Release the private Worker and the Pages build together, with the Worker first. No D1 migration is needed. The existing login counter table now stores the expiry time in milliseconds. Previous time buckets expire on first use. Five failed passwords for a username in a ten-minute window pause login for fifteen minutes from the fifth attempt. The shared address limit is fifty failures and a ten-minute pause. Correct authentication clears the account failures. Requests rejected for an already paused account do not count against the shared address.
+
+Use the same HTTPS origin for Pages and the gateway. Browser storage keeps a random selector for the session. The host-only HttpOnly cookie contains the credentials. A remembered session has a fourteen-day server limit. Temporary cookies have no persistent lifetime. A previous Cloudflare login upgrades at refresh. Legacy clients with already loaded tabs may need a page reload. Keep the gateway and UI together on rollback and never log Authorization, Cookie, Set-Cookie, passwords, or request bodies.
+
+For local checks run `node --test cloudflare/tests/*.test.mjs` with Node 24. Build with `CONTRACT_HOSTED=1` and `CONTRACT_CLOUDFLARE_API=1` into `work/cf-demo` and run `node tests/session-browser.cjs` once normally and once with `TEST_FIREFOX=1`. All browser requests are intercepted. The test uses generated credentials and does not require a live account.
+
 ## Deployment state
 
 The production website, application API, login, database, private documents and scheduled tasks run in the Bakheet Cloudflare account. GitHub stores source and the redirects required for QR codes printed before the move. The original PostgreSQL service is retained as a recovery source with its two functions in maintenance mode and its two scheduled jobs stopped. It is no longer an application writer.

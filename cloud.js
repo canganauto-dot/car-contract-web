@@ -165,7 +165,8 @@ const Cloud = {
     const lifetime=this.requestTimeout(action)+30000;
     if(authenticated && this.tokens && (this.tokens.rotation||this.tokens.expires_at*1000 < Date.now()+lifetime))await this.renew(lifetime);
     signal?.throwIfAborted();
-    const token=authenticated?this.tokens?.access_token:undefined;
+    const token=authenticated||action==="refresh"&&this.tokens?.cookie?this.tokens?.access_token:undefined;
+    if(action==="login"||action==="refresh")data={...data,remember:!!this.remember};
     const body=JSON.stringify({...data,company:data.company || this.company?.id,action});
     if(token&&(action==="list"||action==="forms_list"||action==="document_page"))return this.sharedList(body,token,signal,action);
     const changes=/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|repeat_create|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|confirm_archive_print|update|move_contract|qr_change|logout)$/.test(action);
@@ -196,7 +197,7 @@ const Cloud = {
     const timeout=this.requestTimeout(action);
     try{
       const response=await fetch(this.endpoint,{method:"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},
-        credentials:"omit",redirect:"error",signal:this.readTimeout(signal,timeout),body});
+        credentials:"same-origin",redirect:"error",signal:this.readTimeout(signal,timeout),body});
       let result;
       try{result=await response.json();}catch(error){
         if(error.name==="TimeoutError"||error.name==="AbortError")throw error;
@@ -421,12 +422,19 @@ const Cloud = {
     });
   },
   accept(s){
-    this.tokens={userId:s.account.userId,access_token:s.access_token,refresh_token:s.refresh_token,expires_at:s.expires_at};
+    this.tokens=s.sessionKey?{userId:s.account.userId,cookie:true,access_token:s.sessionKey,expires_at:s.expires_at}:
+      {userId:s.account.userId,access_token:s.access_token,refresh_token:s.refresh_token,expires_at:s.expires_at};
     (this.remember?localStorage:sessionStorage).setItem("contract-auth",JSON.stringify(this.tokens));
     this.setAccount(s.account);
   },
   async rotateSession(){
     const current=this.tokens;
+    if(current.cookie){
+      const recover=!!current.rotation;
+      current.rotation??=Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,"0")).join("");
+      (this.remember?localStorage:sessionStorage).setItem("contract-auth",JSON.stringify(current));
+      return this.call("refresh",{rotation:current.rotation,recover},false);
+    }
     if(!this.endpoint.endsWith("/api/contract-access")||!crypto.subtle)
       return this.call("refresh",{refresh_token:current.refresh_token},false);
     const storage=this.remember?localStorage:sessionStorage;
@@ -456,7 +464,7 @@ const Cloud = {
           const saved=JSON.parse(localStorage.getItem("contract-auth")||"null");
           if(!saved)throw Error("انتهت جلسة الدخول.");
           this.tokens=saved;
-          if(!saved.rotation&&this.tokens.expires_at*1000>Date.now()+lifetime)return;
+          if(!saved.rotation&&(saved.cookie||!this.endpoint.endsWith("/api/contract-access"))&&this.tokens.expires_at*1000>Date.now()+lifetime)return;
         }
         const started=this.tokens;
         const active=()=>this.tokens===started && (!this.remember||JSON.parse(localStorage.getItem("contract-auth")||"null")?.access_token===started.access_token);
@@ -490,9 +498,12 @@ const Cloud = {
     // Old saved logins belong to the previous provider. Keep the user's work
     // intact and ask for a fresh sign-in without forwarding any legacy token.
     if(this.tokens && this.endpoint.endsWith("/api/contract-access") &&
+      !(this.tokens.cookie&&/^cookie\.[0-9a-f]{32}$/.test(this.tokens.access_token))&&
       ![this.tokens.access_token,this.tokens.refresh_token].every(t=>typeof t==="string"&&/^[0-9a-f]{64}$/.test(t))){
       sessionStorage.removeItem("contract-auth");localStorage.removeItem("contract-auth");this.tokens=null;
     }
+    // Upgrade a saved session on first visit without discarding drafts.
+    if(this.tokens&&!this.tokens.cookie&&this.endpoint.endsWith("/api/contract-access"))this.tokens.expires_at=0;
     let firstAttempt=true;
     while(this.tokens){
       try{
@@ -563,6 +574,13 @@ const Cloud = {
           if(!next){form.elements.password.focus();return;}
           inform("تم تغيير كلمة المرور.","success");
           session=await this.call("login",{username,password:next},false);
+        }
+        if(session.sessionKey){
+          const verify=await this.send(JSON.stringify({action:"session"}),session.sessionKey,false,undefined,"session").catch(e=>{
+            if(e.status===401)throw Error("تعذّر حفظ الجلسة. اسمح بملفات تعريف الارتباط لهذا الموقع ثم أعد المحاولة.");
+            throw e;
+          });
+          if(verify.userId!==session.account.userId)throw Error("تغيّرت جلسة الدخول. أعد المحاولة.");
         }
         this.accept(session);form.elements.password.value="";resolve();
       }
@@ -707,7 +725,7 @@ const Cloud = {
     const meta={company:entry.data.companyId,record:entry.data.recordId,revision:entry.cloudRevision||"",purpose,...(entry.transferId?{transfer:entry.transferId}:{})};
     const url=new URL(this.endpoint);
     if(blob){if(blob.size>15000000)throw Error("حجم النسخة يتجاوز ١٥ ميغابايت.");url.search=new URLSearchParams({...meta,request:crypto.randomUUID()});}
-    const response=await fetch(url,{method:"POST",credentials:"omit",redirect:"error",signal:this.readTimeout(signal,blob?180000:90000),
+    const response=await fetch(url,{method:"POST",credentials:"same-origin",redirect:"error",signal:this.readTimeout(signal,blob?180000:90000),
       headers:{Authorization:"Bearer "+this.tokens.access_token,"Content-Type":blob?"application/pdf":"application/json"},
       body:blob||JSON.stringify({...meta,action:"file"})}).catch(e=>{throw Diagnostics.failure(e,blob?"upload":"download");});
     if(!response.ok&&(blob||response.status!==404))throw Diagnostics.failure(Object.assign(Error((await response.json().catch(()=>null))?.error||"تعذّر نقل نسخة المستند."),{status:response.status}),blob?"upload":"download");

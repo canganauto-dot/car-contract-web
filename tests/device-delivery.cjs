@@ -4,7 +4,7 @@ const {chromium}=require("playwright");
 const serve=require("./server.cjs");
 
 (async()=>{
-  const server=await serve(path.resolve(__dirname,"../dist"),{staticHost:true});
+  const server=await serve(process.env.CONTRACT_TEST_BUILD||path.resolve(__dirname,"../dist"),{staticHost:true});
   const browser=await chromium.launch(process.env.TEST_BROWSER_CHANNEL?{channel:process.env.TEST_BROWSER_CHANNEL}:{});
   try{
     const page=await browser.newPage(),context=page.context(),session=await context.newCDPSession(page);
@@ -51,7 +51,7 @@ const serve=require("./server.cjs");
       };
     });
     for(const [kind,id,label] of [["published",81,"تم نشر فورمة"],["updated",82,"تم تعديل الفورمة"]]){
-      const payload={kind,id,details:{publisher:"موظف تجريبي",branch:"الدورة"}};
+      const payload={kind,id,details:{publisher:"موظف تجريبي",branch:"الدورة",vin:"not-on-lockscreen",price:"440000"}};
       await session.send("ServiceWorker.deliverPushMessage",{origin:new URL(server.url).origin,registrationId:registration,data:JSON.stringify(payload)});
       const tag="form-alert-"+id;
       const notice=await worker.evaluate(async tag=>{
@@ -61,7 +61,7 @@ const serve=require("./server.cjs");
         }
         throw Error("Missing notification "+tag);
       },tag);
-      assert(notice.body.startsWith(label+" · موظف تجريبي"),notice.body);
+      assert.equal(notice.body,label+" · موظف تجريبي · الدورة");
       assert.match(notice.icon,/icon-192\.png\?v=[a-f0-9]{12}$/);
     }
     console.log("PASS new publication and correction have different device messages and a versioned application icon");

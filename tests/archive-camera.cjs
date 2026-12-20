@@ -62,6 +62,36 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   });
   assert.ok(ink.paper[0]>235&&ink.text[0]<60&&ink.stamp[2]>ink.stamp[0]+80);
   assert.ok(ink.bytes<70000);
+  const cases=await page.evaluate(()=>{
+    const run=(width,height,pts,outer,inner,shadow=false)=>{
+      const c=document.createElement("canvas");c.width=width;c.height=height;
+      const g=c.getContext("2d");g.fillStyle=outer;g.fillRect(0,0,width,height);
+      g.beginPath();pts.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.closePath();
+      g.fillStyle=inner;g.fill();g.clip();
+      const cx=width/2;
+      for(let y=180;y<620;y+=28){g.fillStyle="#333";g.font="15px sans-serif";g.fillText("وثيقة اختبار 123456789",cx-102,y);}
+      if(shadow){
+       const gradient=g.createLinearGradient(width*.38,0,width*.75,height);
+       gradient.addColorStop(0,"#00000001");gradient.addColorStop(.5,"#00000060");gradient.addColorStop(1,"#00000025");
+       g.fillStyle=gradient;g.fillRect(0,0,width,height);
+      }
+      const t=performance.now();
+      const points=[];const result=[224,412].map(size=>{
+        const quad=DocumentScan.find(c,width,height,true,size);
+        points.push(quad?.map(({x,y})=>[Math.round(x),Math.round(y)]));return quad?Math.round(Math.max(...quad.map((p,i)=>Math.hypot(p.x-pts[i][0],p.y-pts[i][1])))):null;
+      });
+      return {errors:result,failed:result.some(e=>e===null||e>=22)?points:undefined,ms:Math.round(performance.now()-t)};
+    };
+    const paper=[[160,93],[591,127],[546,760],[104,693]];
+    return [run(700,850,paper,"#dfdfdf","#efefef"),
+     run(700,850,paper,"#f5f5f5","#e4e4e4"),
+     run(700,850,paper,"#b0b0b0","#ededed",true),
+     run(700,850,paper,"#aabed2","#bbbbbb"),
+     run(700,850,paper,"#292525","#8a8a8a",true),
+     run(1920,800,[[748,97],[1180,80],[1160,707],[776,695]],"#424240","#c9c9c9",true)];
+  });
+  console.log("Corner error (px), preview + capture time",JSON.stringify(cases));
+  assert(cases.every(c=>c.errors.every(err=>err!==null&&err<22)));
   const paper=await page.evaluate(async()=>{
     const canvas=document.createElement("canvas");canvas.width=840;canvas.height=940;
     const ctx=canvas.getContext("2d"),points=[[190,90],[682,154],[621,859],[97,762]];
@@ -120,9 +150,27 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   assert(await review.locator("img").evaluate(el=>el.src===ContractFiles.shots[1]));
   await review.getByRole("button",{name:"تكبير الصفحة"}).click();
   assert((await review.locator("img").boundingBox()).width>before.width*1.9);
+  await page.setViewportSize({width:390,height:710});
+  const old=await page.evaluate(()=>ContractFiles.shots[1]);
+  await review.locator("[data-bounds]").click();
+  const adjust=page.locator(".scan-adjust"),knob=adjust.locator(".scan-corner").first();
+  await adjust.locator("[data-apply]:enabled").waitFor();
+  await page.waitForTimeout(320);
+  const bounds=await knob.boundingBox();
+  assert((await adjust.locator(".scan-photo").boundingBox()).height>320);
+  assert(bounds.width>36&&bounds.x>=0&&bounds.y>=0);
+  await page.mouse.move(bounds.x+22,bounds.y+22);
+  await page.mouse.down();await page.mouse.move(bounds.x+34,bounds.y+31);
+  assert(await adjust.locator(".scan-lens").isVisible());
+  if(process.env.TEST_SCREENSHOTS)await page.screenshot({path:'work/crop-qa.png'});
+  await page.mouse.up();assert(await adjust.locator(".scan-lens").isHidden());
+  assert((await knob.boundingBox()).x>bounds.x+9);
+  await adjust.locator("[data-apply]").click();await adjust.waitFor({state:"detached"});
+  assert(await page.evaluate(old=>!ContractFiles.sources.has(old)&&ContractFiles.sources.size===2&&ContractFiles.shots[1]!==old,old));
+  console.log("PASS drag corners and reprocess a local original at phone size");
   await review.getByRole("button",{name:"رجوع"}).click();assert.equal(await signed.locator(".capture-thumbnail").count(),2);
   await signed.getByRole("button",{name:"حذف الصفحة 1",exact:true}).click();assert.equal(await signed.locator(".capture-thumbnail").count(),1);
-  await page.locator("#signedClose").click();await page.waitForFunction(()=>window.fixtureTrack.readyState==="ended"&&!ContractFiles.shots.length);
+  await page.locator("#signedClose").click();await page.waitForFunction(()=>window.fixtureTrack.readyState==="ended"&&!ContractFiles.shots.length&&!ContractFiles.sources.size);
   await page.evaluate(()=>Services.openCamera());await fits(portrait,"#takeCustomerPhoto");
   assert.equal(await portrait.locator("#cameraZoomValue").innerText(),"110%");
   await portrait.locator("#cameraFrame").hover();await page.mouse.wheel(0,-100);
@@ -163,6 +211,16 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   await signed.getByText(/اسمح باستخدام الكاميرا/).waitFor();
   assert(await signed.locator("#signedDevice").isEnabled());
   assert((await signed.locator("#signedDevice").boundingBox()).y>=(await signed.locator("#signedFrame").boundingBox()).y);
+  const bytes=await page.evaluate(()=>{
+    const c=document.createElement("canvas");c.width=360;c.height=480;
+    const g=c.getContext("2d");g.fillStyle="#ddd";g.fillRect(0,0,360,480);g.fillStyle="#eee";g.fillRect(40,35,285,405);
+    return c.toDataURL().split(",")[1];
+  });
+  await page.locator("#signedInput").setInputFiles({name:"paper.png",mimeType:"image/png",buffer:Buffer.from(bytes,"base64")});
+  await page.waitForFunction(()=>ContractFiles.shots.length===1&&!ContractFiles.capturing);
+  assert(await page.evaluate(()=>!ContractFiles.sources.get(ContractFiles.shots[0]).review));
+  assert(await signed.locator("#signedFinish").isEnabled());
+  console.log("PASS gallery page detection without camera permission");
   await signed.locator("#signedClose").click();
   console.log("PASS square and A4 captures, shutter feedback, keyboard, responsive controls, lens switch, permission recovery, reduced motion and stream release");
  }finally{await browser.close();server.close();}

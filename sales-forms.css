@@ -161,7 +161,7 @@
   #salesWorkspace>output:empty{display:none}
   #settingsDrawer.settings-screen:has(>#workspaceHeader){padding:0!important}
   #settingsDrawer:has(>#workspaceHeader)>header:not(#workspaceHeader){display:none}
-  #settingsDrawer.settings-screen #settingsContent{width:min(880px,calc(100% - 32px));margin:20px auto 48px}
+  #settingsDrawer.settings-screen #settingsContent{width:min(880px,calc(100% - 32px));margin:12px auto 0}
   #settingsDrawer.settings-screen:has(>#workspaceHeader){background:var(--ui-backdrop,#edf2f4)}
   #settingsDrawer .settings-group{overflow:hidden;display:block;margin:14px 0;border:1px solid color-mix(in srgb,currentColor 14%,transparent);border-radius:10px;background:var(--ui-surface,#fff)}
   #settingsDrawer .settings-group>h3{margin:0;padding:10px 14px;text-align:start;font:700 18px/1.25 Alyamama,sans-serif;background:var(--ui-bar);color:var(--ui-ink,#203544)}
@@ -198,14 +198,20 @@
   :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader .workspace-menu>div button[hidden],body.hosted-workspaces #toolbar>.bar-files{display:none!important}
   .inbox-list{position:fixed;inset:auto;z-index:20000;box-sizing:border-box;margin:0;padding:8px;overflow:auto;
     border:1px solid var(--ui-border,#c1cbd0);border-radius:10px;box-shadow:0 8px 26px #101e3026;background:var(--ui-surface,#fff);color:var(--ui-ink,#23323a);font:17px/1.35 Alyamama,sans-serif}
-  .inbox-list nav{display:flex;gap:6px;padding-bottom:6px}
+  .inbox-list nav{display:flex;justify-content:flex-end;padding-bottom:4px}
   .inbox-list button{font:inherit;color:inherit;cursor:pointer}
-  .inbox-list nav button,.inbox-list .inbox-entry{background:var(--ui-button);border:0;border-radius:6px;padding:5px 10px}
-  .inbox-list .inbox-entry{display:grid;text-align:start;gap:4px;width:100%;box-sizing:border-box;margin-block:5px;padding:8px 11px;border-radius:9px;background:linear-gradient(115deg,color-mix(in srgb,var(--ui-accent,#3883a8) 17%,var(--ui-surface,#fff)),color-mix(in srgb,var(--ui-accent,#3883a8) 7%,var(--ui-surface,#fff)) 54%,var(--ui-surface,#fff))}
-  .inbox-entry>div{display:flex;align-items:baseline;column-gap:.6em;flex-wrap:wrap}
-  .inbox-list .inbox-entry[data-event="updated"]{background:linear-gradient(115deg,color-mix(in srgb,#cc9132 21%,var(--ui-surface)),color-mix(in srgb,#cc9132 9%,var(--ui-surface)) 54%,var(--ui-surface))}
-  .inbox-list .inbox-entry time{font-size:.9em;color:var(--ui-muted)}
-  .inbox-list .inbox-entry small{font:inherit;display:flex;align-items:baseline;flex-wrap:wrap;gap:.25em .65em}.inbox-list .inbox-entry small bdi+bdi{border-inline-start:1px solid var(--ui-border);padding-inline-start:.65em}.inbox-list output:empty{display:none}
+  .inbox-list nav button,.inbox-list>button{border:0;border-radius:8px;padding:5px 11px;background:var(--ui-button)}
+  .inbox-list>.inbox-more{width:100%}
+  .inbox-list .inbox-entry{--tone:var(--ui-accent,#3883a8);display:grid;grid-template-columns:2.15em minmax(0,1fr) auto;gap:.7em;align-items:center;text-align:start;width:100%;min-height:60px;box-sizing:border-box;margin-block:5px;padding:9px 10px;border:0;border-radius:11px;background:linear-gradient(105deg,var(--ui-surface),color-mix(in srgb,var(--tone) 6%,var(--ui-surface)),color-mix(in srgb,var(--tone) 12%,var(--ui-surface)))}
+  .inbox-list .inbox-entry[data-event=approved]{--tone:#1ba376}
+  .inbox-list .inbox-entry[data-event=updated]{--tone:#ce9133}
+  .inbox-list .inbox-entry[data-event=rejected]{--tone:#e45158}
+  .inbox-list button.inbox-entry:is(:hover,:focus-visible){background:color-mix(in srgb,var(--tone) 17%,var(--ui-surface))}
+  .inbox-entry svg{box-sizing:border-box;width:2.15em;height:2.15em;padding:.47em;border-radius:50%;color:color-mix(in srgb,var(--tone) 48%,currentColor);background:color-mix(in srgb,var(--tone) 17%,var(--ui-surface))}
+  .inbox-entry>div{display:grid;gap:2px;line-height:1.4;overflow-wrap:anywhere}
+  .inbox-list .inbox-entry :is(time,small){color:var(--ui-muted);font-size:.9em}
+  .inbox-list .inbox-entry time{white-space:pre-line;text-align:end;line-height:1.32;font-variant-numeric:tabular-nums}
+  .inbox-list output:empty{display:none}
   .province-create label{display:grid;gap:3px}
   .province-create{display:flex;gap:8px;align-items:end;margin-block:12px;flex-wrap:wrap}.province-create output{flex-basis:100%}
 }

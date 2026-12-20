@@ -58,7 +58,7 @@ const FormInbox={
       if(!reg?.active||this.delivered?.has(alert.id))continue;
       this.delivered??=new Set();if(this.delivered.size>=100)this.delivered.delete(this.delivered.values().next().value);
       this.delivered.add(alert.id);
-      reg.active.postMessage({type:"inbox-notification",id:alert.id,kind:alert.kind,details:alert.details?{...alert.details,branch:alert.branch,created_at:alert.created_at}:null});
+      reg.active.postMessage({type:"inbox-notification",id:alert.id,kind:alert.kind,details:alert.details?{publisher:alert.details.publisher,branch:alert.branch}:null});
     }
   },
   preference(owner=Cloud.account.userId){return "form-device-enabled:"+owner;},
@@ -141,9 +141,14 @@ const FormInbox={
     box.setAttribute("aria-label","تحديثات الاستمارات");box.setAttribute("popover","manual");
     const tools=ui.el("nav"),list=ui.el("div"),status=ui.el("output");status.setAttribute("role","status");
     const action=(title,fn)=>ui.button(title,async()=>{try{await fn();}catch(e){status.textContent=e.message;}});
-    const on=action("تفعيل إشعارات الجهاز",async()=>{status.textContent="جارٍ التحقق من وصول الإشعار إلى هذا الجهاز…";await this.confirmDevice();status.textContent="وصل إشعار التفعيل إلى هذا الجهاز.";});
-    const off=action("إيقاف إشعارات الجهاز",async()=>{await this.detach(true);status.textContent="أُوقفت إشعارات الجهاز.";});
-    tools.append(on,off);box.append(tools,status,list);document.body.append(box);
+    const on=action("تفعيل إشعارات الجهاز",async()=>{status.textContent="جارٍ التحقق من وصول الإشعار إلى هذا الجهاز…";await this.confirmDevice();syncTools();status.textContent="وصل إشعار التفعيل إلى هذا الجهاز.";});
+    const off=action("إيقاف إشعارات الجهاز",async()=>{await this.detach(true);syncTools();status.textContent="أُوقفت إشعارات الجهاز.";});
+    const syncTools=()=>{
+      let active=false;
+      try{active=window.Notification?.permission==="granted"&&localStorage.getItem(this.preference())==="on"&&!this.deliveryError;}catch{}
+      tools.replaceChildren(active?off:on);
+    };
+    syncTools();box.append(tools,status,list);document.body.append(box);
     const abort=new AbortController(),events={signal:abort.signal};
     const place=()=>{const r=bell?.getBoundingClientRect(),z=UIPreferences.zoom,w=Math.min(innerWidth-16,420*z),y=Math.min((r?.bottom||42)+6,innerHeight-80);
       Object.assign(box.style,{width:w/z+"px",left:Math.max(8,Math.min(r?.left||8,innerWidth-w-8))/z+"px",top:y/z+"px",maxHeight:(innerHeight-y-8)/z+"px"});};
@@ -154,17 +159,29 @@ const FormInbox={
     document.addEventListener("keydown",e=>{if(e.key==="Escape"){dismiss();bell?.focus();}},events);
     window.addEventListener("resize",place,events);window.addEventListener("scroll",place,{...events,capture:true});
     let limit=10;
-    const card=r=>{const d=r.details||{},who=d.publisher||"";
-        const first=(this.names[r.kind]||"تحديث استمارة")+(who?" · "+who:"");
+    const clock=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Baghdad",hour:"2-digit",minute:"2-digit"});
+    const day=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Baghdad"});
+    const glyph={published:"M12 5v14M5 12h14",approved:"M4 12l5 5L20 6",updated:"M4 20l1-5L16 4l4 4L9 19zM14 6l4 4",rejected:"M6 6l12 12M6 18L18 6"};
+    const card=r=>{const d=r.details||{};
+        const first=this.names[r.kind]||"تحديث استمارة";
         const item=r.form_id?action("",async()=>{
           const navigation=ui.navigationRequest;
           await ui.flush();if(navigation!==ui.navigationRequest||!await ui.allowFormExit()||navigation!==ui.navigationRequest)return;
           dismiss();ui.closeSettingsForNavigation();if(ui.panel.hidden)await ui.open("forms");await ui.view({id:r.form_id,company:r.company});}):ui.el("article");
-        item.className="inbox-entry";item.dataset.event=r.kind;const heading=ui.el("div");heading.append(ui.el("strong",first),ui.el("time",[r.branch,ui.time(r.created_at)].filter(Boolean).join(" · ")));item.append(heading);
-        if(r.details){
-          const details=ui.el("small"),values=[[d.car,d.model].filter(Boolean).join(" "),String(d.vin||"").trim().slice(-9),d.price!=null&&d.price!==""?money(amount(d.price))+" د.ع":""];
-          values.forEach((value,i)=>{if(!value)return;const part=ui.el("bdi",value);part.dir=i===1?"ltr":"auto";details.append(part);});item.append(details);
+        item.className="inbox-entry";item.dataset.event=r.kind;
+        const icon=document.createElementNS("http://www.w3.org/2000/svg","svg"),path=document.createElementNS(icon.namespaceURI,"path");
+        icon.setAttribute("viewBox","0 0 24 24");icon.setAttribute("aria-hidden","true");
+        path.setAttribute("d",Object.hasOwn(glyph,r.kind)?glyph[r.kind]:glyph.published);
+        path.setAttribute("fill","none");path.setAttribute("stroke","currentColor");path.setAttribute("stroke-width","2");path.setAttribute("stroke-linecap","round");icon.append(path);
+        const heading=ui.el("div"),time=ui.el("time"),date=new Date(r.created_at);
+        heading.append(ui.el("strong",first));
+        const context=[d.publisher,r.branch,d.car].filter(Boolean).join(" · ");
+        if(context)heading.append(ui.el("small",context));
+        if(Number.isFinite(+date)){
+          time.dateTime=date.toISOString();time.dir="ltr";time.title=ui.time(r.created_at);
+          time.textContent=clock.format(date)+(day.format(date)===day.format(new Date())?"":"\n"+day.format(date).slice(0,5));
         }
+        item.append(icon,heading,time);
         return item;
     };
     const more=action("إظهار المزيد",async()=>{
@@ -176,7 +193,7 @@ const FormInbox={
       }
       limit+=10;draw();
     });
-    const empty=ui.el("p","لا توجد إشعارات بعد.");box.append(more);more.hidden=true;
+    const empty=ui.el("p","لا توجد إشعارات بعد.");more.className='inbox-more';box.append(more);more.hidden=true;
     const cards=new Map();
     const draw=()=>{
       if(!box.isConnected||!this.rows)return;

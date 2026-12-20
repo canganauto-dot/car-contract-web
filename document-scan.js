@@ -1,5 +1,5 @@
 // Detect on a small copy. Only resample the full-resolution photograph once,
-// after a bright four-sided sheet is distinguishable from its surroundings.
+// after a four-sided sheet is distinguishable from its surroundings.
 const DocumentScan={
   cross(a,b,c){return (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);},
   area(poly){
@@ -31,16 +31,93 @@ const DocumentScan={
     const start=hull.reduce((i,p,j)=>p.x+p.y<hull[i].x+hull[i].y?j:i,0);
     return hull.slice(start).concat(hull.slice(0,start));
   },
-  find(image,width,height,portrait,sampleSize=360){
-    const scale=Math.min(1,sampleSize/Math.max(width,height));
-    const sample=document.createElement("canvas"),w=sample.width=Math.max(1,Math.round(width*scale)),h=sample.height=Math.max(1,Math.round(height*scale));
+  // Sample perpendicular to each side. Vote for long straight transitions
+  // instead of assuming the whole sheet is brighter than the table.
+  edgeLines(light,w,h,vertical,far){
+    const across=vertical?w:h,along=vertical?h:w,step=vertical?1:w,stride=vertical?w:1;
+    const rays=[],stepAlong=Math.max(2,Math.floor(along/56));
+    for(let v=3;v<along-3;v+=stepAlong){
+      const candidates=[];
+      for(let i=3;i<across*.55;i++){
+        const u=far?across-1-i:i,k=u*step+v*stride;
+        const diff=Math.abs(light[k+step]+light[k+2*step]+light[k+3*step]-light[k-step]-light[k-2*step]-light[k-3*step])/3;
+        if(diff<5)continue;
+        const weight=Math.min(1,diff/15)*(1-i/across*.6);
+        const last=candidates.at(-1);
+        if(last&&Math.abs(last.u-u)<5){
+          if(last.diff<diff)Object.assign(last,{u,weight,diff});
+        }else candidates.push({u,weight,diff,v:v-along/2});
+      }
+      // Keep the first faint outer edge even when there are dark text lines.
+      if(candidates.length>6)candidates.splice(1,candidates.length-1,...candidates.slice(1).sort((a,b)=>b.weight-a.weight).slice(0,5));
+      rays.push(candidates);
+    }
+    const points=rays.flat(),lines=[];
+    const tolerance=Math.max(2.5,along*.012),bins=new Float32Array(Math.ceil(across/tolerance)+2);
+    for(let rank=0;rank<2&&points.length>=rays.length*.24;rank++){
+      let best=0,m=0,b=0;
+      for(let i=-26;i<=26;i++){
+        const slope=i*.025;
+        bins.fill(0);
+        for(const p of points){
+          const x=(p.u-slope*p.v)/tolerance;
+          if(x<0||x>bins.length-2)continue;
+          const j=Math.floor(x);
+          bins[j]+=(1-(x-j))*p.weight;bins[j+1]+=(x-j)*p.weight;
+        }
+        for(let j=0;j<bins.length;j++)if(bins[j]>best){best=bins[j];b=j*tolerance;m=slope;}
+      }
+      if(best<rays.length*.095)break;
+      let support=0;
+      for(let pass=0;pass<3;pass++){
+        let sx=0,sy=0,sxx=0,sxy=0,sum=0;support=0;
+        const limit=pass===0?tolerance*1.5:tolerance;
+        for(const ray of rays){
+          let chosen,err=limit;
+          for(const p of ray){
+            const dist=Math.abs(p.u-m*p.v-b);
+            if(dist<err){chosen=p;err=dist;}
+          }
+          if(!chosen)continue;
+          const {v,u,weight}=chosen;support++;
+          sx+=v*weight;sy+=u*weight;sxx+=v*v*weight;sxy+=v*u*weight;sum+=weight;
+        }
+        const denom=sxx*sum-sx*sx;
+        if(denom<1)break;
+        m=(sxy*sum-sx*sy)/denom;b=(sy-m*sx)/sum;
+      }
+      if(support>=rays.length*.24&&Math.abs(m)<.75)lines.push({m,b:b-m*along/2});
+      for(const p of points)if(Math.abs(p.u-m*p.v-b)<2*tolerance)p.weight=0;
+    }
+    return lines;
+  },
+  edgeQuads(light,w,h,consider){
+    const sides=[true,false].flatMap(vertical=>[false,true].map(far=>this.edgeLines(light,w,h,vertical,far)));
+    const corner=(v,u)=>{
+      const x=(v.b+v.m*u.b)/(1-v.m*u.m);
+      return {x,y:u.m*x+u.b};
+    };
+    for(const l of sides[0])for(const r of sides[1])for(const t of sides[2])for(const b of sides[3])
+      consider([corner(l,t),corner(r,t),corner(r,b),corner(l,b)]);
+  },
+  find(image,width,height,portrait,sampleSize=412){
+    if(!width||!height)return null;
+    // The portrait view is a centre crop of the camera sensor. Keep a little
+    // context outside the guides, including when the sensor is landscape.
+    const sw=portrait?Math.min(width,height*.94):width,sh=portrait?Math.min(height,width*1.85):height;
+    const sx=(width-sw)/2,sy=(height-sh)/2,scale=Math.min(1,sampleSize/Math.max(sw,sh));
+    const w=Math.round(sw*scale),h=Math.round(sh*scale);
     if(Math.min(w,h)<48)return null;
+    const sample=this.sample??=document.createElement("canvas");
+    if(sample.width!==w||sample.height!==h){sample.width=w;sample.height=h;}
     const ctx=sample.getContext("2d",{willReadFrequently:true});
-    ctx.drawImage(image,0,0,w,h);
+    ctx.fillStyle="#fff";ctx.fillRect(0,0,w,h);ctx.drawImage(image,sx,sy,sw,sh,0,0,w,h);
     const pixel=ctx.getImageData(0,0,w,h).data,n=w*h,light=new Uint8Array(n),hist=new Uint32Array(256);
     let total=0;
     for(let i=0;i<n;i++){
-      const j=i*4,v=(54*pixel[j]+183*pixel[j+1]+19*pixel[j+2])>>8;
+      // A neutral sheet and a coloured desk can have identical luminance.
+      const j=i*4,r=pixel[j],g=pixel[j+1],b=pixel[j+2],chroma=Math.max(r,g,b)-Math.min(r,g,b);
+      const v=Math.max(0,((54*r+183*g+19*b)>>8)-Math.min(42,chroma>>1));
       light[i]=v;hist[v]++;total+=v;
     }
     let weight=0,sum=0,best=0,threshold=0,white=0;
@@ -51,26 +128,46 @@ const DocumentScan={
       const diff=sum/weight-(total-sum)/(n-weight),score=weight*(n-weight)*diff*diff;
       if(score>best){best=score;threshold=v;}
     }
-    if(white<78||!best)return null;
+    if(white<45||!best)return null;
     const sampleAt=(x,y)=>x<0||x>=w||y<0||y>=h?null:light[Math.floor(y)*w+Math.floor(x)];
     const contrast=quad=>{
       let sides=0,score=0;
       for(let i=0;i<4;i++){
         const a=quad[i],b=quad[(i+1)%4],dx=b.x-a.x,dy=b.y-a.y,length=Math.hypot(dx,dy);
         if(length<Math.min(w,h)*.16)return 0;
-        const offset=Math.max(3,Math.min(w,h)*.023),nx=-dy/length*offset,ny=dx/length*offset,values=[];
-        for(let j=1;j<=9;j++){
-          const x=a.x+dx*j/10,y=a.y+dy*j/10,inside=sampleAt(x+nx,y+ny),outside=sampleAt(x-nx,y-ny);
-          if(inside!==null&&outside!==null)values.push(inside-outside);
+        const offset=Math.max(3,Math.min(w,h)*.014),nx=-dy/length*offset,ny=dx/length*offset;
+        let lighter=0,darker=0,strength=0;
+        for(let j=1;j<=23;j++){
+          const x=a.x+dx*j/24,y=a.y+dy*j/24,inside=sampleAt(x+nx,y+ny),outside=sampleAt(x-nx,y-ny);
+          if(inside===null||outside===null)continue;
+          const delta=inside-outside;
+          if(delta>=5)lighter++;else if(delta<=-5)darker++;
+          strength+=Math.min(1,Math.abs(delta)/30);
         }
-        values.sort((a,b)=>a-b);
-        const median=values[Math.floor(values.length/2)]||0;
-        if(values.length>=6&&median>=13){sides++;score+=Math.min(100,median);}
+        // A cast shadow can reverse contrast halfway along the same edge.
+        const hits=lighter+darker;
+        if(hits>=13){sides++;score+=hits+strength*.3;}
       }
       return sides>=3?score:0;
     };
     const queue=new Int32Array(n),seen=new Uint8Array(n),minCount=n*.13;
     let winner=null,bestScore=0;
+    const consider=(quad,count=n)=>{
+      if(!quad||quad.some((p,i)=>!Number.isFinite(p.x+p.y)||p.x<0||p.y<0||p.x>=w||p.y>=h||
+          this.cross(p,quad[(i+1)%4],quad[(i+2)%4])<=0))return;
+      const area=this.area(quad);
+      if(area<n*.13||area>n*.985||count<area*.53)return;
+      const dist=(i,j)=>Math.hypot(quad[i].x-quad[j].x,quad[i].y-quad[j].y);
+      const ratio=(dist(0,1)+dist(2,3))/(dist(1,2)+dist(3,0));
+      if(ratio<.39||ratio>(portrait?1.12:2.1))return;
+      const cx=quad.reduce((sum,p)=>sum+p.x,0)/4,cy=quad.reduce((sum,p)=>sum+p.y,0)/4;
+      const offset=Math.max(Math.abs(cx/w-.5),Math.abs(cy/h-.5));
+      if(portrait&&offset>.32)return;
+      const shape=Math.min(ratio,1/ratio);
+      const score=Math.sqrt(area)*contrast(quad)*(1-offset*.55)*(1-.5*Math.abs(shape-210/297));
+      if(score>bestScore){bestScore=score;winner=quad;}
+    };
+    this.edgeQuads(light,w,h,consider);
     for(const cut of new Set([threshold,Math.max(threshold,white-38),white-19])){
       seen.fill(0);
       for(let seed=0;seed<n;seed++){
@@ -91,30 +188,14 @@ const DocumentScan={
         }
         const boundary=[];
         for(let y=0;y<h;y++)if(left[y]<=right[y])boundary.push({x:left[y],y},{x:right[y],y});
-        const quad=this.corners(boundary);
-        if(!quad)continue;
-        const area=this.area(quad);
-        if(area<n*.17||area>n*.97||length<area*.57)continue;
-        const distance=(i,j)=>Math.hypot(quad[i].x-quad[j].x,quad[i].y-quad[j].y);
-        const ratio=(distance(0,1)+distance(2,3))/(distance(1,2)+distance(3,0));
-        if(ratio<.44||ratio>(portrait?1.08:1.95))continue;
-        let alignment=1;
-        if(portrait){
-          const guideWidth=Math.min(w,h*210/297),guideHeight=guideWidth*297/210;
-          const cx=quad.reduce((sum,p)=>sum+p.x,0)/4,cy=quad.reduce((sum,p)=>sum+p.y,0)/4;
-          const distanceFromGuide=Math.max(Math.abs(cx-w/2)/guideWidth,Math.abs(cy-h/2)/guideHeight);
-          if(distanceFromGuide>.43)continue;
-          alignment=1-distanceFromGuide;
-        }
-        const score=area*contrast(quad)*alignment;
-        if(score>bestScore){bestScore=score;winner=quad;}
+        consider(this.corners(boundary),length);
       }
     }
     if(!winner)return null;
     // Include a narrow margin so corner marks and signatures survive rounding.
     const cx=winner.reduce((s,p)=>s+p.x,0)/4,cy=winner.reduce((s,p)=>s+p.y,0)/4;
-    return winner.map(p=>({x:Math.max(0,Math.min(width-1,(p.x+.5+(p.x-cx)*.012)*width/w)),
-      y:Math.max(0,Math.min(height-1,(p.y+.5+(p.y-cy)*.012)*height/h))}));
+    return winner.map(p=>({x:Math.max(0,Math.min(width-1,sx+(p.x+.5+(p.x-cx)*.009)*sw/w)),
+      y:Math.max(0,Math.min(height-1,sy+(p.y+.5+(p.y-cy)*.009)*sh/h))}));
   },
   rectify(image,corners,portrait=false){
     const [a,b,c,d]=corners,dist=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y);

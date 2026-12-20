@@ -208,8 +208,8 @@ async function confirm(db, id, current, address) {
     .first();
   if (!row || typeof current !== "string" || current.length > 128)
     throw new AuthError();
-  await checkLimit(db, address, row.username);
-  if (!bcrypt.compareSync(current, row.pw)) throw new AuthError();
+  const finish = await checkLimit(db, address, row.username);
+  await finish(bcrypt.compareSync(current, row.pw));
   return row;
 }
 export async function changePassword(db, id, p, address) {
