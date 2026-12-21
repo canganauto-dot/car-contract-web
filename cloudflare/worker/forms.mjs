@@ -1,4 +1,5 @@
 import { AuthError } from "./auth.mjs";
+import { utcOrder, utcCursor } from "./list-time.mjs";
 import { documents } from "./archive.mjs";
 import { jsonObject, unpack } from "./data.mjs";
 import { branchPolicy } from "./access.mjs";
@@ -23,34 +24,51 @@ const stamp = (v) =>
     : String(v)
         .replace(" ", "T")
         .replace(/([+-]\d\d)$/, "$1:00");
-const monthAt = (value) => {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Asia/Baghdad",
-    year: "numeric",
-    month: "2-digit",
-  }).formatToParts(new Date(stamp(value)));
-  return (
-    parts.find((x) => x.type === "year").value +
-    "-" +
-    parts.find((x) => x.type === "month").value
-  );
-};
+// Imported UTC timestamps can carry different fractional precision. Always
+// page by the same six-digit UTC key, including history, then by form ID.
+// Column expressions below are constants owned by the two queries.
+function formPage(p, changed, listed, id) {
+  const order = utcOrder(changed);
+  const where = [],
+    args = [];
+  if (p.month) {
+    // Baghdad is UTC+03. Drop the fraction before SQLite can round 59.999999
+    // up into the following day.
+    where.push(`strftime('%Y-%m',substr(${listed},1,19),'+3 hours')=?`);
+    args.push(p.month);
+  }
+  if (p.before) {
+    const key = utcCursor(p.before);
+    if (typeof p.cursor !== "string" || !p.cursor) throw new AuthError(400);
+    where.push(`(${order}<? OR (${order}=? AND ${id}>?))`);
+    args.push(key, key, p.cursor);
+  }
+  return {
+    where: where.map((x) => " AND " + x).join(""),
+    args,
+    order: order + " DESC," + id,
+  };
+}
+
 const safeText = (value) => (value == null ? null : String(value));
 
 // A withdrawn form may now contain private edits. Use only the saved snapshot.
 async function historyList(db, actor, source, p) {
+  const page = formPage(p, "h.recorded_at", "h.recorded_at", "f.id");
   const { results } = await db
     .prepare(
-      `SELECT f.id,c.code AS company,b.name AS branch,f.branch_id,h.recorded_at,h.version,h.action,h.snapshot
+      `SELECT f.id,c.code AS company,b.name AS branch,f.branch_id,h.recorded_at,h.version,h.action,
+      CASE WHEN typeof(h.snapshot)='text' THEN json_remove(h.snapshot,'$.data.customerPhoto','$.data.bookValues','$.data.formPhotos') ELSE h.snapshot END AS snapshot
     FROM contract_private__form_history h
     JOIN contract_private__sales_forms f ON f.id=h.form_id
     JOIN app__companies c ON c.id=f.company_id AND c.active=1
     JOIN app__branches b ON b.id=f.branch_id AND b.company_id=f.company_id AND b.active=1
     WHERE (c.id=? OR (?=1 AND c.shared_brand=1))
       AND h.version=(SELECT max(last.version) FROM contract_private__form_history last WHERE last.form_id=f.id)
-    ORDER BY h.recorded_at DESC,f.id`,
+      ${page.where}
+    ORDER BY ${page.order}`,
     )
-    .bind(source.id, source.shared_brand)
+    .bind(source.id, source.shared_brand, ...page.args)
     .all();
   const policies = new Map(),
     items = [];
@@ -60,12 +78,6 @@ async function historyList(db, actor, source, p) {
     const g = policies.get(row.company).get(row.branch_id);
     if (!g?.manager || ["hr", "agent"].includes(g.department)) continue;
     const changed = stamp(row.recorded_at);
-    if (p.month && monthAt(changed) !== p.month) continue;
-    if (
-      p.before &&
-      (changed > p.before || (changed === p.before && row.id <= p.cursor))
-    )
-      continue;
     const prior = await jsonObject(db, row.snapshot),
       data = prior.data || {};
     items.push({
@@ -100,10 +112,23 @@ export async function formsList(db, actor, p, detail = false) {
     throw new AuthError(400);
   if (p.scope === "history") return historyList(db, actor, source, p);
   const hr = source.department === "hr";
+  const page = formPage(
+    p,
+    "s.changed",
+    "coalesce(s.published,s.created_at)",
+    "s.id",
+  );
+  // Keep documents, photos and custom fields off the register path. The HR
+  // detail endpoint needs the complete data of just the requested form.
+  const columns = detail
+    ? "s.*"
+    : `s.id,s.version,s.branch_id,s.author,s.approver,s.changed,s.published,
+    s.created_at,s.approved,s.rejected_at,s.first_release,s.author_label,s.approver_label,s.contract_key,s.approval_note,
+    CASE WHEN typeof(s.data)='text' THEN json_remove(s.data,'$.customerPhoto','$.formPhotos','$.bookValues') ELSE s.data END AS data`;
   const { results } = await db
     .prepare(
       `
- SELECT s.*,b.name AS branch,c.code AS company,author.display_name AS authored,organizer.display_name AS organized,
+ SELECT ${columns},b.name AS branch,c.code AS company,author.display_name AS authored,organizer.display_name AS organized,
         approver.display_name AS reviewer,owner.department AS owner_department,role.department AS staff_department
  FROM contract_private__sales_forms s JOIN app__companies c ON c.id=s.company_id AND c.active=1
  JOIN app__company_memberships role ON role.company_id=c.id AND role.active=1 AND role.employee_id=?
@@ -115,33 +140,27 @@ export async function formsList(db, actor, p, detail = false) {
  WHERE (c.id=? OR (?=1 AND c.shared_brand=1)) AND s.removed_at IS NULL
  AND NOT(s.first_release IS NULL AND s.contract_key IS NOT NULL AND EXISTS(
      SELECT 1 FROM app__contracts ct WHERE ct.client_key=s.contract_key AND ct.archive_removed_at IS NOT NULL))
- ORDER BY s.changed DESC,s.id`,
+ AND (role.role='administrator' OR (role.department='hr' AND s.published IS NOT NULL)
+    OR EXISTS (SELECT 1 FROM app__branch_memberships bm WHERE bm.company_id=s.company_id
+       AND bm.branch_id=s.branch_id AND bm.employee_id=role.employee_id AND bm.active=1))
+ ${detail ? "AND s.id=?" : ""}${page.where}
+ ORDER BY ${page.order}`,
     )
-    .bind(actor, source.id, source.shared_brand)
+    .bind(
+      actor,
+      source.id,
+      source.shared_brand,
+      ...(detail ? [p.id] : []),
+      ...page.args,
+    )
     .all();
   const memberships = new Map(),
     people = new Map(),
     items = [];
-  const before = p.before ? Date.parse(p.before) : null;
-  const cursor = (x) =>
-    String(x)
-      .match(/\.(\d+)/)?.[1]
-      .padEnd(6, "0") ?? "000000";
   for (const r of results) {
     if (items.length >= 100 && !detail) break;
     if (detail && r.id !== p.id) continue;
     const listed = r.published ?? r.created_at;
-    if (p.month && monthAt(listed) !== p.month) continue;
-    if (before != null) {
-      const when = Date.parse(stamp(r.changed));
-      if (
-        when > before ||
-        (when === before &&
-          (cursor(r.changed) > cursor(p.before) ||
-            (cursor(r.changed) === cursor(p.before) && r.id <= p.cursor)))
-      )
-        continue;
-    }
     if (!memberships.has(r.company))
       memberships.set(r.company, await branchPolicy(db, actor, r.company));
     const grant = memberships.get(r.company).get(r.branch_id);
@@ -322,7 +341,7 @@ export async function alerts(db, actor, p) {
   if (needed.size) {
     const fetched = await db
       .prepare(
-        `SELECT s.id,s.author,s.data,s.published,s.removed_at,e.display_name
+        `SELECT s.id,s.author,CASE WHEN typeof(s.data)='text' THEN json_remove(s.data,'$.customerPhoto','$.formPhotos','$.bookValues') ELSE s.data END AS data,s.published,s.removed_at,e.display_name
       FROM contract_private__sales_forms s JOIN app__employees e ON e.id=s.author
       WHERE s.id IN (SELECT value FROM json_each(?))`,
       )
@@ -387,10 +406,18 @@ export async function editorLink(db, id, p) {
     !grant?.contracts ||
     grant.company !== row.company_id ||
     row.archive_removed_at ||
+    (row.current_revision_id && !grant.archive) ||
     (!row.current_revision_id &&
       (row.draft_removed_at || (row.draft_owner ?? row.assigned_by) !== id))
   )
     throw new AuthError(403);
+  if (
+    !grant.writing ||
+    (row.current_revision_id &&
+      !grant.manager &&
+      grant.department !== "contracts")
+  )
+    return { available: false };
   const data = await jsonObject(db, row.draft);
   if (
     row.kind === "letter" ||

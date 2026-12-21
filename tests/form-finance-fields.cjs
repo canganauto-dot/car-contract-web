@@ -138,6 +138,16 @@ const serve = require("./server.cjs");
       });
       assert.deepEqual(await date("firstDate").locator("input[placeholder]").evaluateAll(parts =>
         parts.map(input=>input.value)),["28","02","2027"]);
+      // When a date is already present, automatically advancing after the
+      // second digit must not skip the next field when the user types a slash.
+      for (const [typed,expected] of [["03/05/2027","2027-05-03"],["29/02/2028","2028-02-29"],["1/1/28","2028-01-01"]]) {
+        await field("firstDate").focus();
+        await page.keyboard.type(typed);
+        await page.keyboard.press("Tab");
+        assert.equal(await page.evaluate(()=>d.firstDate),expected);
+      }
+      await setDate("firstDate","٢٠٢٧-١١-٢٧");
+      assert.equal(await page.evaluate(()=>d.firstDate),"2027-11-27");
       await setDate("firstDate", "05/04/2027");
       await setDate("extras.0.date","20072027");
       await setIssueDate("2027-02-15");

@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -23,8 +24,17 @@ class WebBuildTests(unittest.TestCase):
         server = (SOURCE / 'supabase/functions/contract-access/money.js').read_text(encoding='utf-8')
         self.assertEqual(server.strip().removesuffix('export {calculate,amount,addMonths,activeContractData,receivedDate,paymentConflict};').strip(), browser)
 
+    def test_same_asset_hash_on_windows_and_linux(self):
+        with tempfile.TemporaryDirectory(dir=SOURCE) as directory:
+            file = Path(directory) / 'text.js'
+            path = file.relative_to(SOURCE)
+            expected = '/* البخيت */\nconst foo = 1;\n'.encode()
+            for content in (expected, expected.replace(b'\n', b'\r\n')):
+                file.write_bytes(content)
+                self.assertEqual(builder.text_bytes(path), expected)
+
     def test_manifest_and_asset_references(self):
-        output = SOURCE / 'dist'
+        output = Path(os.environ.get('CONTRACT_TEST_BUILD') or SOURCE / 'dist')
         manifest = json.loads((output / '.web-build.json').read_text())
         self.assertNotIn('offline.html', manifest['files'])
         self.assertLess((output / 'index.html').stat().st_size, 150000)

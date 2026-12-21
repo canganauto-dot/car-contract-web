@@ -4,7 +4,7 @@ const {chromium} = require("playwright");
 const serve = require("./server.cjs");
 
 (async () => {
-  const server = await serve(path.resolve(__dirname, "../dist"), {staticHost:true});
+  const server = await serve(process.env.CONTRACT_TEST_BUILD || path.resolve(__dirname, "../dist"), {staticHost:true});
   const browser = await chromium.launch(process.env.TEST_BROWSER_CHANNEL ? {channel:process.env.TEST_BROWSER_CHANNEL} : {});
   try {
     const page = await browser.newPage();

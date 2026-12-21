@@ -1,5 +1,8 @@
 // Keep the form's native ISO values for schedules, JSON and archive comparisons.
 const EntryDates = {
+  normalize(value) {
+    return normalizeDigits(value).replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$3/$2/$1");
+  },
   paper(native, label, key, {filter = false} = {}) {
     const wrap = document.createElement("span");
     wrap.className = filter ? "filter-date" : "paper-date";
@@ -80,8 +83,7 @@ const EntryDates = {
       const focusNext=()=>fields[index+1]?.focus();
       input.oninput=event=>{
         if(event.isComposing)return;
-        let raw=normalizeDigits(input.value).trim();
-        if(filter && /^\d{4}-\d{2}-\d{2}$/.test(raw)) raw=raw.split("-").reverse().join("/");
+        const raw=this.normalize(input.value.trim());
         const split=/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2}|\d{4})$/.exec(raw);
         const compact=/^(\d{2})(\d{2})(\d{2}|\d{4})$/.exec(raw);
         if(split||compact){
@@ -93,9 +95,19 @@ const EntryDates = {
         if(index<2&&input.value&&!event.inputType?.startsWith("delete")&&
           (input.value.length===2||raw.endsWith("/")))focusNext();
       };
+      // Two digits already advance and select the next part. Consume the
+      // separator there, without skipping a prefilled month or erasing the year.
+      const separator = (event, key) => {
+        if(event.isComposing || !["/",".","-"].includes(key))return false;
+        event.preventDefault();
+        const selected = input.selectionStart===0 && input.selectionEnd===input.value.length;
+        if(index<2 && input.value && !selected)focusNext();
+        return true;
+      };
+      input.onbeforeinput=event=>{separator(event,event.data);};
       input.onkeydown=event=>{
+        if(separator(event,event.key))return;
         if(event.key==="Enter"){event.preventDefault();input.blur();}
-        else if(event.key==="/"&&index<2&&input.value){event.preventDefault();focusNext();}
         else if(index<2&&["ArrowUp","ArrowDown"].includes(event.key)){
           event.preventDefault();shift(index,event.key==="ArrowUp"?1:-1);
         }
@@ -222,7 +234,7 @@ const EntryDates = {
       text.removeAttribute("aria-invalid");
       if(event.isComposing) return;
       const caret=text.selectionStart;
-      let value=normalizeDigits(text.value);
+      let value=this.normalize(text.value);
       if(caret===value.length && !event.inputType?.startsWith("delete")){
         // A typed slash can follow a separator that was inserted automatically.
         if(event.data==="/" && value.endsWith("//")) value=value.slice(0,-1);

@@ -43,11 +43,21 @@ const {chromium} = require("playwright");
     assert.equal(scoped(initial).nodes.length,0);
     assert(scoped(examples).nodes.length>0);
     browser=await chromium.launch({channel:"msedge"});
+    const ready=async page=>{
+      // The shell handles missing scripts before app.js can create an output.
+      const result=await page.waitForFunction(()=>{
+        if(typeof startReady!=="undefined" && startReady)return {ready:true};
+        const message=document.querySelector("#startupThread form :is(p,output)")?.textContent;
+        if(message)return {ready:false,message};
+      },null,{polling:100});
+      const state=await result.jsonValue();
+      assert(state.ready,state.message);
+    };
     const open=async(url,prefix)=>{
       const page=await browser.newPage();
       page.on("pageerror",error=>console.error(error));
-      await page.goto(url);await page.waitForFunction(()=>(typeof startReady!=="undefined" && startReady) || document.querySelector("#startupThread button[title]"));
-      if(!await page.evaluate(()=>typeof startReady!=="undefined" && startReady))throw Error(await page.locator("#startupThread button[title]").first().getAttribute("title"));
+      await page.goto(url);
+      await ready(page);
       await page.locator("#setupTitle").fill("موظف العقود");
       await page.locator("#setupOrganizer").fill("اختبار "+prefix);
       await page.locator("#setupBranch").fill("اختبار");
@@ -95,11 +105,16 @@ const {chromium} = require("playwright");
     await editor.evaluate(async()=>{const copy=await getDB("config");const face=copy.design.documentLayouts["contract:installment"].pages.find(p=>p.id===1);face.nodes=[];await putDB("config",copy);});
     await editor.bringToFront();
     await editor.reload();
-    await editor.waitForFunction(()=>(typeof startReady!=="undefined" && startReady) ||
-      document.querySelector("#startupThread form output"),null,{polling:100});
-    assert(await editor.evaluate(()=>typeof startReady!=="undefined" && startReady),
-      await editor.evaluate(()=>document.querySelector("#startupThread form output")?.textContent));
+    await ready(editor);
     assert(await editor.evaluate(id=>cfg.design.documentLayouts["contract:installment"].pages.find(p=>p.id===1).nodes.some(n=>n.id===id),id));
+    // Verify that retry after an interrupted asset load still uses the approved design.
+    await editor.route(/\/assets\/js\/app\.js(?:\?|$)/,route=>route.abort(),{times:1});
+    await editor.reload();
+    assert.equal(await editor.evaluate(()=>window.contractBootMissing),true);
+    await editor.locator("#startupThread form button").click();
+    await ready(editor);
+    assert(await editor.evaluate(id=>cfg.design.documentLayouts["contract:installment"].pages.find(p=>p.id===1).nodes.some(n=>n.id===id),id));
+    console.log("PASS interrupted reload recovers approved layout through the startup retry button");
     const final=await get(mainURL);
     assert.equal((await fetch(mainURL+"/_defaults",{headers:{"If-None-Match":'"'+final.sharedRevision+'"'}})).status,304);
     assert.equal((await fetch(mainURL+"/_defaults",{method:"POST",headers:{Origin:"http://unrelated.invalid","Content-Type":"application/json","If-Match":final.sharedRevision},body:"{}"})).status,403);

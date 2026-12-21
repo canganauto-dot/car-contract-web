@@ -37,7 +37,7 @@ const OfflineTransfer={
     if(file.format!=="contracts-data"||file.version!==1||file.origin!=="offline"||!raw||typeof raw!=="object"||Array.isArray(raw)||
        typeof raw.recordId!=="string"||!raw.recordId||raw.recordId.length>160||!raw.companyId||!raw.numberBranch)
       throw Error("بيانات المستند أو الشركة أو الفرع غير مكتملة.");
-    if(raw.standaloneBook&&upload.kind==="form")throw Error("لا يمكن حفظ الكتاب كاستمارة مبيعات.");
+    if(PrintPlan.isBook(raw)&&upload.kind==="form")throw Error("لا يمكن حفظ الكتاب كاستمارة مبيعات.");
     return raw;
   },
   legacySender(){
@@ -77,7 +77,7 @@ const OfflineTransfer={
     const host=$("startupThread"),old=[...host.childNodes],form=document.createElement("form");
     const heading=document.createElement("h1"),info=document.createElement("p"),yes=document.createElement("button"),cancel=document.createElement("button");
     heading.textContent="هل توافق على رفع الملف إلى الموقع؟";
-    const kind=upload.kind==="form"?"استمارة":raw.standaloneBook?"كتاب":"عقد";
+    const kind=upload.kind==="form"?"استمارة":PrintPlan.isBook(raw)?"كتاب":"عقد";
     info.textContent=[kind,ContractFiles.customer(raw),raw.numberBranch,raw.number].filter(Boolean).join(" · ");
     yes.type="submit";yes.textContent="موافق، ارفع الملف";cancel.type="button";cancel.textContent="إلغاء";
     form.append(heading,info,yes,cancel);host.replaceChildren(form);host.classList.add("cloud-signin");document.body.inert=false;
@@ -113,7 +113,7 @@ const OfflineTransfer={
     await DocumentQR.registerPending(data,undefined,message=>notes.push(message));
     const result=await Cloud.call("draft",{company:data.companyId,record:data.recordId,version:0,data});
     if(!Number.isSafeInteger(result?.version))throw Error("تعذّر تأكيد حفظ المستند.");
-    return ["حُفظ"+(data.standaloneBook?" الكتاب":" العقد")+" في المسودات بالعدد "+data.number+".",...notes].join(" ");
+    return ["حُفظ"+(PrintPlan.isBook(data)?" الكتاب":" العقد")+" في المسودات بالعدد "+data.number+".",...notes].join(" ");
   },
   // Route a transfer to an already signed-in tab without copying its access or refresh tokens.
   listen(){

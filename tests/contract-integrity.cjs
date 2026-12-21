@@ -98,6 +98,23 @@ const { PGlite } = require("@electric-sql/pglite");
     counts[group] = (counts[group] || 0) + 1;
   }
   console.log("PASS 5000 schedules and amounts", counts);
+  // The service refuses more than 1,200 rows after print. The same limit
+  // must be enforced before print, including the deposit and dated extras.
+  const fullSchedule = {
+    contractType:"installment", contractDate:"2026-12-01", firstDate:"2027-01-01",
+    count:"1200", payment:"1000", total:"1200000",
+  };
+  const overLimit = {...fullSchedule, deposit:"1000", total:"1201000"};
+  const withExtras = {...overLimit, count:"1199", extras:[{amount:"1000",date:"2026-12-10"}]};
+  for (const item of [fullSchedule, {...withExtras,count:"1198",total:"1200000"}]) {
+    check(ui.calculate(item).errors.length,0);
+    check(projection(item).finance.rows.length,1200);
+  }
+  for (const item of [overLimit,withExtras]) {
+    assert.match(ui.calculate(item).errors.join(" "), /1200/);
+    assert.throws(()=>projection(item),/1200/);
+  }
+  console.log("PASS pre-print and archive limits include all payment rows");
   for (let y = 2000; y <= 2040; y++)
     for (let m = 0; m < 12; m++)
       for (const d of [1, 28, 29, 30, 31])

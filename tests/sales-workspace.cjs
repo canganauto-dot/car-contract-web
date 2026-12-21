@@ -1624,8 +1624,13 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   });
   sendAlert=true;
   await page.evaluate(()=>FormInbox.refresh());
-  await page.waitForFunction(async()=>(await (await navigator.serviceWorker.ready).getNotifications({tag:"form-alert-9001"})).length===1);
-  assert.match(await page.evaluate(async()=>(await (await navigator.serviceWorker.ready).getNotifications({tag:"form-alert-9001"}))[0].body),/^تم تعديل الفورمة · موظف تجريبي/);
+  // Read the text from the same notification we found. The OS can dismiss it
+  // between separate getNotifications calls.
+  const deliveredBody=await page.waitForFunction(async()=>{
+    const list=await (await navigator.serviceWorker.ready).getNotifications({tag:"form-alert-9001"});
+    return list.length===1&&list[0].body;
+  });
+  assert.match(await deliveredBody.jsonValue(),/^تم تعديل الفورمة · موظف تجريبي/);
   await page.evaluate(async()=>{for(const n of await (await navigator.serviceWorker.ready).getNotifications())n.close();});
   await page.waitForFunction(async()=>(await (await navigator.serviceWorker.ready).getNotifications({tag:"form-alert-9001"})).length===0);
   assert.equal(await page.evaluate(async()=>{await FormInbox.refresh();return FormInbox.lastAlert;}),9001);

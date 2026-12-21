@@ -235,6 +235,48 @@ test("repeat sale is idempotent, price changes require a fresh approval", async 
 });
 
 import { documents } from "../worker/archive.mjs";
+import { editorLink } from "../worker/forms.mjs";
+test("a contract editor cannot offer publication from an archive after branch archive rights are removed", async (t) => {
+  const db = setup(t);
+  await issue(db, "demo", p);
+  const link = () =>
+    editorLink(db, "demo", { company: p.company, editorRecord: p.record });
+  assert.equal((await link()).published, true);
+  db.db.exec(
+    `INSERT INTO contract_private__branch_document_defaults VALUES('br','{"archive":false}',1)`,
+  );
+  await assert.rejects(link(), { status: 403 });
+  assert.deepEqual(
+    (await documents(db, "demo", { company: p.company, mode: "archive" })).rows,
+    [],
+  );
+});
+test("document picker restricts forms to the selected active branch and the draft owner", async (t) => {
+  const db = setup(t);
+  db.db
+    .exec(`INSERT INTO app__branch_memberships VALUES('test','br2','demo','employee',1);
+    INSERT INTO contract_private__sales_forms(id,company_id,branch_id,author,data,version,changed,created_at,editor_origin)
+    VALUES('alpha','test','br','demo','{"buyer":"A"}',1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,0),
+    ('beta','test','br2','demo','{"buyer":"B"}',1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,0),
+    ('other','test','br','${seller}','{"buyer":"Other"}',1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,0)`);
+  const list = async (branch) =>
+    (
+      await documents(db, "demo", {
+        company: "bakheet",
+        mode: "picker",
+        branch,
+      })
+    ).rows
+      .map((x) => x.record)
+      .sort();
+  assert.deepEqual(await list(), ["alpha", "beta"]);
+  assert.deepEqual(await list("B"), ["beta"]);
+  db.db.exec(
+    "UPDATE app__branch_memberships SET active=0 WHERE branch_id='br2'",
+  );
+  assert.deepEqual(await list("B"), []);
+});
+
 test("a changed edition or fixed print setting creates a distinct reprint", async (t) => {
   const db = setup(t);
   let baseRevision;
@@ -281,7 +323,7 @@ test("archive applies UTC date, branch and microsecond cursor before pagination"
   const db = setup(t);
   const first = await issue(db, "demo", p);
   db.db.exec(
-    "INSERT INTO contract_private__reservations VALUES('archived','test','br','demo','A',1,0,'1',1,2026);INSERT INTO contract_private__workspace_records(client_key,version,modified) VALUES('archived',1,CURRENT_TIMESTAMP);UPDATE app__revisions SET finalized_at=CASE WHEN id='rev' THEN '2026-12-19 12:00:00.123001+00' ELSE '2026-12-19 12:00:00.123+00' END",
+    "INSERT INTO contract_private__reservations VALUES('archived','test','br','demo','A',1,0,'1',1,2026);INSERT INTO contract_private__workspace_records(client_key,version,modified) VALUES('archived',1,CURRENT_TIMESTAMP);UPDATE app__revisions SET finalized_at=CASE WHEN id='rev' THEN '2026-12-19 12:00:00.123001+00' ELSE '2026-12-19 12:00:00.123+00:00' END",
   );
   const query = {
     mode: "archive",
@@ -290,6 +332,12 @@ test("archive applies UTC date, branch and microsecond cursor before pagination"
     from: "2026-12-19T15:00:00+03:00",
     until: "2026-12-20T00:00:00Z",
   };
+  const day = await documents(db, "demo", {
+    ...query,
+    from: "2026-12-19",
+    until: "2026-12-20",
+  });
+  assert.equal(day.more, true);
   const page = await documents(db, "demo", query);
   assert.equal(page.more, true);
   const [row] = page.rows;

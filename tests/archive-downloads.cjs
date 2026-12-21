@@ -1,7 +1,7 @@
 const assert=require("node:assert/strict"),fs=require("node:fs/promises"),path=require("node:path");
 const {chromium}=require("playwright"),{PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js"),serve=require("./server.cjs");
 (async()=>{
- const server=await serve(path.resolve("dist"),{sampleFaces:true}),browser=await chromium.launch({channel:process.env.TEST_BROWSER_CHANNEL||"msedge"});
+ const server=await serve(path.resolve(process.env.CONTRACT_TEST_BUILD||"dist"),{sampleFaces:true}),browser=await chromium.launch({channel:process.env.TEST_BROWSER_CHANNEL||"msedge"});
  try{
   const page=await browser.newPage({acceptDownloads:true});
   await page.route(server.url,async route=>{const response=await route.fetch();await route.fulfill({response,body:(await response.text()).replace(/<meta name="contract-cloud"[^>]*>/,"")});});
@@ -12,6 +12,30 @@ const {chromium}=require("playwright"),{PDFDocument}=require("../vendor/pdf-lib-
    const data={...fresh(),number:"17",recordId:"dummy",buyer:"زبون تجربة",vin:"TESTVIN123456789",contractDate:"2026-12-02",car:"سيارة تجربة",pages:[1,2]};
    window.docs=[0,1].map(i=>({kind:"printed",data:{...data,number:String(17+i)},signedFile:"data:application/pdf;base64,"+base64}));
   },Buffer.from(await signed.save()).toString("base64"));
+  const audit=await page.evaluate(async()=>{
+   // The transfer has a scan even though the separate parent contract has none.
+   const packet={...docs[1],cloudRevision:"parent",transferId:"unit",transferPacket:{signed:true}};
+   const output=ArchiveOutput.output,materialize=Cloud.materialize,meta=document.createElement("meta");
+   const result={reads:0};meta.name="contract-cloud";document.head.append(meta);
+   try{
+    Cloud.materialize=async entry=>{result.reads++;delete entry.signedFile;};
+    ArchiveOutput.output=async rows=>{if(rows[0]===packet)result.signed=Archive.signed(packet)===docs[1].signedFile;};
+    await ArchiveOutput.fromArchive([packet],"print");
+    await ArchiveOutput.fromArchive([{...docs[0]}],"print");
+   }finally{meta.remove();Cloud.materialize=materialize;ArchiveOutput.output=output;}
+   const verify=ArchiveOutput.verifyDrafts,ready=ArchiveOutput.readyPapers,raster=ArchiveOutput.raster;
+   try{
+    const entry={kind:"draft",data:{number:"",recordId:"delayed-claim"}};
+    ArchiveOutput.verifyDrafts=async()=>{entry.data.number="35";};
+    ArchiveOutput.readyPapers=async()=>{const paper=document.createElement("article");paper.dataset.page="1";paper.textContent=entry.data.number;return {children:[paper]};};
+    ArchiveOutput.raster=async paper=>{result.drawn=paper.textContent;};
+    const doc={embedJpg:()=>({}),addPage:()=>({drawImage(){},getWidth(){},getHeight(){}})};
+    await ArchiveDownloads.append(doc,await ArchiveDownloads.source(entry),[0]);
+   }finally{ArchiveOutput.verifyDrafts=verify;ArchiveOutput.readyPapers=ready;ArchiveOutput.raster=raster;}
+   return result;
+  });
+  assert.deepEqual(audit,{reads:1,signed:true,drawn:"35"});
+  console.log("PASS print keeps the transfer scan separate and draft PDF contains the reserved number");
   const choices=page.locator(".archive-download-options");
   const open=async n=>{await page.evaluate(n=>ArchiveOutput.fromArchive(window.docs.slice(0,n),"download"),n);await choices.waitFor();};
   const receive=async()=>{

@@ -375,7 +375,9 @@ const ArchiveOutput = {
     },action==="downloadFace"?"first":"full");
     const label=action.startsWith("download")?"جارٍ تجهيز ملف PDF":"جارٍ تجهيز المستندات للطباعة";
     return Activity.transition(Symbol(),label,async()=>{
-      if(Cloud.enabled)for(const entry of rows)await Cloud.materialize(entry);
+      // A transfer packet already holds its own pages and signed scan.
+      // Its revision may refer to a parent contract with a different scan.
+      if(Cloud.enabled)for(const entry of rows)if(!entry.transferPacket)await Cloud.materialize(entry);
       return this.output(rows,action);
     });
   },

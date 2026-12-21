@@ -30,7 +30,7 @@ async function pinchAndPan(page,dialog,sheet){
  }finally{await client.detach();}
 }
 (async()=>{
- const web=await serve(path.resolve(__dirname,"../dist"),{staticHost:true});
+ const web=await serve(process.env.CONTRACT_TEST_BUILD||path.resolve(__dirname,"../dist"),{staticHost:true});
  const browser=await chromium.launch(process.env.TEST_BROWSER_CHANNEL?{channel:process.env.TEST_BROWSER_CHANNEL}:{});
  try{
   const capture=await browser.newPage();

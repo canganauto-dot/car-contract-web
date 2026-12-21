@@ -1,4 +1,5 @@
 import { AuthError } from "./auth.mjs";
+import { utcOrder, utcCursor } from "./list-time.mjs";
 import { branchPolicy } from "./access.mjs";
 import { jsonObject, sha256 } from "./data.mjs";
 
@@ -200,27 +201,16 @@ export async function documents(db, id, p) {
       (grants.get(key).contracts && grants.get(key).archive),
   );
   if (!branches.length) return { rows: [], scope, more: false };
-  const placeholders = branches.map(() => "?").join(",");
+  const placeholders = "SELECT value FROM json_each(?)";
   const filters = [];
-  const args = [...branches];
+  const branchKeys = JSON.stringify(branches);
+  const args = [branchKeys];
   if (mode === "drafts" || mode === "picker")
     filters.push("w.draft IS NOT NULL");
   if (mode === "archive") {
     // Select the page before joining files, sales and staff. Imported UTC
     // timestamps have variable fractional precision, including microseconds.
-    const stamp =
-      "replace(substr(r.finalized_at,1,19),'T',' ')||'.'||CASE WHEN substr(r.finalized_at,20,1)='.' THEN substr(replace(rtrim(substr(r.finalized_at,21),'Z'),'+00','')||'000000',1,6) ELSE '000000' END";
-    const key = "(" + stamp + ")";
-    const boundary = (v, cursor = false) => {
-      const d = new Date(v);
-      if (!Number.isFinite(d.getTime())) throw new AuthError(400);
-      return (
-        d.toISOString().slice(0, 23).replace("T", " ") +
-        (cursor
-          ? (String(v).match(/\.(\d+)/)?.[1] || "").padEnd(6, "0").slice(3, 6)
-          : "000")
-      );
-    };
+    const key = utcOrder("r.finalized_at");
     const letters = p.collection === "letters";
     const conditions = [
       `c.branch_id IN (${placeholders})`,
@@ -228,22 +218,22 @@ export async function documents(db, id, p) {
       "r.state='finalized'",
       letters ? "c.kind='letter'" : "c.kind<>'letter'",
     ];
-    args.push(...branches);
+    args.push(branchKeys);
     if (p.branch) {
       conditions.push("a.branch_name=?");
       args.push(p.branch);
     }
     if (p.from) {
       conditions.push(key + ">=?");
-      args.push(boundary(p.from));
+      args.push(utcCursor(p.from));
     }
     if (p.until) {
       conditions.push(key + "<?");
-      args.push(boundary(p.until));
+      args.push(utcCursor(p.until));
     }
     if (p.before && p.cursor && p.cursorKind === "printed") {
       conditions.push("(" + key + ",c.client_key)<(?,?)");
-      args.push(boundary(p.before, true), p.cursor);
+      args.push(utcCursor(p.before), p.cursor);
     }
     // Some legacy letters use a different letter_key. The snapshot and
     // transfer pages below determine visibility before limiting that list.
@@ -275,10 +265,10 @@ export async function documents(db, id, p) {
     .prepare(
       `
   SELECT a.client_key AS record,a.branch_id,a.company_id,a.branch_name AS branch,w.version,
-    w.draft_owner,w.modified,w.draft,r.id AS revision,r.finalized_at,CASE WHEN ix.revision_id IS NULL THEN r.custom_fields END AS custom_fields,r.issued_form_id,ix.fields indexed_fields,
+    w.draft_owner,w.modified,${mode === "archive" || mode === "links" ? "NULL" : "w.draft"} AS draft,r.id AS revision,r.finalized_at,CASE WHEN ix.revision_id IS NULL THEN r.custom_fields END AS custom_fields,r.issued_form_id,ix.fields indexed_fields,
     r.organizer_snapshot,CASE WHEN ix.revision_id IS NOT NULL THEN ix.organizer WHEN typeof(r.company_snapshot)='text' THEN json_extract(r.company_snapshot,'$.fixed.organizer') END AS organizer, CASE WHEN ix.revision_id IS NULL AND typeof(r.company_snapshot)='blob' THEN r.company_snapshot END AS legacy_config,
     emp.display_name AS author,wrote.display_name AS publisher,
-    f.data AS form_data,f.author_label,f.author AS form_author,ms.department AS form_department,
+    CASE WHEN typeof(f.data)='text' THEN json_object('formSellerId',f.data->>'$.formSellerId') ELSE f.data END AS form_data,f.author_label,f.author AS form_author,ms.department AS form_department,
     ${signed} AS signed,
     (SELECT group_concat(t.page_id) FROM contract_private__transfer_prints t WHERE t.revision_id=r.id) AS pages
   FROM contract_private__reservations a JOIN contract_private__workspace_records w USING(client_key)
@@ -337,12 +327,13 @@ export async function documents(db, id, p) {
   if (mode === "picker") {
     const forms = await db
       .prepare(
-        `SELECT s.branch_id,s.company_id,s.id AS record,s.data AS draft,s.changed,s.version,b.name AS branch FROM contract_private__sales_forms s
+        `SELECT s.branch_id,s.company_id,s.id AS record,CASE WHEN typeof(s.data)='text' THEN json_remove(s.data,'$.customerPhoto','$.formPhotos','$.bookValues') ELSE s.data END AS draft,s.changed,s.version,b.name AS branch FROM contract_private__sales_forms s
       JOIN app__branches b ON b.id=s.branch_id AND b.company_id=s.company_id
       WHERE s.author=? AND s.branch_id IN (${placeholders}) AND s.published IS NULL AND s.removed_at IS NULL
+      ${p.branch ? "AND b.name=?" : ""}
       AND NOT (s.first_release IS NULL AND s.contract_key IS NOT NULL AND EXISTS(SELECT 1 FROM app__contracts c WHERE c.client_key=s.contract_key AND c.archive_removed_at IS NOT NULL))`,
       )
-      .bind(id, ...branches)
+      .bind(id, branchKeys, ...(p.branch ? [p.branch] : []))
       .all();
     for (const row of forms.results)
       if (dateAllowed(row.changed))
@@ -462,7 +453,7 @@ export async function listRecords(db, id, p) {
   CASE WHEN w.draft_owner=? THEN w.draft END AS draft,
   CASE WHEN w.draft_owner=? THEN w.modified ELSE r.finalized_at END AS changed,
   r.id AS revision,r.finalized_at,r.custom_fields,r.issued_form_id,${signed} AS signed,
-  emp.display_name AS author,s.data AS form_data,s.author_label,s.author AS form_author,cm.department
+  emp.display_name AS author,CASE WHEN typeof(s.data)='text' THEN json_object('formSellerId',s.data->>'$.formSellerId') ELSE s.data END AS form_data,s.author_label,s.author AS form_author,cm.department
  FROM contract_private__reservations a JOIN contract_private__workspace_records w USING(client_key)
  JOIN app__employees emp ON emp.id=a.assigned_by
  LEFT JOIN app__contracts c ON c.client_key=a.client_key AND c.company_id=a.company_id AND c.branch_id=a.branch_id

@@ -1,4 +1,5 @@
 import { AuthError } from "./auth.mjs";
+import { utcOrder, utcCursor } from "./list-time.mjs";
 import { branchPolicy } from "./access.mjs";
 import { jsonObject, unpack } from "./data.mjs";
 import { revisionData } from "./archive.mjs";
@@ -26,25 +27,7 @@ const normalize = (s) =>
       "",
     );
 const toISO = (s) => s.replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00");
-// D1 stores UTC with a variable number of fractional digits. Use the same
-// six-digit key for filtering and ordering, including ties across page breaks.
-const issuedKey = `(replace(substr(t.issued_at,1,19),'T',' ') || '.' ||
-  CASE WHEN substr(t.issued_at,20,1)='.'
-    THEN substr(replace(rtrim(substr(t.issued_at,21),'Z'),'+00','') || '000000',1,6)
-    ELSE '000000' END)`;
-
-function beforeKey(value) {
-  if (typeof value !== "string") throw new AuthError(400);
-  const date = new Date(toISO(value));
-  if (!Number.isFinite(date.getTime())) throw new AuthError(400);
-  // Convert the Baghdad end date to UTC. Date alone loses sub-millisecond
-  // precision from imported timestamps used as continuation cursors.
-  const fraction = value.match(/\.(\d+)/)?.[1] ?? "";
-  return (
-    date.toISOString().slice(0, 23).replace("T", " ") +
-    fraction.padEnd(6, "0").slice(3, 6)
-  );
-}
+const issuedKey = utcOrder("t.issued_at");
 
 async function transferAccess(db, actor, company, agentOnly) {
   const { results } = await db
@@ -99,10 +82,8 @@ export async function transfers(db, actor, p) {
     return [...new Set([...grants.values()].map((b) => b.name))].sort();
   if (!grants.size) throw new AuthError(403);
   const open = p.action === "ownership_open";
-  const keys = [...grants.keys()];
-  const values = [...keys];
-  let sql =
-    query + " AND t.branch_id IN (" + keys.map(() => "?").join(",") + ")";
+  const values = [JSON.stringify([...grants.keys()])];
+  let sql = query + " AND t.branch_id IN (SELECT value FROM json_each(?))";
   if (open) {
     sql += " AND t.company=? AND t.unit_id=?";
     values.push(p.company, p.id);
@@ -112,7 +93,7 @@ export async function transfers(db, actor, p) {
       values.push(p.branch);
     }
     if (p.before != null && p.before !== "") {
-      const before = beforeKey(p.before);
+      const before = utcCursor(p.before);
       if (p.cursor == null) {
         // The first page has an exclusive date bound but no record ID.
         sql += ` AND ${issuedKey}<?`;

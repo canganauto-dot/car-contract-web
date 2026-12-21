@@ -194,7 +194,8 @@ fs.mkdirSync(output, { recursive: true });
       assert(result.invalidPayment.some(error => error.includes("الدفعات الإضافية")));
       assert(result.invalidCash.some(error => error.includes("تاريخ السداد")));
       assert.equal(result.importedCashRemaining, 700);
-      assert.equal(result.externalRemaining, 900);
+      // Purchase plans include the same dated 200 payment as cash.
+      assert.equal(result.externalRemaining, 700);
       assert.equal(result.manualExchangeRemaining, 900);
       assert.equal(result.legacyCash, "1000");
       assert.equal(result.last, 1000000);

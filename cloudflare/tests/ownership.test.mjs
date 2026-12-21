@@ -61,7 +61,7 @@ test("ownership pagination preserves microseconds, equal times, and every ID thr
     (_, i) => "unit" + String(i).padStart(2, "0"),
   );
   for (const [i, id] of ids.entries())
-    add(id, "2026-12-19 06:30:01." + (i % 2 ? "123000" : "123") + "+00");
+    add(id, "2026-12-19 06:30:01." + (i % 2 ? "123000+00" : "123+00:00"));
   add("later", "2026-12-19 06:30:01.123001+00");
   add("earlier", "2026-12-19 06:30:01.122999+00");
   for (const search of ["", "sample"]) {

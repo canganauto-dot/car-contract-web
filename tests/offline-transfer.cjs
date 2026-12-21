@@ -8,13 +8,15 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
  const account={userId:"employee",name:"موظف تجريبي",formsWorkspace:true,companies:[{id:"bakheet",name:"لؤلؤة البخيت",sharedBrand:true,role:"administrator",department:"contracts",branches:[{id:"branch",name:"الدورة"}],branchRoles:{}}]};
  async function context(){
    const ctx=await browser.newContext({acceptDownloads:true});
-   await ctx.route("**/functions/v1/contract-access",async route=>{
+   await ctx.route("**/*",route=>route.request().url().startsWith(server.url)||route.request().url().startsWith("file:")?route.continue():route.abort());
+   await ctx.route(/\/(?:functions\/v1|api)\/contract-access$/,async route=>{
      const p=route.request().postDataJSON();let result;
-     if(p.action==="login"){logins++;result={account,access_token:"fixture",refresh_token:"refresh",expires_at:Date.now()/1000+3600};}
+     const cookie=route.request().url().endsWith("/api/contract-access"),sessionKey="cookie."+"a".repeat(32);
+     if(p.action==="login"){logins++;result={account,...(cookie?{sessionKey}:{access_token:"fixture",refresh_token:"refresh"}),expires_at:Date.now()/1000+3600};}
      else if(p.action==="session")result=account;
      else if(p.action==="number"){assert.equal(p.offline,true);if(!numbers.has(p.record))numbers.set(p.record,p.label||"1-F");result={number:numbers.get(p.record)};}
      else if(["draft","form_save"].includes(p.action)){
-       assert.equal(route.request().headers().authorization,"Bearer fixture");assert.equal(p.version,0);
+       assert.equal(route.request().headers().authorization,"Bearer "+(cookie?sessionKey:"fixture"));assert.equal(p.version,0);
        if(rejectDraft)return route.fulfill({status:403,json:{error:"لا يملك الحساب صلاحية حفظ المستند."}});
        const key=p.record||p.id;if(writes.has(key))assert.deepEqual({...p.data,updatedAt:0},{...writes.get(key).data,updatedAt:0});
        writes.set(key,p);result={version:1};
@@ -58,6 +60,10 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
  try{
    const ctx=await context(),site=await ctx.newPage();await site.goto(server.url);await login(site);
    await site.waitForFunction(()=>typeof startReady!=="undefined"&&startReady);await site.evaluate(()=>navigator.serviceWorker.ready);
+   await assert.rejects(site.evaluate(()=>OfflineTransfer.validate({kind:"form",json:JSON.stringify({
+     format:"contracts-data",version:1,origin:"offline",
+     data:{companyId:"bakheet",numberBranch:"الدورة",recordId:"transfer",standaloneBook:0}
+   })})),/لا يمكن حفظ الكتاب/);
    const [download]=await Promise.all([site.waitForEvent("download"),site.evaluate(()=>OfflineEdition.download())]);const file=path.join(temp,"contracts.html");await download.saveAs(file);
    const off=await local(ctx,file);await edit(off,"book","كتاب تجريبي");
    const rollover=await off.evaluate(async()=>{
@@ -134,7 +140,7 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
      let release,started,requests=0,receipt;
      const sending=new Promise(resolve=>started=resolve);
      const stalled=new Promise(resolve=>release=resolve);
-     await editor.route("**/functions/v1/contract-access",async route=>{
+     await editor.route(/\/(?:functions\/v1|api)\/contract-access$/,async route=>{
        const p=route.request().postDataJSON();
        if(p.action==="list")return route.fulfill({json:[{record:draft.recordId,draft,changed:new Date().toISOString(),version:1}]});
        if(p.action==="form_convert")return route.fulfill({json:{record:draft.recordId,state:"draft"}});

@@ -4,7 +4,7 @@ const {chromium}=require("playwright");
 const serve=require("./server.cjs");
 
 (async()=>{
-  const web=await serve(process.env.CONTRACT_TEST_BUILD||"work/local",{sampleFaces:true});
+  const web=await serve(process.env.CONTRACT_TEST_BUILD||"dist",{sampleFaces:true});
   const browser=await chromium.launch({channel:process.env.TEST_BROWSER_CHANNEL||"msedge"});
   try{
     const page=await browser.newPage({viewport:{width:1366,height:865}}),errors=[];

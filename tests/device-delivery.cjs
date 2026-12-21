@@ -5,7 +5,9 @@ const serve=require("./server.cjs");
 
 (async()=>{
   const server=await serve(process.env.CONTRACT_TEST_BUILD||path.resolve(__dirname,"../dist"),{staticHost:true});
-  const browser=await chromium.launch(process.env.TEST_BROWSER_CHANNEL?{channel:process.env.TEST_BROWSER_CHANNEL}:{});
+  // Playwright's shell-only executable denies notification permission in the
+  // service worker even after the page grants it. Use the full browser.
+  const browser=await chromium.launch({channel:process.env.TEST_BROWSER_CHANNEL||"chromium"});
   try{
     const page=await browser.newPage(),context=page.context(),session=await context.newCDPSession(page);
     await context.grantPermissions(["notifications"],{origin:server.url});
@@ -22,6 +24,8 @@ const serve=require("./server.cjs");
       FormInbox.device=async()=>({endpoint:"fixture"});
       window.Cloud={call:async(action,p)=>{if(action!=="push_test")throw Error(action);window.receipt=p.receipt;}};
     });
+    const worker=context.serviceWorkers().find(w=>new URL(w.url()).pathname.endsWith("/sw.js"));
+    assert.equal(await worker.evaluate(()=>self.Notification.permission),"granted","Worker needs local notification permission");
     async function start(){
       await page.evaluate(()=>{window.receipt="";window.confirmed=null;FormInbox.confirmDevice().then(()=>window.confirmed=true,e=>window.confirmed=e.message);});
       await page.waitForFunction(()=>!!window.receipt);
@@ -41,7 +45,6 @@ const serve=require("./server.cjs");
     console.log("PASS device confirmation requires its own displayed push, provider acceptance alone times out");
     // The OS can dismiss a notification before the page asks for it. Record the
     // options in the worker, only after the browser has accepted the display.
-    const worker=context.serviceWorkers().find(w=>new URL(w.url()).pathname.endsWith("/sw.js"));
     await worker.evaluate(()=>{
       const show=self.registration.showNotification.bind(self.registration);
       self.displayed=new Map();

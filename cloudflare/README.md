@@ -8,6 +8,8 @@ Use the same HTTPS origin for Pages and the gateway. Browser storage keeps a ran
 
 For local checks run `node --test cloudflare/tests/*.test.mjs` with Node 24. Build with `CONTRACT_HOSTED=1` and `CONTRACT_CLOUDFLARE_API=1` into `work/cf-demo` and run `node tests/session-browser.cjs` once normally and once with `TEST_FIREFOX=1`. All browser requests are intercepted. The test uses generated credentials and does not require a live account.
 
+For a browser test that runs the production gateway and Worker operations against a fresh in-memory database, use the same build and run `node --test cloudflare/tests/release-browser.mjs` with Chromium and again with `TEST_FIREFOX=1`. The test intercepts every request. It covers session renewal on reload, drafts, replayed print confirmations, archive access after permission changes, and sign-out. To check device notifications, run `node tests/device-delivery.cjs` with the full Chromium browser installed.
+
 ## Deployment state
 
 The production website, application API, login, database, private documents and scheduled tasks run in the Bakheet Cloudflare account. GitHub stores source and the redirects required for QR codes printed before the move. The original PostgreSQL service is retained as a recovery source with its two functions in maintenance mode and its two scheduled jobs stopped. It is no longer an application writer.

@@ -248,7 +248,107 @@ test("admin assigns a salesperson without losing the original author or allowing
   assert.equal(read().original_author, "user");
 });
 
-import { formsList } from "../worker/forms.mjs";
+import { formsList, formDetail } from "../worker/forms.mjs";
+test("register reads compact summaries, keeps private form data for authorized detail and honors department/branch visibility", async (t) => {
+  const { db, q } = setup(t);
+  q.exec(`INSERT INTO app__employees VALUES('hr',1,'قسم الموارد البشرية');
+    INSERT INTO app__company_memberships VALUES('hr','co',1,'staff','hr');`);
+  const photo = "data:image/jpeg;base64," + "x".repeat(150000);
+  const add = q.prepare(`INSERT INTO contract_private__sales_forms
+    (id,company_id,branch_id,author,data,version,changed,published,created_at)
+    VALUES (?, 'co',?,? ,?,1,CURRENT_TIMESTAMP,?,CURRENT_TIMESTAMP)`);
+  for (const [record, branch, author, seller] of [
+    ["one", "a", "user", "sales"],
+    ["two", "a", "user", null],
+    ["three", "b", "other", "other"],
+    ["draft", "a", "user", "sales"],
+  ])
+    add.run(
+      record,
+      branch,
+      author,
+      JSON.stringify({
+        contractType: "cash",
+        buyer: record,
+        formSellerId: seller,
+        customerPhoto: photo,
+      }),
+      record === "draft" ? null : "2026-08-20 12:00:00+00",
+    );
+  const lookup = { company: "bakheet" };
+  let rows;
+  const watched = {
+    ...db,
+    prepare(sql) {
+      const st = db.prepare(sql);
+      if (!sql.includes("contract_private__sales_forms s JOIN app__companies"))
+        return st;
+      return {
+        bind(...params) {
+          return {
+            all() {
+              const r = st.bind(...params).all();
+              rows = r.results;
+              return r;
+            },
+          };
+        },
+      };
+    },
+  };
+  const list = async (who) =>
+    (await formsList(watched, who, lookup)).map((x) => x.id).sort();
+  assert.deepEqual(await list("manager"), ["draft", "one", "three", "two"]);
+  assert.ok(JSON.stringify(rows).length < 5000);
+  assert.deepEqual(await list("sales"), ["one"]);
+  assert.deepEqual(await list("reader"), ["one", "two"]);
+  assert.deepEqual(await list("hr"), ["one", "three", "two"]);
+  assert.deepEqual(await list("other"), ["three"]);
+  const read = (actor, id) => formDetail(watched, actor, { ...lookup, id });
+  assert.equal((await read("hr", "one")).data.customerPhoto, photo);
+  assert.equal(rows.length, 1);
+  assert.equal((await read("sales", "one")).data.customerPhoto, photo);
+  await assert.rejects(read("hr", "draft"), { status: 403 });
+  await assert.rejects(read("reader", "three"), { status: 403 });
+  await assert.rejects(read("sales", "two"), { status: 403 });
+});
+
+test("form pagination preserves every row across equivalent timestamp formats and honours Baghdad month", async (t) => {
+  const { q, db } = setup(t);
+  const add = q.prepare(`INSERT INTO contract_private__sales_forms
+    (id,company_id,branch_id,author,data,version,changed,published,created_at,first_release)
+    VALUES (?, 'co','a','sales','{"buyer":"تجربة"}',1,?,?,?,?)`);
+  const short = "2026-12-31 21:00:00.123+00";
+  const full = "2026-12-31 21:00:00.123000+00";
+  for (let i = 0; i <= 100; i++)
+    add.run(
+      String(i).padStart(3, "0"),
+      i === 0 ? short : full,
+      full,
+      full,
+      full,
+    );
+  const last = "2026-12-31 20:59:59.999999+00";
+  add.run("earlier", last, last, last, last);
+  const query = { company: "bakheet", month: "2027-01" };
+  const first = await formsList(db, "reader", query);
+  const after = await formsList(db, "reader", {
+    ...query,
+    before: first.at(-1).changed,
+    cursor: first.at(-1).id,
+  });
+  assert.equal(first.length, 100);
+  assert.equal(after.length, 1);
+  assert.equal(first[0].id, "000");
+  assert.equal(after[0].id, "100");
+  assert.deepEqual(
+    (await formsList(db, "reader", { ...query, month: "2026-12" })).map(
+      (x) => x.id,
+    ),
+    ["earlier"],
+  );
+});
+
 test("history lists the last saved snapshot for managers only", async (t) => {
   const { db, call, q, data, id } = setup(t);
   await call("sales", "save", 0);

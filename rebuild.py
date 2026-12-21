@@ -32,6 +32,12 @@ def read(name):
     return (SOURCE / name).read_text(encoding='utf-8-sig')
 
 
+def text_bytes(name):
+    # Match Git's LF bytes on Windows too. These files feed the browser's
+    # content hashes, so checkout settings must not change an app release.
+    return (SOURCE / name).read_bytes().replace(b'\r\n', b'\n')
+
+
 def template_endpoint():
     value = os.environ.get('CONTRACT_TEMPLATE_API', '').strip()
     if value:
@@ -155,7 +161,7 @@ def build(output):
     if os.environ.get('CONTRACT_HOSTED') == '1':
         files['assets/js/workspace-shell.js'] = read('reader/reader.js').encode('utf-8') + b'\n' + files['assets/js/workspace-shell.js']
     files['assets/js/app.js'] = read('workspace-position.js').encode('utf-8') + b'\n' + files['assets/js/app.js']
-    files['assets/js/document-qr.js'] = b'/*' + (SOURCE/'vendor/qrcode-generator-LICENSE').read_bytes() + b'*/\n' + (SOURCE/'vendor/qrcode-generator.js').read_bytes() + b'\n' + files['assets/js/document-qr.js']
+    files['assets/js/document-qr.js'] = b'/*' + text_bytes('vendor/qrcode-generator-LICENSE') + b'*/\n' + text_bytes('vendor/qrcode-generator.js') + b'\n' + files['assets/js/document-qr.js']
     for name, members in bundles.items():
         files['assets/js/'+name] = b'\n;\n'.join(files['assets/js/'+part] for part in members)
     if hosted:
@@ -180,7 +186,7 @@ def build(output):
             shell = shell.replace(f'"{name}"', f'"{name}?v={version}"')
     files['index.html'] = shell.encode('utf-8')
     for name in ['pdf-lib-1.17.1.min.js', 'pdfjs-4.10.38.mjs', 'pdfjs-worker-4.10.38.mjs', 'pdf-lib-LICENSE.md', 'pdfjs-LICENSE']:
-        files['assets/vendor/' + name] = (SOURCE / 'vendor' / name).read_bytes()
+        files['assets/vendor/' + name] = text_bytes('vendor/' + name)
     skia = SOURCE / 'node_modules' / 'canvaskit-wasm'
     for name in ['canvaskit.js','canvaskit.wasm']:
         files['assets/vendor/'+name] = (skia / 'bin' / name).read_bytes()
@@ -192,13 +198,13 @@ def build(output):
         files[assets['rejectStamp']] = stamp.read_bytes()
     if os.environ.get('CONTRACT_HOSTED') == '1':
         if CLOUDFLARE_API:
-            files['_headers'] = (SOURCE/'cloudflare/pages-headers.txt').read_bytes()
-            files['_worker.js'] = (SOURCE/'cloudflare/gateway.mjs').read_bytes()
+            files['_headers'] = text_bytes('cloudflare/pages-headers.txt')
+            files['_worker.js'] = text_bytes('cloudflare/gateway.mjs')
             files['_routes.json'] = b'{"version":1,"include":["/api/contract-access"],"exclude":[]}'
-        files['offline-send.html'] = (SOURCE/'offline-send.html').read_bytes()
-        files['reader/decoder.js'] = b'/*' + (SOURCE/'vendor/jsQR-LICENSE').read_bytes() + b'*/\n' + (SOURCE/'vendor/jsQR.js').read_bytes()
+        files['offline-send.html'] = text_bytes('offline-send.html')
+        files['reader/decoder.js'] = b'/*' + text_bytes('vendor/jsQR-LICENSE') + b'*/\n' + text_bytes('vendor/jsQR.js')
         files['reader/reader.css'] = (read('interface-colors.css') + '\n' + read('reader/reader.css')).encode('utf-8')
-        files['reader/manifest.webmanifest'] = (SOURCE/'reader/manifest.webmanifest').read_bytes()
+        files['reader/manifest.webmanifest'] = text_bytes('reader/manifest.webmanifest')
         logos = {c['id']: c.get('imageValues', {}).get('headerLogo', assets['logos'].get(c['id'], ''))
                  for c in seed['config']['companies']}
         files['reader/capture.js'] = (palette_script + 'const defaultBrandLogos=' + json.dumps(logos) + ';\n' + read('reader/reader.js')).encode('utf-8')
@@ -211,7 +217,9 @@ def build(output):
             version = hashlib.sha256(files['reader/'+name]).hexdigest()[:12]
             reader = reader.replace('"'+name+'"','"'+name+'?v='+version+'"')
         files['reader/index.html'] = reader.encode('utf-8')
-        for name in ['manifest.webmanifest','sw.js','contracts.svg','icon-192.png','icon-512.png']:
+        for name in ['manifest.webmanifest','sw.js','contracts.svg']:
+            files[name] = text_bytes('pwa/' + name)
+        for name in ['icon-192.png','icon-512.png']:
             files[name] = (SOURCE / 'pwa' / name).read_bytes()
         mark = hashlib.sha256(files['contracts.svg']).hexdigest()[:12]
         for prefix in ('','reader/'):
