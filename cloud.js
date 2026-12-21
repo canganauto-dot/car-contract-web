@@ -738,7 +738,7 @@ const Cloud = {
   documentEntry(row,summary){
     return {
       summary,foreignDraft:!!row.foreignDraft,kind:row.type,id:row.type+":"+row.record,cloudVersion:row.version,cloudRevision:row.revision,
-      cloudSigned:row.signed,seller:row.seller,publisher:row.publisher,organizer:row.organizer,updatedAt:Date.parse(row.changed),qrIds:row.codes,
+      cloudSigned:row.signed,last_scan:row.last_scan,seller:row.seller,publisher:row.publisher,organizer:row.organizer,updatedAt:Date.parse(row.changed),qrIds:row.codes,
       data:{...row.data,recordId:row.record,companyId:row.company,numberBranch:row.branch}
     };
   },
@@ -759,7 +759,7 @@ const Cloud = {
       for(const row of batch){
         versions?.set(row.record,row.version);
         if(row.draft)entries.push({kind:"draft",id:"draft:"+row.record,cloudVersion:row.version,data:row.draft,seller:row.seller,updatedAt:Date.parse(row.changed)});
-        if(row.printed)entries.push({kind:"printed",id:"printed:"+row.record,cloudVersion:row.version,data:row.printed,seller:row.seller,updatedAt:Date.parse(row.issuedAt),cloudRevision:row.revision,cloudSigned:row.signed});
+        if(row.printed)entries.push({kind:"printed",id:"printed:"+row.record,cloudVersion:row.version,data:row.printed,seller:row.seller,updatedAt:Date.parse(row.issuedAt),cloudRevision:row.revision,cloudSigned:row.signed,last_scan:row.last_scan});
       }
       if(batch.length<16)break;
       after=batch[batch.length-1].record;

@@ -22,7 +22,7 @@ async function setup(t) {
  CREATE TABLE contract_private__transfer_prints(revision_id TEXT,page_id INTEGER,title TEXT,entry_id TEXT);
  CREATE TABLE public__ownership_qr(id TEXT,company TEXT,branch_id TEXT,record_key TEXT,sheet_key TEXT,issued_at TEXT,archive_removed_at TEXT,ownership_letter INTEGER,approved INTEGER,revision INTEGER,fingerprint TEXT);
  CREATE TABLE contract_private__removed_transfer_units(unit_id TEXT);
- CREATE TABLE app__audit_events(company_id TEXT,branch_id TEXT,actor_id TEXT,action TEXT,entity_type TEXT,entity_id TEXT,occurred_at TEXT,detail TEXT);
+ CREATE TABLE app__audit_events(id INTEGER PRIMARY KEY,request_id TEXT,company_id TEXT,branch_id TEXT,actor_id TEXT,action TEXT,entity_type TEXT,entity_id TEXT,occurred_at TEXT,detail TEXT);
  INSERT INTO app__contracts VALUES('c','letter','co','a','rec','rev',NULL);
  INSERT INTO app__revisions VALUES('rev','c','co','a','finalized','{"standaloneBook":1}',CURRENT_TIMESTAMP);
  INSERT INTO contract_private__transfer_prints VALUES('rev',1,'page1','unit'),('rev',2,'page2','part');
@@ -150,7 +150,6 @@ async function uploader(t) {
  ALTER TABLE app__documents ADD COLUMN mime_type TEXT;
  ALTER TABLE app__documents ADD COLUMN created_by TEXT;
  ALTER TABLE app__documents ADD COLUMN created_at TEXT;
- ALTER TABLE app__audit_events ADD COLUMN request_id TEXT;
  ALTER TABLE contract_private__transfer_scans ADD COLUMN actor_id TEXT;
  ALTER TABLE contract_private__transfer_scans ADD COLUMN request_id TEXT;
  ALTER TABLE contract_private__transfer_scans ADD COLUMN created_at TEXT;

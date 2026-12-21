@@ -43,6 +43,7 @@ jobs:
           TEST_BROWSER_CHANNEL=chromium node tests/editor-controls.cjs
           node tests/print-feedback.cjs
           node tests/ownership-book.cjs
+          node tests/archive-scans.cjs
           TEST_BROWSER_CHANNEL=chromium node tests/book-models.cjs
           TEST_BROWSER_CHANNEL=chromium node tests/device-delivery.cjs
           TEST_BROWSER_CHANNEL=chromium node tests/offline-transfer.cjs

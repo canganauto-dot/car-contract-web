@@ -4,6 +4,10 @@ CREATE TABLE IF NOT EXISTS cf_large_revision_keys(
  revision_id TEXT PRIMARY KEY REFERENCES app__revisions(id) ON DELETE CASCADE,
  book TEXT, verification_codes TEXT NOT NULL CHECK(json_valid(verification_codes))
 );
+CREATE INDEX IF NOT EXISTS cf_qr_read_recent ON app__audit_events(entity_id,company_id,branch_id,id DESC)
+ WHERE action='qr_read' AND entity_type='document_qr';
+CREATE INDEX IF NOT EXISTS cf_qr_read_attempt ON app__audit_events(entity_id,actor_id,request_id)
+ WHERE action='qr_read' AND entity_type='document_qr';
 CREATE INDEX IF NOT EXISTS cf_transfer_document ON app__documents(revision_id,purpose,version DESC);
 CREATE INDEX IF NOT EXISTS cf_transfer_scan ON contract_private__transfer_scans(unit_id,revision_id,version_id DESC);
 CREATE INDEX IF NOT EXISTS cf_transfer_qr ON public__ownership_qr(company,branch_id,record_key,issued_at DESC);

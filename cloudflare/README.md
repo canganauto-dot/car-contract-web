@@ -65,6 +65,12 @@ worker/runtime.sql creates service-local session, rate limit, transaction and up
 
 The original endpoint accepts passwords up to 128 characters. New credentials in this port are limited to 72 UTF-8 bytes to avoid silent truncation by bcrypt. Existing accounts keep their sign-in verifier. Longer new passwords are rejected at creation or rotation. Users who rely on an active session must plan for a fresh sign-in. The Web Push job has no public retry endpoint. Schedule and test it against consenting test devices separately.
 
+## Barcode read history
+
+When `WRITE_MODE=enabled`, a signed-in `qr_read` records a `document_qr` event in `app__audit_events` with the authenticated reader, their name at scan time, and the verification result. A capture ID deduplicates retries. Anonymous `qr_verify` calls and archive previews do not create reads. Only users with archive access to the issuing branch can see the reader history. No historical names can be reconstructed for scans made before rollout.
+
+For existing databases, apply the two `CREATE INDEX IF NOT EXISTS` statements `cf_qr_read_recent` and `cf_qr_read_attempt` from `worker/archive.sql` before deploying the Worker and Pages bundle. The indexes do not rewrite archived records. The reader and archive integration test in `tests/release-browser.mjs` uses an isolated database and a generated barcode.
+
 ## Production deployment
 
 Production Pages builds set CONTRACT_HOSTED=1. Cloudflare sets CF_PAGES=1. For a direct production upload build with CONTRACT_CLOUDFLARE_API=1 as well. Keep wrangler.json at the root. Only production has the BAKHEET service binding. Preview environments must not be given the production service.

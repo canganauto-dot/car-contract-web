@@ -7,7 +7,7 @@ const gate=()=>{let open;const wait=new Promise(resolve=>{open=resolve;});return
 (async()=>{
   const upstream=await serve(path.resolve(process.env.CONTRACT_TEST_BUILD||"dist"),{staticHost:true});
   const scripts=gate(),layouts=gate(),navigation=gate();
-  const calls=[],assets=[],errors=[],issues=[];
+  const calls=[],assets=[],errors=[],issues=[],scans=[];
   let forgetLayout=false;
   let holdNavigation=false,navigationHeld=false,sessionStatus=200,failEngine=false,dropFirstTheme=true;
   const account={userId:"dummy",name:"موظف الاختبار",formsWorkspace:true,documentPages:true,
@@ -20,6 +20,10 @@ const gate=()=>{let open;const wait=new Promise(resolve=>{open=resolve;});return
         const p=JSON.parse(Buffer.concat(chunks));calls.push(p.action);
         const send=(status,data)=>res.writeHead(status,{"Content-Type":"application/json","Cache-Control":"no-store"}).end(JSON.stringify(data));
         if(p.action==="session"&&sessionStatus!==200)return send(sessionStatus,{});
+        if(p.action==="qr_read"){
+          scans.push(p);
+          if(scans.length===1)return send(503,{});
+        }
         if(p.action==="issue"){
           issues.push({source:p.designVersion,bytes:Buffer.byteLength(JSON.stringify(p)),organizer:p.config.fixed.organizer,
             design:!!p.config.design,request:p.printRequest});
@@ -162,13 +166,29 @@ const gate=()=>{let open;const wait=new Promise(resolve=>{open=resolve;});return
       assert.equal(await agent.getByRole("link",{name:"الأرشيف",exact:true}).getAttribute("href"),"?agent-archive=1");
       assert(!requests.some(p=>/\/(?:assets\/(?!js\/hosted-entry)|seed\.js$|workspace\.js$)/.test(p)),requests.join(", "));
       assert.deepEqual(calls.slice(start),["login"]);
-      const qr=QRCode(0,"M");qr.addData("7268d5c9-83a2-4f86-b551-997981474510");qr.make();
+      const id="7268d5c9-83a2-4f86-b551-997981474510",qr=QRCode(0,"M");qr.addData(id);qr.make();
       const image=Buffer.from(qr.createDataURL(8).split(",")[1],"base64");
-      await agent.locator('.qr-view input[type="file"]').setInputFiles({name:"proof.gif",mimeType:"image/gif",buffer:image});
-      await agent.getByRole("heading",{name:"معتمد",exact:true}).waitFor();
+      const scan=()=>agent.locator('.qr-view input[type="file"]').setInputFiles({name:"proof.gif",mimeType:"image/gif",buffer:image});
+      const approved=agent.getByRole("heading",{name:"معتمد",exact:true});
+      await scan();
+      await agent.getByRole("button",{name:"إعادة التحقق"}).click();
+      await approved.waitFor();
       assert.equal(await agent.getByText("عميل الفحص",{exact:true}).isVisible(),true);
-      assert.deepEqual(calls.slice(start),["login","qr_read"]);
-      console.log("PASS agent starts the camera and verifies a QR image over a slow connection without loading workspace assets or archive data");
+      await agent.evaluate(()=>dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true})));
+      await approved.waitFor();
+      await agent.getByRole("button",{name:"مسح مستند آخر"}).click();
+      await scan();
+      await approved.waitFor();
+      // The simulated 503 may also trigger a background diagnostic.
+      assert.deepEqual(calls.slice(start).filter(action=>action!=="diagnostic_report"),["login","qr_read","qr_read","qr_read","qr_read"]);
+      for(const request of scans){
+        assert.match(request.scanId,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+        assert.deepEqual(request,{action:"qr_read",company:"bakheet",id,scanId:request.scanId});
+      }
+      assert.deepEqual(scans[1],scans[0],"retry after a failed request");
+      assert.deepEqual(scans[2],scans[0],"restoring a page repeats the original request");
+      assert.notEqual(scans[3].scanId,scans[0].scanId,"a deliberate second scan of the same image is a new read");
+      console.log("PASS agent image scans survive slow connections, retries and page restores without loading workspace assets or archive data");
     }finally{await agentContext.close();}
 
   }finally{

@@ -1,3 +1,4 @@
+import { attachLastScans, scanTarget } from "./qr-scans.mjs";
 import { AuthError } from "./auth.mjs";
 import { utcOrder, utcCursor } from "./list-time.mjs";
 import { branchPolicy } from "./access.mjs";
@@ -154,15 +155,20 @@ export async function readDocument(db, id, p) {
       SELECT id,revision_no,finalized_at,finalized_by FROM app__revisions WHERE contract_id=? AND state='finalized' AND revision_no<=?
     ),codes AS (
       SELECT id,issued_at,issued_by FROM public__ownership_qr WHERE company=? AND branch_id=? AND record_key=?
-    ), events(kind,at,employee,version,tie) AS (
-      SELECT CASE WHEN revision_no=1 THEN 'issued' ELSE 'revised' END,finalized_at,finalized_by,revision_no,id FROM rev
-      UNION ALL SELECT 'signed',d.created_at,d.created_by,r.revision_no,d.id FROM rev r JOIN app__documents d ON d.revision_id=r.id AND d.purpose='signed_pdf'
-      UNION ALL SELECT 'qr_issued',issued_at,issued_by,NULL,id FROM codes
+    ), events(kind,at,employee,version,tie,reader) AS (
+      SELECT CASE WHEN revision_no=1 THEN 'issued' ELSE 'revised' END,finalized_at,finalized_by,revision_no,id,NULL FROM rev
+      UNION ALL SELECT 'signed',d.created_at,d.created_by,r.revision_no,d.id,NULL FROM rev r JOIN app__documents d ON d.revision_id=r.id AND d.purpose='signed_pdf'
+      UNION ALL SELECT 'qr_issued',issued_at,issued_by,NULL,id,NULL FROM codes
       UNION ALL SELECT CASE WHEN a.action='ownership_remove' THEN 'qr_removed'
-      WHEN json_extract(a.detail,'$.approved')=1 THEN 'qr_approved' ELSE 'qr_revoked' END,a.occurred_at,a.actor_id,NULL,cast(a.id AS TEXT)
+      WHEN a.action='qr_read' THEN CASE WHEN a.detail->>'$.approved'=1 THEN 'qr_read' ELSE 'qr_read_rejected' END
+      WHEN json_extract(a.detail,'$.approved')=1 THEN 'qr_approved' ELSE 'qr_revoked' END,
+      a.occurred_at,a.actor_id,NULL,cast(a.id AS TEXT),
+      CASE WHEN a.action='qr_read' THEN a.detail->>'$.actor' END
       FROM codes q JOIN app__audit_events a ON a.company_id=? AND a.branch_id=? AND a.entity_id=q.id AND a.entity_type='document_qr'
       WHERE a.action='ownership_remove' OR (a.action='qr_status' AND json_type(a.detail,'$.approved') IS NOT NULL)
-    ) SELECT h.kind,h.at,e.display_name AS actor,h.version FROM events h LEFT JOIN app__employees e ON e.id=h.employee ORDER BY h.at DESC,h.kind,h.tie`,
+        OR (a.action='qr_read' AND (a.detail->>'$.revision' IS NULL OR a.detail->>'$.revision' IN (SELECT id FROM rev)))
+    ) SELECT h.kind,h.at,coalesce(h.reader,e.display_name) AS actor,h.version FROM events h
+      LEFT JOIN app__employees e ON e.id=h.employee ORDER BY ${utcOrder("h.at")} DESC,h.kind,h.tie`,
       )
       .bind(
         row.contract_id,
@@ -358,7 +364,8 @@ export async function documents(db, id, p) {
   entries.sort((a, b) =>
     mode === "entry" ? compare(a.type, b.type) : sort(a, b),
   );
-  const rows = [];
+  const rows = [], scans = [];
+  let more=false;
   const names = new Map();
   for (const { row, grant, type, changed } of entries) {
     if (
@@ -382,7 +389,7 @@ export async function documents(db, id, p) {
         (book && row.pages?.split(",").includes(String(data.standaloneBook))))
     )
       continue;
-    if (rows.length === size) return { rows, scope, more: true };
+    if (rows.length === size) {more=true; break;}
     const source = await jsonObject(db, row.form_data);
     const sellerId =
       source.formSellerId ||
@@ -434,9 +441,12 @@ export async function documents(db, id, p) {
           : null,
       data: mode === "entry" ? data : summary(data),
     });
+    if (printed && (mode === "archive" || (mode === "entry" && !p.revision)))
+      scans.push({target:scanTarget(row,data),result:rows.at(-1)});
     if (mode === "entry") break;
   }
-  return { rows, scope, more: false };
+  await attachLastScans(db, scans);
+  return { rows, scope, more };
 }
 
 // Compatibility path for clients that still use the old record cursor.
@@ -473,7 +483,7 @@ export async function listRecords(db, id, p) {
       id,
     )
     .all();
-  const items = [];
+  const items = [], scans = [];
   for (const row of results) {
     const scope = grants.get(row.branch_id);
     if (!scope?.contracts || scope.company !== row.company_id) continue;
@@ -513,6 +523,8 @@ export async function listRecords(db, id, p) {
       seller: seller || null,
       company: scope.brand,
     });
+    if (printed) scans.push({target:scanTarget(row,printed),result:items.at(-1)});
   }
+  await attachLastScans(db, scans);
   return items;
 }

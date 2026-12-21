@@ -11,7 +11,7 @@ form_brand_preference form_convert form_correct form_delete form_history
 form_photo form_publish form_read form_reject form_remove_published form_save
 form_sellers form_withdraw forms_list inspect issue layout_revision layouts
 list login logout members move_contract number ownership_branches
-ownership_correct ownership_file ownership_list ownership_open
+ownership_correct ownership_file ownership_list ownership_open ownership_scans
 ownership_remove paper_fields password password_status pending propose
 province_create publish push_key push_subscribe push_test push_unsubscribe
 qr_change qr_issue qr_read qr_verify read refresh reject remove remove_issued

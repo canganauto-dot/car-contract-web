@@ -17,6 +17,7 @@ import { directory, createBranch, formPreference } from "./branches.mjs";
 import { layouts, templateCatalog, layoutInfo } from "./layouts.mjs";
 import { alerts, formsList, formDetail, formPhoto } from "./forms.mjs";
 import { verifyCode } from "./qr.mjs";
+import { scanRequest } from "./qr-scans.mjs";
 import {
   members,
   writingBranch,
@@ -76,6 +77,7 @@ export async function operation(env, p, bearer, address) {
   if (
     p.action === "ownership_list" ||
     p.action === "ownership_open" ||
+    p.action === "ownership_scans" ||
     p.action === "ownership_branches"
   )
     return transfers(db, user.id, p);
@@ -172,7 +174,10 @@ export async function operation(env, p, bearer, address) {
   if (p.action === "form_read") return formDetail(db, user.id, p);
   if (p.action === "form_photo") return formPhoto(db, user.id, p);
   if (p.action === "alerts") return alerts(db, user.id, p);
-  if (p.action === "qr_read") return verifyCode(db, p.id, user.id);
+  if (p.action === "qr_read") {
+    const scan = env.WRITE_MODE === "enabled" ? scanRequest(p.scanId) : null;
+    return verifyCode(db, p.id, user.id, scan);
+  }
   if (p.action === "document_page") return documents(db, user.id, p);
   if (p.action === "read") return readDocument(db, user.id, p);
   if (p.action === "layouts") return layouts(db, user.id, p);

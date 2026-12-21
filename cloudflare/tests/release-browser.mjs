@@ -142,6 +142,50 @@ test("staff signs in, resumes a draft, issues once, reads the original form and 
   assert.deepEqual(errors, []);
 });
 
+test("a scanned image appears in the signed-in transfer archive without a page reload", async (t) => {
+  const DB = staging(t), password = crypto.randomUUID(), id = crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'")
+    .run(bcrypt.hashSync(password, 4));
+  DB.db.exec(`
+    INSERT INTO contract_private__reservations VALUES('archived','test','br','demo','A',1,0,'1',1,2026);
+    INSERT INTO contract_private__workspace_records(client_key,version,modified) VALUES('archived',1,CURRENT_TIMESTAMP);
+    INSERT INTO contract_private__transfer_prints VALUES('rev',0,'نقل ملكية','unit');
+  `);
+  DB.db.prepare(`INSERT INTO public__ownership_qr
+    (id,buyer,vin,company,issued_by,issued_at,branch_id,record_key,sheet_key,approved,hidden_keys,revision,ownership_letter,app_only,details)
+    VALUES(?,'زبون تجريبي','TESTVIN','bakheet','demo',CURRENT_TIMESTAMP,'br','archived','book:0/0',1,'[]',1,1,1,?)`)
+    .run(id,JSON.stringify([{key:"buyer",label:"المشتري",value:"زبون تجريبي"}]));
+  const {page, errors, calls} = await signIn(t, DB, "demofixture", password);
+  const panel = page.locator("#salesWorkspace");
+  await panel.getByRole("button", {name:"الأرشيف",exact:true}).click();
+  await panel.locator(".shell-dropdown:popover-open").getByRole("button",{name:"نقل ملكية",exact:true}).click();
+  await panel.getByRole("button",{name:"زبون تجريبي",exact:true}).waitFor();
+  assert.equal(await panel.locator(".register-scan").count(),0);
+  const picture = await page.evaluate(id=>{
+    const qr=window.qrcode(0,"M");
+    qr.addData(id);qr.make();
+    return qr.createDataURL(8,32).split(",")[1];
+  }, id);
+  await panel.locator(".workspace-menu summary").click();
+  await panel.getByRole("button",{name:"ماسح الباركود"}).click();
+  const reader = page.locator(".reader-window[open]");
+  await reader.locator("#qrImage").setInputFiles({
+    name:"test.gif", mimeType:"image/gif", buffer:Buffer.from(picture,"base64")
+  });
+  await reader.getByRole("heading",{name:"معتمد",exact:true}).waitFor();
+  await reader.getByRole("button",{name:"العودة للعقود"}).click();
+  const last = panel.getByRole("button",{name:/سجل مسح الباركود/});
+  await last.waitFor();
+  assert.match(await last.innerText(),/موظف تجريبي/);
+  await last.click();
+  const dialog = page.getByRole("dialog",{name:"سجل مسح الباركود"});
+  await dialog.getByText("موظف تجريبي",{exact:true}).waitFor();
+  assert.equal(await dialog.locator("li").count(),1);
+  assert.equal(calls.filter(action=>action==="qr_read").length,1);
+  assert.equal(calls.filter(action=>action==="ownership_scans").length,1);
+  assert.deepEqual(errors,[]);
+});
+
 async function signIn(t, DB, username, password) {
   const env = { DB, WRITE_MODE: "enabled" };
   const errors = [],

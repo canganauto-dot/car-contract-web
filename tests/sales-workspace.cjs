@@ -8,7 +8,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   const ctx=await browser.newContext({acceptDownloads:true}),forms=new Map(),errors=[];
   let dept="sales",version=0,contractDraft,brandPriority="imad";
   const photos=new Map();
-  const held=new Map(), numbers=new Map(), issuedLetters=new Map(), qrRequests=[];
+  const held=new Map(), numbers=new Map(), issuedLetters=new Map(), qrRequests=[], scans=[];
   const removalAttempts=[], conflictAttempts=[];
   let staleForm, staleContract;
   const hold=action=>{
@@ -95,7 +95,14 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
      if(!numbers.has(p.record))numbers.set(p.record,p.expected||"F-"+(numbers.size+2));
      data={number:numbers.get(p.record)};
    }
-   else if(["qr_verify","qr_read"].includes(p.action))data={approved:ownership.approved,brand:ownership.brand||{code:"bakheet",name:"لؤلؤة البخيت"},fields:ownership.approved?ownership.fields:[]};
+   else if(["qr_verify","qr_read"].includes(p.action)){
+     if(p.action==="qr_read")scans.push(p);
+     else{
+       assert.deepEqual(p,{action:"qr_verify",id:ownership.id});
+       assert.equal(route.request().headers().authorization,undefined);
+     }
+     data={approved:ownership.approved,brand:ownership.brand||{code:"bakheet",name:"لؤلؤة البخيت"},fields:ownership.approved?ownership.fields:[]};
+   }
    else if(p.action==="qr_issue"){qrRequests.push([p.record,p.company]);data={id:ownership.id,approved:true,revision:1,appOnly:!!p.appOnly};}
    else if(p.action==="ownership_branches")data=["الدورة","النجف"];
    else if(p.action==="ownership_list")data=(dept==="agent"?[ownership,{...ownership,id:"test-other-branch",branch:"النجف",title:"نقل ملكية تجار"}]:[ownership])
@@ -1369,14 +1376,18 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await page.setViewportSize(originalSize);
   await page.evaluate(()=>window.paintReaderCode());
   await reader.getByRole("heading",{name:"مرفوض",exact:true}).waitFor();
+  assert.equal(scans.length,1);
+  assert.match(scans[0].scanId,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.deepEqual(scans[0],{action:"qr_read",company:"bakheet",id:ownership.id,scanId:scans[0].scanId});
   assert.equal(await page.evaluate(()=>window.cameraOpens),1);
   assert.equal(await page.evaluate(()=>window.readerTrack.readyState),"ended");
   const picture=await page.evaluate(()=>window.qrPicture.split(",")[1]);
+  const scanImage={name:"code.png",mimeType:"image/png",buffer:Buffer.from(picture,"base64")};
   const standalone=await ctx.newPage();
   await standalone.goto(server.url+"reader/index.html");
   await standalone.getByText(/اسمح باستخدام الكاميرا/).waitFor();
   assert(await standalone.getByRole("button",{name:"قراءة صورة من الجهاز"}).isVisible());
-  await standalone.locator("#qrImage").setInputFiles({name:"code.png",mimeType:"image/png",buffer:Buffer.from(picture,"base64")});
+  await standalone.locator("#qrImage").setInputFiles(scanImage);
   await standalone.getByRole("heading",{name:"مرفوض",exact:true}).waitFor();
   await standalone.close();
   const publicPage=await ctx.newPage(),url=server.url+"reader/index.html?id="+ownership.id;
@@ -1423,8 +1434,16 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await publicPage.goto(server.url+"reader/index.html?id=invalid");assert(await publicPage.locator("#issuer").isHidden());
   delete ownership.brand;
   ownership.approved=false;ownership.fields=originalFields;await publicPage.close();
-  await reader.getByRole("button",{name:"العودة للعقود"}).click();await transferRow.waitFor();
-  console.log("PASS verification from camera frames and return to the same archive");
+  assert.equal(scans.length,1,"public image and link checks do not send staff scans");
+  const closeScannedReader=async (page,reader)=>{
+    const refreshed=page.waitForResponse(r=>r.url().endsWith("/functions/v1/contract-access")&&
+      r.request().method()==="POST"&&r.request().postDataJSON().action==="ownership_list");
+    await reader.getByRole("button",{name:"العودة للعقود"}).click();
+    await refreshed;
+  };
+  await closeScannedReader(page,reader);
+  await page.waitForFunction(()=>SalesForms.listing);await transferRow.waitFor();
+  console.log("PASS authenticated camera scan, anonymous public verification and refresh of the same archive");
   await serve.collection(panel,"كتب");
   assert.equal(await archiveRow.count(),0);
   await serve.collection(panel,"عقود");await archiveRow.waitFor();
@@ -1774,7 +1793,16 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     assert.equal(await agentPanel.locator("th[aria-sort]").getAttribute("aria-sort"),"descending");
     assert.equal(await agentBranch.inputValue(),"");
     assert.equal(await agentPanel.locator("tbody tr").count(),2);
+    await agentPage.evaluate(()=>{navigator.mediaDevices.getUserMedia=async()=>{throw new DOMException("denied","NotAllowedError");};});
+    await agentPanel.getByRole("button",{name:"قارئ الباركود"}).click();
+    const agentReader=agentPage.locator(".reader-window[open]");
+    await agentReader.locator("#qrImage").setInputFiles(scanImage);
+    await agentReader.getByRole("heading",{name:ownership.approved?"معتمد":"مرفوض",exact:true}).waitFor();
+    await closeScannedReader(agentPage,agentReader);
+    assert.equal(scans.length,2);
+    assert.notEqual(scans[1].scanId,scans[0].scanId,"a new reader session starts a fresh scan");
+    assert.equal(await agentBranch.inputValue(),"");
   }finally{await agentContext.close();}
-  console.log("PASS agent branch filter starts and reloads with all branches");
+  console.log("PASS agent branch filter starts with all branches and refreshes after a scan even without a filter");
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

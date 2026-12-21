@@ -14,12 +14,16 @@ const WorkspaceShell={
     dialog.append(header,stage);document.body.append(dialog);
     this.readerDialog=dialog;
     const navigateBack=()=>{if(dialog.open&&!history.state?.contractReader)dialog.close();};
-    let release;
+    let release,scanned=false;
     dialog.onclose=()=>{
       release?.();window.removeEventListener("popstate",navigateBack);
       back.replaceWith(oldBack);title.replaceWith(oldTitle);marker.replaceWith(header);
       dialog.remove();this.readerDialog=null;
-      if(Cloud.agent)SalesForms.resetAgentBranch?.();
+      if(Cloud.agent)SalesForms.resetAgentBranch?.(scanned);
+      else if(scanned&&!SalesForms.panel.hidden&&SalesForms.listing&&SalesForms.currentTab==="archive"&&
+          SalesForms.contentView!=="agencies"&&!SalesForms.active){
+        SalesForms.open("archive",false,true).catch(e=>SalesForms.status.textContent=e.message);
+      }
       if(history.state?.contractReader)history.back();
       const focus=opener?.closest("details:not([open])")?.querySelector("summary")||opener;
       if(focus?.isConnected)focus.focus({preventScroll:true});
@@ -30,7 +34,13 @@ const WorkspaceShell={
     try{
       release=ContractReader.mount(stage,{
         base:new URL("./",document.baseURI),
-        verify:(id,signal)=>Cloud.request("qr_read",{id},true,signal),
+        async verify(id,signal,scanId){
+          const info=await Cloud.request("qr_read",{id,scanId},true,signal);
+          if(typeof info?.approved==="boolean"){
+            Cloud.pendingLists.clear();SalesForms.registerCache?.clear();scanned=true;
+          }
+          return info;
+        },
         brandLogo:code=>cfg?.deletedCompanyImageSlots?.includes("headerLogo")?"":cfg?.companies?.find(c=>c.id===code)?.imageValues?.headerLogo??ContractAssets.logos?.[code]
       });
     }catch(error){dialog.close();throw error;}

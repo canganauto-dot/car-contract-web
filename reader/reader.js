@@ -74,7 +74,7 @@ const ContractReader = (() => {
       list=find("#details"), retry=find("[data-retry]"), next=find("[data-next]");
     const canvas=document.createElement("canvas"), context=canvas.getContext("2d",{willReadFrequently:true});
     const life=new AbortController(), options={signal:life.signal};
-    let sequence=0, stream=null, timer, checking, id=initialId, choosing=false;
+    let sequence=0, stream=null, timer, checking, id=initialId, scanId=null, choosing=false;
     function message(text="") { status.textContent=text; status.hidden=!text; }
     function stop() {
       sequence++;
@@ -99,7 +99,9 @@ const ContractReader = (() => {
       result.dataset.state="loading";verdict.textContent="جارٍ التحقق…";next.hidden=initialId!==null;retry.hidden=true;
       if (!uuid.test(id)) {result.dataset.state="error";verdict.textContent="رمز غير صالح";return;}
       try {
-        const info=await verify(code,request.signal);
+        // Retries and page restores repeat the same scan, even after a lost reply.
+        scanId??=crypto.randomUUID?.();
+        const info=await verify(code,request.signal,scanId);
         if(request.signal.aborted)return;
         if(info?.locked){result.dataset.state="locked";verdict.textContent="رمز مقفل · افتح ماسح الباركود داخل التطبيق";return;}
         if(typeof info?.approved!=="boolean")throw Error();
@@ -108,7 +110,7 @@ const ContractReader = (() => {
       } catch(error){
         if(request.signal.aborted)return;
         result.dataset.state="error";retry.hidden=false;
-        verdict.textContent=error?.status===404?"الرمز غير موجود":error?.status===403?"لا تملك صلاحية قراءة هذا الرمز":"تعذّر الاتصال بخدمة التحقق";
+        verdict.textContent=error?.status===409?"تغيّر المستند أثناء المسح. أعد التحقق.":error?.status===404?"الرمز غير موجود":error?.status===403?"لا تملك صلاحية قراءة هذا الرمز":"تعذّر الاتصال بخدمة التحقق";
       }
     }
     function decode(source,x,y,w,h,limit,read) {
@@ -170,7 +172,7 @@ const ContractReader = (() => {
       finally{URL.revokeObjectURL(url);choosing=false;}
       if(ticket===sequence)start(warning);
     };
-    next.onclick=()=>{checking?.abort();id=null;onReset?.();start();};
+    next.onclick=()=>{checking?.abort();id=null;scanId=null;onReset?.();start();};
     retry.onclick=()=>check(id);
     document.addEventListener("visibilitychange",()=>{
       if(document.hidden){if(!choosing)stop();}

@@ -44,7 +44,7 @@
     document.documentElement.removeAttribute("data-starting");document.body.inert=false;
     ContractReader.mount(stage,{
       base:new URL("./",document.baseURI),
-      verify:(id,signal)=>Cloud.request("qr_read",{id},true,signal),
+      verify:(id,signal,scanId)=>Cloud.request("qr_read",{id,scanId},true,signal),
       brandLogo:code=>Object.hasOwn(defaultBrandLogos,code)?defaultBrandLogos[code]:""
     });
   }

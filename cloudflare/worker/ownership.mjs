@@ -1,3 +1,4 @@
+import { attachLastScans, scanHistory, scanTarget } from "./qr-scans.mjs";
 import { AuthError } from "./auth.mjs";
 import { utcOrder, utcCursor } from "./list-time.mjs";
 import { branchPolicy } from "./access.mjs";
@@ -81,7 +82,9 @@ export async function transfers(db, actor, p) {
   if (branches)
     return [...new Set([...grants.values()].map((b) => b.name))].sort();
   if (!grants.size) throw new AuthError(403);
-  const open = p.action === "ownership_open";
+  const history = p.action === "ownership_scans";
+  const open = history || p.action === "ownership_open";
+  if (history && (typeof p.id !== "string" || !p.id)) throw new AuthError(400);
   const values = [JSON.stringify([...grants.keys()])];
   let sql = query + " AND t.branch_id IN (SELECT value FROM json_each(?))";
   if (open) {
@@ -111,7 +114,7 @@ export async function transfers(db, actor, p) {
     .prepare(sql)
     .bind(+!open, ...values)
     .all();
-  const result = [];
+  const result = [], scans = [];
   for (const row of rows.results) {
     const grant = grants.get(row.branch_id);
     if (!grant || grant.company !== row.company_id) continue;
@@ -120,10 +123,19 @@ export async function transfers(db, actor, p) {
       : row.revision_id
         ? await revisionData(db, row)
         : {};
-    const fields = await display(db, row, data);
     const ids = JSON.parse(row.page_ids);
+    const target = grant.archive ? scanTarget(row, data, ids) : null;
+    if (history) {
+      if (!grant.archive) throw new AuthError(403);
+      return scanHistory(db, target, p.before);
+    }
+    const fields = await display(db, row, data);
     const signed = row.document_id != null || row.scan_id != null;
-    if (open) return openTransfer(db, row, data, fields, ids, signed);
+    if (open) {
+      const packet = await openTransfer(db, row, data, fields, ids, signed);
+      if (target) await attachLastScans(db, [{target,result:packet}]);
+      return packet;
+    }
     if (
       p.search &&
       !normalize(
@@ -157,9 +169,11 @@ export async function transfers(db, actor, p) {
       signed,
       separate_signed: row.document_id == null && row.scan_id != null,
     });
+    if (target) scans.push({target,result:result.at(-1)});
     if (result.length === 25) break;
   }
   if (open) throw new AuthError(403);
+  await attachLastScans(db, scans);
   return result;
 }
 

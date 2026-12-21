@@ -84,6 +84,23 @@
 #salesWorkspace .register-action-list button{display:flex;align-items:center;gap:.6em;width:100%;min-height:38px;padding:5px 12px;border:0;background:var(--reg-surface);text-align:start;white-space:nowrap}
 #salesWorkspace .register-row-actions .row-more[aria-expanded=true]{background:var(--ui-primary);color:var(--ui-accent-ink)}
 #salesWorkspace .forms-lists .register-detail{display:block}
+#salesWorkspace .register-scan{
+  display:flex;align-items:center;flex-wrap:wrap;gap:0 .4em;max-width:100%;width:fit-content;
+  min-height:0;margin-top:3px;padding:2px 4px;font-size:.8em;line-height:1.2;text-align:start;
+}
+#salesWorkspace button.register-scan{min-height:28px}
+#salesWorkspace .register-scan>span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;overflow-wrap:anywhere}
+#salesWorkspace .register-scan svg{width:1em;height:1em;vertical-align:middle;margin-inline-end:.3em}
+#salesWorkspace .register-scan time,#salesWorkspace .ownership-scans time{font:normal .9em/1.4 Arial,sans-serif;white-space:normal;font-variant-numeric:tabular-nums}
+#salesWorkspace .ownership-scans{width:min(94vw,32rem);max-height:80dvh;overflow-wrap:anywhere}
+#salesWorkspace .ownership-scans header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#salesWorkspace .ownership-scans h2{font-size:1.2em}
+#salesWorkspace .ownership-scans p{margin-block:.4em .8em;color:var(--ui-muted)}
+#salesWorkspace .ownership-scans ol{margin:0;padding:0;max-height:52dvh;overflow:auto}
+#salesWorkspace .ownership-scans li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px .5em;align-items:center;border-top:1px solid var(--reg-line);padding:.45em}
+#salesWorkspace .ownership-scans time{grid-row:2;text-align:right}
+#salesWorkspace .ownership-scans .form-state{grid-row:1/3;grid-column:2}
+#salesWorkspace .ownership-scans output:not(:empty){display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px;margin-block-start:8px}
 #salesWorkspace .form-contract-action{display:inline-flex;align-items:center;justify-content:center;inline-size:max-content;flex:none;min-height:30px;padding:2px .55em;white-space:nowrap}
 #salesWorkspace .forms-lists tbody tr:hover{background:color-mix(in srgb,var(--ui-accent) 7%,var(--reg-surface))}
 #salesWorkspace .forms-lists td[dir=ltr]{text-align:right;font:500 .82em/1.4 Arial,sans-serif;font-variant-numeric:tabular-nums}
@@ -125,6 +142,9 @@
  #salesWorkspace .forms-lists td[data-column]{grid-area:var(--register-cell)}
  #salesWorkspace .forms-lists td[data-column=select]{align-self:start;min-height:var(--row-control-height);white-space:nowrap}
  #salesWorkspace .forms-lists td[data-column=buyer]{align-self:start}
+ #salesWorkspace .forms-lists td:has(>.register-scan){display:contents}
+ #salesWorkspace .register-people{grid-area:seller;overflow-wrap:anywhere}
+ #salesWorkspace .register-scan{grid-column:1/-1;grid-row:4;justify-self:start}
  #salesWorkspace .forms-lists .vehicle-register tbody tr{grid-template-areas:"select buyer buyer actions" "vin vin seller actions" "date date date actions"}
  #salesWorkspace .register-row-actions{display:grid;justify-items:center;grid-template-columns:repeat(2,minmax(0,32px));gap:2px}
  #salesWorkspace .register-row-actions:has(.form-contract-action){inline-size:max-content;grid-template-columns:repeat(2,minmax(30px,1fr))}

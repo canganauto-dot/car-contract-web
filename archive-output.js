@@ -249,6 +249,7 @@ const ArchiveOutput = {
       issued:"إصدار المستند",revised:"إصدار نسخة معدّلة",signed:"رفع نسخة موقّعة",
       qr_issued:"إصدار رمز التحقق",qr_approved:"اعتماد رمز التحقق",
       qr_revoked:"إلغاء اعتماد رمز التحقق",qr_removed:"إزالة سجل التحقق",
+      qr_read:"مسح الباركود",qr_read_rejected:"مسح باركود غير معتمد",
     };
     const available=Array.isArray(remote.timeline);
     const revisions=[...(entry.history||[])].reverse().map(row=>row.updatedAt);

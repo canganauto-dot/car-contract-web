@@ -1,3 +1,4 @@
+import { recordScan } from "./qr-scans.mjs";
 import { branchPolicy } from "./access.mjs";
 import { jsonObject, unpack } from "./data.mjs";
 import { revisionData } from "./archive.mjs";
@@ -126,7 +127,7 @@ async function dealerFields(db, q, printed) {
   });
 }
 
-export async function verifyCode(db, id, staff = null) {
+export async function verifyCode(db, id, staff = null, scan = null) {
   if (
     typeof id !== "string" ||
     !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)
@@ -135,7 +136,7 @@ export async function verifyCode(db, id, staff = null) {
   const q = await db
     .prepare(
       `
-   SELECT q.*,co.id AS company_id,co.shared_brand,l.fields AS letter,r.custom_fields,r.issued_form_id
+   SELECT q.*,co.id AS company_id,co.shared_brand,l.fields AS letter,c.current_revision_id,r.custom_fields,r.issued_form_id
    FROM public__ownership_qr q JOIN app__companies co ON co.code=q.company AND co.active=1
    LEFT JOIN contract_private__ownership_letter_content l ON l.id=q.id
    LEFT JOIN app__contracts c ON c.client_key=q.record_key AND c.branch_id=q.branch_id AND c.company_id=co.id
@@ -146,9 +147,8 @@ export async function verifyCode(db, id, staff = null) {
     .first();
   if (!q) return null;
   if (q.app_only && !staff) return { locked: true };
-  const scope = staff
-    ? (await branchPolicy(db, staff, q.company)).get(q.branch_id)
-    : null;
+  const policies = staff ? await branchPolicy(db, staff, q.company) : null;
+  const scope = policies?.get(q.branch_id);
   if (
     q.app_only &&
     (!scope ||
@@ -167,7 +167,13 @@ export async function verifyCode(db, id, staff = null) {
     fields: [],
     brand: await brand(db, code || q.company),
   };
-  if (!q.approved) return result;
+  const finish = async () => {
+    // A public code may also be scanned by an employee from another branch.
+    // Log their read within this company without granting any archive access.
+    if (scan && staff && policies?.size) await recordScan(db, staff, scan, q);
+    return result;
+  };
+  if (!q.approved) return finish();
   const hidden = new Set(await array(db, q.hidden_keys));
   const details = await array(db, q.details, [
     { key: "buyer", label: "المشتري", value: q.buyer },
@@ -191,5 +197,5 @@ export async function verifyCode(db, id, staff = null) {
         !result.fields.some((shown) => shown.key === f.key),
     );
   }
-  return result;
+  return finish();
 }

@@ -533,8 +533,8 @@ const SalesForms = {
     const branch=this.select("تصفية حسب الفرع",[["","جميع الفروع"]],"");
     branch.className="register-branch";
     branch.onchange=()=>load();
-    this.resetAgentBranch=()=>{
-      if(branch.isConnected&&branch.value){branch.value="";load();}
+    this.resetAgentBranch=(refresh=false)=>{
+      if(branch.isConnected&&(branch.value||refresh)){branch.value="";load(false,refresh);}
     };
     Cloud.call("ownership_branches",{},true,ticket).then(names=>{
       if(branch.isConnected)for(const name of names)branch.add(new Option(name,name));
@@ -600,6 +600,62 @@ const SalesForms = {
   async openOwnership(ownership,source){
     if(!Cloud.agent&&source&&!ownership.separate_signed)return this.openRegisterDocument(source,false);
     return OwnershipOutput.view(ownership,source);
+  },
+  scanTime(scan){
+    const time=this.el("time",this.time(scan.at));
+    time.dir="ltr";time.dateTime=scan.at;return time;
+  },
+  showLastScan(cell,row){
+    const scan=(row.ownership||row.entry)?.last_scan;
+    if(!scan)return;
+    const people=this.el("span"),when=this.scanTime(scan);
+    people.className="register-people";people.append(...cell.childNodes);
+    const detail=row.ownership?this.button("",()=>this.ownershipScans(row)):this.el("span");
+    detail.className="register-scan";
+    const who=this.el("span","آخر مسح");
+    if(scan.actor)who.append(" · ",this.el("bdi",scan.actor));
+    if(scan.approved===false)who.append(" · غير معتمد");
+    detail.title=[who.textContent,when.textContent].join(" · ");
+    if(row.ownership){
+      who.insertAdjacentHTML("afterbegin",Archive.icon("history"));
+      detail.ariaLabel=detail.title=["سجل مسح الباركود",row.buyer,detail.title].filter(Boolean).join(" · ");
+      detail.setAttribute("aria-haspopup","dialog");
+      detail.addEventListener("click",event=>event.stopPropagation());
+    }
+    detail.append(who,when);cell.append(people,detail);
+  },
+  ownershipScans(row){
+    const dialog=this.el("dialog"),title="سجل مسح الباركود",header=this.el("header");
+    const list=this.el("ol"),status=this.el("output"),request=new AbortController();
+    dialog.className="ownership-scans";dialog.dir="rtl";dialog.ariaLabel=title;
+    header.append(this.el("h2",title),this.button("إغلاق",()=>dialog.close()));
+    const load=async before=>{
+      status.replaceChildren(Activity.indicator("جارٍ تحميل سجل المسح"));
+      try{
+        const page=await Cloud.request("ownership_scans",{
+          company:row.company,id:row.ownership.unit_id||row.ownership.id,before
+        },true,request.signal);
+        if(!dialog.open)return;
+        for(const scan of page.rows){
+          const item=this.el("li"),badge=this.el("span",scan.approved?"معتمد":"غير معتمد");
+          badge.className="form-state "+(scan.approved?"is-approved":"is-rejected");
+          item.append(this.el("bdi",scan.actor),this.scanTime(scan),badge);list.append(item);
+        }
+        status.replaceChildren();
+        if(page.more&&page.before)status.append(this.moreButton(()=>load(page.before)));
+        else if(!list.children.length)status.textContent="لا توجد عمليات مسح مسجّلة.";
+      }catch(error){
+        if(!dialog.open)return;
+        if([401,403].includes(error.status)){
+          list.replaceChildren();status.textContent=error.message;return;
+        }
+        status.replaceChildren(document.createTextNode(error.message),this.button("إعادة المحاولة",()=>load(before)));
+      }
+    };
+    dialog.onclose=()=>{request.abort();dialog.remove();};
+    this.listTicket?.addEventListener("abort",()=>dialog.close(),{signal:request.signal});
+    dialog.append(header,this.el("p",[row.buyer,row.number,row.title].filter(Boolean).join(" · ")),list,status);
+    this.panel.append(dialog);dialog.showModal();return load();
   },
   async ownershipBatch(cursor,signal,dates,search,branch=this.registerBranch||""){
     const items=await Cloud.request("ownership_list",{includePrinted:true,branch,search,
@@ -1241,6 +1297,7 @@ const SalesForms = {
         const organizer=forms?r.organizer_name||r.organizer||r.author_name:r.organizer;
         const seller=cell("seller",(showPrice?r.seller:organizer||r.seller)||"—");
         if(forms||showPublisher)this.detail(seller,organizer);
+        if(tab==="archive")this.showLastScan(seller,r);
         this.dateCell(cell("date"),r.when);
         if(forms){
           const badge=r.history_only?this.historyLabels[r.last_action]:r.removed_at?"محذوفة":r.rejected_at?"مرفوضة":r.approved?"معتمدة":r.published?"بانتظار الاعتماد":"مسودة";
