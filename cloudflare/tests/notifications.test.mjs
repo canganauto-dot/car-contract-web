@@ -157,6 +157,27 @@ test("alerts retain unread counts, cursor and active branch restrictions", async
   assert.deepEqual(await alerts(env.DB, "user", query), []);
 });
 
+test("bounded inbox fills filtered pages and counts older unseen alerts only once", async (t) => {
+  const { env, db, queue } = await setup(t);
+  for (let i=0;i<85;i++) queue();
+  const read = (args={}) => alerts(env.DB,"user",{company:"bakheet",...args});
+  db.exec("UPDATE contract_private__form_alerts SET seen=1 WHERE id NOT IN (1,20,68,85)");
+  let first=await read();
+  assert.deepEqual(first.map(n=>n.id),Array.from({length:25},(_,i)=>85-i));
+  assert.equal(first[0].unread_count,4);
+  db.exec("UPDATE contract_private__form_alerts SET branch_id='b' WHERE id>=62");
+  first=await read();
+  assert.deepEqual(first.map(n=>n.id),Array.from({length:25},(_,i)=>61-i));
+  assert.equal(first[0].unread_count,2);
+  const more=await read({beforeId:first.at(-1).id});
+  assert.equal(more[0].id,36);
+  assert.equal(more.length,25);
+  assert.equal(more[0].unread_count,undefined);
+  db.exec("UPDATE app__branches SET active=0 WHERE id='b'");
+  assert.deepEqual(await read(),first);
+  assert.deepEqual(await read({onlyPushId:85}),[]);
+});
+
 test("an expired push provider response cannot delete a renewed device subscription on the same browser", async (t) => {
   const { env, subscription, db, queue } = await setup(t);
   await deviceAction(env, "user", subscription);

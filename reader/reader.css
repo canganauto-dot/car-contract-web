@@ -20,13 +20,13 @@
 }
 .qr-view #issuer{display:grid;place-items:center;margin:0 auto;width:fit-content;max-width:100%;font-weight:700}
 .qr-view #issuer img{display:block;max-width:100%;width:clamp(124px,36vw,180px);height:64px;object-fit:contain;border-radius:5px;background:#fff;padding:5px 9px}
-.qr-view #verdict{margin:.22em 0 .34em;text-align:center;font-size:1.42em;line-height:1.25;font-family:Alyamama,system-ui,sans-serif!important;font-weight:700!important}
-.qr-view [data-state=approved] #verdict,.qr-view [data-state=rejected] #verdict{font-size:clamp(46px,10vw,68px);font-weight:900!important}
-.qr-view [data-state=approved] #verdict{color:var(--ui-positive,#155737)}
-.qr-view [data-state=rejected] #verdict,.qr-view [data-field=note] :is(dt,dd){color:var(--ui-danger,#942d43)}
-.qr-view #details{display:grid;grid-template-columns:minmax(5em,.7fr) minmax(0,1.55fr);gap:0 .9em;margin:0;text-align:start;direction:rtl}
-.qr-view #details>div{grid-column:1/-1;display:grid;grid-template-columns:minmax(4.5em,28%) minmax(0,1fr);align-items:baseline;gap:.5em;padding:.46em 0;border-bottom:1px solid var(--ui-divider,#a4adb6)}
-.qr-view #details>:is([data-field=number],[data-field=buyer]){grid-column:auto;display:block}
+.qr-view :is(#verdict,.transfer-verdict){margin:.22em 0 .34em;text-align:center;font-size:1.42em;line-height:1.25;font-family:Alyamama,system-ui,sans-serif!important;font-weight:700!important}
+.qr-view [data-state=approved] :is(#verdict,.transfer-verdict),.qr-view [data-state=rejected] :is(#verdict,.transfer-verdict){font-size:clamp(46px,10vw,68px);font-weight:900!important}
+.qr-view [data-state=approved] :is(#verdict,.transfer-verdict){color:var(--ui-positive,#155737)}
+.qr-view [data-state=rejected] :is(#verdict,.transfer-verdict),.qr-view [data-field=note] :is(dt,dd){color:var(--ui-danger,#942d43)}
+.qr-view :is(#details,.transfer-fields){display:grid;grid-template-columns:minmax(5em,.7fr) minmax(0,1.55fr);gap:0 .9em;margin:0;text-align:start;direction:rtl}
+.qr-view :is(#details,.transfer-fields)>div{grid-column:1/-1;display:grid;grid-template-columns:minmax(4.5em,28%) minmax(0,1fr);align-items:baseline;gap:.5em;padding:.46em 0;border-bottom:1px solid var(--ui-divider,#a4adb6)}
+.qr-view :is(#details,.transfer-fields)>:is([data-field=number],[data-field=buyer]){grid-column:auto;display:block}
 .qr-view dt{margin:0;color:var(--ui-secondary,#404b58);font-size:1em;font-weight:600}
 .qr-view dd{margin:0;color:var(--ui-ink,#1d232a);overflow-wrap:anywhere;text-align:right;white-space:pre-line;font-size:1.08em;font-weight:700}
 .qr-view [data-field=vin] dd,.qr-view [data-field=number] dd{font-variant-numeric:tabular-nums;unicode-bidi:isolate}

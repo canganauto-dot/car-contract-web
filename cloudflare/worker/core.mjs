@@ -1,4 +1,4 @@
-import { startDiagnostic } from "./diagnostics.mjs";
+import { startDiagnostic, dailyLimitResponse } from "./diagnostics.mjs";
 import { expireTrash } from "./trash.mjs";
 import { drain } from "./notifications.mjs";
 import { upload } from "./upload.mjs";
@@ -55,7 +55,7 @@ export default class ContractCore extends WorkerEntrypoint {
           e,
         );
       return finish(
-        Response.json(
+        dailyLimitResponse(e) ?? Response.json(
           { error: "تعذّر إكمال الطلب." },
           { status: 500, headers },
         ),
@@ -84,7 +84,7 @@ export default class ContractCore extends WorkerEntrypoint {
           e,
         );
       return finish(
-        Response.json(
+        dailyLimitResponse(e) ?? Response.json(
           { error: "تعذّر حفظ الملف. أعد المحاولة." },
           { status: 503, headers },
         ),

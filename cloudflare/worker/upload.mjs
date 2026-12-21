@@ -10,11 +10,16 @@ const document = `SELECT r.id AS revision_id,r.company_id,r.branch_id,r.custom_f
   d.object_key,d.sha256,d.byte_size
  FROM app__contracts c JOIN app__revisions r ON r.id=c.current_revision_id AND r.contract_id=c.id
     AND r.company_id=c.company_id AND r.branch_id=c.branch_id AND r.state='finalized'
- LEFT JOIN app__documents d ON d.revision_id=r.id AND d.purpose='signed_pdf'
+ LEFT JOIN app__documents d ON d.company_id=r.company_id AND d.branch_id=r.branch_id AND d.purpose='signed_pdf'
+   AND d.revision_id=CASE WHEN NOT EXISTS(
+      SELECT 1 FROM app__documents x WHERE x.revision_id=r.id AND x.purpose='signed_pdf')
+     THEN coalesce((SELECT source_id FROM contract_private__restored_revisions WHERE revision_id=r.id),r.id)
+     ELSE r.id END
  WHERE c.client_key=? AND r.id=? AND c.archive_removed_at IS NULL AND c.voided_at IS NULL
  ORDER BY d.version DESC LIMIT 1`;
 const scan = `SELECT t.unit_id,t.revision_id,t.company_id,t.branch_id,s.object_key,s.sha256,s.byte_size
  FROM cf_transfer_files t LEFT JOIN contract_private__transfer_scans s ON s.version_id=t.scan_id
+   AND s.company_id=t.company_id AND s.branch_id=t.branch_id
  WHERE t.company=? AND t.unit_id=? AND t.revision_id IS ? AND t.standalone=0`;
 
 async function target(db, bearer, p) {
@@ -41,6 +46,7 @@ async function target(db, bearer, p) {
       row.branch_id,
       row.revision_id,
       row.unit_id ?? null,
+      ...(p.append === "1" ? ["append"] : []),
     ]),
   };
 }
@@ -57,12 +63,49 @@ async function completed(db, row, request, digest) {
   return !!prior;
 }
 
+// The browser sends only new pages. Resolve the base from the authorized
+// revision and leave it untouched if the read, merge or final claim fails.
+async function appendBase(db, row) {
+  if (row.object_key || row.unit_id) return row;
+  // Some standalone letters had a scan under the transfer unit before the
+  // archive started storing them under the document revision.
+  const legacy = await db.prepare(`SELECT s.object_key,s.byte_size,s.sha256
+    FROM cf_transfer_files t JOIN contract_private__transfer_scans s
+      ON s.version_id=t.scan_id AND s.company_id=t.company_id AND s.branch_id=t.branch_id
+    WHERE t.standalone=1 AND t.document_id IS NULL AND t.revision_id=?
+      AND t.company_id=? AND t.branch_id=? LIMIT 1`)
+    .bind(row.revision_id,row.company_id,row.branch_id).first();
+  if (!legacy) throw new Conflict();
+  return legacy;
+}
+
+async function appendPages(bucket, row, extra) {
+  if (!row.object_key || !row.sha256) throw new Conflict();
+  const object = await bucket.get(row.object_key);
+  if (!object || object.size !== row.byte_size) throw new Conflict();
+  if (object.size > 15000000) throw new AuthError(413);
+  const original = await object.arrayBuffer();
+  if ((await sha256(original)) !== row.sha256) throw new Conflict();
+  const pdf = await PDFDocument.load(original, {
+    updateMetadata: false, throwOnInvalidObject: true,
+  });
+  if (!pdf.getPageCount()) throw new Conflict();
+  const count = pdf.getPageCount() + extra.getPageCount();
+  const added = await pdf.copyPages(extra, extra.getPageIndices());
+  for (const page of added) pdf.addPage(page);
+  if (pdf.getPageCount() !== count) throw new Conflict();
+  const bytes = await pdf.save({ updateFieldAppearances: false });
+  if (bytes.byteLength > 15000000) throw new AuthError(413);
+  return { bytes: bytes.buffer, pages: count };
+}
+
 // Settlement in D1 is a single transaction after private object storage. No
 // deletion of an uncommitted object here: a concurrent retry can still use it.
 export async function upload(env, bearer, p, bytes) {
   if (env.WRITE_MODE !== "enabled") throw new AuthError(403);
   if (
     p.purpose !== "signed_pdf" ||
+    (p.append !== undefined && p.append !== "1") ||
     typeof p.request !== "string" ||
     !/^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(
       p.request,
@@ -75,20 +118,29 @@ export async function upload(env, bearer, p, bytes) {
     throw new AuthError(400);
   const db = env.DB,
     first = await target(db, bearer, p);
-  const digest = await sha256(bytes);
-  if (await completed(db, first, p.request, digest)) return true;
+  // Receipts match the input even after the signed document has changed.
+  const inputDigest = await sha256(bytes);
+  if (await completed(db, first, p.request, inputDigest)) return true;
   let pages;
   try {
-    pages = (
-      await PDFDocument.load(bytes, {
-        updateMetadata: false,
-        throwOnInvalidObject: true,
-      })
-    ).getPageCount();
+    const pdf = await PDFDocument.load(bytes, {
+      updateMetadata: false,
+      throwOnInvalidObject: true,
+    });
+    pages = pdf.getPageCount();
     if (!pages) throw new Error();
-  } catch {
+    if (p.append === "1")
+      ({ bytes, pages } = await appendPages(env.ARCHIVE, await appendBase(db, first), pdf));
+  } catch (error) {
+    if (error instanceof AuthError || error instanceof Conflict) throw error;
+    if (p.append === "1") {
+      const failure = new AuthError(400);
+      failure.message = "تعذّر دمج الصفحات. بقيت النسخة الأصلية محفوظة. تحقّق من ملفات PDF وأعد المحاولة.";
+      throw failure;
+    }
     throw new AuthError(400);
   }
+  const digest = p.append === "1" ? await sha256(bytes) : inputDigest;
   const same = first.sha256 === digest && first.byte_size === bytes.byteLength;
   const requestHash = await sha256(
     new TextEncoder().encode(
@@ -117,7 +169,7 @@ export async function upload(env, bearer, p, bytes) {
   const row = await target(db, bearer, p);
   if (row.user !== first.user || row.target !== first.target)
     throw new AuthError(403);
-  if (await completed(db, row, p.request, digest)) return true;
+  if (await completed(db, row, p.request, inputDigest)) return true;
   if (row.object_key !== first.object_key) throw new Conflict();
   const at = timestampUTC();
   // Recheck the revision, uploader session and last version inside the batch.
@@ -137,7 +189,7 @@ export async function upload(env, bearer, p, bytes) {
       row.user,
       p.request,
       row.target,
-      digest,
+      inputDigest,
       key,
       at,
       ...args,
@@ -211,7 +263,7 @@ export async function upload(env, bearer, p, bytes) {
     );
   }
   const [receipt] = await db.batch(tasks);
-  if (!receipt.results.length && !(await completed(db, row, p.request, digest)))
+  if (!receipt.results.length && !(await completed(db, row, p.request, inputDigest)))
     throw new Conflict();
   return true;
 }

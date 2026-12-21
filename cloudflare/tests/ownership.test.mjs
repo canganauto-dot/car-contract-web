@@ -51,6 +51,34 @@ test("issued transfer books carry their own side settings without disclosing oth
   assert.deepEqual(packet.printOrder,[extra+":1",blank,"12001:1"]);
 });
 
+test("reprint takes the approved layout, keeping the issued buyer, number, plate, pages and QR",async t=>{
+  const {db,add}=setup(t);
+  add("barcode","2026-11-01T10:00:00Z");
+  db.db.exec(`UPDATE app__contracts SET kind='letter' WHERE id='doc';
+    UPDATE public__ownership_qr SET record_key='archived' WHERE id='barcode';
+    INSERT INTO contract_private__transfer_prints VALUES('rev',0,'Transfer','unit');
+    INSERT INTO contract_private__print_seeds VALUES('build','{}',CURRENT_TIMESTAMP);
+    INSERT INTO contract_private__layout_heads VALUES('test','approved');`);
+  const config=label=>({design:{documentLayouts:{"book:0":{transferLetter:{
+    id:0,name:label,nodes:[{text:"{{buyer}} {{plate}} {{number}}"}]
+  }}}}});
+  const data={standaloneBook:"0",number:"42",buyer:"Buyer",plate:"22P100",verificationCodes:{0:{id:"barcode"}}};
+  db.db.prepare("UPDATE app__revisions SET custom_fields=?,company_snapshot=? WHERE id='rev'")
+    .run(JSON.stringify(data),JSON.stringify({...config("old"),issuedBookPages:[{id:0,values:{plate:""}}]}));
+  db.db.prepare("INSERT INTO contract_private__print_layouts VALUES('test',X'01',?)").run(JSON.stringify(config("latest")));
+  db.db.exec("INSERT INTO contract_private__print_editions VALUES('test','build:approved',X'01')");
+  const read=currentTemplate=>transfers(db,"demo",{action:"ownership_open",company:"bakheet",id:"unit",currentTemplate});
+  const before=db.db.prepare("SELECT total_changes() n").get().n;
+  const live=await read(true);
+  assert.equal(live.currentTemplate,true);
+  assert.equal(live.pages.length,1);
+  assert.equal(live.pages[0].model.name,"latest");
+  assert.equal(live.pages[0].qr,"barcode");
+  assert.deepEqual({...live.pages[0].values},{number:"42",buyer:"Buyer",plate:"22P100"});
+  assert.equal((await read(false)).pages[0].model.name,"old");
+  assert.equal(db.db.prepare("SELECT total_changes() n").get().n,before);
+});
+
 test("ownership first page uses an exclusive Baghdad deadline without a cursor", async (t) => {
   const { db, add, list } = setup(t);
   add("prior", "2026-12-31 20:59:59.999999+00");

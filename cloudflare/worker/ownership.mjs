@@ -4,6 +4,7 @@ import { utcOrder, utcCursor } from "./list-time.mjs";
 import { readWithPolicies } from "./access.mjs";
 import { jsonObject, unpack } from "./data.mjs";
 import { documents, revisionData } from "./archive.mjs";
+import { mergeFields, savedField } from "./transfer-values.mjs";
 
 const captions = {
   buyer: "المشتري",
@@ -56,29 +57,28 @@ async function transferAccess(db, actor, company, agentOnly) {
   return grants;
 }
 
-const query = `
+const pageQuery = `
+ SELECT t.* FROM cf_transfer_files t
+ WHERE (t.revision_id IS NOT NULL OR t.scan_id IS NOT NULL OR NOT EXISTS (
+   SELECT 1 FROM contract_private__reservations s WHERE s.client_key=t.record))
+`;
+const detailsQuery = `
  SELECT t.*,CASE WHEN ix.revision_id IS NULL THEN r.custom_fields END custom_fields,ix.fields indexed_fields,r.issued_form_id,q.details,l.fields
- FROM cf_transfer_files t
+ FROM visible_page t
  LEFT JOIN app__revisions r ON r.id=t.revision_id AND r.company_id=t.company_id AND r.branch_id=t.branch_id
  LEFT JOIN cf_revision_index ix ON ix.revision_id=r.id AND ?=1
  LEFT JOIN public__ownership_qr q ON q.id=t.id AND t.paper_only=0
  LEFT JOIN contract_private__ownership_letter_content l ON l.id=q.id
- WHERE (t.revision_id IS NOT NULL OR t.scan_id IS NOT NULL OR NOT EXISTS (
-   SELECT 1 FROM contract_private__reservations s WHERE s.client_key=t.record))
 `;
 async function display(db, row, data) {
   const fields = [];
   for (const value of [row.details, row.fields])
     if (value) fields.push(...JSON.parse(await unpack(db, value)));
   for (const [key, label] of Object.entries(captions)) {
-    if (
-      data[key] != null &&
-      String(data[key]) &&
-      !fields.some((f) => f.key === key)
-    )
-      fields.push({ key, label, value: String(data[key]) });
+    const value = savedField(data, key);
+    if (value != null) fields.push({ key, label, value: String(value) });
   }
-  return fields;
+  return mergeFields(fields);
 }
 export async function transfers(db, actor, p) {
   const branches = p.action === "ownership_branches";
@@ -92,7 +92,8 @@ export async function transfers(db, actor, p) {
   const pageSize = linked && p.bulk === true && !p.search ? 100 : 25;
   if (history && (typeof p.id !== "string" || !p.id)) throw new AuthError(400);
   const values = [JSON.stringify([...grants.keys()])];
-  let sql = query + " AND t.branch_id IN (SELECT value FROM json_each(?))";
+  let sql = pageQuery + " AND t.branch_id IN (SELECT value FROM json_each(?))";
+  const ordering = open ? "" : ` ORDER BY ${issuedKey} DESC,t.id`;
   if (open) {
     sql += " AND t.company=? AND t.unit_id=?";
     values.push(p.company, p.id);
@@ -123,12 +124,15 @@ export async function transfers(db, actor, p) {
         values.push(before, before, p.cursor);
       }
     }
-    sql += ` ORDER BY ${issuedKey} DESC,t.id`;
+    sql += ordering;
     if (!p.search) sql += " LIMIT " + pageSize;
   }
+  // Resolve the authorized page before looking up four tables of document
+  // details. Search still needs the entire filtered range to match names.
+  const page = !open && !p.search ? "MATERIALIZED" : "NOT MATERIALIZED";
   const rows = await db
-    .prepare(sql)
-    .bind(+!open, ...values)
+    .prepare(`WITH visible_page AS ${page} (${sql}) ${detailsQuery} ${ordering}`)
+    .bind(...values, +!open)
     .all();
   const result = [],
     scans = [];
@@ -149,8 +153,10 @@ export async function transfers(db, actor, p) {
     const fields = await display(db, row, data);
     const signed = row.document_id != null || row.scan_id != null;
     if (open) {
-      const packet = await openTransfer(db, row, data, fields, ids, signed);
-      if (target) await attachLastScans(db, [{ target, result: packet }]);
+      const current = p.currentTemplate === true;
+      if (current && (!grant.archive || grant.department === "agent")) throw new AuthError(403);
+      const packet = await openTransfer(db, row, data, fields, ids, signed, current);
+      if (target && !current) await attachLastScans(db, [{ target, result: packet }]);
       return packet;
     }
     if (
@@ -306,19 +312,36 @@ function transferImages(config, data, pages, company, brand, noCompany) {
   return vehicles.size ? Object.fromEntries(vehicles) : undefined;
 }
 
-async function openTransfer(db, row, data, fields, ids, signed) {
+// Only the approved shared edition is eligible for reprinting. Read its
+// digest under the shared layout head, but use the printed company's assets.
+async function currentEdition(db, company) {
+  return db.prepare(`SELECT l.settings FROM app__companies c
+    JOIN app__companies base ON base.id=CASE WHEN c.shared_brand=1
+      THEN (SELECT id FROM app__companies WHERE code='bakheet' AND shared_brand=1)
+      ELSE c.id END
+    LEFT JOIN contract_private__layout_heads h ON h.company_id=base.id
+    JOIN contract_private__print_editions e ON e.company_id=c.id
+      AND e.version_key=(SELECT build FROM contract_private__print_seeds ORDER BY registered_at DESC LIMIT 1)
+        ||':'||coalesce(h.revision,'0')
+    JOIN contract_private__print_layouts l ON l.company_id=e.company_id AND l.digest=e.digest
+    WHERE c.id=?`).bind(company).first();
+}
+
+async function openTransfer(db, row, data, fields, ids, signed, current) {
+  const edition = current ? await currentEdition(db, row.company_id) : null;
   const r = await db
     .prepare(
       `SELECT r.company_snapshot,r.contract_date,l.settings
- FROM app__revisions r LEFT JOIN contract_private__print_layouts l ON l.company_id=r.company_id AND l.digest=r.print_layout_digest
+ FROM app__revisions r LEFT JOIN contract_private__print_layouts l ON ?=0 AND l.company_id=r.company_id AND l.digest=r.print_layout_digest
  WHERE r.id=? AND r.company_id=? AND r.branch_id=?`,
     )
-    .bind(row.revision_id, row.company_id, row.branch_id)
+    .bind(+!!edition, row.revision_id, row.company_id, row.branch_id)
     .first();
-  const config = {
-    ...(await jsonObject(db, r?.settings)),
-    ...(await jsonObject(db, r?.company_snapshot)),
-  };
+  const snapshot = await jsonObject(db, r?.company_snapshot);
+  const config = edition
+    ? { ...snapshot, ...(await jsonObject(db, edition.settings)),
+        issuedOwnershipPages:snapshot.issuedOwnershipPages, issuedBookPages:snapshot.issuedBookPages }
+    : { ...(await jsonObject(db, r?.settings)), ...snapshot };
   const scope = !row.revision_id
     ? row.sheet_key?.split("/")[0] || "book:0"
     : row.standalone
@@ -363,6 +386,12 @@ async function openTransfer(db, row, data, fields, ids, signed) {
       config.issuedBookPages ?? config.issuedOwnershipPages
     )?.find((p) => Number(p.id) === id);
     const vars = { ...data, ...data.bookValues, ...stored?.values };
+    if (current) {
+      for (const key of ["plate","car","vin","number","model","color","organizer"]) {
+        const value = savedField(data,key);
+        if (value != null && !String(vars[key] ?? "").trim()) vars[key] = value;
+      }
+    }
     const values = Object.create(null);
     for (const [, key] of JSON.stringify(model?.nodes ?? []).matchAll(
       /\{\{([A-Za-z][A-Za-z0-9_]{0,64})\}\}/g,
@@ -405,6 +434,7 @@ async function openTransfer(db, row, data, fields, ids, signed) {
     company: row.company,
     branch: row.branch,
     number: data.number == null ? null : String(data.number),
+    ...(current ? {currentTemplate:!!edition} : {}),
     signed,
     standalone: !!row.standalone,
     scope,

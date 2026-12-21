@@ -64,6 +64,46 @@ async function setup(t) {
   return { db, env, staff, agent, run, make, count, history, timeline };
 }
 
+test("plate fallback is bound to the printed QR and respects hidden, private and revoked fields", async t=>{
+  const {db,run,make,agent}=await setup(t);
+  const id=make({locked:0}), other=make({locked:0});
+  db.prepare("UPDATE app__revisions SET custom_fields=?").run(JSON.stringify({
+    standaloneBook:"0",verificationCodes:{0:{id}},bookValues:{plate:"11A12345"},
+  }));
+  const read=async (code=id,actor=agent)=>{
+    const info=await run("qr_read",{id:code},actor);
+    return [...info.fields,...(info.staffFields||[])].filter(f=>f.key==="plate").map(f=>f.value);
+  };
+  assert.deepEqual(await read(),["11A12345"]);
+  assert.deepEqual(await read(other),[]);
+  assert.ok(!(await run("qr_verify",{id})).fields.some(f=>f.key==="plate"));
+  db.prepare("UPDATE public__ownership_qr SET details=? WHERE id=?")
+    .run(JSON.stringify([{key:"plate",label:"اللوحة",value:" "}]),id);
+  assert.deepEqual(await read(),["11A12345"]);
+  assert.equal((await run("qr_verify",{id})).fields[0].value,"11A12345");
+  db.prepare("UPDATE public__ownership_qr SET hidden_keys=? WHERE id=?").run('["plate"]',id);
+  assert.deepEqual(await read(),[]);
+  assert.deepEqual((await run("qr_verify",{id})).fields,[]);
+  db.prepare("UPDATE public__ownership_qr SET hidden_keys='[]',approved=0 WHERE id=?").run(id);
+  assert.deepEqual(await read(),[]);
+});
+
+test("agents recover a legacy transfer plate only from the exact older printed page",async t=>{
+  const {db,run,agent,make}=await setup(t);
+  const old=make({ownership:0}), current=make({ownership:0}), unrelated=make({ownership:0});
+  const data=(id,plate)=>JSON.stringify({standaloneBook:"0",plate,verificationCodes:{0:{id}}});
+  db.prepare("UPDATE app__revisions SET custom_fields=? WHERE id='rev'").run(data(old,"11A12345"));
+  db.prepare(`INSERT INTO app__revisions(id,company_id,branch_id,contract_id,revision_no,state,lock_version,template_version_id,contract_date,contract_time,date_manually_set,time_manually_set,timezone,company_snapshot,organizer_snapshot,notes,transfer_note,no_warranty,custom_fields,print_options,calculation_version,finalized_by,finalized_at)
+    SELECT 'new',company_id,branch_id,contract_id,2,state,lock_version,template_version_id,contract_date,contract_time,date_manually_set,time_manually_set,timezone,company_snapshot,organizer_snapshot,notes,transfer_note,no_warranty,?,print_options,calculation_version,finalized_by,finalized_at FROM app__revisions WHERE id='rev'`)
+    .run(data(current,"22B54321"));
+  db.exec("UPDATE app__contracts SET current_revision_id='new' WHERE id='doc'");
+  const read=id=>run("qr_read",{id},agent);
+  assert.equal((await read(old)).staffFields.find(f=>f.key==="plate").value,"11A12345");
+  assert.equal((await read(current)).staffFields.find(f=>f.key==="plate").value,"22B54321");
+  assert.equal(await read(unrelated),null);
+  assert.deepEqual(await run("qr_verify",{id:old}),{locked:true});
+});
+
 test("an unflagged printed transfer keeps its own barcode, approval and history", async (t) => {
   const { db, run, make, agent, history } = await setup(t);
   const id = make({ ownership: 0 });

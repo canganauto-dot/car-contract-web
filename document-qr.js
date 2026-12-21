@@ -116,7 +116,11 @@ const DocumentQR={
   draw(el,n,pageId,values,frozen,page){
     const labels=this.labels,parties=this.parties(page)||{};
     const selected=this.selection(page,n),keys=[...new Set([...Object.keys(parties),...selected])];
-    const field=(key,label)=>({key,label:label||String(FieldStudio.label(key,labels[key])).slice(0,80),value:String(values[key]??"").replace(/[\u2066-\u2069]/g,"")});
+    const field=(key,label)=>{
+      let value=String(values[key]??"").replace(/[\u2066-\u2069]/g,"");
+      if(key==="plate"&&!value.trim())value=String(d.bookValues?.plate||d.plate||"").replace(/[\u2066-\u2069]/g,"");
+      return {key,label:label||String(FieldStudio.label(key,labels[key])).slice(0,80),value};
+    };
     const fields=keys.map(key=>field(key,parties[key]));
     if(parties.externalBuyer&&(d.pendingQr?.length||d.verificationCodes?.[pageId]?.privateUnverified))
       el.dataset.previousQrFields=JSON.stringify(selected.map(key=>field(key)));
@@ -126,7 +130,7 @@ const DocumentQR={
       payload.ownership=true;
       payload.vehicleVin=String(d.vin||"").trim().toUpperCase();
       if(this.transferBook(d)||String(d.standaloneBook)===String(pageId))payload.transferBook=String(d.standaloneBook);
-      payload.letter=Object.entries(labels).filter(([key])=>!keys.includes(key)).map(([key,label])=>({key,label,value:String(values[key]??"").replace(/[\u2066-\u2069]/g,"").slice(0,2000)}));
+      payload.letter=Object.entries(labels).filter(([key])=>!keys.includes(key)).map(([key,label])=>({key,label,value:field(key,label).value.slice(0,2000)}));
     }
     el.dataset.qrPayload=JSON.stringify(payload);el.dataset.qrPage=pageId;
     const code=d.verificationCodes?.[pageId];

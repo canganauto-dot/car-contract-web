@@ -144,6 +144,7 @@ export default {
                 "purpose",
                 "request",
                 "transfer",
+                "append",
               ].includes(k),
           )
         )

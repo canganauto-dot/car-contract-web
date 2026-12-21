@@ -28,7 +28,10 @@ const ContractReader = (() => {
   function details(list,info) {
     const fields = new Map();
     for (const f of [...(info.fields || []), ...(info.staffFields || [])]) {
-      if (f?.key && !fields.has(f.key)) fields.set(f.key,f);
+      if (!f?.key) continue;
+      const old=fields.get(f.key);
+      if (!old) fields.set(f.key,f);
+      else if (!String(old.value??"").trim() && String(f.value??"").trim()) fields.set(f.key,{...old,value:f.value});
     }
     function row(key,title,empty="-") {
       const field = fields.get(key);
@@ -110,7 +113,7 @@ const ContractReader = (() => {
       } catch(error){
         if(request.signal.aborted)return;
         result.dataset.state="error";retry.hidden=false;
-        verdict.textContent=error?.status===409?"تغيّر المستند أثناء المسح. أعد التحقق.":error?.status===404?"الرمز غير موجود":error?.status===403?"لا تملك صلاحية قراءة هذا الرمز":"تعذّر الاتصال بخدمة التحقق";
+        verdict.textContent=error?.dailyLimit?"تعذّر التحقق لبلوغ حدّ الاستخدام اليومي. يتجدد الساعة ٣ فجراً بتوقيت بغداد.":error?.status===409?"تغيّر المستند أثناء المسح. أعد التحقق.":error?.status===404?"الرمز غير موجود":error?.status===403?"لا تملك صلاحية قراءة هذا الرمز":"تعذّر الاتصال بخدمة التحقق";
       }
     }
     function decode(source,x,y,w,h,limit,read) {
@@ -183,5 +186,5 @@ const ContractReader = (() => {
     if(id===null)start();else check(id);
     return ()=>{life.abort();checking?.abort();stop();canvas.width=canvas.height=0;};
   }
-  return {mount};
+  return {mount,details};
 })();

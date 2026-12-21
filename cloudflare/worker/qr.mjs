@@ -2,6 +2,7 @@ import { activeQR, recordScan } from "./qr-scans.mjs";
 import { branchPolicy } from "./access.mjs";
 import { jsonObject, unpack } from "./data.mjs";
 import { revisionData } from "./archive.mjs";
+import { hasValue, mergeFields, savedField } from "./transfer-values.mjs";
 
 const staffKeys = new Set([
   "number",
@@ -38,7 +39,7 @@ const dealerPage = (p) =>
   /نقل\s+(ال)?ملكية.*(تجار|تاجر)/.test(
     String(p?.name ?? "").replace(/[ـً-ٟ]/g, ""),
   );
-async function dealerFields(db, q, printed) {
+async function dealerFields(db, q, printed, matched) {
   const page = q.sheet_key?.match(/^book:(\d{1,9})\/\1$/)?.[1];
   if (
     !q.ownership_letter ||
@@ -83,24 +84,7 @@ async function dealerFields(db, q, printed) {
     (k) => typeof k === "string" && /^[A-Za-z][A-Za-z0-9_]{0,64}$/.test(k),
   );
   if (keys.length > 24 || chosen.length > 24) return [];
-  let saved = {};
-  const { results } = await db
-    .prepare(
-      `
-  SELECT r.company_id,r.branch_id,r.issued_form_id,r.custom_fields FROM app__contracts c
-  JOIN app__revisions r ON r.contract_id=c.id AND r.company_id=c.company_id AND r.branch_id=c.branch_id AND r.state='finalized'
-  WHERE c.company_id=? AND c.branch_id=? AND c.client_key=? AND c.archive_removed_at IS NULL ORDER BY r.revision_no DESC
- `,
-    )
-    .bind(q.company_id, q.branch_id, q.record_key)
-    .all();
-  for (const revision of results) {
-    const data = await revisionData(db, revision);
-    if (data.verificationCodes?.[page]?.id === q.id) {
-      saved = data;
-      break;
-    }
-  }
+  const saved = matched ?? await printedRevision(db, q, page) ?? {};
   return keys.map((key) => {
     const field = printed.find((item) => item.key === key);
     const label =
@@ -112,19 +96,34 @@ async function dealerFields(db, q, printed) {
             String(latest.variableLabels?.[key] ?? "").slice(0, 80) ||
             key;
     let value = field?.value;
-    if (
-      value == null &&
-      key === "externalBuyer" &&
-      typeof saved.externalBuyer === "string"
-    )
-      value = saved.externalBuyer;
-    if (
-      value == null &&
-      ["string", "number", "boolean"].includes(typeof saved.bookValues?.[key])
-    )
-      value = saved.bookValues[key];
+    if (value == null && key === "externalBuyer") value = saved.externalBuyer;
+    if (value == null) value = savedField({bookValues:saved.bookValues},key);
     return { key, label, value: String(value ?? "").slice(0, 2000) };
   });
+}
+
+// Read only the revision that actually lists this code on this sheet. Old
+// letters can have a different QR on every revision of the same document.
+async function printedRevision(db, q, page) {
+  const { results } = await db
+    .prepare(
+      `
+  SELECT r.company_id,r.branch_id,r.issued_form_id,r.custom_fields FROM app__contracts c
+  JOIN app__revisions r ON r.contract_id=c.id AND r.company_id=c.company_id AND r.branch_id=c.branch_id AND r.state='finalized'
+  LEFT JOIN cf_revision_index ix ON ix.revision_id=r.id
+  LEFT JOIN cf_large_revision_keys k ON k.revision_id=r.id
+  WHERE c.company_id=? AND c.branch_id=? AND c.client_key=? AND c.archive_removed_at IS NULL
+    AND EXISTS (SELECT 1 FROM json_each(coalesce(json_extract(ix.fields,'$.verificationCodes'),k.verification_codes,
+      CASE WHEN json_valid(r.custom_fields) THEN json_extract(r.custom_fields,'$.verificationCodes') END)) ref
+      WHERE ref.key=? AND ref.value->>'id'=?)
+  ORDER BY r.revision_no DESC LIMIT 1
+ `,
+    )
+    .bind(q.company_id, q.branch_id, q.record_key, page, q.id)
+    .all();
+  if (!results.length) return null;
+  const data = await revisionData(db,results[0]);
+  return data.verificationCodes?.[page]?.id === q.id ? data : null;
 }
 
 export async function verifyCode(db, id, staff = null, scan = null) {
@@ -149,23 +148,30 @@ export async function verifyCode(db, id, staff = null, scan = null) {
   if (q.app_only && !staff) return { locked: true };
   const policies = staff ? await branchPolicy(db, staff, q.company) : null;
   const scope = policies?.get(q.branch_id);
+  const builtIn = /^(book|contract):[^/]+\/(0|12001)$/.test(q.sheet_key);
   if (
     q.app_only &&
     (!scope ||
       scope.department === "hr" ||
-      !(q.ownership_letter ? scope.transfer : scope.member))
+      !(q.ownership_letter ? scope.transfer : scope.member || (builtIn && scope.transfer)))
   )
     return null;
-  const code =
+  const issued =
     q.custom_fields || q.issued_form_id
-      ? (await revisionData(db, q)).printCompanyId
+      ? await revisionData(db, q)
       : null;
+  const page = q.sheet_key?.split("/")[1] ?? "0";
+  let matched = issued?.verificationCodes?.[page]?.id === q.id ? issued : null;
+  if (!matched && scope?.transfer && builtIn && !q.letter && q.current_revision_id)
+    matched = await printedRevision(db, q, page);
+  const transfer = q.ownership_letter || (builtIn && matched);
+  if (q.app_only && !transfer && !scope.member) return null;
   const result = {
     id: q.id,
     approved: !!q.approved,
     revision: q.revision,
     fields: [],
-    brand: await brand(db, code || q.company),
+    brand: await brand(db, matched?.printCompanyId || issued?.printCompanyId || q.company),
   };
   const finish = async () => {
     // A public code may also be scanned by an employee from another branch.
@@ -179,23 +185,39 @@ export async function verifyCode(db, id, staff = null, scan = null) {
     { key: "buyer", label: "المشتري", value: q.buyer },
     { key: "vin", label: "الشاصي", value: q.vin },
   ]);
-  const printed = [
-    ...(q.details ? details : []),
-    ...(await array(db, q.letter)),
-  ];
-  const dealer = await dealerFields(db, q, printed);
-  result.fields = (dealer ?? details).filter((f) => !hidden.has(f.key));
+  const saved = transfer ? matched : null;
+  const printed = mergeFields(q.details ? details : [], await array(db, q.letter));
+  // Old codes can have an empty plate or no private letter at all. Use only
+  // the matching printed page and never a different QR from the same record.
+  const complete = (field) => {
+    if (hasValue(field.value) || !["plate","vin","car","number","organizer"].includes(field.key)) return field;
+    const value = printed.find((f) => f.key === field.key && hasValue(f.value))?.value
+      ?? savedField(saved, field.key);
+    return value == null ? field : { ...field, value: String(value).slice(0, 2000) };
+  };
+  const dealer = await dealerFields(db, q, printed, matched);
+  result.fields = mergeFields(dealer ?? details).filter((f) => !hidden.has(f.key)).map(complete);
   if (
-    q.ownership_letter &&
+    transfer &&
     scope?.transfer &&
-    ["agent", "contracts", "management"].includes(scope.department)
+    (scope.manager || ["agent", "contracts", "management"].includes(scope.department))
   ) {
-    result.staffFields = (q.letter ? printed : []).filter(
+    const fallback = [];
+    if (saved) {
+      const labels = { plate:"رقم اللوحة", car:"المركبة", vin:"الشاصي", number:"العدد",
+        cashTransferNote:"ملاحظة نقل الملكية", organizer:"المنظّم" };
+      for (const [key,label] of Object.entries(labels)) {
+        const value = savedField(saved, key);
+        if (value != null && (!q.letter || key === "plate"))
+          fallback.push({key,label,value:String(value).slice(0,2000)});
+      }
+    }
+    result.staffFields = mergeFields(printed, fallback).filter(
       (f) =>
         staffKeys.has(f.key) &&
         !hidden.has(f.key) &&
         !result.fields.some((shown) => shown.key === f.key),
-    );
+    ).map(complete);
   }
   return finish();
 }

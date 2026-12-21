@@ -26,7 +26,8 @@
           method:"POST",credentials:"omit",cache:"no-store",headers:{"Content-Type":"application/json"},
           body:JSON.stringify({action:"qr_verify",id:code}),signal:request.signal
         });
-        if(!response.ok)throw Object.assign(Error(),{status:response.status});
+        if(!response.ok)throw Object.assign(Error(),{status:response.status,
+          dailyLimit:response.status===503&&(await response.json().catch(()=>null))?.code==="daily_limit"});
         return await response.json();
       }finally{clearTimeout(timer);signal.removeEventListener("abort",cancel);}
     }

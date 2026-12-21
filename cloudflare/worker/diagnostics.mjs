@@ -23,7 +23,35 @@ trash_purge trash_restore trash_staff_draft update writing_branch
     .split(/\s+/),
 );
 
+// The binding can wrap the provider error in a batch failure. Do not send
+// the provider's message (it can contain SQL) or mistake other D1 errors for a limit.
+function dailyLimit(error) {
+  for (let depth = 0; error && depth < 3; depth++, error = error.cause) {
+    const message = error.message;
+    if (typeof message === "string" &&
+      /exceeded D1['’]s free tier daily row (?:read|write) limit/i.test(message))
+      return true;
+  }
+  return false;
+}
+
+export function dailyLimitResponse(error) {
+  if (!dailyLimit(error)) return null;
+  const retry = Math.ceil((86400000 - Date.now() % 86400000) / 1000);
+  return Response.json(
+    {
+      code: "daily_limit",
+      error: "بلغت خدمة البيانات الحد اليومي. يتجدد الحد الساعة ٣ فجراً بتوقيت بغداد.",
+    },
+    {
+      status: 503,
+      headers: { "Cache-Control": "private, no-store", "Retry-After": String(retry) },
+    },
+  );
+}
+
 function reason(error) {
+  if (dailyLimit(error)) return "d1_daily_limit";
   const message = typeof error?.message === "string" ? error.message : "";
   if (message.startsWith("D1_TYPE_ERROR:"))
     return message.includes("undefined") ? "d1_undefined" : "d1_type";

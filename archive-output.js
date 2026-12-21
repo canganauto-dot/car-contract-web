@@ -117,7 +117,6 @@ const ArchiveOutput = {
     $("archiveHistoryEntries").replaceChildren();
     $("viewZoom").hidden=true;
     $("archiveViewBody").replaceChildren();
-    this.transferUpload=null;this.transferRow=null;
     this.entry = null;
     this.file = null;
     this.printFrame = null;

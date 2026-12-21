@@ -42,7 +42,7 @@ async function pinchAndPan(page,dialog,sheet){
   const root={id:12001,name:title,qrRemoved:true,nodes:[t("customer","{{buyer}}")]};
   const attachment={id:100000001,sourcePage:0,addedFor:"book:12001",name:"كتاب نقل الملكية",nodes:[t("vehicle","{{vin}}"),{id:"code",name:"باركود",binding:"documentQR",type:"image",x:10,y:44,w:35,h:35}]};
   const fields=[{key:"buyer",label:"المشتري",value:name},{key:"vin",label:"الشاصي",value:"TEST-Q"}];
-  const row={id:qr,unit_id:unit,record,revision_id:revision,company,branch,issued_at:at,approved:true,revision:1,paper_only:false,standalone:true,page_id:12001,page_ids:[12001,100000001],sheet_key:"book:12001/100000001",title,fields};
+  const row={signed:true,id:qr,unit_id:unit,record,revision_id:revision,company,branch,issued_at:at,approved:true,revision:1,paper_only:false,standalone:true,page_id:12001,page_ids:[12001,100000001],sheet_key:"book:12001/100000001",title,fields};
   for(const mobile of [false,true])for(const department of ["agent","contracts"]){
    const page=await browser.newPage(mobile?{...devices["Pixel 7"],viewport:{width:360,height:740}}:{}),errors=[],calls=[];page.on("pageerror",e=>errors.push(e.message));
    let signed=false,config={};
@@ -51,6 +51,7 @@ async function pinchAndPan(page,dialog,sheet){
    const contract={...data,recordId:"mobile-contract",buyer:"زبون اختبار العقد",bookTitle:"",standaloneBook:"",contractType:"cash",pages:[1],verificationCodes:{}};
    await page.route("**/functions/v1/contract-access",route=>{
     const p=route.request().postDataJSON();calls.push(p.action);
+    if(p.action==="ownership_open")assert.equal(p.currentTemplate,true);
     if(p.action==="ownership_file"||p.action==="file")return route.fulfill({status:200,contentType:"application/pdf",body:pdf});
     const fixtures={login:{access_token:"dummy",refresh_token:"dummy",expires_at:Date.now()/1000+3600,account},session:account,layouts:{revision:"0",layouts:{}},paper_fields:{},agent_directory:[],alerts:[],forms_list:[],form_sellers:[],layout_revision:"0",diagnostic_report:true,
      list:[{record,printed:data,version:1,revision,issuedAt:at,signed},{record:contract.recordId,printed:contract,version:1,revision:"contract-revision",issuedAt:at,signed:false}],ownership_list:[row],read:{config,history:[],signed},
@@ -149,40 +150,52 @@ async function pinchAndPan(page,dialog,sheet){
      await transfer.getByRole("checkbox").check();
      assert(!await dlg.isVisible());await transfer.getByRole("checkbox").uncheck();
    }
+   const light=page.locator("dialog.ownership-verdict");
+   const requests=calls.length;
    if(mobile)await cell.tap();else await cell.click();
-   await papers.nth(1).waitFor({timeout:15000});
-   assert.deepEqual(await papers.evaluateAll(rows=>rows.map(r=>r.dataset.page)),["12001","100000001"]);
-   assert.equal(await papers.first().locator("[data-issued]").count(),0);assert.equal(await papers.last().locator("[data-issued]").getAttribute("data-issued"),qr);
-   if(department==="agent"){assert(await dlg.locator("#viewPrint").isHidden());assert(await dlg.locator("#viewSave").isHidden());}
-   if(mobile){
-    for(const width of [320,390]){
-      await page.setViewportSize({width,height:740});
-      await checkPhoneLayout(page,dlg,papers.first());
-    }
-    await pinchAndPan(page,dlg,papers.first());
+   await light.getByRole("heading",{name:"معتمد",exact:true}).waitFor();
+   assert.equal(await light.locator("[data-field=buyer] dd").innerText(),name);
+   assert.equal(await light.locator("[data-field=vin] dd").innerText(),"TEST-Q");
+   assert(!await dlg.isVisible());
+   if(mobile)for(const width of [320,390]){
+     await page.setViewportSize({width,height:740});
+     assert(await light.evaluate(d=>d.scrollWidth<=d.clientWidth+1 && d.getBoundingClientRect().width<=innerWidth));
    }
-   const before=await dlg.boundingBox();
-   await dlg.locator("#viewClose").click();await dlg.waitFor({state:"hidden"});signed=true;
-   await open.press("Enter");
-   if(mobile){
-    const scans=dlg.locator(".archive-scan");await scans.first().locator("canvas").waitFor();
-    await checkPhoneLayout(page,dlg,scans.first());
-    assert.deepEqual(await dlg.boundingBox(),before,"replacing the document with a scan must not resize the window");
-    await dlg.locator("#viewZoom").selectOption("2");
-    assert((await scans.first().boundingBox()).width>before.width);
-    await dlg.locator("#viewZoom").selectOption("1");await scans.last().scrollIntoViewIfNeeded();
-    await scans.last().locator("canvas").waitFor();
-    await page.setViewportSize({width:740,height:360});
-    await checkPhoneLayout(page,dlg,scans.last());
-   }
+   await light.getByRole("button",{name:"إغلاق"}).click();
+   await open.press("Enter");await light.waitFor();
+   assert(!calls.slice(requests).some(c=>["read","file","ownership_open","ownership_file","qr_read"].includes(c)));
    if(department==="agent"){
-    const scans=dlg.locator(".archive-scan");await scans.nth(1).waitFor({state:"attached"});assert.equal(await scans.count(),2);
-    for(const sheet of await scans.all()){await sheet.scrollIntoViewIfNeeded();await sheet.locator("canvas").waitFor();}
-    assert.equal(await dlg.locator("iframe").count(),0);
-    assert(!calls.includes("file")&&!calls.includes("read")&&!calls.includes("list"));assert(calls.includes("ownership_file"));
-    await page.emulateMedia({media:"print"});assert(await dlg.isHidden());await page.emulateMedia({media:"screen"});
-   }else{if(!mobile)await dlg.locator("iframe").waitFor();assert(calls.includes("file"));assert(await dlg.locator("#viewPrint").isVisible());}
-   await dlg.locator("#viewClose").click();
+     assert.equal(await light.getByRole("button").count(),1);
+     await page.emulateMedia({media:"print"});assert(await light.isHidden());await page.emulateMedia({media:"screen"});
+   }
+   await light.getByRole("button",{name:"إغلاق"}).click();
+   if(department==="contracts"){
+     const menu=transfer.locator(".row-more");
+     await page.evaluate(()=>{ArchiveOutput.printFile=function(){
+       window.printedTransfer=Array.from(this.printFrame.contentDocument.querySelectorAll(".paper[data-page]"),
+         p=>[p.dataset.page,p.querySelector("[data-issued]")?.dataset.issued||null]);
+     };});
+     await menu.click();await page.getByRole("button",{name:"طباعة",exact:true}).click();
+     await page.waitForFunction(()=>window.printedTransfer);
+     assert.deepEqual(await page.evaluate(()=>window.printedTransfer),[["12001",null],["100000001",qr]]);
+     assert(!calls.includes("file")&&!calls.includes("ownership_file"));
+     await dlg.locator("#viewClose").click();await dlg.waitFor({state:"hidden"});
+     await menu.click();await page.getByRole("button",{name:"عرض النسخة الموقّعة",exact:true}).click();
+     const scans=dlg.locator(".archive-scan");await scans.nth(1).waitFor({state:"attached"});assert.equal(await scans.count(),2);
+     for(const sheet of await scans.all()){await sheet.scrollIntoViewIfNeeded();await sheet.locator("canvas").waitFor();}
+     assert.equal(await dlg.locator("iframe").count(),0);
+     assert(calls.includes("ownership_file"));
+     if(mobile){
+       await checkPhoneLayout(page,dlg,scans.last());
+       const width=(await scans.first().boundingBox()).width;
+       await dlg.locator("#viewZoom").selectOption("2");
+       assert((await scans.first().boundingBox()).width>width*1.7);
+       await dlg.locator("#viewZoom").selectOption("1");
+       await page.setViewportSize({width:740,height:360});
+       await checkPhoneLayout(page,dlg,scans.last());
+     }
+     await dlg.locator("#viewClose").click();
+   }else assert(!calls.includes("ownership_file")&&!calls.includes("list"));
    if(mobile&&department==="contracts"){
     await page.setViewportSize({width:320,height:740});signed=false;
     await serve.collection(page,"عقود");
@@ -190,6 +203,7 @@ async function pinchAndPan(page,dialog,sheet){
     await archived.locator("td").nth(5).tap();
     await papers.first().waitFor();await checkPhoneLayout(page,dlg,papers.first());
     assert((await dlg.locator("#viewTitle").innerText()).includes(contract.buyer));
+    await pinchAndPan(page,dlg,papers.first());
     await dlg.locator("#viewClose").click();
    }
    assert.deepEqual(errors,[]);await page.close();

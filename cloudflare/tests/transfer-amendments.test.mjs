@@ -138,7 +138,10 @@ test("an archived misclassified transfer is repaired in place after confirmation
     draft.codes,
     "a repeated print attempt is the same staged amendment",
   );
-  assert.deepEqual(await info(id), { buyer: "المشتري", vin: "" });
+  // Missing legacy letter data is filled from the committed revision, never
+  // the pending amendment.
+  const committed = { buyer: "المشتري", vin: "", plate: "123", number: "2" };
+  assert.deepEqual(await info(id), committed);
   assert.equal(count(), 1);
   await assert.rejects(
     issue(db, "demo", {
@@ -147,7 +150,7 @@ test("an archived misclassified transfer is repaired in place after confirmation
     }),
     { status: 409 },
   );
-  assert.deepEqual(await info(id), { buyer: "المشتري", vin: "" });
+  assert.deepEqual(await info(id), committed);
   const updated = await draft.commit();
   assert.equal((await draft.commit()).revision, updated.revision);
   assert.deepEqual(await info(id), {

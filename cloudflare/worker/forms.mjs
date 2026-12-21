@@ -307,18 +307,18 @@ export async function alerts(db, actor, p) {
   // Keep payloads off the unread-count path. Fetch form details in one batch.
   const before = p.beforeId ?? null,
     push = p.onlyPushId ?? null;
+  const inbox = `SELECT n.id,n.kind,n.seen,n.created_at,n.event_actor_name,n.branch_id,n.form_id,n.company_id,b.name AS branch_name
+    FROM contract_private__form_alerts n JOIN app__branches b ON b.id=n.branch_id AND b.company_id=n.company_id AND b.active=1
+    WHERE n.recipient=?`;
+  const firstPage = before == null && push == null;
+  const page = `${inbox} ${before != null ? "AND n.id<?" : ""} ${push != null ? "AND n.id=?" : ""} ORDER BY n.id DESC LIMIT 25`;
   const {
-    rows: [[member], results, companies],
+    rows: [[member], results, companies, unreadTail],
     policy,
   } = await readWithPolicies(db, actor, [
     staffQuery(db, actor, p.company),
     db
-      .prepare(
-        `SELECT n.id,n.kind,n.seen,n.created_at,n.event_actor_name,n.branch_id,n.form_id,n.company_id,b.name AS branch_name
-    FROM contract_private__form_alerts n JOIN app__branches b ON b.id=n.branch_id AND b.company_id=n.company_id AND b.active=1
-    WHERE n.recipient=?
-    ${before != null ? "AND n.id<?" : ""} ${push != null ? "AND n.id=?" : ""} ORDER BY n.id DESC`,
-      )
+      .prepare(page)
       .bind(
         actor,
         ...(before != null ? [before] : []),
@@ -334,6 +334,9 @@ export async function alerts(db, actor, p) {
     WHERE c.active=1 AND m.employee_id=? AND (c.id=root.id OR (c.shared_brand AND root.shared_brand=1))`,
       )
       .bind(p.company, actor),
+    ...(firstPage
+      ? [db.prepare(`${inbox} AND n.seen=0`).bind(actor)]
+      : []),
   ]);
   if (requireStaff(member).department === "hr" || !results.length) return [];
   const policies = new Map();
@@ -342,9 +345,9 @@ export async function alerts(db, actor, p) {
   const candidates = [],
     needed = new Set();
   let guaranteed = 0;
-  for (const r of results) {
+  function consider(r) {
     const c = policies.get(r.company_id);
-    if (!c) continue;
+    if (!c) return;
     const g = c.grants.get(r.branch_id);
     const release = ["published", "updated"].includes(r.kind);
     const allowed =
@@ -354,11 +357,23 @@ export async function alerts(db, actor, p) {
         (release || r.kind === "approved"));
     const checkOwner =
       !allowed && g?.member && ["approved", "rejected"].includes(r.kind);
-    if (!allowed && !checkOwner) continue;
-    if (guaranteed >= 25 && (before != null || r.seen)) continue;
+    if (!allowed && !checkOwner) return;
+    if (guaranteed >= 25 && (before != null || r.seen)) return;
     if (guaranteed < 25 || checkOwner) needed.add(r.form_id);
     candidates.push({ r, c, g, checkOwner });
     if (allowed) guaranteed++;
+  }
+  for (const row of results) consider(row);
+  // A full, visible page needs only older unread IDs for its badge. When
+  // ownership or permissions can hide rows, fill the page from older entries.
+  if (results.length === 25 && guaranteed < 25) {
+    const older = await db.prepare(
+      `${inbox} AND n.id<? ORDER BY n.id DESC`,
+    ).bind(actor, results.at(-1).id).all();
+    for (const row of older.results) consider(row);
+  } else if (firstPage && results.length === 25) {
+    const oldest = results.at(-1).id;
+    for (const row of unreadTail) if (row.id < oldest) consider(row);
   }
   const forms = new Map();
   if (needed.size) {

@@ -174,6 +174,8 @@ const ContractFiles = {
       if(this.cropDialog?.open)this.cropDialog.close();
       if(this.shotReview?.open)this.shotReview.close();
       this.sources.clear();
+      this.signedAttempt=null;
+      this.appendSigned=false;
       this.capturing=null;
       for(const src of this.shots)URL.revokeObjectURL(src);
       this.shots=[];this.showShots();
@@ -457,10 +459,21 @@ const ContractFiles = {
     dialog.querySelector("[data-fit]").click();
   },
   async open(entry) {
+    if(this.uploading||$("signedDialog").open||this.choosingSigned)return;
+    this.signedAttempt=null;
+    this.appendSigned=false;
     if(entry.cloudSigned||Archive.signed(entry)){
-      const replace=await Feedback.ask("توجد نسخة موقّعة لهذا المستند. هل تريد رفع نسخة أخرى مكانها؟","إعادة الرفع");
-      if(!replace)return;
+      this.choosingSigned=true;
+      try{
+        let replace=false;
+        const button=document.createElement("button");
+        button.type="button";button.textContent="إعادة رفع";
+        button.onclick=()=>{replace=true;$("feedbackDialog").close("replace");};
+        this.appendSigned=await Feedback.open("إضافة صفحة تُبقي الصفحات السابقة وتضيف الجديدة في النهاية. إعادة الرفع تستبدل النسخة الموقّعة بالكامل.",true,"إضافة صفحة",button);
+        if(!this.appendSigned&&!replace)return;
+      }finally{this.choosingSigned=false;}
     }
+    $("signedMode").textContent=this.appendSigned?"إضافة صفحات إلى النسخة الموقّعة":entry.cloudSigned||Archive.signed(entry)?"استبدال النسخة الموقّعة":"النسخة الموقّعة";
     this.entry = entry;
     this.shots = [];
     this.showShots();
@@ -499,6 +512,12 @@ const ContractFiles = {
         }
       }
       let original;
+      const localAppend=this.appendSigned&&!Cloud.enabled;
+      if(localAppend){
+        const url=Archive.signed(entry);
+        if(!url)throw Error("تعذّر فتح النسخة الموقّعة السابقة. لم تُضف الصفحات.");
+        files=[await (await fetch(url)).blob(),...files];
+      }
       const pdf = await PDFLib.PDFDocument.create();
       for (const file of files) {
         if (typeof file !== "string" && file.size > 50000000)
@@ -528,8 +547,14 @@ const ContractFiles = {
       const blob = original||new Blob([await pdf.save()], { type: "application/pdf" }),
         name = this.name(entry.data, "pdf");
       if(Cloud.enabled){
-        await Cloud.file(entry,"signed_pdf",blob);entry.cloudSigned=true;delete entry.signedFile;
-        message="حُفظت النسخة الموقّعة في أرشيف الفرع.";
+        // A retry after a lost reply must not append the same shots twice.
+        const prior=this.signedAttempt;
+        if(!prior||files.length!==prior.files.length||files.some((f,i)=>f!==prior.files[i]))
+          this.signedAttempt={request:crypto.randomUUID(),append:this.appendSigned,files:[...files],blob};
+        const attempt=this.signedAttempt;
+        await Cloud.file(entry,"signed_pdf",attempt.blob,undefined,attempt);
+        entry.cloudSigned=true;delete entry.signedFile;
+        message=this.appendSigned?"أُضيفت الصفحات إلى نهاية النسخة الموقّعة.":"حُفظت النسخة الموقّعة في أرشيف الفرع.";
       }else{
         let saved = false;
         if (this.folder && directoryAllowed) {
@@ -579,8 +604,7 @@ const ContractFiles = {
       SalesForms.registerView?.update(SalesForms.displayedRows||[]);
     }else Archive.refresh();
     if(!$("archiveViewer").open)return;
-    if(ArchiveOutput.transferUpload===entry&&ArchiveOutput.transferRow)OwnershipOutput.view(ArchiveOutput.transferRow);
-    else if(entry.id&&ArchiveOutput.entry?.id===entry.id)ArchiveOutput.view(entry);
+    if(entry.id&&ArchiveOutput.entry?.id===entry.id)ArchiveOutput.view(entry);
   },
   rail() {
     const input = document.createElement("input");

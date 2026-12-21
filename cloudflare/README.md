@@ -65,6 +65,19 @@ worker/runtime.sql creates service-local session, rate limit, transaction and up
 
 The original endpoint accepts passwords up to 128 characters. New credentials in this port are limited to 72 UTF-8 bytes to avoid silent truncation by bcrypt. Existing accounts keep their sign-in verifier. Longer new passwords are rejected at creation or rotation. Users who rely on an active session must plan for a fresh sign-in. The Web Push job has no public retry endpoint. Schedule and test it against consenting test devices separately.
 
+## Archive reads and signed pages
+
+Apply `worker/read-indexes.sql` after the core tables exist. Its five indexes are safe to apply again.
+Deploy the Worker before the Pages gateway and browser bundle. The optional `append=1` upload
+parameter uses a separate receipt target. The client sends only the new pages. The Worker
+checks the current file, merges it in order and publishes a new version conditionally.
+The combined PDF must fit within 15,000,000 bytes.
+
+Opening a transfer row uses the authorized list fields. It does not generate a scan event.
+Explicit reprints use `ownership_open` with `currentTemplate` and are restricted to archive staff.
+The issued values and code identities remain tied to the saved document. Signed files have
+their own explicit viewing action.
+
 ## Barcode read history
 
 When `WRITE_MODE=enabled`, a signed-in `qr_read` records a `document_qr` event in `app__audit_events` with the authenticated reader, their name at scan time, and the verification result. A capture ID deduplicates retries. Anonymous `qr_verify` calls and archive previews do not create reads. Only users with archive access to the issuing branch can see the reader history. No historical names can be reconstructed for scans made before rollout.

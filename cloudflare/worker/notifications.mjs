@@ -147,7 +147,9 @@ export async function drain(env, http = fetch) {
   const [, jobs] = await db.batch([
     db
       .prepare(
-        "DELETE FROM contract_private__form_push_queue WHERE expires_at<=? OR alert_id IN(SELECT id FROM contract_private__form_alerts WHERE seen=1)",
+        `DELETE FROM contract_private__form_push_queue WHERE expires_at<=? OR EXISTS(
+          SELECT 1 FROM contract_private__form_alerts
+          WHERE id=contract_private__form_push_queue.alert_id AND seen=1)`,
       )
       .bind(now),
     db

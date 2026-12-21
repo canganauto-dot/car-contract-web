@@ -65,12 +65,12 @@ const Archive = {
     return button;
   },
   signedButton(button,signed,subject="",showText=false){
-    const action=signed?"إعادة رفع النسخة الموقّعة":"رفع النسخة الموقّعة";
+    const action=signed?"إضافة صفحة أو إعادة رفع النسخة الموقّعة":"رفع النسخة الموقّعة";
     const label=signed?"النسخة الموقّعة مرفوعة. "+action:action;
     this.labelButton(button,signed?"check":"upload",[label,subject].filter(Boolean).join(" "));
     button.classList.add("signed-copy-action");
     button.dataset.signed=String(!!signed);
-    if(showText){const caption=document.createElement("span");caption.textContent=action;button.append(caption);}
+    if(showText){const caption=document.createElement("span");caption.textContent=signed?"النسخة الموقّعة":action;button.append(caption);}
     return button;
   },
   enableRowOpen(container) {
@@ -120,7 +120,7 @@ const Archive = {
       if(Cloud.formsReady)return SalesForms.launchDocument("جارٍ فتح المستند للتعديل",active=>Services.openEntry(entry,active));
       return Services.openEntry(entry);
     };
-    $("viewSigned").onclick=()=>{const entry=ArchiveOutput.transferUpload||ArchiveOutput.entry;if(entry)ContractFiles.open(entry);};
+    $("viewSigned").onclick=()=>{if(ArchiveOutput.entry)ContractFiles.open(ArchiveOutput.entry);};
     $("viewPrint").onclick = () => this.handlePrintShortcut();
     $("viewCopy").onclick = () => {
       const entry = ArchiveOutput.entry;

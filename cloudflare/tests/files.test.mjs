@@ -18,7 +18,7 @@ async function setup(t) {
  CREATE TABLE app__contracts(id TEXT,kind TEXT,company_id TEXT,branch_id TEXT,client_key TEXT,current_revision_id TEXT,archive_removed_at TEXT);
  CREATE TABLE app__documents(id TEXT,company_id TEXT,branch_id TEXT,revision_id TEXT,version INTEGER,purpose TEXT,sha256 TEXT,byte_size INTEGER,object_key TEXT);
  CREATE TABLE contract_private__restored_revisions(revision_id TEXT,source_id TEXT);
- CREATE TABLE contract_private__transfer_scans(version_id INTEGER,unit_id TEXT,revision_id TEXT,company_id TEXT,branch_id TEXT,object_key TEXT,sha256 TEXT,byte_size INTEGER);
+ CREATE TABLE contract_private__transfer_scans(version_id INTEGER PRIMARY KEY,unit_id TEXT,revision_id TEXT,company_id TEXT,branch_id TEXT,object_key TEXT,sha256 TEXT,byte_size INTEGER);
  CREATE TABLE contract_private__transfer_prints(revision_id TEXT,page_id INTEGER,title TEXT,entry_id TEXT);
  CREATE TABLE public__ownership_qr(id TEXT,company TEXT,branch_id TEXT,record_key TEXT,sheet_key TEXT,issued_at TEXT,archive_removed_at TEXT,ownership_letter INTEGER,approved INTEGER,revision INTEGER,fingerprint TEXT);
  CREATE TABLE contract_private__removed_transfer_units(unit_id TEXT);
@@ -212,6 +212,67 @@ test("signed uploads: immutable versions, lost reply, new request for the same c
   const result = await download(env, token, p);
   assert.equal(await sha256(await result.arrayBuffer()), await sha256(two));
 });
+async function sizes(...widths) {
+  const doc = await PDFDocument.create();
+  for (const width of widths) doc.addPage([width,800]);
+  return (await doc.save()).buffer;
+}
+async function widths(env, token, params) {
+  const blob = await download(env,token,params);
+  return (await PDFDocument.load(await blob.arrayBuffer())).getPages().map(p=>p.getWidth());
+}
+
+test("append keeps old pages, supports multi-page imports, retries and explicit replacement", async t => {
+  const {env,db,p,token}=await uploader(t);
+  const call=(bytes,extra={})=>upload(env,token,{...p,request:crypto.randomUUID(),...extra},bytes);
+  await call(await sizes(401,402));
+  const more=await sizes(403,404), add={append:"1",request:crypto.randomUUID()};
+  await call(more,add);await call(more,add);
+  assert.deepEqual(await widths(env,token,p),[401,402,403,404]);
+  assert.equal(db.prepare("SELECT page_count FROM app__documents ORDER BY version DESC LIMIT 1").get().page_count,4);
+  await assert.rejects(call(more,{request:add.request}),{status:409});
+  await call(await sizes(405));
+  assert.deepEqual(await widths(env,token,p),[405]);
+});
+
+test("append never replaces a missing, corrupt, or concurrently changed base", async t=>{
+  const {env,db,p,token,objects}=await uploader(t);
+  const add=()=>sizes(403).then(data=>upload(env,token,{...p,append:"1",request:crypto.randomUUID()},data));
+  await assert.rejects(add(),{status:409});
+  db.exec("DELETE FROM app__documents");
+  await assert.rejects(add(),{status:409});
+  await upload(env,token,p,await sizes(401));
+  const base=[...objects][0];
+  objects.set(base[0],new ArrayBuffer(base[1].byteLength));
+  await assert.rejects(add(),{status:409});
+  objects.set(...base);
+  const put=env.ARCHIVE.put;
+  env.ARCHIVE.put=async(...args)=>{
+    env.ARCHIVE.put=put;
+    await upload(env,token,{...p,request:crypto.randomUUID()},await sizes(402));
+    return put(...args);
+  };
+  await assert.rejects(add(),{status:409});
+  assert.deepEqual(await widths(env,token,p),[402]);
+});
+
+test("a restored document and an older standalone transfer can append to the visible file",async t=>{
+  const {env,db,p,token,objects}=await uploader(t);
+  await upload(env,token,p,await sizes(501));
+  db.exec("UPDATE app__documents SET revision_id='prior';INSERT INTO contract_private__restored_revisions VALUES('rev','prior')");
+  const add=async n=>upload(env,token,{...p,request:crypto.randomUUID(),append:"1"},await sizes(n));
+  await add(502);
+  assert.deepEqual(await widths(env,token,p),[501,502]);
+  const old=await sizes(601);
+  objects.set("original-scan",old);
+  db.exec("DELETE FROM app__documents");
+  db.prepare(`INSERT INTO contract_private__transfer_scans(unit_id,revision_id,company_id,branch_id,object_key,sha256,byte_size)
+    SELECT unit_id,revision_id,company_id,branch_id,'original-scan',?,? FROM cf_transfer_files WHERE standalone=1 LIMIT 1`)
+    .run(await sha256(old),old.byteLength);
+  await add(602);
+  assert.deepEqual(await widths(env,token,p),[601,602]);
+});
+
 test("upload branch, staging lock and removal during transfer are rechecked", async (t) => {
   const { env, db, token, p, objects } = await uploader(t);
   const one = await pdf("one");
@@ -273,11 +334,15 @@ test("separately signed transfer never overwrites the contract PDF", async (t) =
   const one = await pdf("transfer");
   assert.equal(await upload(env, token, params, one), true);
   assert.equal(await upload(env, token, params, one), true);
+  const append={...params,append:"1",request:crypto.randomUUID()}, extra=await sizes(485);
+  await upload(env,token,append,extra);await upload(env,token,append,extra);
+  const pages=await widths(env,token,{action:"ownership_file",company:p.company,id,revision:p.revision});
+  assert.equal(pages.length,2);assert.equal(pages[1],485);
   assert.equal(
     db
       .prepare("SELECT COUNT(*) AS n FROM contract_private__transfer_scans")
       .get().n,
-    1,
+    2,
   );
   assert.equal(
     db.prepare("SELECT COUNT(*) AS n FROM app__documents").get().n,

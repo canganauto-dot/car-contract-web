@@ -8,11 +8,36 @@ import { chromium, firefox } from "playwright";
 import bcrypt from "bcryptjs";
 import gateway from "../gateway.mjs";
 import { operation } from "../worker/operations.mjs";
+import { upload } from "../worker/upload.mjs";
+import { PDFDocument } from "pdf-lib";
+import { dailyLimitResponse } from "../worker/diagnostics.mjs";
 import { staging } from "./db.mjs";
 
 const root = resolve(process.env.CONTRACT_TEST_BUILD || "work/cf-demo");
 const origin = "https://bakheet-contracts.pages.dev";
 const seller = "11111111-1111-4111-8111-111111111111";
+
+test("a quota response keeps a remembered session and allows immediate recovery without re-entering credentials", async (t) => {
+  const DB=staging(t), password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  const {page,ready,errors}=await signIn(t,DB,"demofixture",password);
+  let blocked=true, attempts=0;
+  await page.route("**/api/contract-access",async route=>{
+    const action=route.request().postDataJSON().action;
+    if(!blocked||!["session","refresh"].includes(action))return route.fallback();
+    attempts++;
+    const response=dailyLimitResponse(Error("D1_ERROR: Your account has exceeded D1's free tier daily row read limit."));
+    return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
+  });
+  await page.reload();
+  await page.getByText(/يتجدد الحد الساعة ٣ فجراً/).waitFor();
+  assert.ok(await page.evaluate(()=>localStorage.getItem("contract-auth")));
+  assert.equal(attempts,1);
+  blocked=false;
+  await page.getByRole("button",{name:"إعادة الاتصال"}).click();
+  await ready();
+  assert.deepEqual(errors,[]);
+});
 
 test("staff signs in, resumes a draft, issues once, reads the original form and signs out", async (t) => {
   const DB = staging(t);
@@ -199,10 +224,19 @@ async function checkTransferScan(t, flagged) {
 }
 
 async function signIn(t, DB, username, password) {
-  const env = { DB, WRITE_MODE: "enabled" };
+  const objects=new Map();
+  const env = { DB, WRITE_MODE: "enabled",ARCHIVE:{
+    async put(key,bytes){if(objects.has(key))return null;objects.set(key,bytes);return {size:bytes.byteLength};},
+    async get(key){const bytes=objects.get(key);return bytes?{size:bytes.byteLength,arrayBuffer:async()=>bytes}:null;}
+  }};
   const errors = [],
     calls = [];
   const binding = {
+    async signedPDF(input,bearer,bytes){
+      calls.push(input.append?"append":"upload");
+      try{return Response.json(await upload(env,bearer,input,bytes));}
+      catch(error){errors.push("signedPDF: "+error.message);return Response.json({error:error.message},{status:error.status||500});}
+    },
     async requestOperation(input, bearer, address) {
       calls.push(input.action);
       try {
@@ -272,7 +306,7 @@ async function signIn(t, DB, username, password) {
   await page.locator("[name=remember]").check({ force: true });
   await page.getByRole("button", { name: "تسجيل الدخول", exact: true }).click();
   await ready();
-  return {page, ready, errors, calls};
+  return {page, ready, errors, calls,objects};
 }
 
 test("brand and vehicle pictures sync across accounts and stay pinned to their print edition", async t => {
@@ -366,7 +400,7 @@ test("editing archived transfer data preserves its printed code, while a separat
   DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
   DB.db.prepare("INSERT INTO contract_private__print_layouts VALUES('test',X'01',?)").run(JSON.stringify({design:{}}));
   DB.db.prepare("INSERT INTO contract_private__print_editions VALUES('test',?,X'01')").run(build+":0");
-  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  const {page,errors,calls,objects}=await signIn(t,DB,"demofixture",password);
   const bar=page.locator("#workspaceHeader");
   await bar.getByRole("button",{name:"+ كتاب",exact:true}).click();
   await bar.locator(".shell-dropdown:popover-open").getByRole("button",{name:"نقل ملكية",exact:true}).click();
@@ -417,6 +451,50 @@ test("editing archived transfer data preserves its printed code, while a separat
   await bar.locator(".shell-dropdown:popover-open").getByRole("button",{name:"نقل ملكية",exact:true}).click();
   const list=page.locator("#salesWorkspace");
   await list.getByRole("button",{name:/سجل مسح الباركود/}).waitFor();
+  const row=list.getByRole("row").filter({hasText:"المشتري الأول"});
+  const openRow=async()=>{
+    const before=calls.length;
+    await row.locator("td").nth(2).click();
+    const dlg=page.locator("dialog.ownership-verdict");
+    await dlg.getByRole("heading",{name:"معتمد",exact:true}).waitFor();
+    assert.equal(await dlg.locator("[data-field=vin] dd").innerText(),"TEST0001");
+    assert.equal(await page.locator("#archiveViewer").isVisible(),false);
+    await dlg.getByRole("button",{name:"إغلاق"}).click();
+    assert.deepEqual(calls.slice(before).filter(k=>["read","ownership_open","file","ownership_file","qr_read"].includes(k)),[]);
+  };
+  await openRow();
+  await page.evaluate(()=>ContractFiles.camera.start=()=>{});
+  const signed=row.locator(".register-upload");
+  const uploadPage=async(mode,width)=>{
+    await signed.click();
+    if(mode)await page.locator("#feedbackDialog").getByRole("button",{name:mode,exact:true}).click();
+    await page.locator("#signedDialog").waitFor();
+    const doc=await PDFDocument.create();doc.addPage([width,800]);
+    await page.locator("#signedInput").setInputFiles({name:"test.pdf",mimeType:"application/pdf",buffer:Buffer.from(await doc.save())});
+    await page.locator("#feedbackAccept").click();
+    assert.deepEqual(errors,[]);
+    await page.locator("#signedDialog").waitFor({state:"hidden"});
+    assert.equal(await signed.getAttribute("data-signed"),"true");
+    return (await PDFDocument.load([...objects.values()].at(-1))).getPages().map(p=>p.getWidth());
+  };
+  assert.deepEqual(await uploadPage("",402),[402]);
+  assert.deepEqual(await uploadPage("إضافة صفحة",403),[402,403]);
+  assert.deepEqual(await uploadPage("إعادة رفع",404),[404]);
+  assert.deepEqual(calls.filter(k=>["upload","append"].includes(k)),["upload","append","upload"]);
+  await openRow();
+  const beforePrint=calls.length;
+  await page.evaluate(()=>{
+    ArchiveOutput.printFile=function(){
+      const doc=this.printFrame.contentDocument;
+      window.reprintCode=doc.querySelector("[data-issued]")?.dataset.issued;
+    };
+  });
+  await list.getByRole("button",{name:"إجراءات المشتري الأول",exact:true}).click();
+  await list.getByRole("button",{name:"طباعة",exact:true}).click();
+  await page.waitForFunction(()=>window.reprintCode);
+  assert.equal(await page.evaluate(()=>window.reprintCode),initial.id);
+  assert.deepEqual(calls.slice(beforePrint).filter(k=>["read","ownership_open","file","ownership_file","qr_read","issue"].includes(k)),["ownership_open"]);
+  await page.locator("#viewClose").click();
   await list.getByRole("button",{name:"إجراءات المشتري الأول",exact:true}).click();
   await list.getByRole("button",{name:"تعديل",exact:true}).click();
   await page.waitForFunction(rev=>!Services.home&&d.rewriteRevision===rev,initial.revision);

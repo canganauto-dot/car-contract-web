@@ -609,6 +609,22 @@ dialog button.primary {
 }
 
 #archiveViewer[data-read-only] .archive-view-actions > :not(:has(#viewZoom)){display:none!important}
+dialog.ownership-verdict {
+  width:min(94vw,29rem);max-width:none;max-height:90vh;max-height:90dvh;
+  padding:0;overflow:auto;overscroll-behavior:contain;border:0;border-radius:16px;
+  background:var(--ui-panel);color:var(--ui-ink);
+}
+.ownership-verdict .qr-view {background:var(--ui-panel);font-size:calc(17px * var(--ui-scale,1))}
+.ownership-verdict header {display:flex;align-items:center;justify-content:space-between;gap:12px;
+  position:sticky;top:0;padding:10px 16px;background:var(--ui-panel);z-index:1;
+  border-bottom:1px solid var(--ui-divider)}
+.ownership-verdict header button {display:grid;place-items:center;width:36px;height:36px;padding:0;flex:none}
+.ownership-verdict header svg {width:18px;height:18px}
+.ownership-verdict section {padding:0 clamp(14px,4vw,24px) 18px}
+.ownership-verdict .qr-view section[data-state] .transfer-verdict {font-size:clamp(32px,9vw,46px);margin:.3em 0}
+.ownership-verdict footer:not(:empty) {display:flex;justify-content:center;padding-top:14px}
+.ownership-verdict footer button {min-height:38px;padding:4px 20px}
+@media print{body:has(.ownership-verdict[open]){display:none!important}}
 @media print{body:has(#archiveViewer[open][data-read-only]){display:none!important}}
 
 .recycle-dialog{width:min(36rem,94vw);max-height:85dvh;overflow:auto}

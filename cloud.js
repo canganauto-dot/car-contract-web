@@ -166,13 +166,14 @@ const Cloud = {
     this.refreshJobs.set(name,{run,hidden,due:this.refreshDue||Date.now()+45000});
     if(this.refreshDue)return;
     this.refreshDue=Date.now()+45000;
-    const tick=()=>{
+    const tick=(event)=>{
       const now=Date.now();
+      if(now<this.backgroundPauseUntil)return;
       if(now>=this.refreshDue)this.refreshDue=now+45000;
       for(const job of this.refreshJobs.values()){
         if(now<job.due||document.hidden&&!job.hidden?.())continue;
         job.due=now+45000;
-        job.run();
+        job.run(event?.type==="focus"||event?.type==="visibilitychange");
       }
     };
     addEventListener("focus",tick);
@@ -186,9 +187,9 @@ const Cloud = {
     const token=authenticated||action==="refresh"&&this.tokens?.cookie?this.tokens?.access_token:undefined;
     if(action==="login"||action==="refresh")data={...data,remember:!!this.remember};
     const body=JSON.stringify({...data,company:data.company || this.company?.id,action});
-    if(token&&(action==="list"||action==="forms_list"||action==="document_page"))return this.sharedList(body,token,signal,action);
+    if(token&&["list","forms_list","document_page","ownership_list","alerts"].includes(action))return this.sharedList(body,token,signal,action);
     const changes=/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|repeat_create|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|confirm_archive_print|update|move_contract|qr_change|logout)$/.test(action);
-    if(changes)this.pendingLists.clear();
+    if(changes||action==="alerts_seen")this.pendingLists.clear();
     let result;
     try{result=await this.send(body,token,authenticated,signal,action);}
     catch(error){
@@ -200,6 +201,7 @@ const Cloud = {
       if(navigator.onLine===false||token!==this.tokens?.access_token)throw error;
       result=await this.send(body,token,authenticated,signal,action);
     }
+    if(action==="alerts_seen")this.pendingLists.clear();
     if(changes){
       this.pendingLists.clear();
       if(typeof SalesForms!=="undefined")SalesForms.registerCache?.clear();
@@ -226,6 +228,17 @@ const Cloud = {
     // supplies the current HttpOnly cookie under the same session selector.
     return send();
   },
+  serviceFailure(status,result,action){
+    if(status===503&&result?.code==="daily_limit"){
+      // Keep the session and the document. Do not queue more reports to an
+      // exhausted database. Manual retry must work immediately after recovery.
+      this.backgroundPauseUntil=Date.now()+120000;
+      return Object.assign(Error("بلغت خدمة البيانات الحد اليومي. يتجدد الحد الساعة ٣ فجراً بتوقيت بغداد. إذا كانت لديك تغييرات لم تُحفظ، أبقِ الصفحة مفتوحة."),{
+        status,diagnostic:"server",reported:true,dailyLimit:true
+      });
+    }
+    return Diagnostics.failure(Object.assign(Error(result?.error||""),{status}),action);
+  },
   async send(body,token,authenticated,signal,action=JSON.parse(body).action){
     // Large snapshots and photographs may need minutes to upload. Keep list
     // lookups responsive. Only direct callers omit the precomputed action.
@@ -244,7 +257,7 @@ const Cloud = {
       if(!response.ok){
         if(response.status===409&&Number.isSafeInteger(result?.archiveDraftVersion))
           throw Object.assign(Error(result.error),{status:409,archiveDraftVersion:result.archiveDraftVersion,reported:true});
-        const error=Diagnostics.failure(Object.assign(Error(result?.error||""),{status:response.status}),action);
+        const error=this.serviceFailure(response.status,result,action);
         if(sessionRequest&&response.status===401&&this.tokens&&!this.tokens.cookie&&this.tokens.access_token===token){
           const saved=this.remember&&JSON.parse(localStorage.getItem("contract-auth")||"null");
           if(saved&&saved.userId===this.tokens.userId&&saved.access_token!==token)this.tokens=saved;
@@ -252,6 +265,7 @@ const Cloud = {
         }
         throw error;
       }
+      if(this.backgroundPauseUntil&&action!=="push_key")this.backgroundPauseUntil=0;
       return result;
     }catch(e){
       if(signal?.aborted)throw e;
@@ -563,7 +577,7 @@ const Cloud = {
       }catch(error){
         if(!this.tokens||[400,401,403].includes(error.status))break;
         if(!["offline","network","server","timeout","response"].includes(error.diagnostic))throw error;
-        if(!await this.retrySession(error,firstAttempt))break;
+        if(!await this.retrySession(error,firstAttempt&&!error.dailyLimit))break;
         firstAttempt=false;
       }
     }
@@ -778,21 +792,24 @@ const Cloud = {
       if(result.version!=null&&!result.superseded)this.versions.set(record,result.version);return result;
     });
   },
-  async fileResponse(entry,purpose,blob,signal){
+  async fileResponse(entry,purpose,blob,signal,upload){
     const lifetime=blob?210000:120000;
     if(this.tokens.rotation||this.tokens.expires_at*1000<Date.now()+lifetime)await this.renew(lifetime);
     const meta={company:entry.data.companyId,record:entry.data.recordId,revision:entry.cloudRevision||"",purpose,...(entry.transferId?{transfer:entry.transferId}:{})};
     const url=new URL(this.endpoint);
-    if(blob){if(blob.size>15000000)throw Error("حجم النسخة يتجاوز ١٥ ميغابايت.");url.search=new URLSearchParams({...meta,request:crypto.randomUUID()});}
+    if(blob){
+      if(blob.size>15000000)throw Error("حجم النسخة يتجاوز ١٥ ميغابايت.");
+      url.search=new URLSearchParams({...meta,request:upload?.request||crypto.randomUUID(),...(upload?.append?{append:"1"}:{})});
+    }
     const token=this.tokens.access_token;
     const response=await this.withSession(token,signal,()=>fetch(url,{method:"POST",credentials:"same-origin",redirect:"error",signal:this.readTimeout(signal,blob?180000:90000),
       headers:{Authorization:"Bearer "+token,"Content-Type":blob?"application/pdf":"application/json"},
       body:blob||JSON.stringify({...meta,action:"file"})})).catch(e=>{throw Diagnostics.failure(e,blob?"upload":"download");});
-    if(!response.ok&&(blob||response.status!==404))throw Diagnostics.failure(Object.assign(Error((await response.json().catch(()=>null))?.error||"تعذّر نقل نسخة المستند."),{status:response.status}),blob?"upload":"download");
+    if(!response.ok&&(blob||response.status!==404))throw this.serviceFailure(response.status,await response.json().catch(()=>null)||{error:"تعذّر نقل نسخة المستند."},blob?"upload":"download");
     return response;
   },
-  async file(entry,purpose,blob,signal){
-    const response=await this.fileResponse(entry,purpose,blob,signal);
+  async file(entry,purpose,blob,signal,upload){
+    const response=await this.fileResponse(entry,purpose,blob,signal,upload);
     return blob?true:response.ok?response.blob():null;
   },
   async materialize(entry,previewSignal){

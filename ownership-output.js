@@ -53,46 +53,50 @@ const OwnershipOutput={
         numberBranch:row.branch,buyer:fields.buyer||summary.buyer||fields.externalBuyer||"",vin:fields.vin||summary.vin||"",
         standaloneBook:String(row.page_id??0),contractDate:row.issued_at?.slice(0,10)}};
   },
-  async view(row,source){
-    const dlg=$("archiveViewer"),body=$("archiveViewBody"),agent=Cloud.agent;
-    ArchiveOutput.show(row.title||"نقل ملكية",null);
-    dlg.dataset.ownershipId=row.id;
-    if(agent){
-      dlg.dataset.readOnly="true";$("viewClose").innerHTML=Archive.icon("close");$("viewClose").onclick=()=>dlg.close();
-      dlg.onclose=()=>{if(!dlg.open){ArchiveOutput.clearViewer();SalesForms.resetAgentBranch?.();}};
+  // The register already contains the authorized status and fields. Opening
+  // it should never download a PDF, run the renderer or count as a QR scan.
+  view(row,source){
+    if(document.querySelector("dialog[open][data-ownership-id]"))return;
+    const dlg=document.createElement("dialog");
+    dlg.className="ownership-verdict";dlg.dir="rtl";dlg.dataset.ownershipId=row.id;
+    dlg.setAttribute("aria-labelledby","transferVerdict");
+    dlg.innerHTML='<div class="qr-view"><header><strong></strong><button type="button" title="إغلاق" aria-label="إغلاق"></button></header>'+
+      '<section><h2 class="transfer-verdict" id="transferVerdict"></h2><dl class="transfer-fields"></dl><footer></footer></section></div>';
+    const section=dlg.querySelector("section"),close=dlg.querySelector("button");
+    const dismiss=()=>{dlg.close();dlg.remove();};
+    close.innerHTML=Archive.icon("close");close.onclick=dismiss;
+    dlg.querySelector("strong").textContent=[row.title||"نقل ملكية",row.branch].filter(Boolean).join(" · ");
+    section.dataset.state=row.approved==null?"unknown":row.approved?"approved":"rejected";
+    dlg.querySelector("h2").textContent=row.approved==null?"لا توجد حالة اعتماد":SalesForms.transferStatus(row);
+    const keys=new Set(["number","buyer","externalBuyer","car","vin","plate","date","cashTransferNote","transferNote","organizer"]);
+    const fields=(row.fields||[]).filter(f=>keys.has(f.key));
+    ContractReader.details(dlg.querySelector("dl"),{fields});
+    if(!Cloud.agent && row.can_change && row.approved!=null){
+      const item=SalesForms.ownershipRow(row,source);
+      if(Cloud.canCreateDocument(item.entry.data,{archiveAction:true})){
+        const toggle=SalesForms.button(row.approved?"إلغاء الاعتماد":"اعتماد",()=>{
+          dismiss();return SalesForms.changeOwnership(item);
+        });
+        dlg.querySelector("footer").append(toggle);
+      }
     }
+    dlg.onclose=()=>{dlg.remove();if(Cloud.agent)SalesForms.resetAgentBranch?.();};
+    document.body.append(dlg);dlg.showModal();
+  },
+  async viewSigned(row){
+    const dlg=$("archiveViewer"),body=$("archiveViewBody");
+    ArchiveOutput.show("النسخة الموقّعة · "+(row.title||"نقل ملكية"),null);
+    dlg.dataset.readOnly="true";
     const request=ArchiveOutput.previewRequest=new AbortController(),{signal}=request;
-    const busy=Activity.indicator("جارٍ فتح نقل الملكية");body.replaceChildren(busy);
+    const busy=Activity.indicator("جارٍ فتح النسخة الموقّعة");body.replaceChildren(busy);
     ArchiveOutput.viewerActions(false);
     try{
-      const packet=await Cloud.call("ownership_open",{company:row.company,id:row.unit_id||row.id},true,signal);signal.throwIfAborted();
-      const entry=this.uploadEntry(row);entry.transferPacket=packet;entry.cloudSigned=packet.signed;
-      $("viewTitle").textContent=[entry.data.buyer,packet.title||"نقل ملكية",packet.number,packet.signed?"النسخة الموقعة":""].filter(Boolean).join(" · ");
-      if(packet.signed){
-        const blob=await this.signed(packet,signal);signal.throwIfAborted();
-        if(!agent)entry.signedFile=await Cloud.fileDataURL(blob);
-        signal.throwIfAborted();await ArchiveOutput.displayPDF(blob,signal,agent);
-      }else{
-        await DocumentInk.ready();signal.throwIfAborted();
-        body.append(this.papers(packet));
-        new ArchiveViewport(body,signal);
-      }
-      signal.throwIfAborted();busy.remove();
-      if(!agent){
-        ArchiveOutput.rows=[entry];ArchiveOutput.viewerActions(true);
-        if(source&&Cloud.canEditDocument(source)){
-          ArchiveOutput.entry=source;
-          $("viewEdit").hidden=false;
-          $("viewEdit").disabled=false;
-        }
-        if(!Cloud.restricted){
-          ArchiveOutput.transferRow=row;ArchiveOutput.transferUpload=entry;
-          const upload=$("viewSigned");upload.hidden=false;Archive.signedButton(upload,packet.signed,"",true);
-        }
-      }
+      const blob=await this.signed({company:row.company,id:row.unit_id||row.id,revision:row.revision_id||null},signal);
+      signal.throwIfAborted();await ArchiveOutput.displayPDF(blob,signal,true);
+      busy.remove();
     }catch(e){
-      if(signal.aborted)return;busy.remove();const msg=document.createElement("p"),retry=document.createElement("button");
-      msg.textContent=Diagnostics.failure(e,"read").message;retry.textContent="إعادة المحاولة";retry.onclick=()=>this.view(row,source);body.replaceChildren(msg,retry);
+      if(signal.aborted)return;
+      const msg=document.createElement("p");msg.textContent=Diagnostics.failure(e,"read").message;body.replaceChildren(msg);
     }
   }
 };

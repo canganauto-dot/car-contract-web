@@ -28,10 +28,14 @@ const SalesForms = {
     this.toolbar=$("toolbar");
     this.content=this.el("div");
     this.panel.append(this.status,this.content);document.body.append(this.panel);
-    const refresh=()=>{
-      if(this.ownershipRefresh&&!document.hidden&&!this.panel.hidden&&!document.querySelector("dialog[open]")){this.ownershipRefresh();return;}
+    const refresh=(returning=false)=>{
+      // Avoid reconstructing historical transfer registers on every background
+      // heartbeat. Opening, searching, scanning and explicit refresh stay live.
+      const transferInterval=returning?45000:180000;
+      if(this.ownershipRefresh&&!document.hidden&&!this.panel.hidden&&!document.querySelector("dialog[open]")){this.ownershipRefresh(transferInterval);return;}
       if(document.hidden||this.closeRowMenu||this.bar.querySelector(":popover-open,.workspace-menu[open]")||!this.listing||this.panel.hidden||this.active||this.selected.size||!this.currentTab||this.panel.contains(document.activeElement)&&document.activeElement.matches("input,select")||document.querySelector("dialog[open]"))return;
-      if(Date.now()-(this.listUpdated||0)>45000)this.open(this.currentTab,false,true).catch(e=>this.status.textContent=e.message);
+      const transfers=this.currentTab==="archive"&&this.filterState("archive").collection==="ownership";
+      if(Date.now()-(this.listUpdated||0)>=(transfers?transferInterval:45000))this.open(this.currentTab,false,true).catch(e=>this.status.textContent=e.message);
     };
     if(Cloud.documentPages)Cloud.watchRefresh("register",refresh);
     else{window.addEventListener("focus",refresh);setInterval(refresh,45000);}
@@ -590,8 +594,8 @@ const SalesForms = {
         status.replaceChildren(document.createTextNode(error.message),this.button("إعادة المحاولة",load));
       }finally{ticket?.removeEventListener("abort",abort);if(controller?.signal===signal)controller=null;}
     };
-    this.ownershipRefresh=()=>{if(!controller&&Date.now()-updated>=45000&&!section.contains(document.activeElement))load(false,true);};
-    query.oninput=()=>{state.query=query.value;controller?.abort();clearTimeout(searchTimer);searchTimer=setTimeout(load,200);};
+    this.ownershipRefresh=(interval=45000)=>{if(!controller&&Date.now()-updated>=interval&&!section.contains(document.activeElement))load(false,true);};
+    query.oninput=()=>{state.query=query.value;controller?.abort();clearTimeout(searchTimer);searchTimer=setTimeout(load,350);};
     this.showContent("ownership",section);await load();
   },
   registerSigned(row){
@@ -599,7 +603,6 @@ const SalesForms = {
     return !!(row.entry&&(row.entry.cloudSigned||Archive.signed(row.entry)));
   },
   async openOwnership(ownership,source){
-    if(!Cloud.agent&&source&&!ownership.separate_signed)return this.openRegisterDocument(source,false);
     return OwnershipOutput.view(ownership,source);
   },
   transferStatus(row){
@@ -671,8 +674,8 @@ const SalesForms = {
   },
   async ownershipBatch(cursor,signal,dates,search,branch=this.registerBranch||"",size){
     const linked=size!==undefined;
-    const result=await Cloud.request("ownership_list",{includePrinted:true,branch,search,
-      ...(linked?{includeLinks:true,bulk:size>25,scope:cursor?.scope,from:dates.from,
+    const result=await Cloud.request("ownership_list",{includePrinted:true,branch,search,from:dates.from,
+      ...(linked?{includeLinks:true,bulk:size>25,scope:cursor?.scope,
         branches:this.selectedBranches.length>1?this.selectedBranches:undefined}:{}),
       before:cursor?.before||dates.until,cursor:cursor?.cursor},true,signal);
     signal?.throwIfAborted();
@@ -1653,6 +1656,8 @@ const SalesForms = {
         }
         if(r.history_only)icon("history","السجل",()=>this.history(r));
         else if(mayOutput(r))icon("print","طباعة",()=>forms?this.output(0,[r]):this.documentOutput([r],"print"));
+        if(r.ownership&&this.registerSigned(r)&&!Cloud.agent)
+          menuItems.push(["documentMark","عرض النسخة الموقّعة",()=>OwnershipOutput.viewSigned(r.ownership)]);
         if(forms&&!r.history_only&&!r.removed_at&&Cloud.brands.some(b=>b.id===r.company&&b.role==="administrator"))
           icon("staff","تغيير البائع",()=>this.assignSeller(r));
         if(forms&&!r.history_only&&!r.removed_at&&(r.published?this.canCorrect(r):r.mine!==false&&this.canWriteRow(r)))
@@ -1739,14 +1744,14 @@ const SalesForms = {
     return Activity.transition(Symbol(),"جارٍ تجهيز نقل الملكية",async()=>{
       const entries=[];
       for(const item of rows){
-        if(item.source&&!item.ownership.separate_signed){
-          const entry=await Cloud.hydrateDocument(item.source,ticket);
-          await Cloud.materialize(entry);entries.push(entry);
-        }else{
-          const packet=await Cloud.call("ownership_open",{company:item.company,id:item.ownership.unit_id||item.ownership.id},true,ticket);
-          const entry={...item.entry,transferPacket:packet};
-          if(packet.signed)entry.signedFile=await Cloud.fileDataURL(await OwnershipOutput.signed(packet,ticket));
+        if(item.ownership){
+          const packet=await Cloud.call("ownership_open",{company:item.company,id:item.ownership.unit_id||item.ownership.id,currentTemplate:true},true,ticket);
+          const entry=OwnershipOutput.uploadEntry(item.ownership);
+          entry.transferPacket=packet;
           entries.push(entry);
+        }else{
+          const entry=await Cloud.hydrateDocument(item.entry,ticket);
+          await Cloud.materialize(entry,ticket);entries.push(entry);
         }
         if(ticket!==this.listTicket||ticket?.aborted)return;
       }
