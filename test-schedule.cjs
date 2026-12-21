@@ -140,6 +140,42 @@ const { chromium } = require("playwright"),
       .locator(".schedule-page tbody tr:visible")
       .allTextContents();
     assert.equal(rows.length, 122);
+    const checks = await page.locator(".schedule-page table").evaluateAll((tables) =>
+      tables.map((table) => ({
+        columns: table.rows[0].cells.length,
+        blank: [...table.rows].every((row) => {
+          const cell = row.cells[3];
+          return cell && !cell.textContent.trim() && !cell.querySelector("img,svg,input");
+        }),
+        writable: table.rows[0].cells[3].getBoundingClientRect().width > 0,
+      })),
+    );
+    assert.equal(checks.length, 4);
+    for (const column of checks)
+      assert.deepEqual(column, { columns: 4, blank: true, writable: true });
+
+    const marks = await page.evaluate(() => {
+      const archive = { kind: "printed", data: clone(d), config: { design: clone(cfg.design) } };
+      const original = JSON.stringify(archive);
+      const reprint = ArchiveOutput.papers(archive, false, true);
+      const fourth = [...reprint.querySelectorAll(".schedule-page tr > :nth-child(4)")];
+      const scene = {};
+      const fresh = BookModels.scheduleTemplate(scene);
+      const column = fresh.nodes.find(n => n.id === "schedule-col-0");
+      const cells = () => [...sanitizeMarkup(column.html, true).querySelectorAll("tr > :nth-child(4)")];
+      const empty = cells().filter(cell => !cell.textContent.trim()).length;
+      column.html = '<table><thead><tr><th></th><th></th><th></th><th>✓</th></tr></thead>' +
+        '<tbody><tr><td></td><td></td><td></td><td>{{scheduleCheck0}}</td></tr>' +
+        '<tr><td></td><td></td><td></td><td>□</td></tr></tbody></table>';
+      BookModels.scheduleTemplate(scene);
+      return {
+        archiveUnchanged: JSON.stringify(archive) === original,
+        reprintBlank: fourth.length > 120 && fourth.every(cell => !cell.textContent.trim() && !cell.querySelector("img")),
+        empty, restored: cells().map(cell => cell.textContent)
+      };
+    });
+    assert.deepEqual(marks, { archiveUnchanged: true, reprintBlank: true, empty: 37, restored: ["", "", ""] });
+    console.log("PASS blank handwritten payment columns on both pages, archive reprint and settlement templates.");
     assert(rows[0].includes("المقدمة"));
     assert(rows[1].includes("دفعة خاصة"));
     assert(rows[2].replace(/[\u200f\u2066-\u2069]/g,"").includes("٣٠/١١/٢٠٢٦"));

@@ -96,7 +96,7 @@ const BookModels = {
   },
   scheduleTemplate(scene){
     // A settlement has its own editable schedule, separate from the loan sheet.
-    if (scene.scheduleTemplate?.settlementSchedule) return scene.scheduleTemplate;
+    if (scene.scheduleTemplate?.settlementSchedule) return Schedule.template(scene);
     const template=Schedule.template({});
     template.name="جدول سداد التسوية";
     template.sheetCode="settlement-schedule";
