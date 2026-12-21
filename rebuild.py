@@ -94,7 +94,9 @@ def build(output):
                    'workspace.js': [name for name in SCRIPTS[boundary + 1:] if name not in ('diagnostics.js', 'cloud.js')],
                    'hosted-auth.js': ['diagnostics.js', 'cloud.js']}
         scripts = ['seed.js', 'contract-math.js', 'workspace-tools.js', 'app-state.js', 'workspace.js']
-    inline_css = '\n'.join(line.lstrip() for name in STYLES for line in read(name).splitlines()).replace(';\n', ';')
+    # Drop newlines after opening braces and optional final declaration separators.
+    inline_css = '\n'.join(line.lstrip() for name in STYLES for line in read(name).splitlines())
+    inline_css = inline_css.replace(';\n', ';').replace('{\n', '{').replace(';}', '}')
     fragments = {
         '<!--CARDS-->': read('form-shell.html'),
         '<!--EDITOR-->': read('editor-panel.html'),
