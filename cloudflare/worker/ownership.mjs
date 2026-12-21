@@ -373,14 +373,13 @@ async function openTransfer(db, row, data, fields, ids, signed) {
       )
         values[key] = vars[key];
     }
-    const code =
-      codes.results.find((c) => c.id === data.verificationCodes?.[id]?.id) ??
-      codes.results.find(
-        (c) =>
-          c.id === row.id &&
-          (c.sheet_key?.split("/")[1] === String(id) ||
-            (!id && c.sheet_key === null)),
-      );
+    const printed = data.verificationCodes?.[id]?.id || row.id;
+    const code = codes.results.find(
+      (c) =>
+        c.id === printed &&
+        (c.sheet_key?.split("/")[1] === String(id) ||
+          (!id && c.sheet_key === null)),
+    );
     pages.push({
       id,
       model: model ?? null,

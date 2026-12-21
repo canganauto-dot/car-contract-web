@@ -43,20 +43,29 @@ CREATE VIEW IF NOT EXISTS cf_transfer_units AS
 
 CREATE VIEW IF NOT EXISTS cf_transfer_register AS
  WITH keys AS (
-   SELECT q.id,q.branch_id,q.company,q.record_key,q.sheet_key,q.issued_at,q.archive_removed_at,
+   SELECT q.id,q.branch_id,q.company,q.record_key,q.sheet_key,q.issued_at,q.archive_removed_at,q.ownership_letter,
      CASE WHEN instr(q.sheet_key,'/')>0 THEN substr(q.sheet_key,instr(q.sheet_key,'/')+1) END AS tail
-   FROM public__ownership_qr q WHERE q.ownership_letter=1
+   FROM public__ownership_qr q
  ), codes AS (
     SELECT *,substr(tail,1,instr(tail||'/','/')-1) AS sheet FROM keys
- ), candidates AS (
-   SELECT u.unit_id,q.id,q.archive_removed_at, row_number() OVER(PARTITION BY u.unit_id ORDER BY
-     (json_extract(u.codes,'$."'||pg.value||'".id')=q.id) DESC NULLS LAST,
-     pg.key,q.issued_at DESC,q.id) AS priority
+    WHERE ownership_letter=1 OR (tail IN ('0','12001') AND
+      (sheet_key GLOB 'book:?*/*' OR sheet_key GLOB 'contract:?*/*'))
+ ), pages AS (
+   -- Contract attachments keep their printed IDs in the issued form index.
+   -- Inline and packed letters already supply them through cf_current_prints.
+   SELECT u.unit_id,u.company,u.branch_id,u.record,pg.key AS position,pg.value AS page,
+     coalesce(nullif(json_extract(u.codes,'$."'||pg.value||'".id'),''),
+              nullif(json_extract(ix.fields,'$.verificationCodes."'||pg.value||'".id'),'')) AS printed
    FROM cf_transfer_units u JOIN json_each(u.page_ids) pg
-   JOIN codes q ON q.company=u.company AND q.branch_id=u.branch_id AND q.record_key=u.record
-    AND (q.sheet=CAST(pg.value AS TEXT) OR (q.sheet_key IS NULL AND pg.value=0))
-   WHERE NULLIF(json_extract(u.codes,'$."'||pg.value||'".id'),'') IS NULL
-      OR q.id=json_extract(u.codes,'$."'||pg.value||'".id')
+   LEFT JOIN cf_revision_index ix ON ix.revision_id=u.revision_id
+ ), candidates AS (
+   SELECT p.unit_id,q.id,q.archive_removed_at, row_number() OVER(PARTITION BY p.unit_id ORDER BY
+     (p.printed IS NOT NULL) DESC,p.position,q.issued_at DESC,q.id) AS priority
+   FROM pages p JOIN codes q ON q.company=p.company AND q.branch_id=p.branch_id AND q.record_key=p.record
+    AND (q.sheet=CAST(p.page AS TEXT) OR (q.sheet_key IS NULL AND p.page=0))
+   -- The original Cloudflare issuer omitted the flag for built-in transfers.
+   -- Never infer an unflagged code from a record or a timestamp alone.
+   WHERE q.id=p.printed OR (p.printed IS NULL AND q.ownership_letter=1)
  ), units AS (
    SELECT u.unit_id,coalesce(q.id,u.unit_id) AS id,u.company_id,u.branch_id,u.company,u.branch,
     u.record,u.revision_id,u.page_id,u.page_ids,u.standalone,u.title,u.issued_at,q.id IS NULL AS paper_only
@@ -68,7 +77,7 @@ CREATE VIEW IF NOT EXISTS cf_transfer_register AS
         THEN CAST(sheet AS INTEGER) ELSE 0 END AS page FROM codes) q
    JOIN app__companies c ON c.code=q.company AND c.active=1
    JOIN app__branches b ON b.id=q.branch_id AND b.company_id=c.id
-   WHERE q.archive_removed_at IS NULL AND NOT EXISTS (
+   WHERE q.ownership_letter=1 AND q.archive_removed_at IS NULL AND NOT EXISTS (
     SELECT 1 FROM app__contracts ct LEFT JOIN cf_current_prints p ON p.revision_id=ct.current_revision_id
     WHERE ct.client_key=q.record_key AND ct.company_id=c.id AND ct.branch_id=b.id
       AND (ct.archive_removed_at IS NOT NULL OR (ct.current_revision_id IS NOT NULL AND p.revision_id IS NULL) OR

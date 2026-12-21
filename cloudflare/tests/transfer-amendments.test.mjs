@@ -108,7 +108,11 @@ test("an archived misclassified transfer is repaired in place after confirmation
   db.db.exec(
     "DELETE FROM contract_private__ownership_letter_content; UPDATE public__ownership_qr SET ownership_letter=0",
   );
-  assert.equal((await rows())[0].paper_only, true);
+  // The archive recognizes the pinned ID even before a confirmed amendment.
+  const [legacy] = await rows();
+  assert.equal(legacy.id, id);
+  assert.equal(legacy.paper_only, false);
+  assert.equal(db.db.prepare("SELECT ownership_letter FROM public__ownership_qr WHERE id=?").get(id).ownership_letter, 0);
   const amend = {
     base,
     buyer: "المصحّح",
@@ -252,7 +256,11 @@ test("repair identifies only printed transfer codes, preserves status and expose
     INSERT INTO cf_revision_index VALUES('rev','{"contractType":"cash","verificationCodes":{"0":{"id":"attached"}}}',NULL);
   `);
   await verifyCode(db, original, "demo", crypto.randomUUID());
-  assert.ok((await rows()).every((row) => row.paper_only));
+  const unflagged = await rows();
+  assert.deepEqual(unflagged.map((r) => r.id).sort(), [original, "attached"].sort());
+  assert.ok(unflagged.every((row) => !row.paper_only));
+  assert.equal(unflagged.find((r) => r.id === "attached").approved, false);
+  assert.equal(unflagged.find((r) => r.id === original).last_scan.actor, "موظف تجريبي");
   const update = dbs.prepare(patch);
   assert.equal(update.run().changes, 2);
   assert.equal(update.run().changes, 0);

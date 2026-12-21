@@ -85,6 +85,11 @@ const guard = (db, g, actor) =>
     g.company,
   );
 const lookup = `SELECT q.*,l.fields letter FROM public__ownership_qr q LEFT JOIN contract_private__ownership_letter_content l ON l.id=q.id`;
+// Older clients sent ownership explicitly only for custom transfer sheets.
+// Built-in sheets were classified by the old database's insert trigger.
+const builtInTransfer = (sheet) =>
+  /^(?:book|contract):[^/]+\/(?:0|12001)$/.test(sheet);
+
 export async function changeQR(db, id, p) {
   const q = await stmt(
     db,
@@ -97,7 +102,8 @@ export async function changeQR(db, id, p) {
   if (
     !g?.archive ||
     !(g.manager || g.department === "contracts") ||
-    (q.ownership_letter && !(await canIssue(db, g, { standaloneBook: book })))
+    ((q.ownership_letter || builtInTransfer(q.sheet_key)) &&
+      !(await canIssue(db, g, { standaloneBook: book })))
   )
     deny();
   if (q.revision !== p.revision) conflict();

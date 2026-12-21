@@ -79,6 +79,9 @@ export function scanTarget(row, data, pages) {
     branch: row.branch_id,
     record: row.record,
     transfer,
+    // The register has already validated the issued ID against the page,
+    // revision, record and branch, including legacy unflagged transfers.
+    printed: transfer ? row.id : undefined,
     codes: [...codes],
     // Older two-page letters only stored the primary id.
     pages:
@@ -95,7 +98,7 @@ const matches = `
       ON q.branch_id=t.value->>'$.branch' AND q.record_key IS t.value->>'$.record'
     JOIN app__companies co ON co.code=q.company AND co.id=t.value->>'$.company'
     WHERE q.archive_removed_at IS NULL
-      AND (NOT (t.value->>'$.transfer') OR q.ownership_letter=1)
+      AND (NOT (t.value->>'$.transfer') OR q.ownership_letter=1 OR q.id=t.value->>'$.printed')
       AND (
         q.id IN (SELECT value FROM json_each(t.value,'$.codes'))
         OR (NOT (t.value->>'$.transfer') AND json_array_length(t.value,'$.codes')=0)

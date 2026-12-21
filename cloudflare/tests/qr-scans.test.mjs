@@ -64,6 +64,86 @@ async function setup(t) {
   return { db, env, staff, agent, run, make, count, history, timeline };
 }
 
+test("an unflagged printed transfer keeps its own barcode, approval and history", async (t) => {
+  const { db, run, make, agent, history } = await setup(t);
+  const id = make({ ownership: 0 });
+  const other = make({ ownership: 0 });
+  db.exec("UPDATE app__contracts SET kind='letter'");
+  db.prepare("UPDATE app__revisions SET custom_fields=?").run(
+    JSON.stringify({ standaloneBook: "0", verificationCodes: { 0: { id } } }),
+  );
+  assert.ok((await run("qr_read", { id })).approved);
+  await run("qr_read", { id: other });
+  const before = db.prepare("SELECT total_changes() AS n").get().n;
+  const [row] = (await run("ownership_list", { includeLinks: true })).items;
+  assert.equal(row.paper_only, false);
+  assert.equal(row.id, id);
+  assert.equal(row.approved, true);
+  assert.equal(row.last_scan.actor, "موظف تجريبي");
+  assert.equal((await history()).rows.length, 1);
+  const [view] = await run("ownership_list", {}, agent);
+  assert.equal(view.id, id);
+  assert.equal(view.can_change, false);
+  assert.equal(view.last_scan, undefined);
+  assert.equal((await run("ownership_open", { id: "unit" })).pages[0].qr, id);
+  assert.equal(db.prepare("SELECT total_changes() AS n").get().n, before);
+  assert.deepEqual(await run("qr_verify", { id }, null), { locked: true });
+  db.prepare("UPDATE public__ownership_qr SET approved=0 WHERE id=?").run(id);
+  const [revoked] = await run("ownership_list");
+  assert.equal(revoked.approved, false);
+  assert.equal(revoked.paper_only, false);
+  db.prepare(
+    "UPDATE public__ownership_qr SET archive_removed_at=CURRENT_TIMESTAMP WHERE id=?",
+  ).run(id);
+  assert.deepEqual(await run("ownership_list"), []);
+});
+
+test("a contract attachment uses the issued form index, never another barcode on the same sheet", async (t) => {
+  const { db, run, make } = await setup(t);
+  const sheet = "contract:cash/0";
+  const id = make({ sheet, ownership: 0 });
+  make({ sheet, ownership: 0 });
+  const newer = make({ sheet });
+  db.prepare(
+    "UPDATE public__ownership_qr SET issued_at='2099-01-01' WHERE id=?",
+  ).run(newer);
+  db.prepare(
+    "INSERT INTO cf_revision_index(revision_id,fields) VALUES('rev',?)",
+  ).run(JSON.stringify({ verificationCodes: { 0: { id } } }));
+  const [row] = await run("ownership_list");
+  assert.equal(row.id, id);
+  assert.equal(row.paper_only, false);
+  assert.equal((await run("ownership_open", { id: "unit" })).pages[0].qr, id);
+  db.prepare(
+    "UPDATE public__ownership_qr SET ownership_letter=1 WHERE id=?",
+  ).run(id);
+  assert.equal((await run("ownership_list"))[0].id, id);
+});
+
+test("no barcode is inferred from an unrelated, unissued or missing code", async (t) => {
+  const { db, run, make } = await setup(t);
+  make({ ownership: 0 });
+  for (const id of [
+    null,
+    crypto.randomUUID(),
+    make({ ownership: 0, branch: "br2" }),
+    make({ ownership: 0, record: "different" }),
+    make({ ownership: 0, sheet: "book:0/47/0" }),
+  ]) {
+    db.prepare("UPDATE app__revisions SET custom_fields=?").run(
+      JSON.stringify({ verificationCodes: id ? { 0: { id } } : {} }),
+    );
+    const rows = await run("ownership_list");
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].paper_only, true);
+    assert.equal(rows[0].can_change, false);
+    assert.equal(
+      (await run("ownership_open", { id: "unit" })).pages[0].qr,
+      null,
+    );
+  }
+});
+
 test("authenticated scan binds the signed-in reader to the printed record, keeping their name after a rename", async (t) => {
   const { db, agent, run, make, count, history, timeline } = await setup(t);
   const id = make(),

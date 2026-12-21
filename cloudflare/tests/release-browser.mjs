@@ -142,7 +142,13 @@ test("staff signs in, resumes a draft, issues once, reads the original form and 
   assert.deepEqual(errors, []);
 });
 
-test("a scanned image appears in the signed-in transfer archive without a page reload", async (t) => {
+for (const flagged of [true, false]) {
+  const kind = flagged ? "flagged" : "legacy unflagged";
+  test(`a scanned image appears in the signed-in transfer archive without a page reload (${kind})`,
+    t => checkTransferScan(t, flagged));
+}
+
+async function checkTransferScan(t, flagged) {
   const DB = staging(t), password = crypto.randomUUID(), id = crypto.randomUUID();
   DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'")
     .run(bcrypt.hashSync(password, 4));
@@ -153,14 +159,18 @@ test("a scanned image appears in the signed-in transfer archive without a page r
   `);
   DB.db.prepare(`INSERT INTO public__ownership_qr
     (id,buyer,vin,company,issued_by,issued_at,branch_id,record_key,sheet_key,approved,hidden_keys,revision,ownership_letter,app_only,details)
-    VALUES(?,'زبون تجريبي','TESTVIN','bakheet','demo',CURRENT_TIMESTAMP,'br','archived','book:0/0',1,'[]',1,1,1,?)`)
-    .run(id,JSON.stringify([{key:"buyer",label:"المشتري",value:"زبون تجريبي"}]));
+    VALUES(?,'زبون تجريبي','TESTVIN','bakheet','demo',CURRENT_TIMESTAMP,'br','archived','contract:cash/0',1,'[]',1,?,1,?)`)
+    .run(id,+flagged,JSON.stringify([{key:"buyer",label:"المشتري",value:"زبون تجريبي"}]));
+  if (!flagged) DB.db.prepare("INSERT INTO cf_revision_index(revision_id,fields) VALUES('rev',?)")
+    .run(JSON.stringify({verificationCodes:{0:{id}}}));
   const {page, errors, calls} = await signIn(t, DB, "demofixture", password);
   const panel = page.locator("#salesWorkspace");
   const openAt = calls.length;
   await panel.getByRole("button", {name:"الأرشيف",exact:true}).click();
   await panel.locator(".shell-dropdown:popover-open").getByRole("button",{name:"نقل ملكية",exact:true}).click();
   await panel.getByRole("button",{name:"زبون تجريبي",exact:true}).waitFor();
+  const row = panel.getByRole("row").filter({hasText:"زبون تجريبي"});
+  assert.equal(await row.locator(".form-state").innerText(),"معتمد");
   assert.deepEqual(calls.slice(openAt).filter(action=>["ownership_list","document_page"].includes(action)),["ownership_list"]);
   assert.equal(await panel.locator(".register-scan").count(),0);
   const picture = await page.evaluate(id=>{
@@ -186,7 +196,7 @@ test("a scanned image appears in the signed-in transfer archive without a page r
   assert.equal(calls.filter(action=>action==="qr_read").length,1);
   assert.equal(calls.filter(action=>action==="ownership_scans").length,1);
   assert.deepEqual(errors,[]);
-});
+}
 
 async function signIn(t, DB, username, password) {
   const env = { DB, WRITE_MODE: "enabled" };

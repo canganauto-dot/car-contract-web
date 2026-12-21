@@ -73,9 +73,15 @@ For existing databases, apply the two `CREATE INDEX IF NOT EXISTS` statements `c
 
 ## Ownership letter amendments
 
-Apply `worker/repair-transfer-codes.sql` once to existing D1 databases with the archive views and revision index, before releasing the updated Worker and Pages. It corrects the ownership flag only for active built-in transfer pages with a matching issued QR id, sheet, record, company and branch. It leaves approval, scan history, document content and access mode intact. The script can be repeated. Do not mark all codes on the same vehicle or record as transfers.
+The earlier one-time migration `worker/repair-transfer-codes.sql` is separate from the read-only archive lookup upgrade below. It corrects the ownership flag only for active built-in transfer pages with a matching issued QR id, sheet, record, company and branch. It leaves approval, scan history, document content and access mode intact. The script can be repeated. Do not mark all codes on the same vehicle or record as transfers.
 
 The archive editor stages changed fields against the issued revision and QR version. Confirmation updates the original code and archive revision together. Cancelling a print does not replace the QR data. A new document number uses a separate code.
+
+### Ownership archive barcode upgrade
+
+For an existing D1 database, save the current `cf_transfer_register` definition and preview the new query from `worker/archive.sql` as a read-only CTE. Compare unit IDs, printed barcode IDs, file references and approval status. The printed ID comes from the current revision or its `cf_revision_index` entry. A missing ownership flag on a built-in page requires an exact printed match.
+
+The bootstrap uses `IF NOT EXISTS`, so replaying it leaves an existing view unchanged. Replace only this view in one D1 batch containing `DROP VIEW cf_transfer_register`, its complete `CREATE VIEW` statement from `worker/archive.sql`, and `SELECT count(*) FROM cf_transfer_files`. Keep the drop and creation together so a failure rolls back both. No table updates, QR reissue or index rebuild are needed. Deploy the matching Worker and verify the archive and scan history. For rollback, restore the saved view definition in the same way and revert the Worker.
 
 ## Production deployment
 

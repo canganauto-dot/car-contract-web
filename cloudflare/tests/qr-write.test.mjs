@@ -13,6 +13,78 @@ const p = {
   fields,
   letter: [{ key: "vin", label: "الشاصي", value: "000" }],
 };
+test("standard ownership pages are classified even when the client omits ownership", async (t) => {
+  const db = staging(t);
+  const { ownership, ...payload } = p;
+  for (const sheet of ["book:0/0", "contract:cash/0", "book:12001/12001"]) {
+    const request = { ...payload, sheet, appOnly: true };
+    const q = await issueQR(db, "demo", request);
+    assert.equal(
+      db.db
+        .prepare("SELECT ownership_letter FROM public__ownership_qr WHERE id=?")
+        .get(q.id).ownership_letter,
+      1,
+    );
+    assert.deepEqual(
+      JSON.parse(
+        db.db
+          .prepare(
+            "SELECT fields FROM contract_private__ownership_letter_content WHERE id=?",
+          )
+          .get(q.id).fields,
+      ),
+      p.letter,
+    );
+    assert.equal((await issueQR(db, "demo", request)).id, q.id);
+    assert.deepEqual(await verifyCode(db, q.id), { locked: true });
+  }
+  const ordinary = await issueQR(db, "demo", {
+    ...payload,
+    sheet: "book:12/12",
+  });
+  assert.equal(
+    db.db
+      .prepare("SELECT ownership_letter FROM public__ownership_qr WHERE id=?")
+      .get(ordinary.id).ownership_letter,
+    0,
+  );
+});
+
+test("an exact offline retry preserves an unflagged transfer and respects approval permissions", async (t) => {
+  const db = staging(t);
+  const request = {
+    ...p,
+    ownership: undefined,
+    appOnly: true,
+    reserved: crypto.randomUUID(),
+  };
+  const { id } = await issueQR(db, "demo", request);
+  db.db.exec(`
+    DELETE FROM contract_private__ownership_letter_content;
+    UPDATE public__ownership_qr SET ownership_letter=0,approved=0;
+  `);
+  db.db.exec(
+    `INSERT INTO contract_private__branch_document_defaults(branch_id,version,rules) VALUES('br',1,'{"book:0":false}')`,
+  );
+  await assert.rejects(
+    changeQR(db, "demo", { id, revision: 1, approved: true }),
+    { status: 403 },
+  );
+  db.db.exec("DELETE FROM contract_private__branch_document_defaults");
+  // v23 repairs a pending offline receipt once, before any revision exists.
+  const first = await issueQR(db, "demo", request);
+  assert.equal(first.revision, 2);
+  assert.equal(first.id, id);
+  const before = db.db.prepare("SELECT total_changes() AS n").get().n;
+  const retry = await issueQR(db, "demo", request);
+  assert.equal(retry.id, id);
+  assert.equal(retry.approved, false);
+  await assert.rejects(issueQR(db, "demo", { ...request, letter: [] }), {
+    status: 409,
+  });
+  assert.equal(db.db.prepare("SELECT total_changes() AS n").get().n, before);
+});
+
 test("locked codes require staff access, retry does not re-approve or disclose fields", async (t) => {
   const db = staging(t);
   const q = await issueQR(db, "demo", { ...p, appOnly: true });
