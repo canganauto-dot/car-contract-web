@@ -276,6 +276,24 @@ const { chromium, firefox } = require("playwright");
         last.textContent = "حفظ";
         $("settingsContent").append(last);
       });
+      const middleY = page.viewportSize().height / 2;
+      const { left, right } = await page
+        .locator("#settingsContent .settings-group")
+        .first()
+        .evaluate((group) => {
+          const { left, right } = group.getBoundingClientRect();
+          $("settingsContent").scrollTop = 0;
+          return { left, right };
+        });
+      const screenWidth = page.viewportSize().width;
+      assert(left > 80 && right < screenWidth - 80, "settings stay centered");
+      await page.mouse.move(left / 2, middleY);
+      await page.mouse.wheel(0, 600);
+      await page.waitForFunction(() => $("settingsContent").scrollTop > 200);
+      await page.mouse.move((screenWidth + right) / 2, middleY);
+      await page.mouse.wheel(0, -900);
+      await page.waitForFunction(() => $("settingsContent").scrollTop === 0);
+      console.log("PASS settings scroll from both side margins");
       await page.locator("#settingsContent").hover();
       await page.mouse.wheel(0, 750);
       await page.waitForFunction(() => $("settingsContent").scrollTop > 200);
