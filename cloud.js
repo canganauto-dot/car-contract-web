@@ -131,7 +131,25 @@ const Cloud = {
   get endpoint(){return document.querySelector('meta[name="contract-cloud"]').content;},
   get company(){return this.account?.companies?.find(c=>c.sharedBrand && c.id==="bakheet") || this.account?.companies.find(c=>c.id===sessionStorage.getItem("contract-company")) || this.account?.companies[0];},
   get brands(){return this.company?.sharedBrand?this.account.companies.filter(c=>c.sharedBrand):[this.company];},
-  async saveBrand(brand){await this.call("brand_save",{brand});this.setAccount(await this.call("session"));},
+  async saveBrand(brand){
+    await SharedDefaults.ready();
+    SharedDefaults.requirePublisher();
+    const [printBuild,expected]=SharedDefaults.revision.split(":");
+    const member=this.brands.find(b=>b.id===brand.id);
+    SharedDefaults.pendingWrites++;
+    try{
+      // The same letterhead can occupy several MB. Persist its canonical source once.
+      const profile=clone(brand);
+      if(profile.background && profile.imageValues?.letterhead===profile.background)
+        delete profile.imageValues.letterhead;
+      const result=await this.call("brand_save",{brand:profile,expected,printBuild});
+      if(!result?.revision)throw Error("تعذّر تأكيد إصدار صور الشركة. حدّث الصفحة للتحقق قبل الطباعة.");
+      if(member)Object.assign(member,{brandProfile:clone(brand),name:brand.name});
+      else this.setAccount(await this.call("session"));
+      PagesTemplates.latest={...PagesTemplates.latest,revision:result.revision,printAvailable:result.printAvailable};
+      SharedDefaults.recordRevision(printBuild+":"+result.revision);
+    }finally{SharedDefaults.pendingWrites--;}
+  },
   call(action,data={},authenticated=true,signal){return Activity.run(()=>this.request(action,data,authenticated,signal));},
   requestTimeout(action){
     return ["issue","draft","confirm_archive_print","form_save","form_publish","form_correct"].includes(action)?180000:30000;
@@ -390,6 +408,7 @@ const Cloud = {
     const visible=SalesForms.listing&&!SalesForms.panel?.hidden&&!SalesForms.active;
     this.setAccount(updated);
     if(Cloud.formsReady&&!Cloud.agent)AgencyChoice.refresh();
+    if(this.restricted&&cfg?.companies)this.prepareBrands(cfg);
     if(this.accessScope()!==before&&visible&&this.documentPages&&!SalesForms.listTicket)
       await SalesForms.open(SalesForms.currentTab);
   },
@@ -685,10 +704,20 @@ const Cloud = {
     }).finally(()=>{this.pendingDirectory=null;});
     return this.pendingDirectory;
   },
+  prepareBrands(config){
+    // Image values come from the same baseline as the worker's print edition.
+    config.companies=this.brands.map(b=>{
+      const base=seed.config.companies.find(c=>c.id===b.id);
+      const profile=b.brandProfile||{};
+      return {...clone(config.companies.find(c=>c.id===b.id)||base||{}),...profile,id:b.id,name:b.name,
+        background:profile.background??base?.background??"",
+        imageValues:clone(profile.imageValues??base?.imageValues??{})};
+    });
+  },
   prepare(cfg){
     const c=this.company;
     if(!c)throw Error("الحساب بلا شركة.");
-    cfg.companies=this.brands.map(b=>({...clone(cfg.companies.find(item=>item.id===b.id)||seed.config.companies.find(item=>item.id===b.id)||{}),...b.brandProfile,id:b.id,name:b.name}));
+    this.prepareBrands(cfg);
     const options=this.writingBranches(c).map(b=>new Option(b.name,b.name));
     document.getElementById("setupBranches").replaceChildren(...options);
     cfg.fixed.branch=this.documentBranch(c.id);

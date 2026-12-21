@@ -1,4 +1,7 @@
 import { layouts } from "./layouts.mjs";
+import { admin } from "./staff.mjs";
+import { stillAdmin } from "./accounts.mjs";
+import { imageScope, applyImageLibrary } from "./image-library.mjs";
 import { jsonObject } from "./data.mjs";
 import { hashBytes, packText } from "./print-layout.mjs";
 import { expect } from "./transaction.mjs";
@@ -20,7 +23,7 @@ export async function prepareEdition(
       "SELECT build,settings FROM contract_private__print_seeds ORDER BY registered_at DESC LIMIT 1",
     )
     .first();
-  if (!seed || (change.build && change.build !== seed.build))
+  if (!seed || (change.build !== undefined && change.build !== seed.build))
     throw new Conflict();
   const { config, hashes } = await jsonObject(db, seed.settings);
   if (!config?.design || !hashes) throw new Conflict();
@@ -38,6 +41,16 @@ export async function prepareEdition(
       seed.build,
     ),
   );
+  const priorDeletions = new Set(
+    heads.layouts[imageScope]?.layout.imageLibrary?.deletedCompanyImageSlots ??
+      config.deletedCompanyImageSlots,
+  );
+  const removed =
+    change.scope === imageScope
+      ? change.layout.imageLibrary.deletedCompanyImageSlots.filter(
+          (id) => !priorDeletions.has(id),
+        )
+      : [];
   if (change.scope) heads.layouts[change.scope] = change;
   const design = config.design,
     pages = (design.documentLayouts ||= {});
@@ -45,6 +58,11 @@ export async function prepareEdition(
   config.letterTemplates ||= [];
   for (const [scope, record] of Object.entries(heads.layouts)) {
     let layout = record.layout;
+    if (scope === imageScope) {
+      if (layout.imageLibrary) applyImageLibrary(config, layout.imageLibrary);
+      delete pages[scope];
+      continue;
+    }
     if (scope === "contract:template-catalog") {
       layout = {
         pages: [],
@@ -110,9 +128,32 @@ export async function prepareEdition(
       values: {},
       imageValues: { headerLogo: "" },
     };
+    const profile = edited
+      ? change.brand
+      : await jsonObject(db, row.brand_profile);
+    if (removed.length) {
+      // Live QR checks read the profile directly. Blanks suppress stock logo fallbacks.
+      await admin(db, actor, row.code);
+      profile.imageValues ??= { ...base.imageValues };
+      for (const id of removed) profile.imageValues[id] = "";
+      if (removed.includes("letterhead")) profile.background = "";
+      jobs.push(
+        stillAdmin(db, actor, row.id),
+        db
+          .prepare(
+            "UPDATE app__companies SET brand_profile=? WHERE id=? AND active AND (id=? OR shared_brand)",
+          )
+          .bind(
+            await packText(db, JSON.stringify(profile), jobs),
+            row.id,
+            root,
+          ),
+        expect(db, "changes()=1"),
+      );
+    }
     brands.push({
       ...base,
-      ...(edited ? change.brand : await jsonObject(db, row.brand_profile)),
+      ...profile,
       id: row.code,
       name: edited ? change.brand.name : row.name,
     });

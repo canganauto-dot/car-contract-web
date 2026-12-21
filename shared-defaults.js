@@ -1,6 +1,6 @@
 const SharedDefaults = {
   enabled: false,
-  keys: "companies cars assets clauses edits custom content contentOrder extraPages objects design companyFields companyImageSlots formulas vehicleImageSlots vehicleImages vehicleImageHistory imageSeparationVersion printSides bookPriceDefaults deletedCompanyImageSlots frames letterTemplates priceCatalogs requiredFields tables variableLabels".split(" "),
+  keys: "companies cars assets clauses edits custom content contentOrder extraPages objects design companyFields companyImageSlots formulas vehicleImageSlots vehicleImages vehicleImageModels vehicleImageHistory imageSeparationVersion printSides bookPriceDefaults deletedCompanyImageSlots frames letterTemplates priceCatalogs requiredFields tables variableLabels".split(" "),
   pendingWrites: 0,
   async recoverLocalDesign(saved, base) {
     if(!saved?.design || saved.sharedHostVersion || !await getDB("beforeApprovalBackup"))return;
@@ -55,12 +55,13 @@ const SharedDefaults = {
     if(!Cloud.documentPages)window.setInterval(check,Cloud.formsReady?45000:5000);
     return current;
   },
-  accept(base,local) {
+  accept(base,local,{snapshot=false}={}) {
     let source=base;
     if(this.pages && local && !this.unavailable &&
         (local.sharedRevision?.split(":")[0]===PagesTemplates.build || local.sharedRevision===PagesTemplates.base?.sharedRevision)){
       // Site settings still belong to this browser. Published page layouts always come from the host.
       source={...local,...Object.fromEntries(["sharedRevision","design","extraPages","letterTemplates"].map(k=>[k,base[k]]))};
+      if(Cloud.enabled&&base.vehicleImages)Images.applyPublished(source,base,local);
       source.design={...base.design};
       for(const k of ["fillOrders","fillAppearance","uiDefaults","fillGeometryVersion","fieldRegistry"])
         if(local.design?.[k]!==undefined)source.design[k]=local.design[k];
@@ -78,7 +79,7 @@ const SharedDefaults = {
     if(!this.unavailable)current.sharedHostVersion=1;
     if(Cloud.enabled)Cloud.prepare(current);
     if(!this.pages)this.baseline=clone(current);
-    this.revision=base.sharedRevision;
+    if(!snapshot)this.revision=base.sharedRevision;
     return current;
   },
   async read(revision) {
@@ -125,6 +126,7 @@ const SharedDefaults = {
     if(this.unavailable)await this.localDesignCache(()=>this.recoverLocalDesign(cfg,base));
     this.unavailable=false;
     cfg=this.accept(base,cfg);
+    Images.ensure();
     App.scene=null;
     const focused=document.activeElement,id=focused?.id;
     const date=focused?.matches(".date-text") && focused.parentElement.querySelector("[type=date]")?.id;
@@ -140,14 +142,18 @@ const SharedDefaults = {
     if(this.unavailable || !this.enabled || !this.revision)throw Error("تعذّر الاتصال بخدمة اعتماد التصاميم. أبقِ المحرّر مفتوحاً وأعد المحاولة.");
     if(this.pages && !PagesTemplates.endpoint)throw Error("هذا الموقع يعرض التصاميم المنشورة. للنشر من المحرّر اربط خدمة اعتماد التصاميم، أو اعتمد التعديل على خادم المشروع ثم انشر النسخة المحدّث. مسودتك محفوظة.");
   },
+  recordRevision(revision){
+    this.revision=cfg.sharedRevision=revision;
+    if(Cloud.enabled)for(const brand of Cloud.brands)brand.layoutRevision=revision.split(":")[1];
+    this.channel?.postMessage(revision);
+  },
   async publish(config,scope) {
     if (!this.enabled) return;
     if(this.pages){
       if(!scope)return;
       this.requirePublisher();
-      this.revision=await PagesTemplates.publish(scope,config.design.documentLayouts[scope],this.revision);
-      config.sharedRevision=cfg.sharedRevision=this.revision;
-      this.channel?.postMessage(this.revision);
+      this.recordRevision(await PagesTemplates.publish(scope,config.design.documentLayouts[scope],this.revision));
+      config.sharedRevision=this.revision;
       return;
     }
     const changed = {};

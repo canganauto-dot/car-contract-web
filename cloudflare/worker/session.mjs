@@ -5,6 +5,7 @@ import { AuthError } from "./auth.mjs";
 const membershipSQL = `
  SELECT e.display_name, h.username, c.code, c.name, c.brand_profile, c.shared_brand, c.id,
         m.department,m.role,m.version, pref.code AS preferred_branch,
+        coalesce(lh.revision,'0') AS layout_revision,
         master.form_priority_id AS priority_id,master.plate_company_routing AS routing,
         a.minimum,a.maximum,a.version AS policy_version,a.title,a.wording
  FROM app__employees e JOIN contract_private__handles h ON h.employee=e.id
@@ -13,6 +14,7 @@ const membershipSQL = `
  JOIN app__companies master ON master.id=CASE WHEN c.shared_brand=1
      THEN (SELECT id FROM app__companies WHERE code='bakheet' AND shared_brand=1)
      ELSE c.id END AND master.active=1
+ LEFT JOIN contract_private__layout_heads lh ON lh.company_id=master.id
  LEFT JOIN contract_private__form_branch_defaults f ON f.workspace=master.id AND f.employee=e.id
  LEFT JOIN app__branches pref ON pref.id=f.branch_id AND pref.active=1
  LEFT JOIN contract_private__agency_preferences a ON a.workspace=master.id
@@ -68,6 +70,7 @@ export async function profile(db, actorId) {
           ? "branch_manager"
           : "employee",
       sharedBrand: !!row.shared_brand,
+      layoutRevision: row.layout_revision,
       brandProfile: await jsonObject(db, row.brand_profile),
       canTransfer:
         admin || ["contracts", "management"].includes(row.department),

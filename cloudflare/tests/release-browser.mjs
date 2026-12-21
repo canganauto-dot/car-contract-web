@@ -15,8 +15,7 @@ const origin = "https://bakheet-contracts.pages.dev";
 const seller = "11111111-1111-4111-8111-111111111111";
 
 test("staff signs in, resumes a draft, issues once, reads the original form and signs out", async (t) => {
-  const DB = staging(t),
-    env = { DB, WRITE_MODE: "enabled" };
+  const DB = staging(t);
   const password = crypto.randomUUID();
   DB.db
     .prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'")
@@ -27,78 +26,7 @@ test("staff signs in, resumes a draft, issues once, reads the original form and 
     INSERT INTO app__company_memberships VALUES('test','${seller}','staff',1,1,'sales');
     INSERT INTO app__branch_memberships VALUES('test','br','${seller}','employee',1);
   `);
-  const errors = [],
-    calls = [];
-  const binding = {
-    async requestOperation(input, bearer, address) {
-      calls.push(input.action);
-      try {
-        const value = await operation(env, input, bearer, address);
-        if (value instanceof Response) return value;
-        return Response.json(value, { status: value == null ? 404 : 200 });
-      } catch (error) {
-        if (!error.status) errors.push(input.action + ": " + error.message);
-        return Response.json(
-          { error: error.message },
-          { status: error.status || 500 },
-        );
-      }
-    },
-  };
-  const engine = process.env.TEST_FIREFOX ? firefox : chromium;
-  const browser = await engine.launch();
-  t.after(() => browser.close());
-  const context = await browser.newContext({ serviceWorkers: "block" });
-  await context.route("**/*", async (route) => {
-    const req = route.request(),
-      url = new URL(req.url());
-    if (url.origin !== origin) return route.abort();
-    if (url.pathname === "/api/contract-access") {
-      const res = await gateway.fetch(
-        new Request(url, {
-          method: req.method(),
-          headers: {
-            ...(await req.allHeaders()),
-            "cf-connecting-ip": "192.0.2.15",
-          },
-          body: req.postDataBuffer(),
-        }),
-        { BAKHEET: binding },
-      );
-      return route.fulfill({
-        status: res.status,
-        headers: Object.fromEntries(res.headers),
-        body: Buffer.from(await res.arrayBuffer()),
-      });
-    }
-    const file = resolve(
-      root,
-      decodeURIComponent(url.pathname.slice(1)) || "index.html",
-    );
-    if (!file.startsWith(root + sep)) return route.abort();
-    try {
-      return await route.fulfill({ path: file, body: await readFile(file) });
-    } catch {
-      return route.fulfill({ status: 404 });
-    }
-  });
-  const page = await context.newPage();
-  page.on("pageerror", (e) => errors.push(e.message));
-  page.setDefaultTimeout(16000);
-  const ready = () =>
-    page.waitForFunction(
-      () =>
-        typeof startReady !== "undefined" &&
-        startReady &&
-        Cloud.account &&
-        SalesForms.listing,
-    );
-  await page.goto(origin);
-  await page.locator("[name=username]").fill("demofixture");
-  await page.locator("[name=password]").fill(password);
-  await page.locator("[name=remember]").check({ force: true });
-  await page.getByRole("button", { name: "تسجيل الدخول", exact: true }).click();
-  await ready();
+  const {page, ready, errors, calls} = await signIn(t, DB, "demofixture", password);
   const draft = await page.evaluate(async (seller) => {
     const record = crypto.randomUUID(),
       company = "bakheet";
@@ -212,4 +140,166 @@ test("staff signs in, resumes a draft, issues once, reads the original form and 
   await page.locator("[name=username]").waitFor();
   assert.equal(DB.db.prepare("SELECT count(*) n FROM cf_sessions").get().n, 0);
   assert.deepEqual(errors, []);
+});
+
+async function signIn(t, DB, username, password) {
+  const env = { DB, WRITE_MODE: "enabled" };
+  const errors = [],
+    calls = [];
+  const binding = {
+    async requestOperation(input, bearer, address) {
+      calls.push(input.action);
+      try {
+        const value = await operation(env, input, bearer, address);
+        if (value instanceof Response) return value;
+        return Response.json(value, { status: value == null ? 404 : 200 });
+      } catch (error) {
+        if (!error.status) errors.push(input.action + ": " + error.message);
+        return Response.json(
+          { error: error.message },
+          { status: error.status || 500 },
+        );
+      }
+    },
+  };
+  const engine = process.env.TEST_FIREFOX ? firefox : chromium;
+  const browser = await engine.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ serviceWorkers: "block" });
+  await context.route("**/*", async (route) => {
+    const req = route.request(),
+      url = new URL(req.url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/api/contract-access") {
+      const res = await gateway.fetch(
+        new Request(url, {
+          method: req.method(),
+          headers: {
+            ...(await req.allHeaders()),
+            "cf-connecting-ip": "192.0.2.15",
+          },
+          body: req.postDataBuffer(),
+        }),
+        { BAKHEET: binding },
+      );
+      return route.fulfill({
+        status: res.status,
+        headers: Object.fromEntries(res.headers),
+        body: Buffer.from(await res.arrayBuffer()),
+      });
+    }
+    const file = resolve(
+      root,
+      decodeURIComponent(url.pathname.slice(1)) || "index.html",
+    );
+    if (!file.startsWith(root + sep)) return route.abort();
+    try {
+      return await route.fulfill({ path: file, body: await readFile(file) });
+    } catch {
+      return route.fulfill({ status: 404 });
+    }
+  });
+  const page = await context.newPage();
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.setDefaultTimeout(16000);
+  const ready = () =>
+    page.waitForFunction(
+      () =>
+        typeof startReady !== "undefined" &&
+        startReady &&
+        Cloud.account &&
+        SalesForms.listing,
+    );
+  await page.goto(origin);
+  await page.locator("[name=username]").fill(username);
+  await page.locator("[name=password]").fill(password);
+  await page.locator("[name=remember]").check({ force: true });
+  await page.getByRole("button", { name: "تسجيل الدخول", exact: true }).click();
+  await ready();
+  return {page, ready, errors, calls};
+}
+
+test("brand and vehicle pictures sync across accounts and stay pinned to their print edition", async t => {
+  const DB=staging(t), password=crypto.randomUUID();
+  const build=JSON.parse(await readFile(resolve(root,"assets/template-sync.json"),"utf8")).build;
+  DB.db.exec(`
+    INSERT INTO auth__users(id,is_sso_user,is_anonymous) VALUES('manager',0,0);
+    INSERT INTO app__employees VALUES('manager','مدير تجريبي',1,CURRENT_TIMESTAMP);
+    INSERT INTO contract_private__handles VALUES('manager','brandmanager');
+    INSERT INTO app__company_memberships VALUES('test','manager','administrator',1,1,'contracts');
+  `);
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id IN ('demo','manager')").run(bcrypt.hashSync(password,4));
+  DB.db.prepare("INSERT INTO contract_private__print_seeds VALUES(?,?,CURRENT_TIMESTAMP)").run(build,
+    JSON.stringify({config:{design:{}},hashes:{"*":"f".repeat(64)}}));
+  const admin=await signIn(t,DB,"brandmanager",password);
+  const staff=await signIn(t,DB,"demofixture",password);
+  await staff.page.evaluate(async()=>{await SharedDefaults.ready();});
+  const saved=await admin.page.evaluate(async()=>{
+    await SharedDefaults.ready();
+    Feedback.error=error=>{throw error;};
+    const image=document.createElement("canvas");
+    image.width=image.height=10;
+    const ctx=image.getContext("2d");
+    function sample(color){
+      ctx.fillStyle=color;ctx.fillRect(0,0,10,10);
+      return image.toDataURL("image/png");
+    }
+    const logo=sample("#b1ac11"),receipt=sample("#cc7733"),base=sample("#1c6648");
+    const car=cfg.cars.find(c=>c.brand==="deepal");
+    await Images.setCompany("bakheet","headerLogo",logo);
+    await Images.setVehicle("deepal","receipt",base);
+    await Images.setVehicle("car:"+car.id,"receipt",receipt);
+    return {logo,receipt,base,car:car.name,key:cfg.sharedRevision};
+  });
+  // Download directly from the stale tab before any polling refreshes it.
+  const [download]=await Promise.all([
+    staff.page.waitForEvent("download"),
+    staff.page.evaluate(()=>OfflineEdition.download()),
+  ]);
+  const html=await readFile(await download.path(),"utf8");
+  const seedStart='const ContractSeed={"offline":true,';
+  const start=html.indexOf(seedStart);
+  assert.ok(start>=0,"missing offline seed");
+  const end=html.indexOf(";\nconst ContractAssets=",start);
+  assert.ok(end>start);
+  const copy=JSON.parse(html.slice(start+"const ContractSeed=".length,end)).config;
+  assert.equal(copy.sharedRevision,saved.key);
+  assert.equal(copy.companies.find(b=>b.id==="bakheet").imageValues.headerLogo,saved.logo);
+  assert.equal(copy.vehicleImages["car:"+copy.vehicleImageModels[0].id].receipt,saved.receipt);
+  const read=()=>staff.page.evaluate(async(name)=>{
+    await SharedDefaults.ready();
+    await SharedDefaults.refresh();
+    Object.assign(d,{companyId:"bakheet",printCompanyId:"",standaloneBook:"",brand:"auto",car:name});
+    return {logo:Images.source({binding:"companySlot",slot:"headerLogo"}),receipt:Images.source({binding:"receipt"}),
+      base:cfg.vehicleImages.deepal.receipt,car:d.car,key:cfg.sharedRevision};
+  },saved.car);
+  assert.deepEqual(await read(),saved);
+  await staff.page.reload();
+  await staff.ready();
+  assert.deepEqual(await read(),saved);
+  const rolledBack=await admin.page.evaluate(async()=>{
+    const previous=cfg.sharedRevision, old=cfg.vehicleImages.deepal.receipt;
+    const call=Cloud.call, notice=Feedback.notice;
+    let refused=false;
+    try{
+      Cloud.call=async action=>{if(action==="publish")throw Object.assign(Error(),{status:409});throw Error(action);};
+      Feedback.notice=()=>{refused=true;};
+      const changed=await Images.setVehicle("deepal","receipt","");
+      return refused&&!changed&&!Images.pending&&previous===cfg.sharedRevision&&old===cfg.vehicleImages.deepal.receipt;
+    }finally{Cloud.call=call;Feedback.notice=notice;}
+  });
+  assert.ok(rolledBack,"a rejected update must not alter the preview or print version");
+  const next=await admin.page.evaluate(async()=>{
+    await Images.deleteSlot("headerLogo");
+    return cfg.sharedRevision;
+  });
+  assert.notEqual(next,saved.key);
+  assert.deepEqual(await read(),{...saved,key:next,logo:""});
+  const { jsonObject }=await import("../worker/data.mjs");
+  const frozen=await jsonObject(DB, DB.db.prepare(
+    "SELECT settings FROM contract_private__print_editions JOIN contract_private__print_layouts USING(company_id,digest) WHERE version_key=?"
+  ).get(saved.key).settings);
+  assert.equal(frozen.companies.find(c=>c.id==="bakheet").imageValues.headerLogo,saved.logo);
+  assert.equal(frozen.vehicleImages["car:"+frozen.vehicleImageModels[0].id].receipt,saved.receipt);
+  assert.deepEqual([...admin.errors,...staff.errors],[]);
 });

@@ -55,7 +55,7 @@ const FormPaper = {
     const left=phone?8:32,wide=phone?this.phoneWidth-2*left:730,half=phone?wide:362,right=left+wide-half;
     const newPage=()=>{
       sheet=[];sheets.push(sheet);y=98;
-      const logo=company.imageValues?.headerLogo??ContractAssets.logos?.[selected];
+      const logo=cfg.deletedCompanyImageSlots?.includes("headerLogo")?"":company.imageValues?.headerLogo??ContractAssets.logos?.[selected];
       const logoX=left+6,logoWidth=phone?66:115,mid=left+wide/2,titleX=mid+33,titleWidth=left+wide-8-titleX;
       if(v.customerPhoto)sheet.push({kind:"logo",x:mid-23,y:23,w:46,h:52,src:v.customerPhoto});
       if(logo)sheet.push({kind:"logo",headerLogo:true,x:logoX,y:28,w:logoWidth,h:49,src:logo});

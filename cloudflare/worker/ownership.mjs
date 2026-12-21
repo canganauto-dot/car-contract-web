@@ -163,6 +163,97 @@ export async function transfers(db, actor, p) {
   return result;
 }
 
+// Keep in sync with normalizeName, vehicleByName and selectedBrand in app-state.js.
+// The agent receives resolved slots, never the archived catalog or image history.
+function transferVehicle(config, data, company) {
+  const name = (s) =>
+    String(s ?? "")
+      .replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) % 16))
+      .toLowerCase()
+      .replace(/[أإآ]/g, "ا")
+      .replace(/ة/g, "ه")
+      .replace(/[\s_-]/g, "");
+  const key = name(data.car);
+  const prefix = /^(deepal|ديبال|ديبل|changan|شانجان|شنجان)/.exec(key)?.[0];
+  const tagged = /^(deepal|ديبال|ديبل)$/.test(prefix) ? "deepal" : "changan";
+  const matches = (car, value) =>
+    [car.name, ...(car.aliases || [])].some((alias) => name(alias) === value);
+  function find(list) {
+    if (!key || !Array.isArray(list)) return;
+    const exact = list.find((car) => matches(car, key));
+    if (exact || !prefix || key === prefix) return exact;
+    const tail = key.slice(prefix.length);
+    return list.find((car) => car.brand === tagged && matches(car, tail));
+  }
+  const car = find(config.vehicleImageModels) ?? find(config.cars);
+  let brand = data.brand;
+  if (!brand || brand === "auto") {
+    if (car?.brand) brand = car.brand;
+    else if (/changan|شانجان|شنجان/.test(key)) brand = "changan";
+    else if (/deepal|ديبال|ديبل/.test(key) || /^(s0?[57]|g318)$/.test(key)) brand = "deepal";
+    else brand = "changan";
+  }
+  if (brand !== "changan" && brand !== "deepal") return () => "";
+  const images = config.vehicleImages || {};
+  const model = car?.brand === brand ? images["car:" + car.id] : null;
+  return (slot) => {
+    if (model && Object.hasOwn(model, slot)) return model[slot];
+    if (Object.hasOwn(images[brand] || {}, slot)) return images[brand][slot];
+    if (!config.imageSeparationVersion && ["receipt", "maintenance"].includes(slot)) {
+      const old = slot + (brand === "deepal" ? "Deepal" : "Changan");
+      return company?.imageValues?.[old] ?? config.assets?.[old] ?? "";
+    }
+    return "";
+  };
+}
+
+function transferImages(config, data, pages, company, brand, noCompany) {
+  const removed = new Set(config.deletedCompanyImageSlots);
+  const companySlots = new Map(), vehicles = new Map();
+  const external = data.externalBuyerCompany || data.externalSellerCompany;
+  const source = (c, slot) => {
+    if (removed.has(slot)) return "";
+    if (slot === "letterhead") return c?.background ?? c?.imageValues?.letterhead ?? "";
+    return c?.imageValues?.[slot] ?? "";
+  };
+  let vehicle;
+  brand.background = "";
+  for (const { model } of pages) {
+    for (const node of model?.nodes ?? []) {
+      const { binding } = node;
+      if (node.type !== "image" || !binding) continue;
+      // Bound images can retain an unused source from a different design.
+      if (!["company", "companySlot", "vehicleSlot", "receipt", "maintenance", "customer", "documentQR"].includes(binding))
+        continue;
+      delete node.src;
+      let slot = node.slot;
+      if (binding === "company" || binding === "companySlot") {
+        if (noCompany) continue;
+        if (binding === "company") slot = "letterhead";
+        if (typeof slot !== "string") continue;
+        const legacy = /^(receipt|maintenance)(Changan|Deepal)$/.exec(slot)?.[1];
+        if (!legacy) {
+          if (node.id === "external-waiver-form" && external && external !== company?.id) {
+            // Only the waiver uses the other party's letterhead.
+            node.src = source(config.companies?.find((c) => c.id === external), slot);
+            node.binding = "";
+          } else if (slot === "letterhead") brand.background = source(company, slot);
+          else companySlots.set(slot, source(company, slot));
+          continue;
+        }
+        slot = legacy;
+      } else if (binding === "receipt" || binding === "maintenance") slot = binding;
+      else if (binding !== "vehicleSlot") continue;
+      if (typeof slot === "string" && !vehicles.has(slot)) {
+        vehicle ||= transferVehicle(config, data, company);
+        vehicles.set(slot, vehicle(slot));
+      }
+    }
+  }
+  brand.imageValues = Object.fromEntries(companySlots);
+  return vehicles.size ? Object.fromEntries(vehicles) : undefined;
+}
+
 async function openTransfer(db, row, data, fields, ids, signed) {
   const r = await db
     .prepare(
@@ -185,17 +276,9 @@ async function openTransfer(db, row, data, fields, ids, signed) {
   const layoutKey = scope.replace(/^contract:/, "");
   const layouts = layout.printLayouts ?? config.design?.printLayouts;
   const sides = layouts?.[layoutKey + ":single"];
-  const keys = [
-    "id",
-    "name",
-    "fullName",
-    "background",
-    "manager",
-    "address",
-    "phone",
-    "imageValues",
-  ];
-  const company = config.companies?.find(
+  const keys = ["id", "name", "fullName", "manager", "address", "phone"];
+  const noCompany = !!(row.standalone && data.bookNoCompany);
+  const company = noCompany ? null : config.companies?.find(
     (c) => c.id === (data.printCompanyId || row.company),
   );
   const brand = Object.fromEntries(keys.map((k) => [k, company?.[k] ?? null]));
@@ -255,6 +338,7 @@ async function openTransfer(db, row, data, fields, ids, signed) {
       appOnly: code ? !!code.app_only : null,
     });
   }
+  const vehicleImages = transferImages(config, data, pages, company, brand, noCompany);
   // Send only page positions belonging to this issued packet, never the full layout.
   const order = layouts?.[layoutKey];
   const allowedKeys = new Set(pages.map(p => p.id + ":1"));
@@ -276,5 +360,7 @@ async function openTransfer(db, row, data, fields, ids, signed) {
     fields,
     pages,
     brand,
+    ...(noCompany ? { bookNoCompany: true } : {}),
+    ...(vehicleImages ? { vehicleImages } : {}),
   };
 }

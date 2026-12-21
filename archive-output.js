@@ -40,7 +40,7 @@ const ArchiveOutput = {
     };
     try {
       const stored=Archive.config(entry);
-      cfg=stored===live.cfg?live.cfg:{...live.cfg,...stored};
+      cfg=this.printConfig(stored);
       d = normalizeData(entry.data, {archived:entry.kind!=="draft"});
       TransferLetter.archivedData=entry.kind==="printed"?d:null;
       if(printing&&entry.kind==="draft"){
@@ -223,10 +223,18 @@ const ArchiveOutput = {
       if(entry!==parent){$("viewEdit").hidden=true;$("viewCopy").hidden=true;}
     }
   },
+  printConfig(stored){
+    if(stored===cfg)return cfg;
+    // Older print snapshots predate slot deletions and per-model overrides.
+    // A new deletion must not remove a logo from an older issued page.
+    const frozen=stored?.companies||stored?.vehicleImages;
+    return frozen ? {...cfg,vehicleImageModels:[],deletedCompanyImageSlots:[],...stored}
+      : {...cfg,...stored};
+  },
   formPages(entry){
     const live=cfg,fragment=document.createDocumentFragment();
     try{
-      cfg={...live,...Archive.config(entry)};
+      cfg=this.printConfig(Archive.config(entry));
       const sheet={data:normalizeData(entry.data,{archived:true}),published:true,branch:entry.data.numberBranch,sellerDisplay:entry.data.formSellerName||entry.seller};
       for(const items of FormPaper.layout(sheet)){
         const paper=document.createElement("article");paper.className="paper archived-form";paper.ariaLabel="الفورمة المؤرشفة";

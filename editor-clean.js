@@ -1284,12 +1284,7 @@ class ContractEditor extends DocumentSceneRenderer {
       const n = this.selected()[0];
       if (n.binding === "customer") $("customerPhotoFile").click();
       else {
-        Workspace.open(
-          ["vehicleSlot", "receipt", "maintenance"].includes(n.binding) ||
-            Images.legacyVehicleKey(n.slot)
-            ? "vehicle"
-            : "company",
-        );
+        Images.openTarget(n);
       }
       return;
     }

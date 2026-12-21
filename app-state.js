@@ -277,12 +277,33 @@ function normalizeName(s) {
     .replace(/ة/g, "ه")
     .replace(/[\s_-]/g, "");
 }
+function vehicleByName(name, list) {
+  const n=normalizeName(name);
+  if(!n)return;
+  const prefix=/^(deepal|ديبال|ديبل|changan|شانجان|شنجان)/;
+  const matches=(car,key)=>[car.name,...(car.aliases||[])].some(alias=>normalizeName(alias)===key);
+  const exact=list.find(car=>matches(car,n));
+  if(exact)return exact;
+  const tag=n.match(prefix)?.[0],tail=n.replace(prefix,"");
+  if(!tag||!tail)return;
+  const brand=/^(deepal|ديبال|ديبل)$/.test(tag)?"deepal":"changan";
+  return list.find(car=>car.brand===brand&&matches(car,tail));
+}
+function vehicleModel(name) {
+  return vehicleByName(name,cfg.vehicleImageModels||[]) || vehicleByName(name,cfg.cars);
+}
+function setDocumentCar(data,name) {
+  // A manual brand belongs to the current vehicle only.
+  if(data.brand && data.brand!=="auto" && normalizeName(name)!==normalizeName(data.car)){
+    const brand=detectBrand(name);
+    if(brand&&brand!==data.brand)data.brand="auto";
+  }
+  data.car=name;
+}
 function detectBrand(name) {
   const n = normalizeName(name);
   if (!n) return "";
-  const found = cfg.cars.find((c) =>
-    [c.name, ...(c.aliases || [])].some((a) => normalizeName(a) === n),
-  );
+  const found = vehicleModel(name);
   if (found) return found.brand;
   if (/changan|شانجان|شنجان/.test(n)) return "changan";
   if (/deepal|ديبال|ديبل/.test(n) || /^(s0?[57]|g318)$/.test(n))
@@ -296,7 +317,7 @@ function cargoClauseApplies(data) {
     [car.name,...(car.aliases || [])].some(alias => normalizeName(alias) === name));
 }
 function selectedBrand() {
-  return d.brand === "auto" ? detectBrand(d.car) || "changan" : d.brand;
+  return !d.brand || d.brand === "auto" ? detectBrand(d.car) || "changan" : d.brand;
 }
 function resolveCar() {
   const s = normalizeDigits($("car").value).trim();
@@ -304,7 +325,8 @@ function resolveCar() {
     ? Number(s)
     : Number((s.match(/^(\d+)\s*[·.\-]/) || [])[1]);
   const car = cfg.cars.find((c) => c.order === ordinal);
-  d.car = car ? car.name : s;
+  setDocumentCar(d,car ? car.name : s);
+  if($("brand"))$("brand").value=d.brand;
   $("car").value = d.car;
   render();
 }

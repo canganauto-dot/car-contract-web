@@ -327,7 +327,10 @@ function buildFields(where, defs, target, onChange) {
     input.addEventListener("change", () => {
       copyPartyAddress(key, target, input);
       const val = type === "checkbox" ? input.checked : input.value;
-      target[key] = val;
+      if(key==="car"){
+        setDocumentCar(target,val);
+        if($("brand"))$("brand").value=target.brand;
+      }else target[key] = val;
       Services.fieldChanged(key, input);
       onChange(key);
     });
@@ -963,6 +966,8 @@ function bindEvents() {
             companyImageSlots: cfg.companyImageSlots,
             vehicleImageSlots: cfg.vehicleImageSlots,
             vehicleImages: cfg.vehicleImages,
+            vehicleImageModels: cfg.vehicleImageModels,
+            deletedCompanyImageSlots: cfg.deletedCompanyImageSlots,
             vehicleImageHistory: cfg.vehicleImageHistory,
             imageSeparationVersion: cfg.imageSeparationVersion,
             formulas: cfg.formulas,
@@ -1023,8 +1028,9 @@ function bindEvents() {
     download("contract-settings.json", settingsJSON(), "application/json");
   $("saveCompany").onclick = async () => {
     try {
-      const c = cfg.companies.find((c) => c.id === $("settingsCompany").value);
-      if (!c) return;
+      const original = cfg.companies.find((c) => c.id === $("settingsCompany").value);
+      if (!original) return;
+      const c = clone(original);
       c.name = $("editCompanyName").value.trim();
       c.fullName = $("editCompanyFull").value.trim();
       c.manager = $("editCompanyManager").value;
@@ -1033,7 +1039,10 @@ function bindEvents() {
       c.phone = $("editCompanyPhone").value;
       if (!c.name) throw Error("اسم الشركة مطلوب");
       if(Cloud.enabled)await Cloud.saveBrand(c);
+      Object.assign(original,c);
       companyOptions();
+      $("settingsCompany").value=c.id;
+      fillCompany();
       render();
       scheduleConfig();
     } catch (e) {
@@ -1103,11 +1112,7 @@ function bindEvents() {
       return Feedback.notice(
         "استخدم أرقام ترتيب صحيحة وغير مكررة وأسماء غير فارغة.",
       );
-    cfg.cars = arr;
-    Images.ensure();
-    Images.vehiclePanel();
-    render();
-    scheduleConfig();
+    return Images.saveCatalog(arr);
   };
   $("saveBound").onclick = async () => {
     try {
@@ -1158,6 +1163,7 @@ function bindEvents() {
 
 async function prepareDocumentOutput(issueOnly){
     const selected=d;
+    if(Images.pending && !(await Images.pending))return;
     if(Services.changingCompany && !(await Services.changingCompany))return;
     if(d!==selected)return;
     const record=selected.recordId, company=printedCompany(selected), noCompany=!!selected.bookNoCompany;

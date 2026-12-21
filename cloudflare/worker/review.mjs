@@ -4,6 +4,11 @@ import { stillAdmin, username } from "./accounts.mjs";
 import { branchPolicy } from "./access.mjs";
 import { admin } from "./staff.mjs";
 import { prepareEdition } from "./editions.mjs";
+import {
+  imageScope,
+  validBrandImages,
+  validImageLayout,
+} from "./image-library.mjs";
 import { retirementTimes } from "./layouts.mjs";
 import { atomic, expect } from "./transaction.mjs";
 import { Conflict } from "./management.mjs";
@@ -33,6 +38,12 @@ const audit = (db, c, id, action, type, key, now) =>
     now,
   );
 function cleanLayout(p) {
+  if (p.scope === imageScope) {
+    if (p.action !== "publish") deny();
+    if (!validImageLayout(p.layout))
+      throw invalid("بيانات مكتبة الصور غير صالحة.");
+    return;
+  }
   const allowed = new Set(
     "approvedLayout pages cashTemplate exchangeTemplate externalPages transferLetter scheduleTemplate companySheets printLayouts contractTemplates variableLabels paperFields bookFieldsLayout detachedSheetHeads".split(
       " ",
@@ -209,24 +220,27 @@ async function distribute(db, root, company, scope, audience, jobs) {
     );
   }
 }
+function expectedRevision(db, company, expected) {
+  return expect(
+    db,
+    "coalesce((SELECT revision FROM contract_private__layout_heads WHERE company_id=?),'0')=?",
+    company,
+    String(expected ?? ""),
+  );
+}
 async function publish(db, id, org, p, jobs, now) {
   const c = org.root;
   if (
+    typeof p.scope !== "string" ||
     !/^(book|contract):[A-Za-z0-9_-]{1,128}$/.test(p.scope) ||
+    typeof p.baseHash !== "string" ||
     !/^[a-f0-9]{64}$/.test(p.baseHash)
   )
     throw invalid();
   cleanLayout({ ...p, action: "publish" });
   const layout = { ...p.layout, approvedLayout: true };
   const reply = { revision: uuid(), printAvailable: false };
-  jobs.push(
-    expect(
-      db,
-      "coalesce((SELECT revision FROM contract_private__layout_heads WHERE company_id=?),'0')=?",
-      c,
-      String(p.expected ?? ""),
-    ),
-  );
+  jobs.push(expectedRevision(db, c, p.expected));
   const t = await stmt(
     db,
     `SELECT t.id,coalesce(max(v.version),0) ver FROM app__templates t LEFT JOIN app__template_versions v ON v.template_id=t.id WHERE t.company_id=? AND t.template_key=? GROUP BY t.id`,
@@ -315,6 +329,7 @@ export async function review(db, id, p) {
     const policy = await branchPolicy(db, id, p.company);
     if (
       ![...policy.values()].some((g) => g.contracts) ||
+      typeof p.scope !== "string" ||
       !/^((contract|book):[a-zA-Z0-9_-]{1,128})$/.test(p.scope)
     )
       deny();
@@ -391,8 +406,10 @@ export async function review(db, id, p) {
     expect(db, "changes()=1"),
     audit(db, a.company_id, id, p.action, "approvals", a.id, now),
   );
-  if (p.action === "approve_design" && a.kind === "design")
+  if (p.action === "approve_design" && a.kind === "design") {
+    if (body.scope === imageScope) deny();
     return publish(db, id, org, body, jobs, now);
+  }
   if (p.action !== "reject") throw invalid();
   await atomic(db, jobs);
   return true;
@@ -417,9 +434,15 @@ export async function saveBrand(db, id, p) {
   ).first();
   if (existing && (!existing.shared_brand || !existing.active)) deny();
   if (existing) await admin(db, id, brand.id);
+  const guarded =
+    Object.hasOwn(p, "expected") || Object.hasOwn(p, "printBuild");
+  if (guarded && !validBrandImages(brand))
+    throw invalid("صور الشركة غير صالحة.");
   const revision = uuid();
-  const jobs = [stillAdmin(db, id, scope.id)],
-    dest = existing?.id ?? uuid(),
+  const jobs = [stillAdmin(db, id, scope.id)];
+  if (Object.hasOwn(p, "expected"))
+    jobs.push(expectedRevision(db, scope.id, p.expected));
+  const dest = existing?.id ?? uuid(),
     now = timestampUTC(),
     config = await packText(db, text(brand), jobs);
   if (existing)
@@ -494,7 +517,8 @@ export async function saveBrand(db, id, p) {
   await prepareEdition(db, id, scope.id, "bakheet", revision, jobs, {
     brand,
     dest,
+    build: p.printBuild,
   });
   await atomic(db, jobs);
-  return true;
+  return guarded ? { revision, printAvailable: true } : true;
 }

@@ -1080,16 +1080,15 @@ class ContractServices {
       $("companyImageCreate").hidden = false;
       $("vehicleImageCreate").hidden = true;
     };
-    $("insertCompanyImage").onclick = () => {
+    $("insertCompanyImage").onclick = async () => {
       let slot = $("existingImageSlot").value;
       if (!slot) {
         const label = $("newImageSlotLabel").value.trim();
         if (!label) return Feedback.notice("اكتب اسم الخانة.");
         slot = "image_" + crypto.randomUUID().replaceAll("-", "").slice(0, 10);
-        Images.companySlot(slot, label);
-        scheduleConfig();
+        if(!await Images.save(()=>Images.changeLibrary(lib=>lib.companyImageSlots.push({id:slot,label}))))return;
       }
-      Images.insert("companySlot", slot);
+      Images.insert(slot==="letterhead"?"company":"companySlot", slot);
     };
     $("addCompanyField").onclick = () => this.addCompanyField();
     $("confirmPrinted").onclick = () => this.confirmPrint();

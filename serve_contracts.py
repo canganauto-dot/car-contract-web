@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent
 DIST = ROOT / "dist"
 SOURCE = ROOT / "initial-data.json"
 LOCK = threading.Lock()
-KEYS = set("companies cars assets clauses edits custom content contentOrder extraPages objects design companyFields companyImageSlots formulas vehicleImageSlots vehicleImages vehicleImageHistory imageSeparationVersion printSides bookPriceDefaults deletedCompanyImageSlots frames letterTemplates priceCatalogs requiredFields tables variableLabels".split())
+KEYS = set("companies cars assets clauses edits custom content contentOrder extraPages objects design companyFields companyImageSlots formulas vehicleImageSlots vehicleImages vehicleImageModels vehicleImageHistory imageSeparationVersion printSides bookPriceDefaults deletedCompanyImageSlots frames letterTemplates priceCatalogs requiredFields tables variableLabels".split())
 
 
 class ContractHTTPServer(ThreadingHTTPServer):

@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { staging } from "./db.mjs";
+import { jsonObject } from "../worker/data.mjs";
+import { issueQR } from "../worker/qr-write.mjs";
+import { verifyCode } from "../worker/qr.mjs";
 import { editStaff } from "../worker/accounts.mjs";
 import { requestAccess, review, saveBrand } from "../worker/review.mjs";
 import { layouts } from "../worker/layouts.mjs";
@@ -201,4 +204,275 @@ test("publish and brand updates pin immutable editions for all shared brands", a
   assert.deepEqual(after[0], before[0]);
   assert.equal(JSON.parse(after[1].settings).companies[1].name, "Second");
   assert.equal(JSON.parse(after[4].settings).companies[1].name, "Edited");
+});
+
+const imageScope = "contract:image-library";
+const printBuild = "a".repeat(64);
+const stock = "assets/media/" + "1".repeat(64) + ".jpg";
+const png =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+function imagePublish(expected = "0") {
+  return {
+    ...base,
+    expected,
+    scope: imageScope,
+    action: "publish",
+    printBuild,
+    baseHash: "b".repeat(64), // Independent of bundled document layouts.
+    layout: {
+      pages: [],
+      imageLibrary: {
+        companyImageSlots: [
+          { id: "headerLogo", label: "الشعار" },
+          { id: "letterhead", label: "الترويسة", builtin: "company" },
+          { id: "image_sample", label: "صورة", builtin: "" },
+        ],
+        deletedCompanyImageSlots: [],
+        vehicleImageSlots: [
+          { id: "receipt", label: "الضمان" },
+          { id: "maintenance", label: "الصيانة" },
+        ],
+        vehicleImages: {
+          changan: { receipt: stock, maintenance: png },
+          deepal: {},
+          "car:car-1": { maintenance: "" },
+        },
+        vehicleImageModels: [
+          { id: "car-1", name: "تجريبي", aliases: ["مثال"], brand: "changan" },
+        ],
+      },
+    },
+  };
+}
+async function edition(db, revision, company = "bakheet") {
+  const row = db.db
+    .prepare(
+      `SELECT settings FROM contract_private__print_editions e
+    JOIN contract_private__print_layouts l USING(company_id,digest)
+    JOIN app__companies c ON c.id=e.company_id
+    WHERE c.code=? AND version_key=?`,
+    )
+    .get(company, printBuild + ":" + revision);
+  return jsonObject(db, row.settings);
+}
+test("image publication is admin-only, shared across companies and pinned to immutable editions", async (t) => {
+  const db = setup(t);
+  db.db
+    .prepare(
+      "UPDATE contract_private__print_seeds SET settings=json_set(settings,'$.config.deletedCompanyImageSlots',json_array('image_old'))",
+    )
+    .run();
+  const publish = imagePublish();
+  publish.layout.imageLibrary.deletedCompanyImageSlots = ["image_old"];
+  await assert.rejects(review(db, "demo", publish), { status: 403 });
+  for (const actor of ["demo", "manager"])
+    await assert.rejects(review(db, actor, { ...publish, action: "propose" }), {
+      status: 403,
+    });
+  const first = await review(db, "manager", publish);
+  const before = await edition(db, first.revision);
+  for (const [key, value] of Object.entries(publish.layout.imageLibrary))
+    assert.deepEqual(before[key], value);
+  assert.equal(before.imageSeparationVersion, 1);
+  // Deletions already present in the bundled defaults aren't new user edits.
+  assert.equal(
+    Object.hasOwn(before.companies[0].imageValues, "image_old"),
+    false,
+  );
+  assert.equal(Object.hasOwn(before.design.documentLayouts, imageScope), false);
+  await assert.rejects(review(db, "manager", publish), { status: 409 });
+
+  const brand = {
+    id: "second",
+    name: "شركة ثانية",
+    imageValues: { headerLogo: png },
+  };
+  const request = { brand, expected: first.revision, printBuild };
+  await assert.rejects(saveBrand(db, "demo", request), { status: 403 });
+  await assert.rejects(
+    saveBrand(db, "manager", { ...request, printBuild: "f".repeat(64) }),
+    { status: 409 },
+  );
+  const added = await saveBrand(db, "manager", request);
+  assert.equal(added.printAvailable, true);
+  const list = await layouts(db, "demo", {
+    company: "second",
+    printBuild,
+    layoutVersions: {},
+  });
+  assert.equal(list.revision, added.revision);
+  assert.equal(list.printAvailable, true);
+  assert.deepEqual(
+    list.layouts[imageScope].layout.imageLibrary,
+    publish.layout.imageLibrary,
+  );
+  assert.deepEqual(
+    (await edition(db, added.revision, "second")).vehicleImages,
+    before.vehicleImages,
+  );
+  await assert.rejects(
+    saveBrand(db, "manager", {
+      ...request,
+      brand: { ...brand, name: "stale" },
+    }),
+    { status: 409 },
+  );
+
+  const change = imagePublish(added.revision);
+  const images = change.layout.imageLibrary.vehicleImages;
+  images.changan.receipt = "";
+  delete images["car:car-1"].maintenance;
+  const next = await review(db, "manager", change);
+  const after = await edition(db, next.revision, "second");
+  assert.deepEqual(after.vehicleImages, images);
+  assert.equal(after.companies[1].name, brand.name);
+  assert.equal(after.companies[1].imageValues.headerLogo, png);
+  assert.deepEqual(await edition(db, first.revision), before);
+});
+
+test("versioned company saves validate new and existing brand images and preserve explicit blanks", async (t) => {
+  const db = setup(t);
+  const brand = {
+    id: "second",
+    name: "شركة ثانية",
+    background: stock,
+    imageValues: { letterhead: stock, headerLogo: png },
+  };
+  const save = (expected, changes) =>
+    saveBrand(db, "manager", {
+      expected,
+      printBuild,
+      brand: { ...brand, ...changes },
+    });
+  await assert.rejects(
+    save("0", { background: "https://example.invalid/test.jpg" }),
+    { status: 400 },
+  );
+  const added = await save("0");
+  const first = await edition(db, added.revision, brand.id);
+  assert.equal(first.companies[1].background, stock);
+  assert.deepEqual(first.companies[1].imageValues, brand.imageValues);
+  for (const imageValues of [
+    [],
+    null,
+    { headerLogo: "data:image/png;base64,invalid" },
+    { constructor: stock },
+    { letterhead: null },
+  ]) {
+    await assert.rejects(save(added.revision, { imageValues }), {
+      status: 400,
+    });
+  }
+  const blank = {
+    background: "",
+    imageValues: { letterhead: "", headerLogo: "" },
+  };
+  const updated = await save(added.revision, blank);
+  const after = await edition(db, updated.revision, brand.id);
+  assert.equal(after.companies[1].background, "");
+  assert.deepEqual(after.companies[1].imageValues, blank.imageValues);
+  assert.deepEqual(await edition(db, added.revision, brand.id), first);
+});
+
+test("slot deletion clears live company and QR images in the same transaction, preserving other fields and prior editions", async (t) => {
+  const db = setup(t);
+  const profile = {
+    background: png,
+    imageValues: { headerLogo: png, letterhead: png, image_sample: stock },
+    values: { custom: "kept" },
+  };
+  db.db
+    .prepare("UPDATE app__companies SET brand_profile=? WHERE id='test'")
+    .run(JSON.stringify(profile));
+  const brand = { ...profile, id: "second", name: "شركة ثانية" };
+  assert.equal(await saveBrand(db, "manager", { brand }), true);
+  const q = await issueQR(db, "demo", {
+    company: "bakheet",
+    branch: "A",
+    record: "sample",
+    sheet: "book:0/0",
+    fields: [{ key: "buyer", label: "الاسم", value: "مثال" }],
+  });
+  const logo = async () => (await verifyCode(db, q.id)).brand.logo;
+  assert.equal(await logo(), png);
+  const list = await layouts(db, "demo", { company: "bakheet" });
+  const first = await review(db, "manager", imagePublish(list.revision));
+  const change = imagePublish(list.revision);
+  const library = change.layout.imageLibrary;
+  library.deletedCompanyImageSlots = ["headerLogo", "letterhead"];
+  library.companyImageSlots = library.companyImageSlots.slice(2);
+  await assert.rejects(review(db, "manager", change), { status: 409 });
+  assert.equal(await logo(), png);
+
+  change.expected = first.revision;
+  const role = db.db.prepare(
+    "UPDATE app__company_memberships SET role=? WHERE employee_id='manager' AND company_id<>'test'",
+  );
+  role.run("staff");
+  await assert.rejects(review(db, "manager", change), { status: 403 });
+  assert.equal(await logo(), png);
+  role.run("administrator");
+  const next = await review(db, "manager", change);
+  assert.equal(await logo(), "");
+  for (const company of ["bakheet", "second"]) {
+    const row = db.db
+      .prepare("SELECT brand_profile FROM app__companies WHERE code=?")
+      .get(company);
+    const saved = await jsonObject(db, row.brand_profile);
+    assert.deepEqual(saved.imageValues, {
+      headerLogo: "",
+      letterhead: "",
+      image_sample: stock,
+    });
+    assert.equal(saved.background, "");
+    assert.deepEqual(saved.values, profile.values);
+    const original = await edition(db, first.revision, company);
+    const current = await edition(db, next.revision, company);
+    for (const item of original.companies)
+      assert.deepEqual(item.imageValues, profile.imageValues);
+    for (const item of current.companies)
+      assert.deepEqual(item.imageValues, saved.imageValues);
+  }
+  db.db.exec(
+    "CREATE TRIGGER no_rewrite BEFORE UPDATE OF brand_profile ON app__companies BEGIN SELECT RAISE(ABORT,'unexpected brand rewrite'); END;",
+  );
+  await review(db, "manager", { ...change, expected: next.revision });
+});
+
+test("the registry rejects unrelated settings, unsafe sources, bad keys, and orphaned overrides", async (t) => {
+  const db = setup(t);
+  for (const mutate of [
+    (x, layout) => layout.pages.push({ id: 99, nodes: [] }),
+    (x, layout) => (layout.paperFields = {}),
+    (x) => (x.design = {}),
+    (x) => (x.companyImageSlots[0].builtin = "company"),
+    (x) => x.deletedCompanyImageSlots.push("headerLogo"),
+    (x) => x.deletedCompanyImageSlots.push("__proto__"),
+    (x) => x.vehicleImageSlots.push(x.vehicleImageSlots[0]),
+    (x) => (x.vehicleImageSlots[0].label = " "),
+    (x) => (x.vehicleImages.changan.constructor = ""),
+    (x) => (x.vehicleImages.changan.receipt = "https://example.invalid/a.jpg"),
+    (x) => (x.vehicleImages.changan.receipt = "assets/media/../test.png"),
+    (x) =>
+      (x.vehicleImages.changan.receipt =
+        "data:image/png;base64,AAAAAAAAAAAAAAAA"),
+    (x) => (x.vehicleImages.changan.receipt = png.replace("png", "jpeg")),
+    (x) => (x.vehicleImages.changan.receipt = null),
+    (x) => (x.vehicleImages.other = {}),
+    (x) => (x.vehicleImageModels[0].aliases = [{}]),
+    (x) => (x.vehicleImageModels[0].brand = "other"),
+    (x) => (x.vehicleImageModels = []),
+    (x) => delete x.vehicleImages["car:car-1"],
+  ]) {
+    const request = imagePublish();
+    mutate(request.layout.imageLibrary, request.layout);
+    await assert.rejects(
+      review(db, "manager", request),
+      { status: 400 },
+      String(mutate),
+    );
+  }
+  const response = await layouts(db, "demo", { company: "bakheet" });
+  assert.equal(response.revision, "0");
+  assert.equal(Object.hasOwn(response.layouts, imageScope), false);
 });

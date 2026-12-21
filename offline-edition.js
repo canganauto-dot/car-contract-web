@@ -114,20 +114,31 @@ const OfflineEdition = {
       config.provinceAgents=config.provinceAgents.filter(a=>Object.values(offlineDocumentAccess).some(b=>b[a.branch]));
   },
   async download() {
-    let permissions={},offlineScope,offlineBranch;
+    let permissions={},offlineScope,offlineBranch,current;
     if(Cloud.enabled){
       const userId=Cloud.account?.userId,session=await Cloud.request("session");
       if(!userId||session?.userId!==userId||Cloud.account?.userId!==userId||!session.formsWorkspace)
         throw Error("أعد تسجيل الدخول للتحقق من صلاحيات التنزيل.");
       Cloud.setAccount(session);
       if(Cloud.restricted)throw Error("لا تتوفر نسخة دون اتصال لهذا الحساب.");
+      if(Images.pending && !(await Images.pending))return;
       await SharedDefaults.ready();
+      const head=Cloud.company.layoutRevision;
+      if(head!=null&&(SharedDefaults.unavailable||cfg.sharedRevision?.split(":")[1]!==head)){
+        // Fetch a consistent download snapshot without replacing the open draft.
+        const base=await SharedDefaults.read();
+        current=SharedDefaults.accept(base,cfg,{snapshot:true});
+      }
       await Promise.all([Cloud.loadDirectory(),Plate.refreshPreference()]);
       permissions=this.permissions();
       offlineBranch=Cloud.documentBranch(Cloud.company.id);
       offlineScope=await PagesTemplates.hash(new TextEncoder().encode(JSON.stringify([userId,permissions.offlineDocumentAccess])));
     }
-    const config = clone(cfg);
+    const config = current||clone(cfg);
+    if(Cloud.enabled){
+      Cloud.prepareBrands(config);
+      config.provinceAgents=clone(cfg.provinceAgents||[]);
+    }
     if(permissions.offlineCatalog)this.restrict(config,permissions);
     config.formBrandPriority=Cloud.formsReady?await Cloud.request("form_brand_preference"):SalesForms.preferredBrand();
     config.plateCompanyRouting=Plate.routingEnabled;

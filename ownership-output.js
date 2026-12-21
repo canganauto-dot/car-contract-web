@@ -3,10 +3,16 @@ const OwnershipOutput={
   papers(packet){
     const previous={cfg,d,ctx,parents:SmartTables.parents};
     try{
-      const brand=cfg.companies.find(c=>c.id===(packet.brand?.id||packet.company))||{},snapshot=Object.fromEntries(Object.entries(packet.brand||{}).filter(([,v])=>v!=null));
-      cfg={...cfg,companies:[{...brand,...snapshot,id:packet.company}]};d=fresh();
+      // The packet already resolves each vehicle slot for the issued car. Keep
+      // the live catalog, slot deletions and current branding out of the preview.
+      const snapshot=packet.brand||{},images=packet.vehicleImages||{};
+      const brand={...snapshot,id:snapshot.id||packet.company,imageValues:snapshot.imageValues||{}};
+      cfg={...cfg,companies:[brand],deletedCompanyImageSlots:[],cars:[],vehicleImageModels:[],
+        vehicleImages:{changan:images,deepal:images}};
+      d=fresh();
       const fields=Object.fromEntries((packet.fields||[]).map(f=>[f.key,f.value]));
-      Object.assign(d,{standaloneBook:String(packet.pages[0].id),number:packet.number||fields.number||"",numberBranch:packet.branch,contractDate:packet.date||"",companyId:packet.company});
+      Object.assign(d,{standaloneBook:String(packet.pages[0].id),number:packet.number||fields.number||"",numberBranch:packet.branch,contractDate:packet.date||"",companyId:packet.company,
+        printCompanyId:brand.id,bookNoCompany:!!packet.bookNoCompany});
       SmartTables.parents=new Map();const fragment=document.createDocumentFragment();
       for(const part of packet.pages){
         const source=part.model||(packet.scope&&SheetLibrary.pages(packet.scope).find(p=>p.id===part.id))||
@@ -19,6 +25,8 @@ const OwnershipOutput={
         if(part.qr&&!page.nodes.some(n=>n.binding==="documentQR"))page.nodes.push(DocumentQR.make(page));
         if(part.values?.branch)BookModels.branchHeader(page);
         for(const n of [...page.nodes].sort((a,b)=>(a.z||0)-(b.z||0))){
+          if(n.type==="image"&&d.bookNoCompany&&["company","companySlot"].includes(n.binding))continue;
+          if(n.type==="image"&&n.binding!=="documentQR"&&n.hideEmpty&&!Images.source(n))continue;
           if(n.binding==="documentQR"){
             if(part.qr){const box=document.createElement("div");box.className="scene-node";App.nodeStyle(box,n);DocumentQR.mark(box,{id:part.qr,appOnly:part.appOnly===true});el.append(box);}
           }else if(!n.condition||n.condition==="transfer-note"&&ctx.cashTransferNote?.trim()||n.condition==="agent"&&ctx.agent)el.append(App.renderNode(n,part.id,true,page));

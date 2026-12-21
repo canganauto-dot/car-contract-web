@@ -31,7 +31,7 @@ const WorkspaceShell={
       release=ContractReader.mount(stage,{
         base:new URL("./",document.baseURI),
         verify:(id,signal)=>Cloud.request("qr_read",{id},true,signal),
-        brandLogo:code=>seed.config.companies.find(c=>c.id===code)?.imageValues?.headerLogo||ContractAssets.logos?.[code]
+        brandLogo:code=>cfg?.deletedCompanyImageSlots?.includes("headerLogo")?"":cfg?.companies?.find(c=>c.id===code)?.imageValues?.headerLogo??ContractAssets.logos?.[code]
       });
     }catch(error){dialog.close();throw error;}
   },

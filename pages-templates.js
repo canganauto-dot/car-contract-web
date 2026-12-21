@@ -96,6 +96,15 @@ const PagesTemplates = {
       const layouts=await this.approvedLayouts(key);
       if(this.cacheKey!==key || key!==this.approvedKey())
         throw Error("تغيّرت صلاحيات الحساب. أعد تحميل القوالب.");
+      // A brand-only update also advances the layout head. Refresh its matching
+      // profile before installing the revision, without polling full images.
+      if(Cloud.company?.layoutRevision!=null && Cloud.company.layoutRevision!==layouts.revision){
+        const user=Cloud.account.userId, account=await Cloud.request("session");
+        if(account?.userId!==user||user!==Cloud.account?.userId)throw Error("تغيّرت جلسة الدخول.");
+        Cloud.setAccount(account);
+        if(Cloud.company.layoutRevision!==layouts.revision||key!==this.approvedKey())
+          throw Error("تغيّرت صور الشركة أثناء التحديث. أعد المحاولة.");
+      }
       this.latest=layouts;
     }else if(endpoint){
       const headers=this.latest?{"If-None-Match":'"'+this.latest.revision+'"'}:{};
@@ -113,6 +122,10 @@ const PagesTemplates = {
     for(const [scope,record] of Object.entries(this.latest?.layouts || {})){
       if(!/^(?:contract|book):/.test(scope))continue;
       const layout=record.layout;
+      if(scope==="contract:image-library"){
+        if(layout?.imageLibrary)Object.assign(base,clone(layout.imageLibrary),{imageSeparationVersion:1});
+        continue;
+      }
       // The catalog controls visibility, independently of changes to bundled designs.
       if(scope===SheetLibrary.catalogScope){
         if(Array.isArray(layout?.retiredTemplates))(base.design.documentLayouts ||= {})[scope]={

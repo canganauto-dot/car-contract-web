@@ -19,7 +19,7 @@ const SalesForms = {
     s.value=value;return s;
   },
   value(v,key){return key.split(".").reduce((o,k)=>o?.[k],v);},
-  set(v,key,value){const keys=key.split(".");let o=v;while(keys.length>1){const k=keys.shift();o=o[k]??=(/^\d+$/.test(keys[0])?[]:{});}o[keys[0]]=value;},
+  set(v,key,value){if(key==="car")return setDocumentCar(v,value);const keys=key.split(".");let o=v;while(keys.length>1){const k=keys.shift();o=o[k]??=(/^\d+$/.test(keys[0])?[]:{});}o[keys[0]]=value;},
   async init(){
     document.body.classList.add("hosted-workspaces");
     this.panel=this.el("main");this.panel.id="salesWorkspace";this.panel.dir="rtl";this.panel.hidden=true;
