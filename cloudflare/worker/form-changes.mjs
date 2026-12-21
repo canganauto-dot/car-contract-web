@@ -857,6 +857,7 @@ export async function convertForm(db, id, p) {
       initialCompanyId: p.company,
       numberBranch: scope.name,
       number: plan.number,
+      numberYear: plan.numberYear,
     });
     if (!(await canIssue(db, scope, { standaloneBook: "0" })))
       data.transferExcluded = true;

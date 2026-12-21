@@ -5,6 +5,7 @@ import { sha256, unpack, jsonObject } from "./data.mjs";
 import { atomic, expect } from "./transaction.mjs";
 import { timestampUTC, same } from "./workspace.mjs";
 import { revisionData } from "./archive.mjs";
+import { activeQR } from "./qr-scans.mjs";
 import { printedCodes } from "./printed-codes.mjs";
 const invalid = () => {
   throw new AuthError(400);
@@ -93,7 +94,7 @@ const builtInTransfer = (sheet) =>
 export async function changeQR(db, id, p) {
   const q = await stmt(
     db,
-    lookup + " WHERE q.id=? AND q.archive_removed_at IS NULL",
+    lookup + ` WHERE q.id=? AND ${activeQR}`,
     p.id,
   ).first();
   if (!q || (p.company && p.company !== q.company)) deny();
@@ -328,7 +329,7 @@ export async function issueQR(db, id, p) {
   const doc = await stmt(
     db,
     `SELECT c.branch_id,c.company_id,c.kind,c.current_revision_id,c.archive_removed_at,c.voided_at,r.issued_form_id,r.custom_fields,
-  w.draft_owner,a.branch_id claim,a.company_id organization FROM contract_private__reservations a LEFT JOIN app__contracts c ON c.client_key=a.client_key
+  w.draft_owner,w.draft_removed_at,a.issued,a.branch_id claim,a.company_id organization FROM contract_private__reservations a LEFT JOIN app__contracts c ON c.client_key=a.client_key
   LEFT JOIN app__revisions r ON r.id=c.current_revision_id LEFT JOIN contract_private__workspace_records w ON w.client_key=a.client_key WHERE a.client_key=?`,
     p.record,
   ).first();
@@ -338,6 +339,7 @@ export async function issueQR(db, id, p) {
       doc.organization !== g.company ||
       doc.archive_removed_at ||
       doc.voided_at ||
+      (!doc.issued && doc.draft_removed_at) ||
       (doc.current_revision_id && !g.archive) ||
       (doc.draft_owner && doc.draft_owner !== id))
   )
@@ -353,7 +355,9 @@ export async function issueQR(db, id, p) {
   });
   const check = expect(
     db,
-    `NOT EXISTS(SELECT 1 FROM app__contracts WHERE client_key=? AND (archive_removed_at IS NOT NULL OR voided_at IS NOT NULL OR current_revision_id IS NOT ? OR company_id<>? OR branch_id<>?))`,
+    `NOT EXISTS(SELECT 1 FROM contract_private__workspace_records w JOIN contract_private__reservations a USING(client_key) WHERE w.client_key=? AND a.issued=0 AND w.draft_removed_at IS NOT NULL AND w.draft IS NULL)
+     AND NOT EXISTS(SELECT 1 FROM app__contracts WHERE client_key=? AND (archive_removed_at IS NOT NULL OR voided_at IS NOT NULL OR current_revision_id IS NOT ? OR company_id<>? OR branch_id<>?))`,
+    p.record,
     p.record,
     doc?.current_revision_id ?? null,
     g.company,

@@ -451,7 +451,7 @@ async function perform(db, id, p) {
     (!old || p.revision !== r.current_revision_id || r.kind === "letter")
   )
     conflict();
-  const data = activeContractData(publishOnly ? old : p.data, publishOnly);
+  const data = { ...activeContractData(publishOnly ? old : p.data, publishOnly) };
   if (!(await canIssue(db, g, data))) deny();
   const book = !["", "false"].includes(String(data.standaloneBook ?? "")),
     kind = book ? "letter" : data.contractType;
@@ -587,6 +587,8 @@ async function perform(db, id, p) {
       ).first()))
   )
     conflict();
+  // Preserve the original request hash above for retries from pre-upgrade clients.
+  data.numberYear = r.number_year;
   const busy = r.draft != null && r.draft_owner !== id;
   if (busy && (!confirmed || !old)) conflict();
   const layout = await pinLayout(db, g, p, r, jobs);
@@ -596,7 +598,7 @@ async function perform(db, id, p) {
   // An exact retry already returned the original receipt above.
   const duplicate =
     old &&
-    same(data, old) &&
+    same(data, { ...old, numberYear: r.number_year }) &&
     (!r.draft || busy) &&
     hex(asBlob(r.print_layout_digest)) === hex(digest) &&
     same(config, await jsonObject(db, r.company_snapshot));

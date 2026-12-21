@@ -156,3 +156,55 @@ test("alerts retain unread counts, cursor and active branch restrictions", async
   db.exec("UPDATE app__branches SET active=0");
   assert.deepEqual(await alerts(env.DB, "user", query), []);
 });
+
+test("an expired push provider response cannot delete a renewed device subscription on the same browser", async (t) => {
+  const { env, subscription, db, queue } = await setup(t);
+  await deviceAction(env, "user", subscription);
+  queue();
+  let attempts = 0;
+  const next = {
+    ...subscription,
+    auth: Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString(
+      "base64url",
+    ),
+  };
+  await drain(env, async () => {
+    attempts++;
+    await deviceAction(env, "user", next);
+    return new Response(null, { status: 410 });
+  });
+  assert.equal(attempts, 1);
+  assert.equal(
+    db.prepare("SELECT auth_key FROM contract_private__form_devices").get()
+      .auth_key,
+    next.auth,
+  );
+  queue();
+  let sent = 0;
+  await drain(env, async () => {
+    sent++;
+    return new Response(null, { status: 201 });
+  });
+  assert.ok(
+    sent >= 1,
+    "a newer alert must still reach the renewed subscription",
+  );
+});
+test("a push interrupted by loss of the connection and then marked read is not delivered late", async (t) => {
+  const { env, subscription, db, queue } = await setup(t);
+  await deviceAction(env, "user", subscription);
+  queue();
+  let attempts = 0;
+  const fail = async () => {
+    attempts++;
+    throw new TypeError("disconnected");
+  };
+  await drain(env, fail);
+  await drain(env, fail);
+  assert.equal(attempts, 1);
+  db.exec(
+    "UPDATE contract_private__form_alerts SET seen=1; UPDATE contract_private__form_push_queue SET retry_after='2020-01-01 00:00:00.000000+00'",
+  );
+  await drain(env, fail);
+  assert.equal(attempts, 1);
+});

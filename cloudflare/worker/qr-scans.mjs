@@ -1,6 +1,15 @@
 import { AuthError } from "./auth.mjs";
 import { Conflict } from "./management.mjs";
 
+// A removed, never-issued draft must not validate. Deleting a correction
+// draft must keep the printed original valid. Old standalone codes can lack a reservation.
+export const activeQR = `q.archive_removed_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM app__contracts doc WHERE doc.client_key=q.record_key
+    AND (doc.archive_removed_at IS NOT NULL OR doc.voided_at IS NOT NULL))
+  AND NOT EXISTS (SELECT 1 FROM contract_private__workspace_records w
+    JOIN contract_private__reservations a USING(client_key)
+    WHERE w.client_key=q.record_key AND a.issued=0 AND w.draft_removed_at IS NOT NULL AND w.draft IS NULL)`;
+
 // One id per camera/image capture. Older clients don't supply an id.
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 export function scanRequest(value) {
@@ -27,7 +36,7 @@ export async function recordScan(db, actor, request, code) {
     LEFT JOIN app__contracts c ON c.company_id=co.id AND c.branch_id=q.branch_id AND c.client_key=q.record_key
     WHERE q.id=? AND q.revision=? AND co.id=? AND q.branch_id IS ?
       AND c.current_revision_id IS ? AND q.app_only IS ?
-      AND q.archive_removed_at IS NULL AND c.archive_removed_at IS NULL
+      AND ${activeQR}
       AND NOT EXISTS (
         SELECT 1 FROM app__audit_events a WHERE a.action='qr_read' AND a.entity_type='document_qr'
           AND a.entity_id=q.id AND a.actor_id=e.id AND a.request_id=?

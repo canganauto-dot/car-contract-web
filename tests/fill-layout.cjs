@@ -152,10 +152,25 @@ const serve = require("./server.cjs");
     assert(!await blank.locator(".blank-options").textContent().then(t=>t.includes("اسم خاص لا يجوز طباعته")));
     await blank.locator('[name="all"]').uncheck();assert(await blank.locator('[name=print]').isDisabled());
     await pages.nth(1).check();
-    await page.evaluate(()=>{const dlg=document.querySelector(".blank-model");new MutationObserver((_,o)=>{
-      const frame=dlg.querySelector("iframe");if(frame){frame.contentWindow.print=()=>window.blankOutput=[...frame.contentDocument.querySelectorAll(".paper")].map(p=>p.dataset.page);o.disconnect();}
-    }).observe(dlg,{childList:true});});
-    await blank.locator('[name=print]').click();await page.waitForFunction(()=>window.blankOutput?.length===1);
+    const selectedId=await pages.nth(1).locator("..").locator(".paper").getAttribute("data-page");
+    assert(selectedId);
+    for (const mode of ["simplex","duplex"]) {
+      await blank.locator('[name="sides"]').selectOption(mode);
+      await page.evaluate(()=>{
+        window.blankOutput=null;
+        const dlg=document.querySelector(".blank-model");
+        new MutationObserver((_,o)=>{
+          const frame=dlg.querySelector("iframe");
+          if(!frame)return;
+          frame.contentWindow.print=()=>window.blankOutput=[...frame.contentDocument.querySelectorAll(".paper")]
+            .map(p=>p.dataset.blank==="true"&&p.childElementCount===0?"blank":p.dataset.page);
+          o.disconnect();
+        }).observe(dlg,{childList:true});
+      });
+      await blank.locator('[name=print]').click();
+      await page.waitForFunction(()=>Array.isArray(window.blankOutput));
+      assert.deepEqual(await page.evaluate(()=>window.blankOutput),mode==="simplex"?[selectedId]:[selectedId,"blank"]);
+    }
     await blank.locator('[name="scope"]').selectOption("book:12001");
     assert(await pages.count()>=1);assert.equal(await blank.locator("[data-qr-payload]").count(),0);
     await blank.getByRole("button",{name:"إغلاق"}).click();

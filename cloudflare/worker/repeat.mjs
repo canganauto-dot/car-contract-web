@@ -231,12 +231,12 @@ export async function repeat(db, id, p) {
       same(await jsonObject(db, selected.approved_terms), deal));
   for (const key of [
     "signedFile",
-    "customerPhoto",
     "verificationCodes",
     "pendingQr",
     "transferExcluded",
     "updatedAt",
     "numberRequest",
+    "rewriteRevision",
     "manualContractDate",
     "manualContractTime",
     "numberUnconfirmed",
@@ -259,6 +259,7 @@ export async function repeat(db, id, p) {
       repeatFormId: form.id,
       printCompanyId: p.printCompanyId || data.printCompanyId || selected.brand,
       number: claim.number,
+      numberYear: claim.numberYear,
       numberBranch: g.name,
       companyId: form.brand,
       initialCompanyId: form.brand,

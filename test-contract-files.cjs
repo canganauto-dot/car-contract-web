@@ -54,11 +54,12 @@ const { chromium } = require("playwright"),
       .getByRole("button", { name: "＋ فراغ" })
       .click();
     await p.locator("#printLayoutSave").click();
-    assert(
-      await p.evaluate(() =>
-        App.scene.printLayouts[d.contractType][1].startsWith("blank:"),
-      ),
-    );
+    // A manual blank must follow the first contract/warranty pair, never split it.
+    const order = await p.evaluate(() => App.scene.printLayouts[d.contractType]);
+    assert.deepEqual(order.slice(0, 2), ["1:1", "2:1"]);
+    assert.match(order[2], /^blank:(?!auto-).+/);
+    assert.equal(order.filter((key) => key.startsWith("blank:")).length, 1);
+    assert.deepEqual(order.slice(3, 5), ["1:2", "2:2"]);
     await p.evaluate(() => App.leave());
     await p.screenshot({
       path: "development/work/legacy-results/workflow-fill.png",

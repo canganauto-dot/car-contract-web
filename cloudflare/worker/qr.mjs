@@ -1,4 +1,4 @@
-import { recordScan } from "./qr-scans.mjs";
+import { activeQR, recordScan } from "./qr-scans.mjs";
 import { branchPolicy } from "./access.mjs";
 import { jsonObject, unpack } from "./data.mjs";
 import { revisionData } from "./archive.mjs";
@@ -56,7 +56,7 @@ async function dealerFields(db, q, printed) {
   JOIN app__templates t ON t.id=v.template_id AND t.template_key=?
   JOIN app__companies c ON c.id=t.company_id
   WHERE c.id=? OR (c.shared_brand=1 AND ?=1)
-  ORDER BY v.created_at DESC,v.id`,
+  ORDER BY v.created_at DESC,v.version DESC,v.id`,
     )
     .bind("book:" + page, q.company_id, q.shared_brand)
     .all();
@@ -141,7 +141,7 @@ export async function verifyCode(db, id, staff = null, scan = null) {
    LEFT JOIN contract_private__ownership_letter_content l ON l.id=q.id
    LEFT JOIN app__contracts c ON c.client_key=q.record_key AND c.branch_id=q.branch_id AND c.company_id=co.id
    LEFT JOIN app__revisions r ON r.id=c.current_revision_id AND r.company_id=co.id AND r.branch_id=q.branch_id
-   WHERE q.id=? AND q.archive_removed_at IS NULL AND c.archive_removed_at IS NULL`,
+   WHERE q.id=? AND ${activeQR}`,
     )
     .bind(id.toLowerCase())
     .first();

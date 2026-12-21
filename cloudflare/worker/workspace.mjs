@@ -131,6 +131,8 @@ export async function saveDraft(db, id, p) {
     throw new AuthError(400);
   delete d.updatedAt;
   delete d.signedFile;
+  // The branch reservation, not a copied or imported client value, owns the year.
+  if (row.number_year != null) d.numberYear = row.number_year;
   const isBook = !["", "false"].includes(String(d.standaloneBook ?? ""));
   if (row.form_id) {
     if (
@@ -147,8 +149,9 @@ export async function saveDraft(db, id, p) {
   const version = row.version ?? 0;
   if (row.draft != null && same(d, await jsonObject(db, row.draft)))
     return { version };
-  const matches =
-    row.current_revision_id && same(d, await revisionData(db, row));
+  const original = row.current_revision_id && (await revisionData(db, row));
+  if (original && row.number_year != null) original.numberYear = row.number_year;
+  const matches = original && same(d, original);
   if (matches && row.draft == null)
     return { version, revision: row.current_revision_id };
   if (version !== p.version) throw new Conflict();

@@ -90,6 +90,7 @@ export async function move(db, id, p) {
     r = await lookup(db, record);
     expected = 0;
     delete data.repeatFormId;
+    delete data.rewriteRevision;
     if (r?.issued || r?.draft_removed_at) stale();
   }
   if (
@@ -100,15 +101,18 @@ export async function move(db, id, p) {
   )
     deny();
   if (r && !copied && data.number && String(data.number) !== r.label) stale();
-  let number = r?.label;
+  let number = r?.label,
+    numberYear = r?.number_year;
   if (!r) {
     const claim = await planClaim(db, id, to, record);
     number = claim.number;
+    numberYear = claim.numberYear;
     jobs.push(...claim.statements);
   }
   Object.assign(data, {
     recordId: record,
     number,
+    numberYear,
     companyId: p.destination,
     initialCompanyId: p.destination,
     numberBranch: to.name,
@@ -119,6 +123,7 @@ export async function move(db, id, p) {
     pendingQr: [],
   });
   delete data.signedFile;
+  delete data.printCompanyId;
   delete data.transferExcluded;
   delete data.updatedAt;
   if (
@@ -135,6 +140,7 @@ export async function move(db, id, p) {
           company: p.destination,
           branch: to.name,
           number,
+          numberYear,
           version,
           copied,
           offlineNumber: data.offlineNumber,

@@ -80,7 +80,7 @@ export async function layouts(db, actor, params) {
   const query = `
    WITH ranked AS (
     SELECT t.template_key AS scope,v.id,row_number() OVER (PARTITION BY t.template_key
-     ORDER BY ${shared ? "v.created_at" : "v.version"} DESC,v.id) AS n
+     ORDER BY ${shared ? "v.created_at DESC," : ""}v.version DESC,v.id) AS n
     FROM app__templates t JOIN app__template_versions v ON t.id=v.template_id
     JOIN app__companies c ON t.company_id=c.id AND c.active=1
     WHERE ${shared ? "c.shared_brand=1" : "c.id=?"}

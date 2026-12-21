@@ -5,7 +5,7 @@ import { readWithPolicies } from "./access.mjs";
 import { jsonObject, sha256 } from "./data.mjs";
 
 const fields =
-  "recordId companyId printCompanyId number numberBranch buyer externalBuyer externalSeller externalBuyerCompany externalSellerCompany bookTitle standaloneBook templateId contractType vin car total organizer cashReceived deposit cashPayments extras exchangeManual plate model color".split(
+  "recordId companyId printCompanyId number numberYear numberBranch buyer externalBuyer externalSeller externalBuyerCompany externalSellerCompany bookTitle standaloneBook templateId contractType vin car total organizer cashReceived deposit cashPayments extras exchangeManual plate model color".split(
     " ",
   );
 const summary = (data) =>
@@ -297,7 +297,7 @@ export async function documents(db, id, p, linkLimit = 25) {
   const { results } = await db
     .prepare(
       `
-  SELECT a.client_key AS record,a.branch_id,a.company_id,a.branch_name AS branch,w.version,
+  SELECT a.client_key AS record,a.branch_id,a.company_id,a.branch_name AS branch,a.number_year,w.version,
     w.draft_owner,w.modified,${mode === "archive" || mode === "links" ? "NULL" : "w.draft"} AS draft,r.id AS revision,r.finalized_at,CASE WHEN ix.revision_id IS NULL THEN r.custom_fields END AS custom_fields,r.issued_form_id,ix.fields indexed_fields,
     r.organizer_snapshot,CASE WHEN ix.revision_id IS NOT NULL THEN ix.organizer WHEN typeof(r.company_snapshot)='text' THEN json_extract(r.company_snapshot,'$.fixed.organizer') END AS organizer, CASE WHEN ix.revision_id IS NULL AND typeof(r.company_snapshot)='blob' THEN r.company_snapshot END AS legacy_config,
     emp.display_name AS author,wrote.display_name AS publisher,
@@ -410,6 +410,8 @@ export async function documents(db, id, p, linkLimit = 25) {
         ? JSON.parse(row.indexed_fields)
         : await revisionData(db, row)
       : await jsonObject(db, row.draft);
+    // Older drafts may omit the year or inherit it from the source document.
+    if (!printed) data.numberYear = row.number_year;
     const book = !["", "false"].includes(String(data.standaloneBook ?? ""));
     if (
       mode === "archive" &&
@@ -502,7 +504,7 @@ export async function listRecords(db, id, p) {
     .map(([branch]) => branch);
   const { results } = await db
     .prepare(
-      `SELECT a.client_key AS record,a.branch_id,a.company_id,w.version,
+      `SELECT a.client_key AS record,a.branch_id,a.company_id,a.number_year,w.version,
   CASE WHEN w.draft_owner=? THEN w.draft END AS draft,
   CASE WHEN w.draft_owner=? THEN w.modified ELSE r.finalized_at END AS changed,
   r.id AS revision,r.finalized_at,r.custom_fields,r.issued_form_id,${signed} AS signed,
@@ -532,6 +534,7 @@ export async function listRecords(db, id, p) {
     if (!scope?.contracts || scope.company !== row.company_id) continue;
     const printed = row.revision ? await revisionData(db, row) : null;
     const draft = row.draft != null ? await jsonObject(db, row.draft) : null;
+    if (draft) draft.numberYear = row.number_year;
     let seller = printed?.formSellerName || draft?.formSellerName;
     if (!seller && row.form_data) {
       const data = await jsonObject(db, row.form_data);

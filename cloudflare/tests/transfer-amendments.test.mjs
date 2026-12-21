@@ -1,3 +1,12 @@
+import { saveDraft } from "../worker/workspace.mjs";
+import { recordScan } from "../worker/qr-scans.mjs";
+import {
+  removeDocument,
+  listTrash,
+  manageTrash,
+  expireTrash,
+} from "../worker/trash.mjs";
+
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
@@ -356,4 +365,205 @@ test("replacing a printed contract also updates its transfer attachment in place
     plate: "321",
   });
   assert.equal(count(), 1);
+});
+
+test("dealer book keeps the issued QR through a corrected print with fresh dealer text and a custom field, including an empty buyer", async (t) => {
+  const { db, plan, count, info } = setup(t);
+  const book = "12005",
+    scope = "book:" + book;
+  const layout = {
+    pages: [
+      {
+        id: Number(book),
+        name: "نقل ملكية تجار",
+        nodes: [
+          { binding: "documentQR", qrFields: ["vin", "plate", "extraText"] },
+        ],
+      },
+    ],
+    variableLabels: { extraText: "مرجع" },
+  };
+  db.db
+    .prepare(
+      "INSERT INTO app__templates(id,company_id,template_key,name,kind) VALUES('dealer','test',?,'تجربة','letter')",
+    )
+    .run(scope);
+  db.db
+    .prepare(
+      "INSERT INTO app__template_versions(id,company_id,template_id,version,layout,field_schema,renderer_version,content_sha256,created_by,created_at) VALUES('v1','test','dealer',1,?,'{}',?,?,'demo','2025-01-01 00:00:00.000000+00')",
+    )
+    .run(JSON.stringify(layout), "a".repeat(64), "b".repeat(64));
+  const first = await plan({ book, buyer: "", vin: "A1", plate: "111" });
+  const { id } = first.codes[book];
+  Object.assign(first.req.data, {
+    externalBuyer: "التاجر الأول",
+    bookValues: { extraText: "١" },
+  });
+  const base = await first.commit();
+  const initial = {
+    buyer: "",
+    vin: "A1",
+    plate: "111",
+    externalBuyer: "التاجر الأول",
+    extraText: "١",
+  };
+  assert.deepEqual(await info(id), initial);
+  assert.deepEqual(await verifyCode(db, id), { locked: true });
+  const second = await plan({
+    book,
+    buyer: "المالك الجديد",
+    vin: "B2",
+    plate: "222",
+    base,
+  });
+  assert.equal(second.codes[book].id, id);
+  Object.assign(second.req.data, {
+    externalBuyer: "التاجر الثاني",
+    bookValues: { extraText: "٢" },
+  });
+  assert.deepEqual(await info(id), initial);
+  await second.commit();
+  assert.equal(count(), 1);
+  const updated = {
+    buyer: "المالك الجديد",
+    vin: "B2",
+    plate: "222",
+    externalBuyer: "التاجر الثاني",
+    extraText: "٢",
+  };
+  assert.deepEqual(await info(id), updated);
+  db.db
+    .prepare("UPDATE public__ownership_qr SET hidden_keys=? WHERE id=?")
+    .run(JSON.stringify(["extraText", "plate"]), id);
+  const visible = await info(id);
+  assert.equal(visible.extraText, undefined);
+  assert.equal(visible.plate, undefined);
+  assert.equal(visible.externalBuyer, updated.externalBuyer);
+  db.db.prepare("UPDATE app__template_versions SET layout=? WHERE id='v1'").run(
+    JSON.stringify({
+      ...layout,
+      pages: [{ ...layout.pages[0], qrRemoved: true }],
+    }),
+  );
+  assert.equal((await info(id)).externalBuyer, undefined);
+});
+
+test("removing a never-archived transfer draft suppresses verification and restoring it re-enables the original code", async (t) => {
+  const { db, plan, rows } = setup(t);
+  const start = await plan({ locked: false });
+  const { id } = start.codes[0];
+  const { version } = await saveDraft(db, "demo", {
+    ...office,
+    data: start.req.data,
+    version: 0,
+  });
+  assert.equal((await verifyCode(db, id)).approved, true);
+  await removeDocument(db, "demo", { ...office, version, action: "remove" });
+  assert.equal((await rows()).length, 0);
+  const removed = await verifyCode(db, id);
+  const internal = await verifyCode(db, id, "demo", crypto.randomUUID());
+  await assert.rejects(plan({ locked: false }), { status: 403 });
+  await assert.rejects(
+    changeQR(db, "demo", { id, revision: 1, approved: false }),
+    { status: 403 },
+  );
+  const [item] = await listTrash(db, "demo", office);
+  await manageTrash(db, "demo", {
+    company: office.company,
+    id: item.id,
+    action: "trash_restore",
+  });
+  assert.equal((await verifyCode(db, id)).approved, true);
+  assert.equal(removed, null);
+  assert.equal(internal, null);
+});
+
+test("a private code stays inactive after the deleted draft and its recovery copy expire, even for a scan already in flight", async (t) => {
+  const { db, plan } = setup(t);
+  const first = await plan({ locked: true });
+  const code = first.codes[0];
+  const { version } = await saveDraft(db, "demo", {
+    ...office,
+    version: 0,
+    data: first.req.data,
+  });
+  const snapshot = db.db
+    .prepare(
+      "SELECT *, 'test' AS company_id, NULL AS current_revision_id FROM public__ownership_qr WHERE id=?",
+    )
+    .get(code.id);
+  await removeDocument(db, "demo", { ...office, version, action: "remove" });
+  await assert.rejects(recordScan(db, "demo", crypto.randomUUID(), snapshot), {
+    status: 409,
+  });
+  assert.equal(
+    db.db
+      .prepare(
+        "SELECT COUNT(*) n FROM app__audit_events WHERE action='qr_read'",
+      )
+      .get().n,
+    0,
+  );
+  db.db.exec(
+    "UPDATE contract_private__trash SET expires_at='2020-01-01 00:00:00.000000+00'",
+  );
+  await expireTrash({ DB: db, WRITE_MODE: "enabled" });
+  assert.equal(
+    db.db
+      .prepare(
+        "SELECT deleted_draft FROM contract_private__workspace_records WHERE client_key='letter'",
+      )
+      .get().deleted_draft,
+    null,
+  );
+  assert.equal(await verifyCode(db, code.id, "demo"), null);
+  assert.equal(await verifyCode(db, code.id), null);
+});
+test("restoring a rejected draft barcode never turns it into an approval", async (t) => {
+  const { db, plan } = setup(t);
+  const first = await plan({ locked: true }),
+    code = first.codes[0];
+  const { version } = await saveDraft(db, "demo", {
+    ...office,
+    version: 0,
+    data: first.req.data,
+  });
+  await changeQR(db, "demo", {
+    id: code.id,
+    revision: code.revision,
+    approved: false,
+  });
+  await removeDocument(db, "demo", { ...office, version, action: "remove" });
+  const [item] = await listTrash(db, "demo", office);
+  await manageTrash(db, "demo", {
+    company: office.company,
+    id: item.id,
+    action: "trash_restore",
+  });
+  assert.equal((await verifyCode(db, code.id, "demo")).approved, false);
+});
+test("voided transfers do not expose an approved result, even if the QR row has an old approval", async (t) => {
+  const { db, plan } = setup(t);
+  const first = await plan({ locked: false });
+  await first.commit();
+  db.db.exec(
+    "UPDATE app__contracts SET voided_at=CURRENT_TIMESTAMP WHERE client_key='letter'",
+  );
+  assert.equal(await verifyCode(db, first.codes[0].id), null);
+  assert.equal(await verifyCode(db, first.codes[0].id, "demo"), null);
+});
+
+test("removing only a correction draft leaves the issued transfer and its approved barcode valid", async (t) => {
+  const { db, plan } = setup(t);
+  const base = await plan({ locked: false }),
+    { id } = base.codes[0];
+  const published = await base.commit();
+  const { version } = await saveDraft(db, "demo", {
+    ...office,
+    baseRevision: published.revision,
+    version: published.version,
+    data: { ...base.req.data, buyer: "تعديل لم يصدر" },
+  });
+  await removeDocument(db, "demo", { ...office, version, action: "remove" });
+  assert.equal((await verifyCode(db, id)).approved, true);
 });
