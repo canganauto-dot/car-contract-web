@@ -258,7 +258,7 @@ export async function actor(db, bearer) {
   return row;
 }
 
-export async function refresh(db, refreshToken, rotation) {
+export async function refresh(db, refreshToken, rotation, remember = false) {
   if (!valid(refreshToken)) throw new AuthError();
   if (rotation !== undefined && !valid(rotation)) throw new AuthError(400);
   // A client can retain the successor before sending. Never authorize a
@@ -268,9 +268,12 @@ export async function refresh(db, refreshToken, rotation) {
       ? await digest("bakheet-refresh-v1:" + refreshToken + ":" + rotation)
       : undefined,
   );
+  // Keep started intact for password deadlines. Only an unexpired, active
+  // session can slide. The same atomic rotation invalidates the previous key.
+  const extendUntil = remember === true ? s.start + sessionLifetime : null;
   const updated = await db
     .prepare(
-      "UPDATE cf_sessions SET token_hash=?,refresh_hash=?,expires=min(?,refresh_expires) WHERE session_id IN (SELECT s.session_id FROM cf_sessions s JOIN auth__users u ON u.id=s.employee " +
+      "UPDATE cf_sessions SET token_hash=?,refresh_hash=?,refresh_expires=coalesce(?,refresh_expires),expires=min(?,coalesce(?,refresh_expires)) WHERE session_id IN (SELECT s.session_id FROM cf_sessions s JOIN auth__users u ON u.id=s.employee " +
         active +
         currentSession +
         " AND s.refresh_hash=? AND s.refresh_expires>?) RETURNING expires",
@@ -278,7 +281,9 @@ export async function refresh(db, refreshToken, rotation) {
     .bind(
       s.accessHash,
       s.refreshHash,
+      extendUntil,
       s.expiry,
+      extendUntil,
       await digest(refreshToken),
       s.start,
     )

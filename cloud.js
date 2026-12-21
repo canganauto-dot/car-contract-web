@@ -191,13 +191,33 @@ const Cloud = {
   },
   // The server sends no-store for responses. A request cache bypass would also
   // disable Chromium preflight reuse.
+  // A tab may wake with an expired access credential, or receive a late 401
+  // from a request sent before a different tab rotated the same cookie.
+  async withSession(token,signal,send){
+    const prior=this.tokens;
+    const response=await send();
+    if(response.status!==401||!prior?.cookie||prior.access_token!==token)return response;
+    const sameLogin=()=>this.tokens?.access_token===token&&this.tokens.userId===prior.userId;
+    if(!sameLogin())return response;
+    await response.body?.cancel();
+    signal?.throwIfAborted();
+    if(this.tokens.generation===prior.generation)await this.renew(60000,prior);
+    signal?.throwIfAborted();
+    if(!sameLogin())throw Error("تغيّرت جلسة الدخول.");
+    // Only an explicit authentication rejection is retried, once. The browser
+    // supplies the current HttpOnly cookie under the same session selector.
+    return send();
+  },
   async send(body,token,authenticated,signal,action=JSON.parse(body).action){
     // Large snapshots and photographs may need minutes to upload. Keep list
     // lookups responsive. Only direct callers omit the precomputed action.
     const timeout=this.requestTimeout(action);
     try{
-      const response=await fetch(this.endpoint,{method:"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},
+      const send=()=>fetch(this.endpoint,{method:"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},
         credentials:"same-origin",redirect:"error",signal:this.readTimeout(signal,timeout),body});
+      // These actions can reject a password in an otherwise valid session.
+      const sessionRequest=authenticated&&!["password","rename_self","reset","logout"].includes(action);
+      const response=sessionRequest?await this.withSession(token,signal,send):await send();
       let result;
       try{result=await response.json();}catch(error){
         if(error.name==="TimeoutError"||error.name==="AbortError")throw error;
@@ -207,7 +227,7 @@ const Cloud = {
         if(response.status===409&&Number.isSafeInteger(result?.archiveDraftVersion))
           throw Object.assign(Error(result.error),{status:409,archiveDraftVersion:result.archiveDraftVersion,reported:true});
         const error=Diagnostics.failure(Object.assign(Error(result?.error||""),{status:response.status}),action);
-        if(authenticated&&response.status===401&&this.tokens?.access_token===token){
+        if(sessionRequest&&response.status===401&&this.tokens&&!this.tokens.cookie&&this.tokens.access_token===token){
           const saved=this.remember&&JSON.parse(localStorage.getItem("contract-auth")||"null");
           if(saved&&saved.userId===this.tokens.userId&&saved.access_token!==token)this.tokens=saved;
           else if(!this.refreshing && !this.tokens.rotation){this.clearLogin();location.reload();}
@@ -422,7 +442,7 @@ const Cloud = {
     });
   },
   accept(s){
-    this.tokens=s.sessionKey?{userId:s.account.userId,cookie:true,access_token:s.sessionKey,expires_at:s.expires_at}:
+    this.tokens=s.sessionKey?{userId:s.account.userId,cookie:true,access_token:s.sessionKey,expires_at:s.expires_at,generation:crypto.randomUUID()}:
       {userId:s.account.userId,access_token:s.access_token,refresh_token:s.refresh_token,expires_at:s.expires_at};
     (this.remember?localStorage:sessionStorage).setItem("contract-auth",JSON.stringify(this.tokens));
     this.setAccount(s.account);
@@ -457,17 +477,24 @@ const Cloud = {
       return attempt(current.next,random());
     }
   },
-  renew(lifetime=60000){
+  renew(lifetime=60000,rejected=null){
     if(!this.refreshing){
       const refresh=async()=>{
         if(this.remember){
           const saved=JSON.parse(localStorage.getItem("contract-auth")||"null");
-          if(!saved)throw Error("انتهت جلسة الدخول.");
+          if(!saved||saved.userId!==this.tokens?.userId||
+            (this.tokens.cookie&&saved.access_token!==this.tokens.access_token))throw Error("تغيّرت جلسة الدخول.");
           this.tokens=saved;
-          if(!saved.rotation&&(saved.cookie||!this.endpoint.endsWith("/api/contract-access"))&&this.tokens.expires_at*1000>Date.now()+lifetime)return;
+          const fresh=!rejected||saved.generation!==rejected.generation;
+          if(fresh&&!saved.rotation&&(saved.cookie||!this.endpoint.endsWith("/api/contract-access"))&&saved.expires_at*1000>Date.now()+lifetime)return;
         }
         const started=this.tokens;
-        const active=()=>this.tokens===started && (!this.remember||JSON.parse(localStorage.getItem("contract-auth")||"null")?.access_token===started.access_token);
+        const active=()=>{
+          if(this.tokens!==started)return false;
+          if(!this.remember)return true;
+          const saved=JSON.parse(localStorage.getItem("contract-auth")||"null");
+          return saved?.access_token===started.access_token&&saved.generation===started.generation;
+        };
         try{
           let result;
           try{result=await this.rotateSession();}
@@ -477,6 +504,9 @@ const Cloud = {
           }
           if(!active())throw Error("Session changed");
           this.accept(result);
+          // Let the browser publish the localStorage snapshot before another
+          // tab acquires the lock and decides whether it needs to rotate.
+          if(this.remember&&navigator.locks)await new Promise(resolve=>setTimeout(resolve,0));
         }
         catch(error){if(active()&&[400,401,403].includes(error.status)){this.clearLogin();location.reload();}throw error;}
         return true;
@@ -725,9 +755,10 @@ const Cloud = {
     const meta={company:entry.data.companyId,record:entry.data.recordId,revision:entry.cloudRevision||"",purpose,...(entry.transferId?{transfer:entry.transferId}:{})};
     const url=new URL(this.endpoint);
     if(blob){if(blob.size>15000000)throw Error("حجم النسخة يتجاوز ١٥ ميغابايت.");url.search=new URLSearchParams({...meta,request:crypto.randomUUID()});}
-    const response=await fetch(url,{method:"POST",credentials:"same-origin",redirect:"error",signal:this.readTimeout(signal,blob?180000:90000),
-      headers:{Authorization:"Bearer "+this.tokens.access_token,"Content-Type":blob?"application/pdf":"application/json"},
-      body:blob||JSON.stringify({...meta,action:"file"})}).catch(e=>{throw Diagnostics.failure(e,blob?"upload":"download");});
+    const token=this.tokens.access_token;
+    const response=await this.withSession(token,signal,()=>fetch(url,{method:"POST",credentials:"same-origin",redirect:"error",signal:this.readTimeout(signal,blob?180000:90000),
+      headers:{Authorization:"Bearer "+token,"Content-Type":blob?"application/pdf":"application/json"},
+      body:blob||JSON.stringify({...meta,action:"file"})})).catch(e=>{throw Diagnostics.failure(e,blob?"upload":"download");});
     if(!response.ok&&(blob||response.status!==404))throw Diagnostics.failure(Object.assign(Error((await response.json().catch(()=>null))?.error||"تعذّر نقل نسخة المستند."),{status:response.status}),blob?"upload":"download");
     return response;
   },

@@ -56,7 +56,7 @@ const { chromium, firefox } = require("playwright");
           return [line.slice(0, colon).trim(), line.slice(colon + 1).trim()];
         }),
     );
-    let refuse = false;
+    let refuse = false, unavailable = false;
     let access = "a".repeat(64),
       refresh = "b".repeat(64);
     const env = {
@@ -68,11 +68,14 @@ const { chromium, firefox } = require("playwright");
               { error: "محاولات دخول كثيرة. أعد المحاولة بعد 15 دقيقة." },
               { status: 429, headers: { "Retry-After": "900" } },
             );
+          if (p.action === "rename_self")
+            return Response.json({error:"confirmation required"}, {status:401});
           if (p.action === "refresh") {
+            if (unavailable) return Response.json({error:"busy"}, {status:503});
             if (p.refresh_token !== refresh)
               return Response.json({ error: "refresh" }, { status: 401 });
-            access = "c".repeat(64);
-            refresh = "d".repeat(64);
+            access = crypto.randomUUID().replaceAll("-", "").repeat(2);
+            refresh = crypto.randomUUID().replaceAll("-", "").repeat(2);
           } else if (p.action !== "login" && bearer !== access)
             return Response.json({ error: "session" }, { status: 401 });
           const answer = {
@@ -173,6 +176,70 @@ const { chromium, firefox } = require("playwright");
       console.log(
         "PASS cookie login, isolated session storage, renewal and page reload",
       );
+      // A stale access cookie can still have a valid refresh credential.
+      const refreshCount = () => actions.filter(a => a === "refresh").length;
+      const savedLogin = () => page.evaluate(() =>
+        JSON.parse(localStorage.getItem("contract-auth")),
+      );
+      const initial = await savedLogin();
+      const other = await context.newPage();
+      await other.goto(origin);
+      await other.waitForFunction(() => typeof startReady !== "undefined" && startReady && SalesForms.listing);
+      let before = refreshCount();
+      access = "e".repeat(64);
+      const check = tab => tab.evaluate(() => Cloud.request("session").then(s => s.userId));
+      assert.deepEqual(await Promise.all([check(page),check(other),check(page)]),
+        ["test-admin","test-admin","test-admin"]);
+      assert.equal(refreshCount(),before+1);
+      const current = await savedLogin();
+      assert.equal(initial.access_token,current.access_token);
+      assert.notEqual(initial.generation,current.generation);
+      assert.equal(actions.filter(a => a === "login").length,1);
+      await other.close();
+      console.log("PASS expired access across two tabs refreshes once under the same login");
+
+      for (const action of ["file", "ownership_file"]) {
+        before = refreshCount();
+        access = "e".repeat(64);
+        const size = await page.evaluate(async (action) => {
+          const file = action === "file"
+            ? await Cloud.file({data:{companyId:"bakheet",recordId:"test"},cloudRevision:"rev"}, "signed_pdf")
+            : await OwnershipOutput.signed({company:"bakheet",id:"test",revision:"rev"});
+          return file.size;
+        }, action);
+        assert.ok(size > 0);
+        assert.equal(refreshCount(), before + 1);
+        assert.equal(actions.filter(a => a === action).length, 2);
+        assert.equal((await savedLogin()).access_token, initial.access_token);
+      }
+      console.log("PASS signed document and transfer downloads recover from expired access");
+
+      before = refreshCount();
+      const badPassword = await page.evaluate(async () => {
+        try { await Cloud.request("rename_self",{current:"incorrect"}); }
+        catch (error) { return error.status; }
+      });
+      assert.equal(badPassword,401);
+      assert.equal(refreshCount(),before);
+      assert.equal(actions.filter(a=>a==="rename_self").length,1);
+      assert.equal((await savedLogin()).access_token,initial.access_token);
+      console.log("PASS failed password confirmation does not retry or sign out");
+
+      unavailable = true;
+      access = "f".repeat(64);
+      const failure = await page.evaluate(async () => {
+        try { await Cloud.request("session"); }
+        catch (error) { return error.status; }
+      });
+      assert.equal(failure,503);
+      assert.ok((await savedLogin()).rotation);
+      unavailable = false;
+      await page.reload();
+      await ready();
+      assert.equal((await savedLogin()).access_token, initial.access_token);
+      assert.equal((await savedLogin()).rotation, undefined);
+      assert.equal(actions.filter(a=>a==="login").length,1);
+      console.log("PASS interrupted renewal keeps remembered login through recovery and reload");
       await page.locator("#workspaceHeader .inbox-toggle").click();
       await page.waitForFunction(
         () =>

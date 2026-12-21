@@ -175,6 +175,9 @@ export default {
       if (input.action === "login" || input.action === "refresh") {
         if (origin !== url.origin) return failure(403, "مصدر الطلب غير مسموح.");
         const renew = input.action === "refresh";
+        // Only the original login choice can renew a remembered browser.
+        // A request flag by itself must never extend a temporary session.
+        input.rememberedDevice = Boolean(renew && session?.remember);
         if (renew && session) input.refresh_token = session.refresh;
         let reply = await invoke();
         // Retry only a lost renewal, using its per-attempt proof and the same

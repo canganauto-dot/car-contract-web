@@ -34,6 +34,48 @@ test("authenticate, rotate once, reject replay and sign out", async (t) => {
   await assert.rejects(actor(db, current.access_token), { status: 401 });
   await assert.rejects(refresh(db, current.refresh_token), { status: 401 });
 });
+test("remembered devices renew past day 14 while temporary sessions keep their original cutoff", async (t) => {
+  const { db, user } = setup(t);
+  const day = 86400000;
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const start = Date.now();
+  const temp = await login(db, user, "test");
+  const saved = await login(db, { ...user, remember: true }, "test");
+  const sessions = () => db.db.prepare(
+    "SELECT started,expires,refresh_expires FROM cf_sessions ORDER BY refresh_expires",
+  ).all();
+  assert.deepEqual(sessions().map(s => s.refresh_expires - start), [14*day,14*day]);
+  assert.equal(sessions()[1].expires - start, 3600000);
+  t.mock.timers.tick(13*day);
+  const temp2 = await refresh(db, temp.refresh_token);
+  const saved2 = await refresh(db, saved.refresh_token, undefined, true);
+  assert.equal(sessions()[0].refresh_expires, start + 14*day);
+  assert.equal(sessions()[1].refresh_expires, Date.now() + 14*day);
+  assert.equal(sessions()[1].started, start);
+  t.mock.timers.tick(2*day);
+  await expire(db);
+  await assert.rejects(refresh(db, temp2.refresh_token), {status:401});
+  await assert.rejects(actor(db, saved2.access_token), {status:401});
+  const saved3 = await refresh(db, saved2.refresh_token, undefined, true);
+  assert.equal((await actor(db, saved3.access_token)).id, "user");
+  await assert.rejects(refresh(db, saved2.refresh_token, undefined, true), {status:401});
+  t.mock.timers.tick(13*day);
+  const saved4 = await refresh(db, saved3.refresh_token, undefined, true);
+  assert.equal(sessions()[0].started, start);
+  t.mock.timers.tick(14*day);
+  await assert.rejects(refresh(db, saved4.refresh_token, undefined, true), {status:401});
+  await expire(db);
+  assert.equal(sessions().length, 0);
+});
+test("an existing remembered cookie can renew before the old cutoff, never after revocation", async (t) => {
+  const { db, user } = setup(t);
+  const old = await login(db, user, "test");
+  db.db.exec("UPDATE cf_sessions SET refresh_expires=started+3600000");
+  const renewed = await refresh(db, old.refresh_token, undefined, true);
+  assert.ok(db.db.prepare("SELECT refresh_expires-started AS ttl FROM cf_sessions").get().ttl >= 14*86400000);
+  db.db.exec("UPDATE app__employees SET active=0");
+  await assert.rejects(refresh(db, renewed.refresh_token, undefined, true), {status:401});
+});
 test("wrong identity, wrong password and expired deadline", async (t) => {
   const { db, user } = setup(t);
   await assert.rejects(login(db, { ...user, username: "nobody" }, "test"), {

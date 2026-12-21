@@ -102,7 +102,10 @@ test("browser sessions use a host cookie, with a separate non-secret selector", 
     const env = {
       BAKHEET: {
         requestOperation(input, token) {
-          if (input.action === "refresh") assert.equal(input.refresh_token, b);
+          if (input.action === "refresh") {
+            assert.equal(input.refresh_token, b);
+            assert.equal(input.rememberedDevice, remember);
+          }
           if (input.action === "logout") {
             assert.equal(token, c);
             return Response.json({ ok: true });
@@ -153,7 +156,7 @@ test("browser sessions use a host cookie, with a separate non-secret selector", 
       ).status,
       200,
     );
-    const renew = await send({ action: "refresh", remember: !remember }, env, {
+    const renew = await send({ action: "refresh", remember: !remember, rememberedDevice: !remember }, env, {
       headers,
     });
     assert.equal((await renew.json()).sessionKey, data.sessionKey);
@@ -187,7 +190,7 @@ test("the private session survives a lost cookie renewal once and is revoked on 
           const tokens =
             p.action === "login"
               ? await login(db, p, address)
-              : await refresh(db, p.refresh_token, p.rotation);
+              : await refresh(db, p.refresh_token, p.rotation, p.rememberedDevice);
           return Response.json({
             ...tokens,
             account: { userId: (await actor(db, tokens.access_token)).id },
