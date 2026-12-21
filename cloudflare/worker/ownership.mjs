@@ -1,9 +1,9 @@
 import { attachLastScans, scanHistory, scanTarget } from "./qr-scans.mjs";
 import { AuthError } from "./auth.mjs";
 import { utcOrder, utcCursor } from "./list-time.mjs";
-import { branchPolicy } from "./access.mjs";
+import { readWithPolicies } from "./access.mjs";
 import { jsonObject, unpack } from "./data.mjs";
-import { revisionData } from "./archive.mjs";
+import { documents, revisionData } from "./archive.mjs";
 
 const captions = {
   buyer: "المشتري",
@@ -31,20 +31,24 @@ const toISO = (s) => s.replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00");
 const issuedKey = utcOrder("t.issued_at");
 
 async function transferAccess(db, actor, company, agentOnly) {
-  const { results } = await db
-    .prepare(
-      `
+  const {
+    rows: [results],
+    policy,
+  } = await readWithPolicies(db, actor, [
+    db
+      .prepare(
+        `
  SELECT c.code FROM app__companies req JOIN app__companies c ON c.id=req.id OR (c.shared_brand=1 AND req.shared_brand=1)
  JOIN app__company_memberships m ON m.company_id=req.id AND m.active=1
  WHERE req.active=1 AND req.code=? AND c.active=1 AND m.employee_id=?
  AND (CASE WHEN ? THEN m.department='agent' ELSE m.department IN ('contracts','agent','management') OR m.role='administrator' END)
  `,
-    )
-    .bind(company, actor, agentOnly ? 1 : 0)
-    .all();
+      )
+      .bind(company, actor, agentOnly ? 1 : 0),
+  ]);
   const grants = new Map();
   for (const r of results) {
-    const policies = await branchPolicy(db, actor, r.code);
+    const policies = await policy(r.code);
     for (const [id, grant] of policies)
       if (grant.transfer && (!agentOnly || grant.department === "agent"))
         grants.set(id, grant);
@@ -84,6 +88,8 @@ export async function transfers(db, actor, p) {
   if (!grants.size) throw new AuthError(403);
   const history = p.action === "ownership_scans";
   const open = history || p.action === "ownership_open";
+  const linked = p.includeLinks === true && p.action === "ownership_list";
+  const pageSize = linked && p.bulk === true && !p.search ? 100 : 25;
   if (history && (typeof p.id !== "string" || !p.id)) throw new AuthError(400);
   const values = [JSON.stringify([...grants.keys()])];
   let sql = query + " AND t.branch_id IN (SELECT value FROM json_each(?))";
@@ -94,6 +100,16 @@ export async function transfers(db, actor, p) {
     if (p.branch) {
       sql += " AND t.branch=?";
       values.push(p.branch);
+    }
+    if (Array.isArray(p.branches) && p.branches.length) {
+      sql += " AND t.branch IN (SELECT value FROM json_each(?))";
+      values.push(
+        JSON.stringify(p.branches.filter((b) => typeof b === "string")),
+      );
+    }
+    if (p.from) {
+      sql += ` AND ${issuedKey}>=?`;
+      values.push(utcCursor(p.from));
     }
     if (p.before != null && p.before !== "") {
       const before = utcCursor(p.before);
@@ -108,13 +124,14 @@ export async function transfers(db, actor, p) {
       }
     }
     sql += ` ORDER BY ${issuedKey} DESC,t.id`;
-    if (!p.search) sql += " LIMIT 25";
+    if (!p.search) sql += " LIMIT " + pageSize;
   }
   const rows = await db
     .prepare(sql)
     .bind(+!open, ...values)
     .all();
-  const result = [], scans = [];
+  const result = [],
+    scans = [];
   for (const row of rows.results) {
     const grant = grants.get(row.branch_id);
     if (!grant || grant.company !== row.company_id) continue;
@@ -133,7 +150,7 @@ export async function transfers(db, actor, p) {
     const signed = row.document_id != null || row.scan_id != null;
     if (open) {
       const packet = await openTransfer(db, row, data, fields, ids, signed);
-      if (target) await attachLastScans(db, [{target,result:packet}]);
+      if (target) await attachLastScans(db, [{ target, result: packet }]);
       return packet;
     }
     if (
@@ -169,10 +186,31 @@ export async function transfers(db, actor, p) {
       signed,
       separate_signed: row.document_id == null && row.scan_id != null,
     });
-    if (target) scans.push({target,result:result.at(-1)});
-    if (result.length === 25) break;
+    if (target) scans.push({ target, result: result.at(-1) });
+    if (result.length === pageSize) break;
   }
   if (open) throw new AuthError(403);
+  if (linked && result.length) {
+    // Use strictly the visible IDs. documents independently checks contract
+    // archive permissions and the scope cursor, even for linked transfers.
+    const records = [...new Set(result.map((r) => r.record).filter(Boolean))];
+    const [links] = await Promise.all([
+      documents(
+        db,
+        actor,
+        {
+          company: p.company,
+          mode: "links",
+          scope: p.scope,
+          records,
+          size: pageSize,
+        },
+        pageSize,
+      ),
+      attachLastScans(db, scans),
+    ]);
+    return { items: result, links, pageSize };
+  }
   await attachLastScans(db, scans);
   return result;
 }

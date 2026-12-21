@@ -145,6 +145,7 @@ const EntryDates = {
         control.fields[0].focus();
       };
       control.wrap.addEventListener("input",event => {
+        if (event.target === native && event.isTrusted) control.update();
         if (event.target !== native) {
           // Keep the ISO filter in sync without padding a partly typed day or year.
           event.stopPropagation();
@@ -169,13 +170,14 @@ const EntryDates = {
     validate();
     return {
       focus: () => controls[0].fields[0].focus(),
-      reset() {
-        for (const control of controls) {
-          control.native.value = "";
+      set(first,last) {
+        controls.forEach((control,index) => {
+          control.native.value = index ? last : first;
           control.update();
-        }
+        });
         validate();
-      }
+      },
+      reset() { this.set("",""); }
     };
   },
   sync(root = document) {

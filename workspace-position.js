@@ -50,7 +50,7 @@ const WorkspacePosition={
     const editing=!Cloud.restricted&&(design?!design.tab&&!design.home:
       (!ui.panel||ui.panel.hidden)&&!ui.settingsReturn&&!Services.home);
     const p={tab:design?.tab||ui.settingsReturn||ui.currentTab,filters:ui.filtersByTab,formTab:ui.formTab,
-      branch:ui.registerBranch,scroll:ui.panel?.scrollTop,collection:Workbench.archiveKind};
+      branch:ui.selectedBranches,scroll:ui.panel?.scrollTop,collection:Workbench.archiveKind};
     if(editing)p.doc=this.document(design?.data||d);
     if(design||editing){
       p.page=App.page;p.zoom=$("zoom").value;p.canvas=$("canvas").scrollTop;
@@ -82,12 +82,21 @@ const WorkspacePosition={
     const ui=SalesForms;
     ui.formTab=p.formTab==="drafts"&&!Cloud.readOnlyForms?"drafts":
       p.formTab==="history"&&ui.managesBranches?"history":"published";
-    ui.registerBranch=Cloud.brands.some(c=>c.branches.some(b=>b.name===p.branch))?p.branch:"";
+    // Single values come from tabs opened before the multi-select controls.
+    const choices=value=>[...new Set((Array.isArray(value)?value:[value])
+      .filter(item=>typeof item==="string"&&item.length&&item.length<=512))];
+    ui.selectedBranches=choices(p.branch).filter(name=>Cloud.brands.some(c=>c.branches.some(b=>b.name===name)));
     for(const tab of ["archive","forms","drafts"]){
       const from=p.filters?.[tab];if(!from)continue;
       const state=ui.filterState(tab);
-      for(const k of ["query","collection","period","custom","from","to","seller","formBranch","company","kind","approval","transferApproval","balance","signed"])
+      for(const k of ["query","collection","period","from","to","transferApproval","balance","signed"])
         if(typeof from[k]==="string")state[k]=from[k].slice(0,512);
+      for(const key of ui.registerChoiceKeys)state[key]=choices(from[key]);
+      if(state.period==="custom"){
+        const month=typeof from.custom==="string"&&/^\d{4}-(0[1-9]|1[0-2])$/.test(from.custom)?from.custom:today().slice(0,7);
+        state.period="range";state.from=month+"-01";
+        state.to=new Date(Date.UTC(+month.slice(0,4),+month.slice(5),0)).toISOString().slice(0,10);
+      }
       state.filtersOpen=from.filtersOpen===true;
     }
   },

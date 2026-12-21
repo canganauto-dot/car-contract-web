@@ -2,10 +2,10 @@ import { AuthError } from "./auth.mjs";
 import { utcOrder, utcCursor } from "./list-time.mjs";
 import { documents } from "./archive.mjs";
 import { jsonObject, unpack } from "./data.mjs";
-import { branchPolicy } from "./access.mjs";
+import { branchPolicy, readWithPolicies, readWithBranch } from "./access.mjs";
 
-async function staff(db, actor, company) {
-  const member = await db
+function staffQuery(db, actor, company) {
+  return db
     .prepare(
       `
   SELECT c.id,c.code,c.shared_brand,m.role,m.department
@@ -13,10 +13,14 @@ async function staff(db, actor, company) {
   JOIN app__employees e ON e.id=m.employee_id AND e.active=1
   WHERE m.employee_id=? AND c.code=? AND m.active=1`,
     )
-    .bind(actor, company)
-    .first();
+    .bind(actor, company);
+}
+function requireStaff(member) {
   if (!member || member.department === "agent") throw new AuthError(403);
   return member;
+}
+async function staff(db, actor, company) {
+  return requireStaff(await staffQuery(db, actor, company).first());
 }
 const stamp = (v) =>
   !v
@@ -55,9 +59,13 @@ const safeText = (value) => (value == null ? null : String(value));
 // A withdrawn form may now contain private edits. Use only the saved snapshot.
 async function historyList(db, actor, source, p) {
   const page = formPage(p, "h.recorded_at", "h.recorded_at", "f.id");
-  const { results } = await db
-    .prepare(
-      `SELECT f.id,c.code AS company,b.name AS branch,f.branch_id,h.recorded_at,h.version,h.action,
+  const {
+    rows: [results],
+    policy,
+  } = await readWithPolicies(db, actor, [
+    db
+      .prepare(
+        `SELECT f.id,c.code AS company,b.name AS branch,f.branch_id,h.recorded_at,h.version,h.action,
       CASE WHEN typeof(h.snapshot)='text' THEN json_remove(h.snapshot,'$.data.customerPhoto','$.data.bookValues','$.data.formPhotos') ELSE h.snapshot END AS snapshot
     FROM contract_private__form_history h
     JOIN contract_private__sales_forms f ON f.id=h.form_id
@@ -67,14 +75,14 @@ async function historyList(db, actor, source, p) {
       AND h.version=(SELECT max(last.version) FROM contract_private__form_history last WHERE last.form_id=f.id)
       ${page.where}
     ORDER BY ${page.order}`,
-    )
-    .bind(source.id, source.shared_brand, ...page.args)
-    .all();
+      )
+      .bind(source.id, source.shared_brand, ...page.args),
+  ]);
   const policies = new Map(),
     items = [];
   for (const row of results) {
     if (!policies.has(row.company))
-      policies.set(row.company, await branchPolicy(db, actor, row.company));
+      policies.set(row.company, await policy(row.company));
     const g = policies.get(row.company).get(row.branch_id);
     if (!g?.manager || ["hr", "agent"].includes(g.department)) continue;
     const changed = stamp(row.recorded_at);
@@ -125,9 +133,13 @@ export async function formsList(db, actor, p, detail = false) {
     : `s.id,s.version,s.branch_id,s.author,s.approver,s.changed,s.published,
     s.created_at,s.approved,s.rejected_at,s.first_release,s.author_label,s.approver_label,s.contract_key,s.approval_note,
     CASE WHEN typeof(s.data)='text' THEN json_remove(s.data,'$.customerPhoto','$.formPhotos','$.bookValues') ELSE s.data END AS data`;
-  const { results } = await db
-    .prepare(
-      `
+  const {
+    rows: [results],
+    policy,
+  } = await readWithPolicies(db, actor, [
+    db
+      .prepare(
+        `
  SELECT ${columns},b.name AS branch,c.code AS company,author.display_name AS authored,organizer.display_name AS organized,
         approver.display_name AS reviewer,owner.department AS owner_department,role.department AS staff_department
  FROM contract_private__sales_forms s JOIN app__companies c ON c.id=s.company_id AND c.active=1
@@ -145,24 +157,24 @@ export async function formsList(db, actor, p, detail = false) {
        AND bm.branch_id=s.branch_id AND bm.employee_id=role.employee_id AND bm.active=1))
  ${detail ? "AND s.id=?" : ""}${page.where}
  ORDER BY ${page.order}`,
-    )
-    .bind(
-      actor,
-      source.id,
-      source.shared_brand,
-      ...(detail ? [p.id] : []),
-      ...page.args,
-    )
-    .all();
+      )
+      .bind(
+        actor,
+        source.id,
+        source.shared_brand,
+        ...(detail ? [p.id] : []),
+        ...page.args,
+      ),
+  ]);
   const memberships = new Map(),
-    people = new Map(),
+    sellerRows = new Map(),
     items = [];
   for (const r of results) {
     if (items.length >= 100 && !detail) break;
     if (detail && r.id !== p.id) continue;
     const listed = r.published ?? r.created_at;
     if (!memberships.has(r.company))
-      memberships.set(r.company, await branchPolicy(db, actor, r.company));
+      memberships.set(r.company, await policy(r.company));
     const grant = memberships.get(r.company).get(r.branch_id);
     if (
       hr
@@ -184,16 +196,12 @@ export async function formsList(db, actor, p, detail = false) {
     }
     const seller =
       data.formSellerId || (r.owner_department === "sales" ? r.author : null);
-    if (seller && !people.has(seller)) {
-      const name = await db
-        .prepare(
-          "SELECT e.display_name, h.username FROM app__employees e LEFT JOIN contract_private__handles h ON h.employee=e.id WHERE e.id=?",
-        )
-        .bind(seller)
-        .first();
-      people.set(seller, name);
+    if (seller) {
+      if (!sellerRows.has(seller)) sellerRows.set(seller, []);
+      sellerRows
+        .get(seller)
+        .push({ index: items.length, label: r.author_label });
     }
-    const person = people.get(seller);
     const base = {
       id: r.id,
       version: r.version,
@@ -225,8 +233,8 @@ export async function formsList(db, actor, p, detail = false) {
       items.push({
         ...base,
         buyer,
-        seller_name: person?.display_name ?? null,
-        seller_login: person?.username ?? null,
+        seller_name: null,
+        seller_login: null,
         ...(detail
           ? {
               data,
@@ -257,18 +265,35 @@ export async function formsList(db, actor, p, detail = false) {
           Date.now() < Date.parse(stamp(r.first_release)) + 7200000
         ),
         author_name: r.author_label ?? r.authored,
-        seller_name: person ? r.author_label || person.display_name : "",
+        seller_name: "",
         linked: r.contract_key != null,
         buyer: data.buyer || data.externalBuyer || data.externalSeller || "",
       });
     }
   }
+  if (sellerRows.size) {
+    const people = await db
+      .prepare(
+        "SELECT e.id, e.display_name, h.username FROM app__employees e LEFT JOIN contract_private__handles h ON h.employee=e.id WHERE e.id IN (SELECT value FROM json_each(?))",
+      )
+      .bind(JSON.stringify([...sellerRows.keys()]))
+      .all();
+    for (const person of people.results) {
+      for (const { index, label } of sellerRows.get(person.id) || []) {
+        const item = items[index];
+        item.seller_name = hr
+          ? (person.display_name ?? null)
+          : label || person.display_name;
+        if (hr) item.seller_login = person.username ?? null;
+      }
+    }
+  }
   return items;
 }
 export async function alerts(db, actor, p) {
-  const source = await staff(db, actor, p.company);
-  if (source.department === "hr") return [];
   if (p.action === "alerts_seen") {
+    const source = await staff(db, actor, p.company);
+    if (source.department === "hr") return [];
     const through = Number(p.through);
     if (!Number.isSafeInteger(through) || through < 0) throw new AuthError(400);
     await db
@@ -282,46 +307,44 @@ export async function alerts(db, actor, p) {
   // Keep payloads off the unread-count path. Fetch form details in one batch.
   const before = p.beforeId ?? null,
     push = p.onlyPushId ?? null;
-  const { results } = await db
-    .prepare(
-      `SELECT id,kind,seen,created_at,event_actor_name,branch_id,form_id,company_id
-    FROM contract_private__form_alerts WHERE recipient=?
-    ${before != null ? "AND id<?" : ""} ${push != null ? "AND id=?" : ""} ORDER BY id DESC`,
-    )
-    .bind(
-      actor,
-      ...(before != null ? [before] : []),
-      ...(push != null ? [push] : []),
-    )
-    .all();
-  if (!results.length) return [];
-  const companies = await db
-    .prepare(
-      `SELECT c.id,c.code,m.role,
+  const {
+    rows: [[member], results, companies],
+    policy,
+  } = await readWithPolicies(db, actor, [
+    staffQuery(db, actor, p.company),
+    db
+      .prepare(
+        `SELECT n.id,n.kind,n.seen,n.created_at,n.event_actor_name,n.branch_id,n.form_id,n.company_id,b.name AS branch_name
+    FROM contract_private__form_alerts n JOIN app__branches b ON b.id=n.branch_id AND b.company_id=n.company_id AND b.active=1
+    WHERE n.recipient=?
+    ${before != null ? "AND n.id<?" : ""} ${push != null ? "AND n.id=?" : ""} ORDER BY n.id DESC`,
+      )
+      .bind(
+        actor,
+        ...(before != null ? [before] : []),
+        ...(push != null ? [push] : []),
+      ),
+    db
+      .prepare(
+        `SELECT c.id,c.code,m.role,
     EXISTS(SELECT 1 FROM app__branch_memberships bm WHERE bm.employee_id=m.employee_id
       AND bm.company_id=m.company_id AND bm.active=1 AND bm.role='branch_manager') AS manager
     FROM app__companies c JOIN app__company_memberships m ON m.company_id=c.id AND m.active=1
-    WHERE c.active=1 AND m.employee_id=? AND (c.id=? OR (c.shared_brand AND ?=1))`,
-    )
-    .bind(actor, source.id, source.shared_brand)
-    .all();
+    JOIN app__companies root ON root.active=1 AND root.code=?
+    WHERE c.active=1 AND m.employee_id=? AND (c.id=root.id OR (c.shared_brand AND root.shared_brand=1))`,
+      )
+      .bind(p.company, actor),
+  ]);
+  if (requireStaff(member).department === "hr" || !results.length) return [];
   const policies = new Map();
-  for (const c of companies.results)
-    policies.set(c.id, { ...c, grants: await branchPolicy(db, actor, c.code) });
-  const branches = new Map(
-    (
-      await db
-        .prepare("SELECT id,name,company_id FROM app__branches WHERE active=1")
-        .all()
-    ).results.map((b) => [b.id, b]),
-  );
+  for (const c of companies)
+    policies.set(c.id, { ...c, grants: await policy(c.code) });
   const candidates = [],
     needed = new Set();
   let guaranteed = 0;
   for (const r of results) {
-    const c = policies.get(r.company_id),
-      b = branches.get(r.branch_id);
-    if (!c || !b || b.company_id !== c.id) continue;
+    const c = policies.get(r.company_id);
+    if (!c) continue;
     const g = c.grants.get(r.branch_id);
     const release = ["published", "updated"].includes(r.kind);
     const allowed =
@@ -334,7 +357,7 @@ export async function alerts(db, actor, p) {
     if (!allowed && !checkOwner) continue;
     if (guaranteed >= 25 && (before != null || r.seen)) continue;
     if (guaranteed < 25 || checkOwner) needed.add(r.form_id);
-    candidates.push({ r, c, b, g, checkOwner });
+    candidates.push({ r, c, g, checkOwner });
     if (allowed) guaranteed++;
   }
   const forms = new Map();
@@ -351,7 +374,7 @@ export async function alerts(db, actor, p) {
   }
   const list = [];
   let unread = 0;
-  for (const { r, c, b, g, checkOwner } of candidates) {
+  for (const { r, c, g, checkOwner } of candidates) {
     const f = forms.get(r.form_id);
     if (checkOwner || (list.length < 25 && g?.member)) {
       if (!f) continue;
@@ -377,7 +400,7 @@ export async function alerts(db, actor, p) {
       created_at: stamp(r.created_at),
       seen: !!r.seen,
       company: c.code,
-      branch: b.name,
+      branch: r.branch_name,
       details,
       form_id: visible ? r.form_id : null,
     });
@@ -387,9 +410,13 @@ export async function alerts(db, actor, p) {
 }
 
 export async function editorLink(db, id, p) {
-  const row = await db
-    .prepare(
-      `SELECT t.branch_id,t.company_id,t.assigned_by,w.draft,w.draft_owner,w.draft_removed_at,
+  const [row, grant] = await readWithBranch(
+    db,
+    id,
+    p.company,
+    db
+      .prepare(
+        `SELECT t.branch_id,t.company_id,t.assigned_by,w.draft,w.draft_owner,w.draft_removed_at,
  c.current_revision_id,c.archive_removed_at,c.kind,rep.form_id AS repeat_id,f.id,f.author,f.branch_id AS form_branch,
  f.published,f.rejected_at,f.removed_at,f.editor_origin,f.version,co.code AS form_company
  FROM contract_private__reservations t LEFT JOIN contract_private__workspace_records w USING(client_key)
@@ -398,10 +425,9 @@ export async function editorLink(db, id, p) {
  LEFT JOIN contract_private__sales_forms f ON f.contract_key=t.client_key
  LEFT JOIN app__companies co ON co.id=f.company_id
  WHERE t.client_key=?`,
-    )
-    .bind(p.editorRecord)
-    .first();
-  const grant = (await branchPolicy(db, id, p.company)).get(row?.branch_id);
+      )
+      .bind(p.editorRecord),
+  );
   if (
     !grant?.contracts ||
     grant.company !== row.company_id ||
@@ -458,9 +484,13 @@ export async function formDetail(db, id, p) {
   const source = await staff(db, id, p.company);
   if (p.editorRecord) return editorLink(db, id, p);
   if (!p.id) throw new AuthError(403);
-  const row = await db
-    .prepare(
-      `
+  const [row, grant] = await readWithBranch(
+    db,
+    id,
+    p.company,
+    db
+      .prepare(
+        `
   SELECT s.*,b.name AS branch,e.display_name AS employee,a.display_name AS reviewer,
     h.username AS user_name,ah.username AS approved_login,m.department AS original_department
   FROM contract_private__sales_forms s JOIN app__branches b ON b.id=s.branch_id AND b.company_id=s.company_id
@@ -472,9 +502,9 @@ export async function formDetail(db, id, p) {
   WHERE s.id=? AND s.company_id=? AND s.removed_at IS NULL AND b.active=1
    AND NOT(s.first_release IS NULL AND s.contract_key IS NOT NULL AND EXISTS(
     SELECT 1 FROM app__contracts c WHERE c.client_key=s.contract_key AND c.archive_removed_at IS NOT NULL))`,
-    )
-    .bind(p.id, source.id)
-    .first();
+      )
+      .bind(p.id, source.id),
+  );
   if (!row) throw new AuthError(403);
   if (source.department === "hr") {
     const [item] = await formsList(
@@ -486,7 +516,6 @@ export async function formDetail(db, id, p) {
     if (!item) throw new AuthError(403);
     return item;
   }
-  const grant = (await branchPolicy(db, id, p.company)).get(row.branch_id);
   if (!grant?.member || grant.company !== source.id) throw new AuthError(403);
   if (!row.published && (row.author !== id || grant.department === "finance"))
     throw new AuthError(403);

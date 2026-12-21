@@ -180,7 +180,9 @@ const serve = require("./server.cjs");
     }
     const [owner,one,two,third]=await Promise.all([login(admin),login(first),login(peer,true),login(outside)]);
     if(!pages){
-      await label(owner,"سجل الفرع").selectOption(other.name);
+      await btn(owner,"سجل الفرع").click();
+      await owner.getByRole("group",{name:"سجل الفرع"}).getByRole("checkbox",{name:other.name,exact:true}).check();
+      await owner.keyboard.press("Escape");
       await owner.waitForFunction(b=>SalesForms.listing&&SalesForms.registerBranch===b,other.name);
       const picker=owner.locator(".shell-dropdown:popover-open");
       const branch=label(picker,"فرع الكتابة");

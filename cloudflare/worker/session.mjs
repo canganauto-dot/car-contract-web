@@ -1,4 +1,4 @@
-import { branchPolicy } from "./access.mjs";
+import { readWithPolicies } from "./access.mjs";
 import { jsonObject } from "./data.mjs";
 import { AuthError } from "./auth.mjs";
 
@@ -21,7 +21,12 @@ const membershipSQL = `
  WHERE e.id=? AND e.active=1 ORDER BY c.code='bakheet' DESC,c.code`;
 
 export async function profile(db, actorId) {
-  const { results: rows } = await db.prepare(membershipSQL).bind(actorId).all();
+  const {
+    rows: [rows],
+    policy: branchesFor,
+  } = await readWithPolicies(db, actorId, [
+    db.prepare(membershipSQL).bind(actorId),
+  ]);
   if (!rows.length) throw new AuthError(403);
   const first = rows[0];
   const brands = rows.filter((c) => c.shared_brand === 1);
@@ -34,9 +39,9 @@ export async function profile(db, actorId) {
     .map((r) => r.code);
   const companies = [];
   for (const row of rows) {
-    const branches = [
-      ...(await branchPolicy(db, actorId, row.code)).values(),
-    ].filter((b) => b.member);
+    const branches = [...(await branchesFor(row.code)).values()].filter(
+      (b) => b.member,
+    );
     branches.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     const assigned = branches.filter((b) => b.role);
     const admin = row.role === "administrator";

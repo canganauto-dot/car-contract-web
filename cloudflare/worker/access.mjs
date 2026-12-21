@@ -2,7 +2,7 @@ import { jsonObject } from "./data.mjs";
 
 // Actor must come from a verified session. A brand can share configuration
 // without inheriting login, department or archive grants from the other brand.
-const permissionsSQL = `
+const permissionsSQL = (singleBrand) => `
 WITH member AS (
  SELECT c.id AS company, c.code AS brand, e.id AS actor,
         CASE WHEN c.shared_brand=1 THEN (SELECT id FROM app__companies WHERE code='bakheet' AND shared_brand=1) ELSE c.id END AS workspace,
@@ -10,7 +10,7 @@ WITH member AS (
         CASE WHEN m.role='administrator' THEN 'management' ELSE m.department END AS department
  FROM app__employees e JOIN app__company_memberships m ON m.employee_id=e.id AND m.active=1
  JOIN app__companies c ON c.id=m.company_id AND c.active=1
- WHERE e.id=? AND e.active=1 AND c.code=?
+ WHERE e.id=? AND e.active=1 ${singleBrand ? "AND c.code=?" : ""}
 )
 SELECT m.*, b.id AS branch, b.name, b.code,
        bm.role AS branch_role,
@@ -40,9 +40,46 @@ export function rule(defaults, overrides, ...keys) {
 }
 
 export async function branchPolicy(db, actor, brand) {
+  if (!actor || !brand) return new Map();
+  const { results } = await db
+    .prepare(permissionsSQL(true))
+    .bind(actor, brand)
+    .all();
+  return decodeGrants(db, results);
+}
+
+// Run independent reads in one D1 transaction. The caller still selects which
+// companies are in scope. Never share a policy between actors or requests.
+export async function readWithPolicies(db, actor, reads, brand) {
+  const one = brand !== undefined;
+  const query = db.prepare(permissionsSQL(one));
+  const [policies, ...sets] = await db.batch([
+    one ? query.bind(actor, brand ?? null) : query.bind(actor),
+    ...reads,
+  ]);
+  const grouped = new Map();
+  for (const row of policies.results) {
+    if (!grouped.has(row.brand)) grouped.set(row.brand, []);
+    grouped.get(row.brand).push(row);
+  }
+  return {
+    rows: sets.map((set) => set.results),
+    policy: (code) => decodeGrants(db, grouped.get(code) || []),
+  };
+}
+
+export async function readWithBranch(db, actor, brand, query) {
+  const {
+    rows: [[row]],
+    policy,
+  } = await readWithPolicies(db, actor, [query], brand ?? null);
+  const grant =
+    row && brand ? (await policy(brand)).get(row.branch_id) : undefined;
+  return [row, grant];
+}
+
+async function decodeGrants(db, results) {
   const grants = new Map();
-  if (!actor || !brand) return grants;
-  const { results } = await db.prepare(permissionsSQL).bind(actor, brand).all();
   for (const row of results) {
     const defaults = await jsonObject(db, row.defaults_json);
     const overrides = await jsonObject(db, row.overrides_json);

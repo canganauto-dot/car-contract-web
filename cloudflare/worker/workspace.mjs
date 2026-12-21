@@ -1,4 +1,4 @@
-import { branchPolicy, canIssue } from "./access.mjs";
+import { branchPolicy, canIssue, readWithBranch } from "./access.mjs";
 import { AuthError } from "./auth.mjs";
 import { Conflict } from "./management.mjs";
 import { revisionData } from "./archive.mjs";
@@ -8,18 +8,21 @@ export const timestampUTC = (time = Date.now()) =>
   new Date(time).toISOString().replace("T", " ").replace("Z", "000+00");
 
 export async function checkEditor(db, id, p) {
-  const entry = await db
-    .prepare(
-      `SELECT c.company_id,c.branch_id,c.kind,c.current_revision_id,r.id AS requested,
+  const [entry, scope] = await readWithBranch(
+    db,
+    id,
+    p.company,
+    db
+      .prepare(
+        `SELECT c.company_id,c.branch_id,c.kind,c.current_revision_id,r.id AS requested,
     w.draft IS NOT NULL AND w.draft_owner IS NOT ? AS busy
     FROM app__contracts c LEFT JOIN app__revisions r ON r.id=? AND r.contract_id=c.id AND r.state='finalized'
       AND r.company_id=c.company_id AND r.branch_id=c.branch_id
     LEFT JOIN contract_private__workspace_records w ON w.client_key=c.client_key
     WHERE c.client_key=? AND c.archive_removed_at IS NULL AND c.voided_at IS NULL`,
-    )
-    .bind(id, p.revision ?? null, p.record)
-    .first();
-  const scope = (await branchPolicy(db, id, p.company)).get(entry?.branch_id);
+      )
+      .bind(id, p.revision ?? null, p.record),
+  );
   if (
     !scope?.archive ||
     scope.company !== entry.company_id ||
@@ -80,8 +83,12 @@ export async function saveDraft(db, id, p) {
     p.version < 0
   )
     throw new AuthError(400);
-  const row = await db.prepare(workspace).bind(p.record).first();
-  const scope = (await branchPolicy(db, id, p.company)).get(row?.branch_id);
+  const [row, scope] = await readWithBranch(
+    db,
+    id,
+    p.company,
+    db.prepare(workspace).bind(p.record),
+  );
   if (
     !scope?.writing ||
     scope.company !== row.company_id ||

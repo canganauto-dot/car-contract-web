@@ -46,21 +46,220 @@
 #salesWorkspace .register-search input{font:inherit;width:100%;padding:5px 34px 5px 10px;background:var(--reg-soft)}
 #salesWorkspace .register-search input::placeholder{color:var(--ui-secondary);opacity:1}
 #salesWorkspace select{padding-inline:8px}
-#salesWorkspace .register-filters{display:flex;align-items:end;flex-wrap:wrap;gap:8px;padding:10px 18px 14px;border-block-start:1px solid var(--reg-line);background:var(--reg-soft)}
+/* Register filters follow the workspace palette and text scale. */
+#salesWorkspace .forms-register {
+  --filter-edge:var(--ui-control-edge);
+  --filter-active:color-mix(in srgb,var(--ui-accent) 14%,var(--reg-surface));
+  --filter-h:max(40px,2.25em)
+}
+#salesWorkspace .filter-symbol{
+  display:block;flex:none;inline-size:1.08em;block-size:1.08em;
+  stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round;pointer-events:none
+}
+#salesWorkspace .forms-register :is(.register-filter-toggle,.filter-period-select){
+  display:inline-flex;align-items:center;justify-content:center;gap:.4em;min-height:var(--filter-h);
+  padding:5px .65em;border-radius:8px;position:relative;white-space:nowrap;max-inline-size:100%;
+  color:var(--reg-ink);background:var(--reg-surface);border:1px solid var(--filter-edge)
+}
+#salesWorkspace .forms-register .register-search input{min-height:var(--filter-h);border-radius:8px}
+#salesWorkspace .forms-register .forms-actions>select{min-height:var(--filter-h)}
+#salesWorkspace .forms-register .register-filter-toggle{border:0;background:var(--ui-button)}
+#salesWorkspace .forms-register .register-filter-toggle[aria-expanded=true]{
+  color:var(--ui-accent-ink);background:var(--ui-accent)
+}
+#salesWorkspace .register-filter-toggle[aria-expanded=true] .filter-count{background:var(--ui-accent-ink);color:var(--ui-accent)}
+#salesWorkspace .filter-count{
+  display:grid;place-items:center;border-radius:50%;background:var(--ui-accent);color:var(--ui-accent-ink);
+  inline-size:1.32em;block-size:1.32em;font-weight:700;line-height:1
+}
+#salesWorkspace .filter-period-select select{
+  position:absolute;inset:0;inline-size:100%;block-size:100%;opacity:0;cursor:pointer;font:inherit
+}
+#salesWorkspace .filter-period-select option{background:var(--reg-surface);color:var(--reg-ink)}
+#salesWorkspace .filter-period-select:focus-within,#salesWorkspace .filter-select:focus-within{
+  outline:2px solid var(--ui-focus);outline-offset:2px
+}
+#salesWorkspace .register-filters{
+  display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:14px 18px 16px;
+  background:var(--reg-surface);border-block-start:1px solid var(--reg-line)
+}
+#salesWorkspace .filter-dates{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+#salesWorkspace .filter-dates button{
+  display:inline-flex;align-items:center;justify-content:center;gap:.35em;background:transparent;
+  padding:5px .75em;border:1px solid transparent;border-radius:7px;min-height:var(--filter-h)
+}
+#salesWorkspace .filter-dates button:is([aria-pressed=true],[aria-expanded=true]){
+  color:var(--ui-accent);background:var(--filter-active);border-color:var(--ui-accent)
+}
+#salesWorkspace .filter-dates button[aria-pressed=true]{font-weight:700}
+#salesWorkspace .filter-dates button[aria-pressed=true] svg{width:.92em;stroke-width:2.4}
+#salesWorkspace .filter-date-actions{display:flex;align-items:stretch;gap:8px;margin-inline-start:auto;min-width:0}
+#salesWorkspace .forms-register button.filter-reset{
+  display:inline-flex;align-items:center;justify-content:center;gap:.45em;
+  min-height:max(48px,2.55em);min-width:7.5em;padding:6px 1em;border:1px solid transparent;
+  border-radius:8px;font-weight:700;color:white;background:#ce2034
+}
+#salesWorkspace .forms-register button.filter-reset:hover{background:#b0182b;border-color:transparent}
+#salesWorkspace .forms-register button.filter-reset:active{background:#951325}
+#salesWorkspace .filter-reset .filter-symbol{stroke-width:2.2}
+#salesWorkspace .filter-dates button[data-period=range][aria-pressed=false][aria-expanded=false]{border-color:var(--filter-edge)}
+#salesWorkspace .filter-fields{display:flex;align-items:end;gap:12px;flex-wrap:wrap}
+#salesWorkspace .filter-fields :is(fieldset,label,legend){min-width:0;font:inherit;margin:0;border:0;padding:0;color:inherit}
+#salesWorkspace .filter-fields>.filter-multi{min-width:0;flex:1 1 9em}
+#salesWorkspace .filter-fields>fieldset{flex:1.2 1 13.4em}
+#salesWorkspace .filter-fields :is(legend,.filter-heading){
+  display:block;padding:0 2px .36em;font-size:calc(var(--register-size) - 2px);color:var(--ui-secondary);font-weight:700
+}
+#salesWorkspace .filter-fields fieldset>div,#salesWorkspace .filter-multi button.filter-select{
+  display:flex;align-items:stretch;position:relative;background:var(--reg-surface);
+  border:1px solid var(--filter-edge);border-radius:8px;min-height:var(--filter-h)
+}
+#salesWorkspace .filter-multi button.filter-select{
+  width:100%;min-width:0;align-items:center;text-align:start;gap:.45em;padding:4px .6em
+}
+#salesWorkspace .filter-select span{flex:1;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#salesWorkspace .filter-select bdi{font-weight:700;color:var(--ui-accent)}
+#salesWorkspace .filter-select .filter-symbol{color:var(--ui-secondary)}
+@container workspace-shell (min-width:851px){
+  #salesWorkspace .filter-fields:has(>.filter-multi:nth-child(4))>.filter-multi{flex-basis:21%}
+  #salesWorkspace .filter-fields:has(>.filter-multi:nth-child(4))>fieldset{flex-basis:40%}
+}
+#salesWorkspace :is(.filter-period-select,.filter-select) .filter-symbol:last-child{inline-size:.88em}
+#salesWorkspace .filter-multi .filter-select:is([aria-expanded=true],.has-selection){
+  border-color:var(--ui-accent);background:var(--filter-active)
+}
+#salesWorkspace .filter-select[aria-expanded=true] .filter-symbol:last-child{transform:rotate(180deg)}
+#salesWorkspace .forms-actions .published-seller{flex:0 1 11em;min-width:0}
+#salesWorkspace .filter-menu{
+  position:fixed;z-index:20001;inset:auto;margin:0;inline-size:16.5em;max-inline-size:calc(100vw - 16px);
+  max-block-size:calc(100dvh - 16px);padding:6px;background:var(--reg-surface);
+  border:1px solid var(--filter-edge);border-radius:10px;box-shadow:0 10px 28px #07132240;
+  color:var(--reg-ink);font:inherit;text-align:start
+}
+#salesWorkspace .filter-menu:popover-open{display:flex;flex-direction:column;gap:4px}
+#salesWorkspace .filter-menu>div:first-child{
+  display:flex;align-items:center;justify-content:space-between;gap:6px;
+  color:var(--ui-secondary);padding-inline:8px 0;padding-bottom:4px;border-bottom:1px solid var(--reg-line)
+}
+#salesWorkspace .filter-menu>div:first-child button{
+  padding:4px 8px;background:transparent;color:var(--ui-accent);min-height:38px
+}
+#salesWorkspace .filter-menu>div:first-child button:disabled{opacity:.6;cursor:default}
+#salesWorkspace .filter-menu>div:first-child button:enabled:hover{background:var(--ui-hover);color:var(--reg-ink)}
+#salesWorkspace .filter-menu input[type=search]{padding:6px 10px;min-height:40px;width:100%;margin-block:3px}
+#salesWorkspace .filter-choices{overflow:auto;overscroll-behavior:contain;max-height:min(18em,48dvh);display:grid;gap:2px}
+#salesWorkspace .filter-menu .filter-choices label{
+  display:flex;align-items:center;gap:.6em;padding:6px 10px;min-height:44px;
+  border-radius:6px;cursor:pointer;font:inherit;color:var(--reg-ink);overflow-wrap:anywhere
+}
+#salesWorkspace .filter-choices label:has(:checked){background:var(--filter-active)}
+#salesWorkspace .filter-choices label:hover{background:var(--ui-hover)}
+#salesWorkspace .filter-choices label:has(:focus-visible){outline:2px solid var(--ui-focus);outline-offset:-2px}
+#salesWorkspace .filter-menu .filter-choices input{
+  flex:none;appearance:auto;align-self:center;width:max(24px,1.1em);height:max(24px,1.1em);margin:0;
+  font:inherit;cursor:pointer;accent-color:var(--ui-accent);outline:none
+}
+#salesWorkspace .filter-menu p{margin:6px;text-align:center;color:var(--ui-secondary)}
+
+#salesWorkspace .filter-fields fieldset>div{padding:3px;gap:2px}
+#salesWorkspace .filter-fields fieldset label{flex:1 1 auto;position:relative;display:flex;cursor:pointer}
+#salesWorkspace .filter-fields fieldset input{
+  position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;font:inherit
+}
+#salesWorkspace .filter-fields fieldset span{
+  display:flex;align-items:center;justify-content:center;gap:.16em;text-align:center;width:100%;min-height:calc(var(--filter-h) - 8px);
+  padding:2px .34em;line-height:1.2;border-radius:5px
+}
+#salesWorkspace .filter-fields fieldset svg{display:none;width:.88em;stroke-width:2.5}
+#salesWorkspace .filter-fields input:checked+span svg{display:block}
+#salesWorkspace .filter-fields input:checked+span{background:var(--ui-accent);color:var(--ui-accent-ink);font-weight:700}
+#salesWorkspace .filter-fields input[value=""]:checked+span{background:var(--ui-button);color:var(--reg-ink)}
+#salesWorkspace .filter-fields input:focus-visible+span{outline:2px solid var(--ui-focus);outline-offset:2px}
+#salesWorkspace .filter-summary{
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:8px 18px;
+  border-block:1px solid var(--reg-line);background:var(--reg-surface)
+}
+#salesWorkspace .filter-summary [role=status]{color:var(--ui-secondary);font-variant-numeric:tabular-nums}
+#salesWorkspace .filter-tags{display:flex;gap:6px;flex-wrap:wrap;min-width:0}
+#salesWorkspace .filter-summary button{
+  background:transparent;display:flex;align-items:center;justify-content:center;gap:.35em;min-height:34px;
+  padding:4px .55em;max-width:100%;color:var(--ui-accent)
+}
+#salesWorkspace .filter-summary .filter-tags button{background:var(--filter-active);color:var(--reg-ink);border-radius:6px}
+#salesWorkspace .filter-tags bdi{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:28em}
+#salesWorkspace .filter-summary .filter-symbol{inline-size:.92em}
+#salesWorkspace .forms-register .register-filters form{
+  display:flex;align-items:end;flex-wrap:wrap;gap:10px;margin:0;padding:12px;background:var(--reg-soft);border-radius:9px
+}
+#salesWorkspace .interval-editor .filter-date-field{flex:1 1 14em;max-width:19em}
+#salesWorkspace .interval-editor .filter-date-field button.filter-date-clear{width:28px;height:26px}
+#salesWorkspace .interval-editor .filter-date{
+  grid-template-columns:1fr 1fr 1.1fr;position:relative;height:max(48px,2.6em);gap:4px
+}
+#salesWorkspace .interval-editor .filter-date:has(.date-calendar){grid-template-columns:1fr 1fr 1.1fr 42px}
+#salesWorkspace .interval-editor .filter-date input[type=date]{position:absolute;inset:0;opacity:0;pointer-events:none;min-width:0;width:100%}
+#salesWorkspace .interval-editor .filter-date .date-calendar{display:grid;place-items:center;padding:0}
+#salesWorkspace .interval-editor .paper-date-part .paper-date-steps{grid-template-rows:1fr 1fr;inset:0 0 0 auto;width:24px}
+#salesWorkspace .interval-editor .filter-date-field .paper-date-part:has(button) input[data-date-part]{
+  inset:0 24px 0 0;height:100%;width:calc(100% - 24px)
+}
+#salesWorkspace .interval-editor .interval-error{color:var(--ui-danger);flex-basis:100%;order:2}
+#salesWorkspace .interval-error:empty{display:none}
+#salesWorkspace .forms-register .register-filters form>button{margin:0;min-height:max(48px,2.6em)}
+@media(hover:hover){
+  #salesWorkspace .forms-register :is(.filter-period-select,.filter-select,.register-filter-toggle[aria-expanded=false]):hover,
+  #salesWorkspace .filter-fields label:hover input:not(:checked)+span,
+  #salesWorkspace .forms-register .filter-summary button:hover{background:var(--ui-hover);color:var(--reg-ink)}
+  #salesWorkspace .filter-dates button:hover{border-color:var(--ui-accent)}
+}
+@container workspace-shell (max-width:850px){
+  #salesWorkspace .filter-fields>.filter-multi{flex-basis:40%}
+  #salesWorkspace .filter-fields>fieldset{flex-basis:max(40%,13em)}
+  #salesWorkspace .filter-date-actions{grid-column:span 2;margin:0}
+  #salesWorkspace .filter-date-actions>button{flex:1 1 0}
+  #salesWorkspace .forms-register .filter-date-actions button.filter-reset{min-width:0;padding-inline:4px}
+  #salesWorkspace .filter-dates{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  #salesWorkspace .filter-dates button{padding-inline:2px}
+}
+@container workspace-shell (max-width:610px){
+  #salesWorkspace .forms-register{--filter-h:max(44px,2.25em)}
+  #salesWorkspace .register-filters{gap:12px;padding:12px 10px}
+  #salesWorkspace .filter-dates{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #salesWorkspace .filter-date-actions{grid-column:1/-1}
+  #salesWorkspace .forms-register .forms-actions button.filter-reset{min-width:0;padding-inline:.65em}
+  #salesWorkspace .forms-register .forms-actions:has(.register-search)>.register-branch{flex:1 1 6em}
+  #salesWorkspace .filter-fields{gap:10px}
+  #salesWorkspace .filter-select .filter-symbol:first-child{display:none}
+  #salesWorkspace .filter-multi button.filter-select{padding-inline:.45em}
+  #salesWorkspace .filter-summary{padding:6px 10px;gap:6px}
+  #salesWorkspace .filter-summary .filter-tags{order:2;flex-basis:100%}
+  #salesWorkspace .filter-summary button{min-height:40px}
+  #salesWorkspace .interval-editor .filter-date-field{max-width:none}
+  #salesWorkspace .register-filters form>button{flex:1 1 36%}
+}
+@container workspace-shell (max-width:380px){
+  #salesWorkspace .filter-dates{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #salesWorkspace .forms-register .forms-actions:has(.register-search)>.register-branch{flex:1 1 5em}
+  #salesWorkspace .forms-register .register-filters form{padding:5px}
+  #salesWorkspace .interval-editor .filter-date:has(.date-calendar){grid-template-columns:1fr 1fr 1.08fr 34px}
+  #salesWorkspace .filter-dates button{gap:.15em}
+  #salesWorkspace .filter-dates button[data-period=range][aria-pressed=false] svg{display:none}
+  #salesWorkspace .forms-register :is(.register-filter-toggle,.filter-period-select){padding-inline:.4em}
+}
+@media(forced-colors:active){
+  #salesWorkspace .filter-fields input:checked+span,#salesWorkspace .filter-dates [aria-pressed=true]{outline:2px solid Highlight;outline-offset:-2px}
+}
 #salesWorkspace .forms-register .apply-register-filter{margin-inline-start:auto;padding-inline:14px;min-height:36px;background:var(--ui-primary,#236879);color:var(--ui-accent-ink,#fff);border:0;border-radius:6px;font-weight:700;white-space:nowrap}
 #salesWorkspace .forms-register .apply-register-filter:focus-visible{outline:2px solid currentColor;outline-offset:2px}
-#salesWorkspace .register-filters>label,#salesWorkspace .register-range .filter-date-field{
+#salesWorkspace .register-range .filter-date-field{
   display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0;
   font:inherit;font-size:calc(var(--register-size) - 2px);line-height:1.25
 }
-#salesWorkspace .register-filters>label{flex:1 1 100px}
 #salesWorkspace .register-range{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:8px;margin:0;flex:0 1 276px;min-width:0}
 #salesWorkspace .forms-register>.register-range{grid-template-columns:repeat(2,minmax(0,145px)) auto;justify-content:start;padding:10px}
-#salesWorkspace .register-filters select,#salesWorkspace .forms-actions input[type=month]{
+#salesWorkspace .forms-actions input[type=month]{
   font:inherit;font-size:var(--register-size);min-width:0;min-height:36px;line-height:1.15
 }
-#salesWorkspace .register-filters select{width:100%;padding-inline:5px;text-overflow:ellipsis}
-#salesWorkspace button[aria-controls=registerFilters][aria-expanded=true]{background:var(--reg-soft);border-color:var(--ui-accent)}
 #salesWorkspace input[type=checkbox]{width:16px;height:16px;accent-color:var(--ui-accent);cursor:pointer}
 #salesWorkspace .forms-lists table{width:100%;border-collapse:collapse;background:transparent;color:inherit;table-layout:fixed}
 #salesWorkspace .forms-lists :is(th,td){padding:9px 8px;text-align:start;border:0;border-block-end:1px solid var(--reg-line);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -130,11 +329,6 @@
 #salesWorkspace .form-approval form>div{display:flex;gap:8px}
 .forms-output iframe{width:min(75vw,760px);height:55vh;display:block}
 @media(max-width:760px){#salesWorkspace{padding:10px;--register-size:17px}}
-@container workspace-shell (max-width:1130px){
- #salesWorkspace .register-filters{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
- #salesWorkspace .register-filters>.register-range{grid-column:span 2}
- #salesWorkspace .register-filters>.apply-register-filter{grid-column:auto/-1;margin:0}
-}
 @container workspace-shell (min-width:761px) and (max-width:990px){
  #salesWorkspace .forms-lists .transfer-register :is(th,td){padding-inline:4px}
  #salesWorkspace .forms-lists .transfer-register th:nth-child(5){width:124px}
@@ -143,12 +337,8 @@
  #salesWorkspace .forms-lists .transfer-register th:first-child{width:50px}
  #salesWorkspace td[data-column=scan] .register-scan time{font-size:11px}
 }
-@container workspace-shell (max-width:790px){
- #salesWorkspace .register-filters{grid-template-columns:repeat(4,minmax(0,1fr))}
-}
 @container workspace-shell (max-width:760px){
 #salesWorkspace .forms-actions{padding:10px;gap:6px}
- #salesWorkspace .register-filters{padding:10px}
  #salesWorkspace .forms-lists table,#salesWorkspace .forms-lists tbody{display:block;min-width:0}
  #salesWorkspace .forms-lists thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
  #salesWorkspace .forms-lists{--row-control-height:max(26px,1.45em)}
@@ -271,9 +461,7 @@
 #salesWorkspace [data-column=date]{--register-cell:date}
 #salesWorkspace [data-column=number]{--register-cell:number}
 #salesWorkspace [data-column=actions]{--register-cell:actions}
-#salesWorkspace .forms-actions>.register-branch{flex:0 1 8em;min-inline-size:5em;text-overflow:ellipsis}
-#salesWorkspace .register-filter-toggle{inline-size:34px;block-size:34px;min-height:34px;flex:none;padding:0;background:var(--ui-button)}
-#salesWorkspace .register-filter-toggle[aria-expanded=true]{background:var(--ui-hover)}
+#salesWorkspace .forms-actions>.register-branch{flex:0 1 10em;min-inline-size:5em;text-overflow:ellipsis}
 #salesWorkspace th .date-order{display:inline-flex;align-items:center;justify-content:center;gap:.32em;color:inherit;background:transparent;font:inherit;padding:0;min-height:0;height:auto;max-width:100%;white-space:normal;line-height:1.3;vertical-align:middle}
 #salesWorkspace th .date-order:hover{color:var(--ui-accent);background:var(--ui-hover)}
 #salesWorkspace .date-order svg{flex:none;width:1.05em;height:1.05em}
@@ -315,7 +503,7 @@
   #salesWorkspace .forms-actions .register-more-tools summary{width:36px;padding:0}
 }
 @container workspace-shell (max-width:630px){
-  #salesWorkspace .register-filters,#salesWorkspace .forms-register>.register-range{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #salesWorkspace .forms-register>.register-range{grid-template-columns:repeat(2,minmax(0,1fr))}
   #salesWorkspace .forms-register .apply-register-filter{grid-column:1/-1;margin:0}
 }
 @container workspace-shell (max-width:300px){

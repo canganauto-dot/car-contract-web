@@ -6,7 +6,9 @@ const path = require("node:path");
 const serve = require("./server.cjs");
 
 const sizes = [40, 400, 1200];
-const runs = 3;
+// --compare-paged uses identical API capabilities for both release builds.
+const comparePaged=process.argv.includes("--compare-paged");
+const runs = comparePaged ? 5 : 3;
 const buyer = i => "عميل تجريبي " + i;
 const recordId = i => "arch-" + String(i).padStart(5,"0");
 
@@ -183,8 +185,8 @@ async function run(browser, directory, paged, size, verify){
         assert.deepEqual(faults,[],"header at "+width+"px, "+scale+"%: "+faults.join(", "));
         const filterIssues=await register.locator(".forms-register").evaluate(panel=>{
           const size=getComputedStyle(panel.querySelector(".register-search input")).fontSize;
-          const controls=panel.querySelectorAll(".register-month span,.register-filters :is(input,select,button)");
-          return [...controls].filter(el=>!el.hidden&&(getComputedStyle(el).fontSize!==size||el.scrollWidth>el.clientWidth+1||!el.clientHeight))
+          const controls=panel.querySelectorAll(".filter-period-select span,.register-filters :is(input,select,button,fieldset label span)");
+          return [...controls].filter(el=>!el.closest("[hidden]")&&el.checkVisibility()&&(getComputedStyle(el).fontSize!==size||el.scrollWidth>el.clientWidth+1||!el.clientHeight))
             .map(el=>el.ariaLabel||el.closest("label")?.firstChild.textContent||el.textContent);
         });
         assert.deepEqual(filterIssues,[],"filter typography at "+width+"px, "+scale+"%: "+filterIssues.join(", "));
@@ -199,6 +201,11 @@ async function run(browser, directory, paged, size, verify){
       await register.getByRole("button",{name:"إظهار المزيد",exact:true}).click();
       await register.getByRole("button",{name:buyer(49),exact:true}).waitFor();
       assert.equal(await register.locator("tbody tr").count(),50);
+      const selectAll=register.getByRole("checkbox",{name:"تحديد جميع نتائج الأرشيف",exact:true});
+      await selectAll.check();
+      assert.equal(await register.locator("tbody .register-index input:checked").count(),50);
+      await selectAll.uncheck();
+      assert.equal(await register.locator("tbody .register-index input:checked").count(),0);
       assert.ok(trace.at(-1).p.cursor);assert.equal(trace.at(-1).p.size,25);
       const rangeChoice=register.getByLabel("تاريخ السجل");
       await rangeChoice.selectOption("current");
@@ -252,13 +259,19 @@ async function run(browser, directory, paged, size, verify){
       await selection.selectOption("previous");
       await register.getByRole("button",{name:"حد الفترة 0",exact:true}).waitFor();
       assert.equal(await register.locator("tbody tr").count(),3);
+      const beforeDates=trace.length;
       await selection.selectOption("range");
+      assert(await selection.isHidden(),"date shortcuts replace the compact picker when expanded");
       const start=register.getByRole("group",{name:"من تاريخ",exact:true});
       const end=register.getByRole("group",{name:"إلى تاريخ",exact:true});
       const fillDate=(group,iso)=>group.getByPlaceholder("dd").fill(iso.split("-").reverse().join("/"));
       const values=group=>group.locator("[data-date-part]").evaluateAll(parts=>parts.map(input=>input.value));
       const rangeForm=register.locator("#registerDateRange");
-      assert.deepEqual(await values(start),["","",""]);
+      const baghdadToday=await page.evaluate(()=>today().split("-").reverse());
+      assert.deepEqual(await values(start),baghdadToday);
+      assert.deepEqual(await values(end),baghdadToday);
+      assert.equal(await register.locator("#registerMonth,[data-period=custom],option[value=custom]").count(),0);
+      await register.getByRole("button",{name:"مسح من تاريخ"}).click();
       await start.getByPlaceholder("dd").pressSequentially("٣١٠١٢٠٢٨");
       await start.getByRole("button",{name:"من تاريخ · زيادة الشهر"}).click();
       assert.deepEqual(await values(start),["29","02","2028"]);
@@ -276,16 +289,19 @@ async function run(browser, directory, paged, size, verify){
       assert.equal(await rangeForm.evaluate(f=>f.checkValidity()),true);
       await fillDate(start,previous);
       await fillDate(end,rows[0].changed.slice(0,10));
-      const apply=register.getByRole("button",{name:"تطبيق الفلتر"});
+      assert.equal(trace.length,beforeDates,"editing a custom range must not refetch");
+      const apply=register.getByRole("button",{name:"تطبيق الفترة"});
       assert(await apply.evaluate(b=>b.parentElement.lastElementChild===b&&b.form?.id==="registerDateRange"));
       await apply.click();
       await register.getByRole("button",{name:buyer(size-1),exact:true}).waitFor();
       assert.equal(await register.locator("tbody tr").count(),size+2);
+      assert.equal(trace.slice(beforeDates).filter(t=>!t.p.cursor).length,1,"confirm once, then paginate");
+      assert(await rangeForm.isHidden());
       assert.equal(await register.getByRole("button",{name:"حد الفترة 0",exact:true}).count(),0);
       let release;
       deferMore=new Promise(resolve=>{release=resolve;});
       const requested=page.waitForRequest(req=>req.method()==="POST"&&req.postDataJSON()?.cursor);
-      await selection.selectOption("current");
+      await register.locator('[data-period="current"]').click();
       await requested;
       await register.getByRole("button",{name:buyer(0),exact:true}).waitFor();
       assert(await register.getByLabel("تحديد جميع نتائج الأرشيف").isDisabled());
@@ -336,6 +352,38 @@ async function run(browser, directory, paged, size, verify){
       assert.equal(await register.locator("tbody tr").count(),27);
       assert.equal(ownershipRequests.length,2);
       assert.deepEqual(trace.slice(mark).map(t=>t.p.mode),["links","links"]);
+      if(await filters.getAttribute("aria-expanded")==="false")await filters.click();
+      const approval=register.getByRole("group",{name:"الاعتماد",exact:true});
+      const approved=approval.getByRole("radio",{name:"معتمد",exact:true});
+      const chips=register.locator(".filter-tags button");
+      await approved.check();
+      assert.equal(await register.locator("tbody tr").count(),14);
+      await approved.press("ArrowDown");
+      assert.equal(await register.locator("tbody tr").count(),13);
+      assert.equal(ownershipRequests.length,2,"a status change filters the loaded records");
+      await page.keyboard.press("Escape");
+      assert(await filters.evaluate(el=>document.activeElement===el));
+      assert(await register.locator(".register-filters").isHidden());
+      await chips.filter({hasText:"غير معتمد"}).click();
+      assert.equal(await register.locator("tbody tr").count(),27);
+      await filters.click();
+      await register.locator('[data-period="range"]').click();
+      await fillDate(start,"2028-02-29");await page.keyboard.press("Escape");
+      assert(await rangeForm.isHidden());
+      assert.equal(ownershipRequests.length,2,"cancel discards pending dates");
+      await register.locator('[data-period="week"]').click();
+      await register.locator('[data-period="week"][aria-pressed="true"]').waitFor();
+      const bounds=await page.evaluate(()=>SalesForms.registerDates(SalesForms.filterState("archive")));
+      assert.equal(Date.parse(bounds.until)-Date.parse(bounds.from),7*86400000);
+      assert(bounds.from.endsWith("T00:00:00+03:00"));
+      const clearAll=register.getByRole("button",{name:"مسح الكل",exact:true});
+      assert(await clearAll.evaluate(b=>b.previousElementSibling?.dataset.period==="range"&&b.offsetHeight>=48));
+      await clearAll.click();
+      await clearAll.waitFor({state:"hidden"});
+      await register.locator('[data-period="recent"][aria-pressed="true"]').waitFor();
+      assert.equal(await chips.count(),0);
+      assert.equal(await register.locator("tbody tr").count(),25);
+      console.log("PASS immediate approval filtering, keyboard navigation, remove, cancel, Baghdad week and clear all");
       const exports=await page.evaluate(async()=>{
         const library=await Cloud.archive(undefined,false);
         return [library.entries.length,library.entries.every(r=>r.data.notes.includes("snapshot"))];
@@ -366,8 +414,8 @@ async function run(browser, directory, paged, size, verify){
       const samples={before:[],after:[]};
       for(let runIndex=0;runIndex<runs;runIndex++){
         for(const label of runIndex%2?["after","before"]:["before","after"]){
-          const paged=label==="after";
-          samples[label].push(await run(browser,paged?after:before,paged,size,paged&&size===400&&runIndex===0));
+          const candidate=label==="after";
+          samples[label].push(await run(browser,candidate?after:before,comparePaged||candidate,size,candidate&&size===400&&runIndex===0));
         }
       }
       const summary=Object.fromEntries(Object.entries(samples).map(([label,list])=>[label,
