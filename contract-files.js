@@ -607,40 +607,61 @@ const ContractFiles = {
   editLayout() {
     App.commitText();
     const pages = [...$("pages").children];
-    const data = PrintPlan.arrange(pages, d, false, "duplex", App.scene, true);
+    const rules = PrintPlan.rules(App.scene, d), sides = {...rules.sides};
+    const preview = order => PrintPlan.plan(pages, d, false, "duplex", {order, sides}, true);
+    const data = preview(rules.order);
     const scope = ContractTemplates.scopeKey(), layoutKey = PrintPlan.layoutKey(d);
     const identities = SheetLibrary.identities(App), codes = new Map(), rows = new Map();
     const displayed = new Map(App.displayPages.map(page => [String(page.id), page]));
-    for (const paper of data) {
+    for (const {p:paper,key} of data) {
+      if (!paper) continue;
       const page = displayed.get(paper.dataset.page);
       if (!page) continue;
-      rows.set(paper.dataset.printKey, page);
+      rows.set(key, page);
       if (codes.has(page.id) || page.tableParent != null) continue;
       const source = App.current(page.id);
       if (source?.id !== page.id) continue;
       const original = ContractTemplates.code(source, scope, External.active());
       codes.set(page.id, {source, original, value:original});
     }
-    let keys = data.map(p => p.dataset.printKey), orderChanged = false, automatic = false;
+    const editableKeys = plan => plan.filter(item=>!item.auto).map(item=>item.key);
+    let keys = editableKeys(data), orderChanged = false, automatic = false, sidesChanged = false;
     const reorder = () => { orderChanged = true; automatic = false; draw(); };
     const dialog = $("printLayoutDialog"),
       list = $("printLayoutRows");
     const draw = () => {
       list.replaceChildren();
-      const shown = new Set();
-      keys.forEach((key, i) => {
-        const page = rows.get(key);
+      const shown = new Set(), toggles = new Set();
+      const plan = preview(keys);
+      keys = editableKeys(plan);
+      plan.forEach(({key,auto,single}, position) => {
+        const page = rows.get(key), i = keys.indexOf(key);
         const row = document.createElement("div");
-        row.className = "layout-row";
+        row.className = auto ? "layout-auto" : "layout-row";
         const label = document.createElement("span");
-        label.textContent =
-          i +
-          1 +
-          " · " +
-          (i % 2 ? "ظهر" : "وجه") +
-          " · " +
-          (page?.name || "فارغ");
+        label.textContent = (position+1)+" · "+(position%2 ? "ظهر" : "وجه")+" · "+
+          (page?.name || (auto ? "فارغ تلقائياً" : "فارغ"));
         row.append(label);
+        if (auto) { list.append(row); return; }
+        if (page && !toggles.has(page.id)) {
+          const field = document.createElement("label"), input = document.createElement("input");
+          field.className = "layout-side";
+          input.type = "checkbox";
+          input.checked = !!single;
+          input.setAttribute("aria-label","وجه واحد إجباري · "+page.name);
+          input.onchange = () => {
+            sides[page.id] = input.checked;
+            sidesChanged = true;
+            const scroll = dialog.scrollTop;
+            draw();
+            dialog.scrollTop = scroll;
+            list.querySelector('[data-side-page="'+page.id+'"]')?.focus({preventScroll:true});
+          };
+          input.dataset.sidePage = page.id;
+          toggles.add(page.id);
+          field.append(input,"وجه واحد إجباري");
+          row.append(field);
+        }
         const code = codes.get(page?.id);
         if (code && !shown.has(page.id)) {
           shown.add(page.id);
@@ -710,12 +731,13 @@ const ContractFiles = {
         changes.push([source, value]);
         claimed.add(value);
       }
-      if (!changes.length && !orderChanged) return dialog.close();
+      if (!changes.length && !orderChanged && !sidesChanged) return dialog.close();
       App.checkpoint();
       for (const [source, value] of changes) {
         source.sheetCode = value;
         delete source.sheetVersion;
       }
+      if (sidesChanged) PrintPlan.setSides(App.scene, d, sides);
       if (orderChanged) {
         App.scene.printLayouts ??= {};
         if (automatic) delete App.scene.printLayouts[layoutKey];
@@ -726,7 +748,7 @@ const ContractFiles = {
       dialog.close();
     };
     $("printLayoutReset").onclick = () => {
-      keys = PrintPlan.arrange(pages, d, false, "duplex", {}, true).map(p => p.dataset.printKey);
+      keys = editableKeys(preview([]));
       orderChanged = automatic = true;
       draw();
     };

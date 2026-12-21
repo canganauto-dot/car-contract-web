@@ -90,7 +90,8 @@ const OfflineEdition = {
     const heads=ContractTemplates.sheetHeads(cfg.design);
     for(const key of ["documentLayouts","fillAppearance","printLayouts","fillOrders","bookFillOrders"]){
       for(const scope of Object.keys(design[key]||{})){
-        if(/^(book|contract):/.test(scope)&&!allowed.has(scope))delete design[key][scope];
+        const owner=key==="printLayouts"?scope.replace(/:single$/,""):scope;
+        if(/^(book|contract):/.test(owner)&&!allowed.has(owner))delete design[key][scope];
       }
     }
     for(const [scope,layout] of [["",design],...Object.entries(design.documentLayouts||{})]){

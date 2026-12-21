@@ -58,7 +58,7 @@ const FormPaper = {
       const logo=company.imageValues?.headerLogo??ContractAssets.logos?.[selected];
       const logoX=left+6,logoWidth=phone?66:115,mid=left+wide/2,titleX=mid+33,titleWidth=left+wide-8-titleX;
       if(v.customerPhoto)sheet.push({kind:"logo",x:mid-23,y:23,w:46,h:52,src:v.customerPhoto});
-      if(logo)sheet.push({kind:"logo",x:logoX,y:28,w:logoWidth,h:49,src:logo});
+      if(logo)sheet.push({kind:"logo",headerLogo:true,x:logoX,y:28,w:logoWidth,h:49,src:logo});
       text(titleX,26,titleWidth,35,company.name,phone?21:27,"right",true);
       text(titleX,60,titleWidth,24,"استمارة مبيعات  /  "+(types[v.contractType]||""),19,"right",false,this.muted);
       rect(logoX,88,wide-12,2,this.accent,null);
@@ -325,8 +325,10 @@ const FormPaper = {
       const {x,y,w:width,h:height}=s;
       if(s.kind==="rect"){make("rect",{x,y,width,height,fill:s.fill,stroke:s.stroke||"none"},svg);continue;}
       if(s.kind==="logo"){
-        if(/^(?:data:image\/(?:png|jpeg|webp);base64,|(?:\.\/)?assets\/media\/)/i.test(s.src))
-          make("image",{x,y,width,height,opacity:s.opacity??1,href:WebResources.url(s.src.replace(/^\.\//,""))},svg);
+        if(/^(?:data:image\/(?:png|jpeg|webp);base64,|(?:\.\/)?assets\/media\/)/i.test(s.src)){
+          const image=make("image",{x,y,width,height,opacity:s.opacity??1,href:WebResources.url(s.src.replace(/^\.\//,""))},svg);
+          if(s.headerLogo)image.dataset.printLogo=width/height;
+        }
         continue;
       }
       if(s.kind==="field"){

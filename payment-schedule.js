@@ -212,7 +212,7 @@ const Schedule = {
     return values;
   },
   requiresGuarantor(id, data) {
-    return !data.standaloneBook && ["installment","exchange"].includes(data.contractType)
+    return !data.standaloneBook && data.standaloneBook !== 0 && ["installment","exchange"].includes(data.contractType)
       && [6,8].includes(Number(id)) && !String(data.guarantor || "").trim();
   },
   enabled(id) {
@@ -221,7 +221,7 @@ const Schedule = {
     if (SmartTables.parents.has(id))
       return this.enabled(SmartTables.parents.get(id));
     if (SheetLibrary.isAdded(id)) return !(d.omittedSheets||"").split(",").includes(String(id));
-    if (d.standaloneBook) return id === Number(d.standaloneBook) ||
+    if (d.standaloneBook || d.standaloneBook === 0) return id === Number(d.standaloneBook) ||
       (BookModels.isSettlement(d)&&id<0&&!(d.skipSchedule||"").split(",").includes(String(id)));
     const ref = ContractTemplates.find()?.pages.find(p=>p.id===(id<0?-1:id));
     if (ref && ref.source !== d.contractType && id > 0 && !CompanySheets.ids.includes(id))

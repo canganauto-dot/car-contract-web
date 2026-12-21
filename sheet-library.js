@@ -166,8 +166,9 @@ const SheetLibrary = {
   open(editor){
     editor.commitText();
     const dlg=document.createElement("dialog");dlg.className="template-dialog sheet-library";dlg.dir="rtl";
-    dlg.innerHTML='<form><h3>إدارة الصفحات</h3><label>العملية<select name="operation"><option value="add">إضافة صفحة</option><option value="edit">تعديل الصفحة الحالية</option></select></label><label>المصدر<select name="source"><option value="">صفحة فارغة</option></select></label><label hidden>الصفحة<select name="page"></select></label><label>اسم الصفحة<input name="title" required maxlength="80"></label><label>رمز الصفحة<input name="code" dir="auto" required maxlength="64"></label><small>تشترك النسخ التي تحمل الرمز نفسه في التصميم. اكتب رمزاً جديداً لفصل هذه الصفحة.</small><footer><button type="submit">إضافة</button><button type="button" name="cancel">إلغاء</button></footer></form>';
-    const form=dlg.firstChild,{operation,source,page,title,code,cancel}=form.elements;
+    dlg.innerHTML='<form><h3>إدارة الصفحات</h3><label>العملية<select name="operation"><option value="add">إضافة صفحة</option><option value="edit">تعديل الصفحة الحالية</option></select></label><label>المصدر<select name="source"><option value="">صفحة فارغة</option></select></label><label hidden>الصفحة<select name="page"></select></label><label>اسم الصفحة<input name="title" required maxlength="80"></label><label>رمز الصفحة<input name="code" dir="auto" required maxlength="64"></label><label class="layout-side"><input type="checkbox" name="single">وجه واحد إجباري عند الطباعة على الوجهين</label><small>تشترك النسخ التي تحمل الرمز نفسه في التصميم. اكتب رمزاً جديداً لفصل هذه الصفحة.</small><footer><button type="submit">إضافة</button><button type="button" name="cancel">إلغاء</button></footer></form>';
+    const form=dlg.firstChild,{operation,source,page,title,code,cancel,single}=form.elements;
+    const {sides}=PrintPlan.rules(editor.scene,d);
     const submit=form.querySelector("[type=submit]"),scope=ContractTemplates.scopeKey(),current=editor.current();
     const identities=this.identities(editor),suggested="sheet-"+identities.id;
     const blankCode=identities.codes.has(suggested)?"sheet-"+crypto.randomUUID():suggested;
@@ -183,6 +184,8 @@ const SheetLibrary = {
       const editing=operation.value==="edit",selected=editing?current:choices[page.selectedIndex];
       source.parentElement.hidden=editing;page.parentElement.hidden=editing||!source.value;
       title.value=selected?.name||"صفحة إضافية";
+      const id=editing?current.id:identities.id;
+      single.checked=sides[id]??PrintPlan.singleDefault(id,d);
       const target=editing?scope:source.value;
       inherited=selected?ContractTemplates.code(selected,target,target==="contract:external"):null;
       code.value=inherited||blankCode;code.setCustomValidity("");submit.textContent=editing?"حفظ التعديل":"إضافة";
@@ -209,6 +212,7 @@ const SheetLibrary = {
       if(newCode!==inherited)delete sheet.sheetVersion;
       sheet.sheetCode=newCode;sheet.name=name;
       sheet.sheetTitle=name;
+      PrintPlan.setSides(editor.scene,d,{...sides,[sheet.id]:single.checked});
       editor.page=sheet.id;editor.selection.clear();editor.render();
       $("pagePreview").value=String(sheet.id);editor.changePage();editor.persist();dlg.close();
     };

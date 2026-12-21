@@ -228,6 +228,8 @@ class DocumentSceneRenderer {
         img.alt = n.name;
         img.draggable = false;
         img.style.objectFit = n.fit || "contain";
+        if (n.binding === "companySlot" && n.slot === "headerLogo")
+          img.dataset.printLogo = img.style.objectFit === "contain" ? n.w / (n.h * (n.cropRatio || 1)) : 0;
         if (!stock && (n.cropRatio || n.cropHeight))
           img.style.height = (n.cropRatio || n.cropHeight / n.h) * 100 + "%";
         el.append(img);

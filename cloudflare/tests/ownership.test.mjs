@@ -26,6 +26,31 @@ function setup(t) {
   return { db, add, list };
 }
 
+test("issued transfer books carry their own side settings without disclosing other sheets", async (t) => {
+  const {db} = setup(t);
+  const scope = "book:12001", extra = 100000001, hidden = 100000002;
+  const blank = "blank:ce2bb1cb-ac8f-4412-935f-73073fc76788";
+  const page = id => ({id, nodes:[], addedFor:scope});
+  const layout = {
+    pages: [page(12001), page(extra), page(hidden)],
+    printLayouts: {
+      [scope]: [extra+":1", blank, "12001:1", hidden+":1", "blank:auto-0"],
+      [scope+":single"]: {12001:false, [extra]:true, [hidden]:true},
+    },
+  };
+  const settings = {
+    issuedBookPages: [{id:12001},{id:extra}],
+    design: {documentLayouts: {[scope]: layout}},
+  };
+  db.db.exec("UPDATE app__contracts SET kind='letter' WHERE id='doc'");
+  db.db.prepare("UPDATE app__revisions SET custom_fields=?,company_snapshot=? WHERE id='rev'")
+    .run(JSON.stringify({standaloneBook:"12001"}), JSON.stringify(settings));
+  db.db.exec("INSERT INTO contract_private__transfer_prints VALUES('rev',12001,'Transfer','unit')");
+  const packet = await transfers(db, "demo", {action:"ownership_open", company:"bakheet",id:"unit"});
+  assert.deepEqual(packet.pages.map(p=>[p.id,p.single]), [[12001,false],[extra,true]]);
+  assert.deepEqual(packet.printOrder,[extra+":1",blank,"12001:1"]);
+});
+
 test("ownership first page uses an exclusive Baghdad deadline without a cursor", async (t) => {
   const { db, add, list } = setup(t);
   add("prior", "2026-12-31 20:59:59.999999+00");

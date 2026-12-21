@@ -182,6 +182,9 @@ async function openTransfer(db, row, data, fields, ids, signed) {
       ? "book:" + row.page_id
       : "contract:" + (data.templateId || data.contractType || "cash");
   const layout = config.design?.documentLayouts?.[scope] ?? config.design ?? {};
+  const layoutKey = scope.replace(/^contract:/, "");
+  const layouts = layout.printLayouts ?? config.design?.printLayouts;
+  const sides = layouts?.[layoutKey + ":single"];
   const keys = [
     "id",
     "name",
@@ -246,12 +249,20 @@ async function openTransfer(db, row, data, fields, ids, signed) {
     pages.push({
       id,
       model: model ?? null,
+      ...(typeof sides?.[id] === "boolean" ? {single:sides[id]} : {}),
       values,
       qr: code?.id ?? null,
       appOnly: code ? !!code.app_only : null,
     });
   }
+  // Send only page positions belonging to this issued packet, never the full layout.
+  const order = layouts?.[layoutKey];
+  const allowedKeys = new Set(pages.map(p => p.id + ":1"));
+  const printOrder = row.standalone && Array.isArray(order)
+    ? order.filter(k => allowedKeys.has(k) || /^blank:[0-9a-f-]{36}$/i.test(k))
+    : [];
   return {
+    ...(printOrder.length ? {printOrder} : {}),
     id: row.unit_id,
     revision: row.revision_id,
     title: row.title,

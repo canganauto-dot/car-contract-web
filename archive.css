@@ -395,7 +395,7 @@ body.home-mode {
   border-color: #50788d;
 }
 #printLayoutDialog {
-  width: min(720px, 92vw);
+  width: min(860px, 94vw);
   max-height: 90vh;
   overflow: auto;
 }
@@ -406,6 +406,31 @@ body.home-mode {
   gap: 6px;
   flex-wrap: wrap;
   margin: 6px 0;
+}
+.layout-auto {
+  padding: .2em .7em;
+  opacity: .78;
+  font-size: .9em;
+  background: color-mix(in srgb,currentColor 5%,transparent);
+}
+#printLayoutRows .layout-row {padding: 6px 0; border-top: 1px solid color-mix(in srgb,currentColor 14%,transparent)}
+#printLayoutRows .layout-side, .template-dialog label.layout-side {
+  display: inline-flex;
+  align-items: center;
+  gap: .4em;
+  cursor: pointer;
+  white-space: normal;
+}
+#printLayoutRows .layout-side input, .template-dialog label.layout-side input {
+  flex: 0 0 auto;
+  inline-size: 18px;
+  block-size: 18px;
+  margin: 0;
+}
+@media(max-width:650px) {
+  #printLayoutRows .layout-row span {flex-basis:100%}
+  #printLayoutRows .layout-row .layout-side {flex:1 0 auto}
+  #printLayoutRows .layout-row .layout-code {flex:1 1 135px; min-width:0}
 }
 .layout-row span {
   flex: 1;

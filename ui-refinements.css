@@ -866,7 +866,9 @@
   .template-dialog {width:min(440px,92vw);max-height:86vh;overflow:auto;color:var(--ui-ink);background:var(--ui-surface);border:1px solid var(--ui-border);border-radius:10px}
   .template-dialog form,.template-dialog label {display:grid;gap:6px}
   .template-pages {display:grid;gap:3px;margin-block:6px}
-  .template-pages >div {display:grid;grid-template-columns:1fr auto auto auto;align-items:center;gap:3px}
+  .template-pages >div {display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;align-items:center;gap:3px}
+  .template-pages >div .layout-side {grid-column:1/-1;grid-row:2;justify-self:start;font-size:.93em}
+  .template-pages >div + div {border-block-start:1px solid color-mix(in srgb,currentColor 12%,transparent);padding-block-start:5px}
   .template-import,.template-dialog footer {display:flex;gap:6px}
 
 }

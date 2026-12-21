@@ -65,6 +65,56 @@ async function pinchAndPan(page,dialog,sheet){
      layout.pages=[...layout.pages.filter(p=>![root.id,attachment.id].includes(p.id)),root,attachment];
      c.design.documentLayouts[scope]=layout;return c;
     },{root,attachment});
+    const output=await page.evaluate(({root,attachment})=>{
+      const packet={company:"bakheet",standalone:true,pages:[{id:root.id,model:root},{id:attachment.id,model:attachment}]};
+      const pages=(mode,printing=true)=>Array.from(ArchiveOutput.papers({transferPacket:packet},false,printing,mode).children,p=>p.dataset.page||"_");
+      const natural=pages("duplex"),simple=pages("simplex"),preview=pages("duplex",false);
+      packet.printOrder=[attachment.id+":1",root.id+":1"];
+      for(const p of packet.pages)p.single=false;
+      return {natural,simple,preview,paired:pages("duplex")};
+    },{root,attachment});
+    assert.deepEqual(output,{natural:["12001","_","100000001","_"],simple:["12001","100000001"],preview:["12001","100000001"],paired:["100000001","12001"]});
+    if(mobile){
+      // Render the real print frame through Chromium's paged-media engine, including empty backs.
+      const html=await page.evaluate(async({root,attachment})=>{
+        const original=ArchiveOutput.printFile,mode=$("printSides").value;
+        try{
+          $("printSides").value="duplex"; ArchiveOutput.printFile=()=>{};
+          const packet={company:"bakheet",standalone:true,pages:[
+            {id:root.id,model:root,values:{buyer:"TEST-BUYER"}},
+            {id:attachment.id,model:attachment,values:{vin:"TEST-VEHICLE"}}]};
+          await ArchiveOutput.printSheets([{kind:"printed",data:{},transferPacket:packet}],false);
+          return ArchiveOutput.printFrame.contentDocument.documentElement.outerHTML;
+        }finally{
+          $("printSides").value=mode;ArchiveOutput.printFile=original;
+          ArchiveOutput.printFrame?.remove();ArchiveOutput.printFrame=null;
+        }
+      },{root,attachment});
+      const printTab=await browser.newPage(devices["Pixel 7"]);
+      await printTab.setContent(html.replace("<head>",'<head><base href="'+web.url+'">'));
+      await printTab.evaluate(async()=>{await document.fonts.ready;await Promise.all([...document.images].map(img=>img.decode()));});
+      const bytes=await printTab.pdf({preferCSSPageSize:true,printBackground:true});
+      await printTab.close();
+      const pages=await page.evaluate(async bytes=>{
+        const reader=await ArchiveOutput.reader();
+        const pdf=await reader.getDocument({data:Uint8Array.from(bytes),isEvalSupported:false}).promise;
+        try{
+          const output=[];
+          for(let i=1;i<=pdf.numPages;i++){
+            const page=await pdf.getPage(i),viewport=page.getViewport({scale:.5});
+            const canvas=document.createElement("canvas");
+            canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
+            const ctx=canvas.getContext("2d");
+            await page.render({canvasContext:ctx,viewport}).promise;
+            const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+            output.push([Math.abs(viewport.width/viewport.height-210/297)<.004,pixels.some(v=>v<245)]);
+          }
+          return output;
+        }finally{await pdf.destroy();}
+      },[...bytes]);
+      assert.deepEqual(pages,[[true,true],[true,false],[true,true],[true,false]]);
+      console.log("PASS rendered mobile transfer PDF has two A4 fronts, each followed by an empty back");
+    }
     await serve.collection(page,"نقل ملكية");
    }
    if(department==="agent"){

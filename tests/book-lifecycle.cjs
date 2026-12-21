@@ -280,10 +280,13 @@ const {chromium}=require("playwright"),{PGlite}=require("@electric-sql/pglite"),
       if(!full)throw Error("Not found");
       await Cloud.materialize(full);
       const printable=await ArchiveOutput.readyPapers(full,false,true,"simplex");
-      return {pages:[...printable.children].map(p=>Number(p.dataset.page)),title:full.data.bookTitle};
+      const duplex=await ArchiveOutput.readyPapers(full,false,true,"duplex");
+      return {pages:[...printable.children].map(p=>Number(p.dataset.page)),title:full.data.bookTitle,
+        duplex:[...duplex.children].map(p=>p.dataset.blank?null:Number(p.dataset.page))};
     },rec);
     assert.equal(result.title,name);
     assert.deepEqual(result.pages,data.pages,"archive reprint "+name);
+    assert.deepEqual(result.duplex,id===184105?data.pages:data.pages.flatMap(id=>[id,null]),"duplex archive reprint "+name);
     if(id===0||id===12002){
       const changed=await page.evaluate(async next=>{
         if(!d.rewriteRevision)throw Error("Issued book not in archive edit mode");

@@ -1236,6 +1236,13 @@ async function prepareDocumentOutput(issueOnly){
       const deal=BranchNumbers.repeatSignature(d);
       await BranchNumbers.verify(d,!issueOnly);
       if(!current()||deal!==BranchNumbers.repeatSignature(d))throw Error("تغيّرت بيانات المستند. راجعها وأعد المحاولة.");
+      let printLogos;
+      if(!issueOnly){
+        const roots=selectedPapers.slice();
+        if(roots.some(p=>p.dataset.page==="1"))roots.push(PrintPlan.formCover({data:d},PrintPlan.mode()));
+        printLogos=await WebResources.loadPrintLogos(roots);
+        if(!current()||deal!==BranchNumbers.repeatSignature(d))throw Error("تغيّرت بيانات المستند. راجعها وأعد المحاولة.");
+      }
       await DocumentQR.issueSelected();
       if(!current()||deal!==BranchNumbers.repeatSignature(d))throw Error("تغيّرت بيانات المستند. راجعها وأعد المحاولة.");
       if(issueOnly){
@@ -1243,7 +1250,8 @@ async function prepareDocumentOutput(issueOnly){
         await Services.confirmPrint();
       }else{
         BranchNumbers.printing=BranchNumbers.signature(d);
-        window.print();
+        App.printLogos=printLogos;
+        try{window.print();}finally{App.printLogos=null;}
       }
     }catch(error){if(current())await ContractFiles.outputError(error,selected);}
     finally{if(!App.printing)BranchNumbers.printing=null;}

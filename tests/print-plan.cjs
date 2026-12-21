@@ -122,3 +122,46 @@ console.log(
   cases,
   "simplex/duplex print plans across selected subsets, both warranty states, transfer opt-in/out, paid and unpaid, with/without guarantor",
 );
+
+const attachment = 100000001, third = attachment + 1;
+ctx.SheetLibrary.isAdded = id => id >= 100000000;
+ctx.BookModels.isSettlement = data => String(data.standaloneBook) === "184105";
+function plan(data, ids, sides = {}, order = [], mode = "duplex") {
+  const key = PrintPlan.layoutKey(data), scene = {printLayouts:{[key]:order}};
+  PrintPlan.setSides(scene, data, sides);
+  const output = PrintPlan.arrange(ids.map(paper), data, false, mode, scene);
+  return Array.from(output, p => p.dataset.blank ? "_" : Number(p.dataset.page));
+}
+for(const standaloneBook of [0,"0",12001,"12001"]) {
+  const book = {standaloneBook, contractType:"installment"}, id=Number(standaloneBook);
+  ctx.d = book;
+  assert(Schedule.enabled(id));
+  assert.deepEqual(plan(book,[id,attachment]),[id,"_",attachment,"_"]);
+  assert.deepEqual(plan(book,[id,attachment],{[id]:false,[attachment]:false}),[id,attachment]);
+  assert.deepEqual(plan(book,[id,attachment],{[id]:false}),[id,"_",attachment,"_"]);
+  assert.deepEqual(plan(book,[attachment],{},[id+":1","blank:manual",attachment+":1"]),[attachment,"_"]);
+  assert.deepEqual(plan(book,[id,attachment],{},[attachment+":1","blank:manual",id+":1"]),[attachment,"_",id,"_"]);
+  assert.deepEqual(plan(book,[id,attachment],{},[attachment+":1","blank:manual",id+":1"],"simplex"),[attachment,id]);
+  for(let forced=0;forced<8;forced++)for(let choice=1;choice<8;choice++) {
+    const ids=[id,attachment,third], flags=Object.fromEntries(ids.map((v,i)=>[v,!!(forced&(1<<i))]));
+    const selected=ids.filter((v,i)=>choice&(1<<i));
+    const order=[third+":1","blank:auto-2",id+":1",attachment+":1"];
+    const result=plan(book,selected,flags,order);
+    assert.deepEqual(result.filter(x=>x!=="_"),plan(book,selected,flags,order,"simplex"));
+    for(const v of selected)if(flags[v]) {
+      const i=result.indexOf(v);
+      assert.equal(i%2,0); assert.equal(result[i+1],"_");
+    }
+  }
+}
+const settlement={standaloneBook:184105}, lease={contractType:"installment",guarantor:"X"};
+assert.deepEqual(plan(settlement,[184105,-1]),[184105,-1]);
+assert.deepEqual(plan(settlement,[184105,-1],{184105:true}),[184105,"_",-1]);
+assert.deepEqual(plan(lease,[1,2,5,9002],{2:true,5:true}),[1,"_",2,"_",1,"_",2,"_",5,"_",9002,"_"]);
+assert.deepEqual(plan(lease,[1,2,5,9002],{1:true,9002:true}),[1,"_",2,"_",1,"_",2,"_",5,"_",9002,"_"]);
+assert.deepEqual(plan(lease,[1,2,4,attachment],{4:false,[attachment]:false}),[1,2,1,2,4,attachment]);
+const scene={};
+PrintPlan.setSides(scene,lease,{4:false});
+assert.equal(PrintPlan.rules(scene,{contractType:"exchange"}).sides[4],undefined);
+assert.equal(PrintPlan.rules(scene,{standaloneBook:"4"}).sides[4],undefined);
+console.log("PASS multi-sheet books, side overrides, manual and automatic backs, template isolation and paired pages");

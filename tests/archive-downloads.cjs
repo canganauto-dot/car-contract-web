@@ -97,6 +97,13 @@ const {chromium}=require("playwright"),{PDFDocument}=require("../vendor/pdf-lib-
       }
       await ArchiveOutput.printSheets([docs[1]],true,new AbortController().signal);
       result.face=kinds(ArchiveOutput.printFrame.contentDocument.body);
+      const book={...docs[1],data:{...docs[1].data,standaloneBook:"12001"},transferPacket:{
+        standalone:true,pages:[{id:12001},{id:100000001},{id:100000002}]}};
+      await ArchiveOutput.printSheets([book],false,new AbortController().signal);
+      result.signedBook=kinds(ArchiveOutput.printFrame.contentDocument.body);
+      book.transferPacket.pages.pop();
+      await ArchiveOutput.printSheets([book],false,new AbortController().signal);
+      result.unknownBook=kinds(ArchiveOutput.printFrame.contentDocument.body);
       result.letter=PrintPlan.formCover({data:{...docs[1].data,standaloneBook:0}},"duplex").childElementCount;
       const live=d,home=Services.home,originalPages=[...$("pages").children];
       try{
@@ -109,6 +116,8 @@ const {chromium}=require("playwright"),{PDFDocument}=require("../vendor/pdf-lib-
   });
   assert.deepEqual(order.simplex,["form","scan","scan","scan"]);
   assert.deepEqual(order.duplex,["form","blank","scan","scan","scan"]);
+  assert.deepEqual(order.signedBook,["scan","blank","scan","blank","scan","blank"]);
+  assert.deepEqual(order.unknownBook,["scan","scan","scan"]);
   assert.deepEqual(order.face,["scan"]);assert.equal(order.letter,0);
   assert.deepEqual(order.live.slice(0,3),["form","blank","1"]);
   await page.evaluate(()=>{delete docs[0].signedFile;return ArchiveOutput.view(docs[0]);});

@@ -39,11 +39,12 @@ const BlankModel={
   async open(){
     if(SharedDefaults.initialHost)await SharedDefaults.ready();
     const dlg=document.createElement("dialog");dlg.className="template-dialog blank-model";dlg.dir="rtl";dlg.ariaLabel="طباعة نموذج فارغ";
-    dlg.innerHTML='<h3>طباعة نموذج فارغ</h3><label>القالب<select name="scope"><option disabled selected value="">اختر العقد أو الكتاب</option></select></label><label>الشركة<select name="company"></select></label><div class="blank-pages"><label><input type="checkbox" name="all"> تحديد الكل</label><div class="blank-options"></div></div><footer><button name="print" disabled>طباعة المحدد</button><button name="close">إغلاق</button></footer>';
+    dlg.innerHTML='<h3>طباعة نموذج فارغ</h3><label>القالب<select name="scope"><option disabled selected value="">اختر العقد أو الكتاب</option></select></label><label>الشركة<select name="company"></select></label><label>الطباعة<select name="sides"><option value="simplex">وجه واحد</option><option value="duplex">وجهان</option></select></label><div class="blank-pages"><label><input type="checkbox" name="all"> تحديد الكل</label><div class="blank-options"></div></div><footer><button name="print" disabled>طباعة المحدد</button><button name="close">إغلاق</button></footer>';
     const get=name=>dlg.querySelector('[name="'+name+'"]'),scope=get("scope"),company=get("company"),all=get("all"),print=get("print"),list=dlg.querySelector(".blank-options");
     for(const c of cfg.companies.filter(c=>!Cloud.enabled||Cloud.account?.companies.some(x=>x.id===c.id)))company.add(new Option(c.name,c.id));
     if([...company.options].some(o=>o.value===d.companyId))company.value=d.companyId;
     for(const [key,name] of SheetLibrary.sources())scope.add(new Option((key.startsWith("book:")?"كتاب · ":"عقد · ")+name,key));
+    get("sides").value=PrintPlan.mode();
     let sheets=[],frame;
     const checks=()=>[...list.querySelectorAll("input")];
     const state=()=>{const items=checks(),count=items.filter(x=>x.checked).length;all.checked=count>0&&count===items.length;all.indeterminate=!!count&&!all.checked;all.disabled=!items.length;print.disabled=!count;};
@@ -64,7 +65,12 @@ const BlankModel={
       frame?.remove();frame=document.createElement("iframe");frame.className="blank-print-frame";frame.title="طباعة نموذج فارغ";dlg.append(frame);
       const doc=frame.contentDocument;doc.documentElement.dir="rtl";doc.documentElement.lang="ar";
       const style=doc.createElement("style");style.textContent=WebResources.styles()+" @media print{html,body{margin:0!important;padding:0!important;display:block!important;height:auto!important;overflow:visible!important}.paper{margin:0!important;translate:none!important;break-after:page}.paper:last-child{break-after:auto}.blank-image{visibility:hidden}}";doc.head.append(style);
-      for(const [i,x] of checks().entries())if(x.checked)doc.body.append(doc.importNode(sheets[i].paper,true));
+      const [kind,id]=scope.value.split(":"), template=kind==="contract"&&ContractTemplates.find(id);
+      const data=kind==="book"?{standaloneBook:id}:{contractType:template?.baseType||id,templateId:template?id:""};
+      const rules=PrintPlan.rules(ContractTemplates.scoped(cfg.design,scope.value),data);
+      const chosen=checks().flatMap((x,i)=>x.checked?[sheets[i].paper]:[]);
+      doc.body.append(...PrintPlan.selected(chosen,data,get("sides").value,rules));
+      await WebResources.preparePrintLogos(doc);
       await Promise.all([WebResources.loadDocumentFont(doc),...[...doc.images].map(img=>img.decode())]);
       if(dlg.open&&frame.isConnected){frame.contentWindow.focus();frame.contentWindow.print();}
     }catch(e){Feedback.notice(Diagnostics.failure(e,"print").message);}finally{state();}};

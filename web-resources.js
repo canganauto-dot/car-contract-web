@@ -76,6 +76,74 @@ const WebResources = {
       if (!faces.length) throw Error("تعذّر تحميل خط العقد. أعد فتح النسخة.");
     }
   },
+  // Some mobile print drivers turn transparency and contain margins black.
+  // Composite the entire logo box onto white before handing it to the printer.
+  printLogoImage(image, ratio) {
+    const w = image.naturalWidth, h = image.naturalHeight;
+    const aspect = ratio || w / h;
+    // Keep the original detail even when most of the box is white padding.
+    const size = Math.min(1536, Math.max(720, w, h, w / aspect, h * aspect));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(size * Math.min(1, aspect)));
+    canvas.height = Math.max(1, Math.round(size * Math.min(1, 1 / aspect)));
+    const ctx = canvas.getContext("2d", {alpha:false});
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const scale = Math.min(canvas.width / w, canvas.height / h);
+    ctx.drawImage(image, (canvas.width - w * scale) / 2, (canvas.height - h * scale) / 2, w * scale, h * scale);
+    const output = new Image();
+    output.src = canvas.toDataURL("image/png");
+    return output;
+  },
+  printLogoSources(roots) {
+    const sources = new Map();
+    for (const root of roots) for (const logo of root.querySelectorAll("[data-print-logo]")) {
+      const src = logo.src || logo.getAttribute("href");
+      if (!sources.has(src)) {
+        const image = logo.src ? logo : new Image();
+        if (!logo.src) image.src = src;
+        sources.set(src, {image, sizes:new Map()});
+      }
+      sources.get(src).sizes.set(logo.dataset.printLogo, null);
+    }
+    return sources;
+  },
+  async loadPrintLogos(roots) {
+    const sources = this.printLogoSources(roots);
+    for (const {image, sizes} of sources.values()) {
+      await image.decode();
+      for (const ratio of sizes.keys()) {
+        const output = this.printLogoImage(image, Number(ratio));
+        await output.decode();
+        sizes.set(ratio, output);
+      }
+    }
+    return sources;
+  },
+  applyPrintLogos(root, sources) {
+    for (const logo of root.querySelectorAll("[data-print-logo]")) {
+      const source = sources.get(logo.src || logo.getAttribute("href"));
+      if (!source) continue;
+      const ratio = logo.dataset.printLogo;
+      let output = source.sizes.get(ratio);
+      // Native browser printing can fire beforeprint without the print button.
+      if (!output) {
+        if (!source.image.naturalWidth) continue;
+        output = this.printLogoImage(source.image, Number(ratio));
+        source.sizes.set(ratio, output);
+      }
+      if (logo.src) {
+        logo.src = output.src;
+        if (Number(ratio)) logo.style.objectFit = "fill";
+      } else {
+        logo.setAttribute("href", output.src);
+        logo.setAttribute("preserveAspectRatio", "none");
+      }
+    }
+  },
+  async preparePrintLogos(root) {
+    this.applyPrintLogos(root, await this.loadPrintLogos([root]));
+  },
   async embedImages(paper, images = new Map()) {
     await document.fonts.ready;
     for (const image of paper.querySelectorAll("img")) {

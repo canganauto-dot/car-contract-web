@@ -1,5 +1,5 @@
 const ContractTemplates = {
-  scopeKey() { return d.standaloneBook ? "book:"+d.standaloneBook : "contract:"+(d.templateId||d.contractType||"installment"); },
+  scopeKey() { return d.standaloneBook || d.standaloneBook === 0 ? "book:"+d.standaloneBook : "contract:"+(d.templateId||d.contractType||"installment"); },
   repairInstallmentRows(design){
     const page=design?.documentLayouts?.["contract:installment"]?.pages?.find(p=>p.id===1);
     if(!page?.nodes)return;
@@ -169,7 +169,7 @@ const ContractTemplates = {
     return this.catalog(scene, ref.source).find(p => p.id === ref.id);
   },
   pages(scene, standard, design) {
-    const template = !d.standaloneBook && this.find(d.templateId, scene);
+    const template = !d.standaloneBook && d.standaloneBook !== 0 && this.find(d.templateId, scene);
     if (!template) return standard;
     return template.pages.flatMap(ref => {
       if (ref.id === -1) return standard.filter(p => p.id < 0);
@@ -208,13 +208,22 @@ const ContractTemplates = {
       return refs;
     };
     let refs=[];
+    const sides=new Map();
+    const defaultsFor=id=>PrintPlan.rules(scene.documentLayouts?.["contract:"+id]??scene,{contractType:id}).sides;
     const draw = () => {
       const host=form.querySelector(".template-pages");
+      const defaults=defaultsFor(el.base.value);
       host.replaceChildren();
       refs.forEach((ref,i)=>{
         const row=document.createElement("div"), label=document.createElement("span");
         label.textContent=this.resolve(scene,ref)?.name || String(ref.id);
         row.append(label);
+        const side=document.createElement("label"),check=document.createElement("input");
+        side.className="layout-side";check.type="checkbox";
+        check.checked=sides.get(ref)??defaults[ref.id]??
+          PrintPlan.singleDefault(ref.id,{contractType:this.find(el.base.value,scene)?.baseType||el.base.value});
+        check.onchange=()=>sides.set(ref,check.checked);
+        side.append(check,"وجه واحد إجباري");row.append(side);
         for(const [name,delta] of [["رفع",-1],["خفض",1],["حذف",0]]){
           const b=document.createElement("button");
           b.type="button"; b.textContent=name; b.disabled=(!delta && ref.id===1) || i+delta<0 || i+delta>=refs.length;
@@ -251,9 +260,13 @@ const ContractTemplates = {
       const template={id,name,baseType,pages};
       const design=cfg.design ||= clone(App.scene);
       (design.contractTemplates ||= []).push(template);
+      const defaults=defaultsFor(el.base.value);
+      const chosen=Object.fromEntries(refs.filter(r=>sides.has(r)||typeof defaults[r.id]==="boolean")
+        .map(r=>[r.id,sides.get(r)??defaults[r.id]]));
+      if(Object.keys(chosen).length)PrintPlan.setSides(design,{templateId:id},chosen);
       form.querySelector('[type=submit]').disabled=true;
       try {await saveConfig(); this.list($("archiveContractType")); Archive.refresh(); dialog.close(); $("saveStatus").textContent="أضيف قالب "+name;}
-      catch(error){design.contractTemplates=design.contractTemplates.filter(t=>t.id!==id);status.textContent=error.message;form.querySelector('[type=submit]').disabled=false;}
+      catch(error){if(design.printLayouts)delete design.printLayouts[id+":single"];design.contractTemplates=design.contractTemplates.filter(t=>t.id!==id);status.textContent=error.message;form.querySelector('[type=submit]').disabled=false;}
     };
     document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();el.title.focus();
   }

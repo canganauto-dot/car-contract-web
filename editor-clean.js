@@ -1889,11 +1889,13 @@ class ContractEditor extends DocumentSceneRenderer {
           document.body.classList.add("number-print-blocked");return;
         }
         this.commitText();
+        const logos = this.printLogos || WebResources.printLogoSources([$("pages")]);
         Services.beforePrint();
         this.printing = true;
         this.render();
         if(DocumentQR.needsIssue()){this.printing=false;Services.printCandidate=null;document.body.classList.add("number-print-blocked");return;}
         PrintPlan.prepare();
+        WebResources.applyPrintLogos($("pages"), logos);
         document.querySelectorAll(".paper").forEach((p) => {
           p.style.display = "block";
           p.style.zoom = "1";

@@ -15,10 +15,18 @@ const ArchiveOutput = {
   },
   // Document rendering uses the archived company and template for this entry.
   // Restore the live form before yielding to any input, storage or image event.
+  packetRules(packet){
+    const sides=Object.fromEntries(packet.pages.filter(p=>typeof p.single==="boolean").map(p=>[p.id,p.single]));
+    return {order:packet.printOrder,sides};
+  },
   papers(entry, face, printing = false, mode = PrintPlan.mode(), captureDraft) {
     if(entry.transferPacket){
       const sheets=OwnershipOutput.papers(entry.transferPacket);
       if(face&&sheets.firstChild)sheets.replaceChildren(sheets.firstChild);
+      if(printing && !face && sheets.childElementCount){
+        const packet=entry.transferPacket, book={standaloneBook:String(packet.pages[0].id)};
+        sheets.replaceChildren(...PrintPlan.selected(sheets.children,book,mode,this.packetRules(packet)));
+      }
       return sheets;
     }
     const live = {
@@ -289,7 +297,11 @@ const ArchiveOutput = {
     const canvas = document.createElement("canvas");
     canvas.width = image.naturalWidth;
     canvas.height = image.naturalHeight;
-    canvas.getContext("2d").drawImage(image, 0, 0);
+    // JPEG cannot represent transparency. Flatten the full A4 sheet on white.
+    const ctx = canvas.getContext("2d", {alpha:false});
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, 0, 0);
     const blob = await new Promise((resolve) =>
       canvas.toBlob(resolve, "image/jpeg", 0.96),
     );
@@ -435,6 +447,26 @@ const ArchiveOutput = {
     }
     return this.readerLoad;
   },
+  padSignedBook(doc, entry, start) {
+    // Match only a known set of issued pages. Never reorder scans or modify the uploaded PDF.
+    const packet=entry.transferPacket;
+    if(!packet?.standalone && !PrintPlan.isBook(entry.data || {}))return;
+    const scans=[...doc.body.children].slice(start);
+    const config=Archive.config(entry);
+    const issued=packet?.pages || config.issuedBookPages;
+    if(!issued?.length || issued.length!==scans.length)return;
+    const data=packet?{standaloneBook:String(issued[0].id)}:entry.data;
+    const scope="book:"+data.standaloneBook;
+    const rules=packet?this.packetRules(packet):PrintPlan.rules(config.design?.documentLayouts?.[scope]||config.design,data);
+    const pages=issued.map(({id})=>({p:{dataset:{page:String(id)}},single:PrintPlan.singleDefault(Number(id),data)}));
+    const plan=PrintPlan.impose(pages,"duplex",rules,{book:true});
+    let i=0;
+    for(const item of plan){
+      if(!item.blank){doc.body.append(scans[i++]);continue;}
+      const blank=doc.createElement("article");
+      blank.className="paper print-blank";blank.dataset.blank="true";doc.body.append(blank);
+    }
+  },
   async signedSheets(doc, url, face, facePages = [0]) {
     if (face && !facePages.length) throw Error("لم يُحفظ وجه هذا العقد ضمن نسخة الإصدار.");
     const add = (src) => {
@@ -506,7 +538,11 @@ const ArchiveOutput = {
       }
       if(!face)doc.body.append(PrintPlan.formCover(entry,mode));
       const signed = Archive.signed(entry);
-      if (signed) await this.signedSheets(doc, signed, face);
+      if (signed) {
+        const start=doc.body.childElementCount;
+        await this.signedSheets(doc, signed, face);
+        if(!face&&mode==="duplex")this.padSignedBook(doc,entry,start);
+      }
       else if (entry.snapshot?.pdf) await this.signedSheets(doc, entry.snapshot.pdf, face, entry.snapshot.facePages);
       else{
         let draft;
@@ -523,6 +559,7 @@ const ArchiveOutput = {
         doc.body.append(sheets);
       }
     }
+    await WebResources.preparePrintLogos(doc);
     await Promise.all([...doc.images].map((img) => img.decode()));
     await WebResources.loadDocumentFont(doc);
     await doc.fonts.ready;
