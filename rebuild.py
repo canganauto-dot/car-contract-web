@@ -223,7 +223,8 @@ def build(output):
             files[name] = text_bytes('pwa/' + name)
         for name in ['icon-192.png','icon-512.png']:
             files[name] = (SOURCE / 'pwa' / name).read_bytes()
-        mark = hashlib.sha256(files['contracts.svg']).hexdigest()[:12]
+        # Invalidate installed app and notification icons even when only a PNG changes.
+        mark = hashlib.sha256(files['contracts.svg'] + files['icon-192.png'] + files['icon-512.png']).hexdigest()[:12]
         for prefix in ('','reader/'):
             base = '../' if prefix else './'
             links = (f'<link rel="icon" type="image/svg+xml" sizes="any" href="{base}contracts.svg?v={mark}">'

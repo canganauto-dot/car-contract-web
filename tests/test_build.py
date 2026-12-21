@@ -43,6 +43,24 @@ class WebBuildTests(unittest.TestCase):
         for script in builder.SCRIPTS:
             self.assertTrue((output / 'assets' / 'js' / script).is_file())
 
+    def test_hosted_icons_match_the_app_reader_and_notifications(self):
+        output = Path(os.environ.get('CONTRACT_TEST_BUILD') or SOURCE / 'dist')
+        if not (output / 'manifest.webmanifest').is_file():
+            self.skipTest('The local edition has no app manifest')
+        icons = ['contracts.svg', 'icon-192.png', 'icon-512.png']
+        version = builder.hashlib.sha256(b''.join((output / name).read_bytes() for name in icons)).hexdigest()[:12]
+        for folder, prefix in [(output, './'), (output / 'reader', '../')]:
+            html = (folder / 'index.html').read_text(encoding='utf-8')
+            self.assertIn(f'href="{prefix}contracts.svg?v={version}"', html)
+            self.assertIn(f'href="{prefix}icon-192.png?v={version}"', html)
+            manifest = json.loads((folder / 'manifest.webmanifest').read_text(encoding='utf-8'))
+            for size in (192, 512):
+                name = f'icon-{size}.png'
+                icon = next(i for i in manifest['icons'] if i['sizes'] == f'{size}x{size}')
+                self.assertEqual(icon['src'], ('' if folder == output else '../') + name + '?v=' + version)
+                self.assertEqual((output / name).read_bytes()[16:24], size.to_bytes(4, 'big') * 2)
+        self.assertIn(f'./icon-192.png?v={version}', (output / 'sw.js').read_text(encoding='utf-8'))
+
     def test_output_cannot_replace_unrelated_files(self):
         with tempfile.TemporaryDirectory(dir=SOURCE) as directory:
             target = Path(directory)
