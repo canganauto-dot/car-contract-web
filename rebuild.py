@@ -221,10 +221,11 @@ def build(output):
         files['reader/index.html'] = reader.encode('utf-8')
         for name in ['manifest.webmanifest','sw.js','contracts.svg']:
             files[name] = text_bytes('pwa/' + name)
-        for name in ['icon-192.png','icon-512.png']:
+        icons = ['contracts.svg','icon-192.png','icon-512.png','icon-maskable-512.png']
+        for name in icons[1:]:
             files[name] = (SOURCE / 'pwa' / name).read_bytes()
         # Invalidate installed app and notification icons even when only a PNG changes.
-        mark = hashlib.sha256(files['contracts.svg'] + files['icon-192.png'] + files['icon-512.png']).hexdigest()[:12]
+        mark = hashlib.sha256(b''.join(files[name] for name in icons)).hexdigest()[:12]
         for prefix in ('','reader/'):
             base = '../' if prefix else './'
             links = (f'<link rel="icon" type="image/svg+xml" sizes="any" href="{base}contracts.svg?v={mark}">'
