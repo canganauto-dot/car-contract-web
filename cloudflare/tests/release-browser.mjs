@@ -347,3 +347,109 @@ test("brand and vehicle pictures sync across accounts and stay pinned to their p
   assert.equal(frozen.vehicleImages["car:"+frozen.vehicleImageModels[0].id].receipt,saved.receipt);
   assert.deepEqual([...admin.errors,...staff.errors],[]);
 });
+
+test("editing archived transfer data preserves its printed code, while a separate number gets a new code", async t => {
+  const DB=staging(t), password=crypto.randomUUID();
+  const build=JSON.parse(await readFile(resolve(root,"assets/template-sync.json"),"utf8")).build;
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  DB.db.prepare("INSERT INTO contract_private__print_layouts VALUES('test',X'01',?)").run(JSON.stringify({design:{}}));
+  DB.db.prepare("INSERT INTO contract_private__print_editions VALUES('test',?,X'01')").run(build+":0");
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  const bar=page.locator("#workspaceHeader");
+  await bar.getByRole("button",{name:"+ كتاب",exact:true}).click();
+  await bar.locator(".shell-dropdown:popover-open").getByRole("button",{name:"نقل ملكية",exact:true}).click();
+  const fill=async (buyer,vin)=>{
+    for(const [key,value] of [["buyer",buyer],["vin",vin]]){
+      const field=page.locator("#bookInput-"+key);
+      await field.fill(value);
+      await field.press("Tab");
+    }
+  };
+  await fill("المشتري الأول","TEST0001");
+  // Replace the system print dialog only. Decode the image actually sent to print.
+  await page.addScriptTag({url:origin+"/reader/decoder.js"});
+  await page.evaluate(()=>{
+    Feedback.ask=async()=>true;
+    window.print=()=>{
+      const img=document.querySelector('#pages [data-qr-page="'+d.standaloneBook+'"] img');
+      const canvas=document.createElement("canvas"), ctx=canvas.getContext("2d");
+      canvas.width=img.naturalWidth; canvas.height=img.naturalHeight;
+      ctx.drawImage(img,0,0);
+      const {data,width,height}=ctx.getImageData(0,0,canvas.width,canvas.height);
+      window.lastPrinted=window.jsQR(data,width,height)?.data;
+      Services.beforePrint();
+      Services.afterPrint();
+    };
+  });
+  const print=page.locator("#printShortcut"), confirm=page.locator("#confirmPrinted");
+  const state=()=>page.evaluate(()=>({
+    record:d.recordId,number:d.number,revision:d.rewriteRevision,id:d.verificationCodes?.[d.standaloneBook]?.id,
+    printed:window.lastPrinted
+  }));
+  const finish=async()=>{
+    await confirm.click();
+    await page.locator("#printResultDialog").waitFor({state:"hidden"});
+    return state();
+  };
+  await print.click();
+  const initial=await finish();
+  assert.ok(initial.id&&initial.revision);
+  assert.equal(initial.printed,initial.id);
+  const scan=id=>page.evaluate(async id=>{
+    const info=await Cloud.request("qr_read",{id,scanId:crypto.randomUUID()});
+    const values=Object.fromEntries([...info.fields,...(info.staffFields||[])].map(f=>[f.key,f.value]));
+    return [values.buyer,values.vin];
+  },id);
+  assert.deepEqual(await scan(initial.id),["المشتري الأول","TEST0001"]);
+  await bar.getByRole("button",{name:"الأرشيف",exact:true}).click();
+  await bar.locator(".shell-dropdown:popover-open").getByRole("button",{name:"نقل ملكية",exact:true}).click();
+  const list=page.locator("#salesWorkspace");
+  await list.getByRole("button",{name:/سجل مسح الباركود/}).waitFor();
+  await list.getByRole("button",{name:"إجراءات المشتري الأول",exact:true}).click();
+  await list.getByRole("button",{name:"تعديل",exact:true}).click();
+  await page.waitForFunction(rev=>!Services.home&&d.rewriteRevision===rev,initial.revision);
+  await fill("المشتري الثاني","TEST0002");
+  const choose=async name=>{
+    await print.click();
+    await page.locator("#archiveRewriteActions").getByRole("button",{name,exact:true}).click();
+    await confirm.waitFor();
+  };
+  await choose("طباعة واستبدال");
+  assert.equal((await state()).printed,initial.printed);
+  assert.deepEqual(await scan(initial.id),["المشتري الأول","TEST0001"]);
+  const replacement=await finish();
+  assert.notEqual(replacement.revision,initial.revision);
+  assert.deepEqual({...replacement,revision:initial.revision},initial);
+  assert.deepEqual(await scan(initial.id),["المشتري الثاني","TEST0002"]);
+  const history=await page.evaluate(async()=>{
+    const rows=await Cloud.request("ownership_list",{company:d.companyId});
+    const row=rows.find(r=>r.record===d.recordId);
+    const scans=await Cloud.request("ownership_scans",{company:row.company,id:row.unit_id});
+    return [rows.length,row.id,scans.rows.length];
+  });
+  assert.deepEqual(history,[1,initial.id,3]);
+  await fill("المشتري الثالث","TEST0003");
+  await print.click();
+  await page.locator("#archiveRewriteActions").getByRole("button",{name:"استبدال فقط",exact:true}).click();
+  await page.waitForFunction(old=>d.rewriteRevision&&d.rewriteRevision!==old,replacement.revision);
+  assert.deepEqual(await scan(initial.id),["المشتري الثالث","TEST0003"]);
+  await page.locator("#bookType").selectOption("12001");
+  await page.waitForFunction(()=>d.standaloneBook==="12001");
+  await fill("المشتري الرابع","TEST0004");
+  await choose("طباعة واستبدال");
+  const variant=await finish();
+  assert.deepEqual({...variant,revision:initial.revision},initial);
+  assert.deepEqual(await scan(initial.id),["المشتري الرابع","TEST0004"]);
+  await fill("المشتري الخامس","TEST0005");
+  await choose("طباعة بعدد جديد");
+  const copy=await finish();
+  assert.ok(copy.id&&copy.revision);
+  assert.notEqual(copy.record,initial.record);
+  assert.notEqual(copy.id,initial.id);
+  assert.notEqual(copy.number,initial.number);
+  assert.equal(copy.printed,copy.id);
+  assert.deepEqual(await scan(copy.id),["المشتري الخامس","TEST0005"]);
+  assert.deepEqual(await scan(initial.id),["المشتري الرابع","TEST0004"]);
+  assert.equal(DB.db.prepare("SELECT count(*) AS n FROM public__ownership_qr").get().n,2);
+  assert.deepEqual(errors,[]);
+});

@@ -5,6 +5,7 @@ import { sha256, unpack, jsonObject } from "./data.mjs";
 import { atomic, expect } from "./transaction.mjs";
 import { timestampUTC, same } from "./workspace.mjs";
 import { revisionData } from "./archive.mjs";
+import { printedCodes } from "./printed-codes.mjs";
 const invalid = () => {
   throw new AuthError(400);
 };
@@ -175,6 +176,123 @@ export async function changeQR(db, id, p) {
   return answer;
 }
 
+const normalizedVin = (vin) =>
+  String(vin ?? "")
+    .trim()
+    .toUpperCase();
+
+// Lookup is anchored to the issued document. A corrected VIN, buyer or plate
+// must never become a lookup key, and a caller cannot supply another QR id.
+async function printedTransfer(db, doc, p, book, page) {
+  const prior = await revisionData(db, doc);
+  const previousBook =
+    doc.kind === "letter" ? String(prior.standaloneBook) : null;
+  const { scope, codes } = await printedCodes(
+    db,
+    p.company,
+    doc.branch_id,
+    p.record,
+    doc,
+    prior,
+  );
+  const byPage = new Map();
+  for (const q of codes) {
+    if (!q.transfer && !["0", "12001"].includes(q.page)) continue;
+    if (
+      q.sheet !== scope + "/" + q.page &&
+      !(q.sheet == null && q.page === "0")
+    )
+      continue;
+    byPage.set(q.page, q);
+  }
+  // Transfers attached to contracts retain their own per-page identity.
+  if (!previousBook || book !== String(p.transferBook)) return byPage.get(page);
+
+  // Some two-page transfers print their only symbol on the second page.
+  // Keep exact matches within a template. On a variant switch carry the
+  // leading printed symbol forward first, never assign it to both pages.
+  const source = [...byPage.keys()].sort(
+    (a, b) => Number(b === previousBook) - Number(a === previousBook),
+  );
+  const targets = p.transferPages ?? [book, page];
+  if (
+    !Array.isArray(targets) ||
+    targets.length > 128 ||
+    targets.some((k) => typeof k !== "string" || !/^\d{1,10}$/.test(k)) ||
+    !targets.includes(page)
+  )
+    invalid();
+  const slots = [...new Set(targets)].sort(
+    (a, b) => Number(b === book) - Number(a === book),
+  );
+  const assignment = new Map();
+  const assign = (dest, origin) => {
+    if (!origin || !byPage.has(origin) || assignment.has(dest)) return;
+    assignment.set(dest, byPage.get(origin));
+    byPage.delete(origin);
+  };
+  if (book !== previousBook) assign(slots[0], source[0]);
+  for (const slot of slots) assign(slot, slot);
+  for (const slot of slots)
+    assign(
+      slot,
+      source.find((key) => byPage.has(key)),
+    );
+  return assignment.get(page);
+}
+
+// Preparing the print must leave previously distributed copies untouched.
+// The amendment is consumed inside the same transaction as the new revision.
+async function stageTransfer(db, g, id, p, doc, q, book, check) {
+  const locked = !!q.app_only || p.appOnly === true;
+  const letter = p.letter.filter((f) => !p.fields.some((v) => v.key === f.key));
+  const answer = {
+    id: q.id,
+    revision: q.revision,
+    approved: !!q.approved,
+    appOnly: locked,
+  };
+  if (
+    q.ownership_letter &&
+    q.sheet === p.sheet &&
+    !!q.app_only === locked &&
+    same(await getArray(db, q.details), p.fields) &&
+    q.letter != null &&
+    same(await getArray(db, q.letter), letter)
+  )
+    return answer;
+  const vin =
+    p.vehicleVin ??
+    [...p.fields, ...letter].find((f) => f.key === "vin")?.value;
+  const payload = {
+    record: p.record,
+    sheet: p.sheet,
+    fields: p.fields,
+    letter,
+    appOnly: locked,
+    transferBook: book ?? null,
+    vehicleVin: normalizedVin(vin),
+    qrRevision: q.revision,
+  };
+  const hash = await digest(text(payload));
+  const responses = await atomic(db, [
+    guard(db, g, id),
+    check,
+    stmt(
+      db,
+      `INSERT INTO contract_private__transfer_qr_changes(id,code,base_revision,actor,payload,digest) VALUES(?,?,?,?,?,?)
+      ON CONFLICT(code,base_revision,actor,digest) DO UPDATE SET digest=excluded.digest RETURNING id`,
+      crypto.randomUUID(),
+      q.id,
+      doc.current_revision_id,
+      id,
+      text(payload),
+      hash,
+    ),
+  ]);
+  return { ...answer, change: responses[2].results[0].id };
+}
+
 export async function issueQR(db, id, p) {
   const g = [...(await branchPolicy(db, id, p.company)).values()].find(
     (v) => v.name === p.branch,
@@ -196,7 +314,8 @@ export async function issueQR(db, id, p) {
   if (p.letter !== undefined) validateFields(p.letter);
   const book = /^book:(\d{1,16})\//.exec(p.sheet)?.[1];
   const page = p.sheet.split("/")[1],
-    ownership = p.ownership === true;
+    // Historic clients let the database classify the two built-in forms.
+    ownership = p.ownership === true || page === "0" || page === "12001";
   if (book != null || page === "0" || ownership) {
     if (!(await canIssue(db, g, { standaloneBook: book ?? "0" }))) deny();
   }
@@ -217,6 +336,8 @@ export async function issueQR(db, id, p) {
       (doc.draft_owner && doc.draft_owner !== id))
   )
     deny();
+  if (p.baseRevision != null && p.baseRevision !== doc?.current_revision_id)
+    conflict();
   const locked = p.appOnly === true;
   const result = (q) => ({
     id: q.id,
@@ -233,73 +354,15 @@ export async function issueQR(db, id, p) {
     g.branch,
   );
   if (
-    doc?.kind === "letter" &&
+    doc?.current_revision_id &&
     !p.reserved &&
     p.letter &&
-    book &&
-    book === String(p.transferBook) &&
-    /^\d{1,10}$/.test(page)
+    ownership &&
+    /^\d{1,10}$/.test(page) &&
+    (doc.kind === "letter" ? !!book : p.sheet.startsWith("contract:"))
   ) {
-    const vin = String(p.vehicleVin ?? "")
-      .trim()
-      .toUpperCase();
-    if (
-      vin &&
-      vin ===
-        String((await revisionData(db, doc)).vin ?? "")
-          .trim()
-          .toUpperCase()
-    ) {
-      const q = await stmt(
-        db,
-        lookup +
-          ` JOIN cf_transfer_register t ON t.id=q.id WHERE t.standalone AND t.revision_id=? AND t.company_id=? AND t.branch_id=? AND t.record=? AND q.archive_removed_at IS NULL`,
-        doc.current_revision_id,
-        g.company,
-        g.branch,
-        p.record,
-      ).first();
-      if (q) {
-        if (
-          q.sheet_key === p.sheet &&
-          same(await getArray(db, q.details), p.fields) &&
-          same(await getArray(db, q.letter), p.letter) &&
-          !!q.app_only === locked
-        )
-          return { ...result(q), appOnly: locked };
-        const payload = {
-          record: p.record,
-          sheet: p.sheet,
-          fields: p.fields,
-          letter: p.letter,
-          appOnly: locked,
-          vehicleVin: vin,
-          transferBook: book,
-        };
-        const hash = await digest(text(payload));
-        const jobs = [
-          guard(db, g, id),
-          check,
-          stmt(
-            db,
-            `INSERT INTO contract_private__transfer_qr_changes(id,code,base_revision,actor,payload,digest) VALUES(?,?,?,?,?,?)
-       ON CONFLICT(code,base_revision,actor,digest) DO UPDATE SET digest=excluded.digest RETURNING id`,
-            crypto.randomUUID(),
-            q.id,
-            doc.current_revision_id,
-            id,
-            text(payload),
-            hash,
-          ),
-        ];
-        const responses = await atomic(db, jobs);
-        return {
-          ...result(q),
-          change: responses[2].results[0].id,
-          appOnly: locked,
-        };
-      }
-    }
+    const q = await printedTransfer(db, doc, p, book, page);
+    if (q) return stageTransfer(db, g, id, p, doc, q, book, check);
   }
   const base = await digest(legacy(p.fields));
   const v2 =
@@ -312,7 +375,8 @@ export async function issueQR(db, id, p) {
         ", " +
         text(p.reserved ?? null) +
         ", " +
-        String(ownership) +
+        // Retain the original wire flag in the digest for offline receipts.
+        String(p.ownership === true) +
         "]",
     ));
   const hasPrivate = !!p.letter || !!p.reserved;
@@ -335,10 +399,19 @@ export async function issueQR(db, id, p) {
         (q.fingerprint === base && (!hasPrivate || q.letter)),
   );
   if (q) {
+    // A prior Cloudflare client could store /0 or /12001 as an ordinary
+    // QR. Repair an unarchived/reserved receipt only on an exact v2 match.
+    const repair =
+      ownership &&
+      !q.ownership_letter &&
+      q.fingerprint === v2 &&
+      p.letter &&
+      ["0", "12001"].includes(page) &&
+      !doc?.current_revision_id;
     if (
       q.archive_removed_at ||
       !same(await getArray(db, q.details), p.fields) ||
-      (ownership && !q.ownership_letter)
+      (ownership && !q.ownership_letter && !repair)
     )
       conflict();
     if (
@@ -354,12 +427,38 @@ export async function issueQR(db, id, p) {
       p.historicalOnly ||
       (q.fingerprint !== v2 && q.fingerprint !== base) ||
       (p.letter &&
+        !repair &&
         !same(
           await getArray(db, q.letter),
           p.letter.filter((f) => !p.fields.some((v) => v.key === f.key)),
         ))
     )
       conflict();
+    if (repair) {
+      await atomic(db, [
+        guard(db, g, id),
+        check,
+        stmt(
+          db,
+          "UPDATE public__ownership_qr SET ownership_letter=1,app_only=max(app_only,?),revision=revision+1 WHERE id=? AND revision=? AND archive_removed_at IS NULL",
+          +locked,
+          q.id,
+          q.revision,
+        ),
+        expect(db, "changes()=1"),
+        stmt(
+          db,
+          "INSERT INTO contract_private__ownership_letter_content(id,fields) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET fields=excluded.fields",
+          q.id,
+          text(p.letter.filter((f) => !p.fields.some((v) => v.key === f.key))),
+        ),
+      ]);
+      return result({
+        ...q,
+        revision: q.revision + 1,
+        app_only: q.app_only || locked,
+      });
+    }
     if (locked && !q.app_only) {
       await atomic(db, [
         guard(db, g, id),
@@ -417,17 +516,24 @@ export async function qrOnIssue(db, g, id, p, prior, oldData, now) {
   const jobs = [],
     seen = new Set(),
     codes = p.data.verificationCodes ?? {};
-  const book = String(p.data.standaloneBook);
+  const book = ["", "false"].includes(String(p.data.standaloneBook ?? ""))
+    ? null
+    : String(p.data.standaloneBook);
+  const scope =
+    book !== null
+      ? "book:" + book
+      : "contract:" + (p.data.templateId || p.data.contractType);
   const pages = p.config.issuedBookPages ?? p.config.issuedOwnershipPages ?? [];
   const visible = (k) => k === book || pages.some((pg) => String(pg.id) === k);
   for (const [k, entry] of Object.entries(codes).sort(
     ([a], [b]) => Number(b === book) - Number(a === book),
   )) {
+    const previous = oldData?.verificationCodes?.[k];
     if (
       !entry?.change ||
       !visible(k) ||
       seen.has(entry.id) ||
-      same(entry, oldData?.verificationCodes?.[k])
+      (previous?.id === entry.id && previous.change === entry.change)
     )
       continue;
     const change = await stmt(
@@ -442,16 +548,17 @@ export async function qrOnIssue(db, g, id, p, prior, oldData, now) {
     const payload = await jsonObject(db, change.payload);
     if (
       payload.record !== p.record ||
-      String(payload.transferBook) !== book ||
-      payload.sheet.split("/")[1] !== k ||
-      payload.vehicleVin.trim().toUpperCase() !==
-        String(p.data.vin).trim().toUpperCase()
+      payload.transferBook !== book ||
+      payload.sheet !== scope + "/" + k ||
+      normalizedVin(payload.vehicleVin) !== normalizedVin(p.data.vin)
     )
       conflict();
     jobs.push(
       stmt(
         db,
-        `UPDATE public__ownership_qr SET sheet_key=?,details=?,app_only=?,revision=revision+1,fingerprint=? WHERE company=? AND branch_id=? AND record_key=? AND id=? AND archive_removed_at IS NULL`,
+        `UPDATE public__ownership_qr SET sheet_key=?,details=?,app_only=max(app_only,?),ownership_letter=1,
+         revision=revision+1,fingerprint=? WHERE company=? AND branch_id=? AND record_key=? AND id=?
+         AND archive_removed_at IS NULL AND revision=coalesce(?,revision)`,
         payload.sheet,
         text(payload.fields),
         +(payload.appOnly === true),
@@ -460,6 +567,7 @@ export async function qrOnIssue(db, g, id, p, prior, oldData, now) {
         g.branch,
         p.record,
         entry.id,
+        payload.qrRevision ?? null,
       ),
       expect(db, "changes()=1"),
       stmt(
@@ -471,7 +579,7 @@ export async function qrOnIssue(db, g, id, p, prior, oldData, now) {
     );
     seen.add(entry.id);
   }
-  if (prior) {
+  if (prior && book !== null) {
     const retired = Object.values(oldData?.verificationCodes ?? {})
       .map((v) => v?.id)
       .filter((k) => k && !seen.has(k));
@@ -492,6 +600,8 @@ export async function qrOnIssue(db, g, id, p, prior, oldData, now) {
           text(keeps),
         ),
       );
+  }
+  if (prior) {
     jobs.push(
       stmt(
         db,

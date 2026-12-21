@@ -89,6 +89,15 @@
   min-height:0;margin-top:3px;padding:2px 4px;font-size:.8em;line-height:1.2;text-align:start;
 }
 #salesWorkspace button.register-scan{min-height:28px}
+#salesWorkspace td[data-column=scan] .register-scan{
+  margin:0;display:grid;grid-template-columns:minmax(0,1fr);gap:2px;max-width:100%;
+  line-height:1.25;font-size:.94em;padding:3px 5px;
+}
+#salesWorkspace td[data-column=scan] .register-scan>span{
+  display:block;text-overflow:ellipsis;white-space:nowrap;text-align:start;
+}
+#salesWorkspace td[data-column=scan] .register-scan time{font-size:clamp(10px,.75em,13px);color:var(--ui-muted);text-align:right}
+#salesWorkspace td.no-scan{color:var(--ui-muted)}
 #salesWorkspace .register-scan>span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;overflow-wrap:anywhere}
 #salesWorkspace .register-scan svg{width:1em;height:1em;vertical-align:middle;margin-inline-end:.3em}
 #salesWorkspace .register-scan time,#salesWorkspace .ownership-scans time{font:normal .9em/1.4 Arial,sans-serif;white-space:normal;font-variant-numeric:tabular-nums}
@@ -126,6 +135,14 @@
  #salesWorkspace .register-filters>.register-range{grid-column:span 2}
  #salesWorkspace .register-filters>.apply-register-filter{grid-column:auto/-1;margin:0}
 }
+@container workspace-shell (min-width:761px) and (max-width:990px){
+ #salesWorkspace .forms-lists .transfer-register :is(th,td){padding-inline:4px}
+ #salesWorkspace .forms-lists .transfer-register th:nth-child(5){width:124px}
+ #salesWorkspace .forms-lists .transfer-register th:nth-child(6){width:106px}
+ #salesWorkspace .forms-lists .transfer-register th:nth-child(3){width:98px}
+ #salesWorkspace .forms-lists .transfer-register th:first-child{width:50px}
+ #salesWorkspace td[data-column=scan] .register-scan time{font-size:11px}
+}
 @container workspace-shell (max-width:790px){
  #salesWorkspace .register-filters{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
@@ -142,7 +159,12 @@
  #salesWorkspace .forms-lists td[data-column]{grid-area:var(--register-cell)}
  #salesWorkspace .forms-lists td[data-column=select]{align-self:start;min-height:var(--row-control-height);white-space:nowrap}
  #salesWorkspace .forms-lists td[data-column=buyer]{align-self:start}
- #salesWorkspace .forms-lists td:has(>.register-scan){display:contents}
+ #salesWorkspace .forms-lists td[data-column=seller]:has(>.register-scan){display:contents}
+ #salesWorkspace .forms-lists tbody td[data-column=scan]{grid-column:1/-1;grid-row:4}
+ #salesWorkspace .forms-lists td.no-scan{display:none}
+ #salesWorkspace td[data-column=scan] .register-scan{display:flex;align-items:center;gap:0 .45em;margin:2px 0;padding:2px 4px;font-size:.84em}
+ #salesWorkspace td[data-column=scan] .register-scan>span::before{content:"آخر مسح · ";color:var(--ui-muted)}
+ #salesWorkspace td[data-column=scan] .register-scan svg{display:none}
  #salesWorkspace .register-people{grid-area:seller;overflow-wrap:anywhere}
  #salesWorkspace .register-scan{grid-column:1/-1;grid-row:4;justify-self:start}
  #salesWorkspace .forms-lists .vehicle-register tbody tr{grid-template-areas:"select buyer buyer actions" "vin vin seller actions" "date date date actions"}

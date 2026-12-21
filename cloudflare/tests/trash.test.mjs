@@ -5,8 +5,11 @@ import {
   listTrash,
   removeTransfer,
   expireTrash,
+  savePrevious,
 } from "../worker/trash.mjs";
 import { readDocument } from "../worker/archive.mjs";
+import { timestampUTC } from "../worker/workspace.mjs";
+import { verifyCode } from "../worker/qr.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 const p = {
@@ -125,6 +128,142 @@ test("paper-only transfer hides independently from its contract", async (t) => {
     1,
   );
 });
+test("restoring a transfer restores only its printed QR data, including an unindexed legacy sheet", async (t) => {
+  const db = setup(t);
+  const main = crypto.randomUUID(),
+    legacy = crypto.randomUUID();
+  const original = {
+    standaloneBook: "12001",
+    buyer: "القديم",
+    verificationCodes: { 12001: { id: main } },
+  };
+  const field = (key, value) => JSON.stringify([{ key, label: key, value }]);
+  db.db.exec(`
+    UPDATE app__contracts SET kind='letter',letter_key='12001';
+    INSERT INTO contract_private__transfer_prints VALUES
+      ('rev',12001,'نقل ملكية من زبون لآخر','main'),('rev',0,'نقل ملكية','second');
+  `);
+  db.db
+    .prepare("UPDATE app__revisions SET custom_fields=?")
+    .run(JSON.stringify(original));
+  const add = db.db.prepare(`INSERT INTO public__ownership_qr
+   (id,buyer,vin,company,issued_at,branch_id,record_key,sheet_key,approved,hidden_keys,revision,ownership_letter,app_only,details)
+   VALUES(?,'القديم','LEGACY','bakheet',?,?,?,?,1,'[]',1,1,0,?)`);
+  add.run(
+    main,
+    "2026-01-01",
+    "br",
+    "archived",
+    "book:12001/12001",
+    field("buyer", "القديم"),
+  );
+  add.run(legacy, "2026-01-02", "br", "archived", null, null);
+  // Never borrow another sheet, branch, record, or newer QR in place of an explicit reference.
+  add.run("older", "2026-01-01", "br", "archived", "book:12001/0", null);
+  add.run(
+    "unprinted",
+    "2026-01-03",
+    "br",
+    "archived",
+    "book:12001/12001",
+    null,
+  );
+  add.run("elsewhere", "2026-01-03", "br2", "archived", "book:12001/0", null);
+  add.run("different", "2026-01-03", "br", "another", "book:12001/0", null);
+  add.run("unrelated", "2026-01-03", "br", "archived", "book:12004/0", null);
+  add.run("removed", "2026-01-03", "br", "archived", "book:12001/0", null);
+  db.db.exec(
+    "UPDATE public__ownership_qr SET archive_removed_at=CURRENT_TIMESTAMP WHERE id='removed'",
+  );
+  const letter = db.db.prepare(
+    "INSERT INTO contract_private__ownership_letter_content VALUES(?,?)",
+  );
+  letter.run(main, field("vin", "OLD"));
+  const previous = db.db
+    .prepare(
+      `SELECT kind,current_revision_id,custom_fields FROM app__contracts c
+    JOIN app__revisions r ON r.id=c.current_revision_id`,
+    )
+    .get();
+  await db.batch([
+    await savePrevious(
+      db,
+      { company: "test", branch: "br" },
+      p.company,
+      p.record,
+      previous,
+      timestampUTC(),
+    ),
+  ]);
+  const receipt = db.db
+    .prepare("SELECT id,payload FROM contract_private__trash")
+    .get();
+  assert.deepEqual(
+    JSON.parse(receipt.payload)
+      .codes.map((q) => q.id)
+      .sort(),
+    [main, legacy].sort(),
+  );
+  const current = {
+    ...original,
+    buyer: "الجديد",
+    verificationCodes: { 12001: { id: main }, 0: { id: legacy } },
+  };
+  db.db
+    .prepare(
+      `INSERT INTO app__revisions(id,company_id,branch_id,contract_id,revision_no,state,lock_version,template_version_id,contract_date,contract_time,date_manually_set,time_manually_set,timezone,company_snapshot,organizer_snapshot,notes,transfer_note,no_warranty,custom_fields,print_options,calculation_version,finalized_by,finalized_at)
+    SELECT 'v2',company_id,branch_id,contract_id,2,state,lock_version,template_version_id,contract_date,contract_time,date_manually_set,time_manually_set,timezone,company_snapshot,organizer_snapshot,notes,transfer_note,no_warranty,?,print_options,calculation_version,finalized_by,finalized_at FROM app__revisions`,
+    )
+    .run(JSON.stringify(current));
+  db.db.exec(`UPDATE app__contracts SET current_revision_id='v2';
+    INSERT INTO contract_private__transfer_prints VALUES
+      ('v2',12001,'نقل ملكية من زبون لآخر','main2'),('v2',0,'نقل ملكية','second2');`);
+  db.db
+    .prepare(
+      `UPDATE public__ownership_qr SET app_only=1,approved=(id<>?),revision=2,details=?,
+    sheet_key=coalesce(sheet_key,'book:12001/0') WHERE id IN (?,?)`,
+    )
+    .run(main, field("buyer", "الجديد"), main, legacy);
+  db.db
+    .prepare(
+      "UPDATE contract_private__ownership_letter_content SET fields=? WHERE id=?",
+    )
+    .run(field("vin", "NEW"), main);
+  letter.run(legacy, field("vin", "NEW"));
+  const privateFields = (id) =>
+    db.db
+      .prepare(
+        "SELECT fields FROM contract_private__ownership_letter_content WHERE id=?",
+      )
+      .get(id)?.fields;
+  await assert.rejects(undo(db, receipt.id, "other"), { status: 403 });
+  await undo(db, receipt.id);
+  assert.equal(privateFields(main), field("vin", "OLD"));
+  assert.equal(privateFields(legacy), undefined);
+  assert.deepEqual(await verifyCode(db, legacy), { locked: true });
+  assert.equal((await verifyCode(db, main, "demo")).approved, false);
+  const restored = await verifyCode(db, legacy, "demo");
+  assert.deepEqual(
+    restored.fields.map((f) => f.value),
+    ["القديم", "LEGACY"],
+  );
+  assert.deepEqual(restored.staffFields, []);
+  assert.equal(
+    db.db
+      .prepare("SELECT count(*) n FROM public__ownership_qr WHERE revision>1")
+      .get().n,
+    2,
+  );
+  const [redo] = await listTrash(db, "demo", p);
+  await undo(db, redo.id);
+  assert.equal(privateFields(legacy), field("vin", "NEW"));
+  assert.equal(
+    (await verifyCode(db, legacy, "demo")).fields[0].value,
+    "الجديد",
+  );
+  assert.equal((await verifyCode(db, main, "demo")).approved, false);
+});
+
 test("recovery creates a new immutable revision with the original schedule and trusted signature source", async (t) => {
   const db = setup(t);
   db.db

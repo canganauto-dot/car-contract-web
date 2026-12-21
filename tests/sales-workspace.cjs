@@ -1331,7 +1331,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await tabs.getByRole("button",{name:"الأرشيف",exact:true}).click();
   assert.equal(await tabs.locator(".shell-dropdown:popover-open").getByRole("button",{name:"نقل ملكية",exact:true}).getAttribute("aria-current"),"true");
   await page.keyboard.press("Escape");
-  assert.deepEqual(await panel.getByRole("columnheader").allTextContents(),["ت","الزبون","الشاصي","المنظّم","التاريخ والوقت","الإجراء"]);
+  assert.deepEqual(await panel.getByRole("columnheader").allTextContents(),["ت","الزبون","الشاصي","المنظّم","آخر مسح","التاريخ والوقت","الإجراء"]);
   const link=await page.evaluate(()=>{
     const row=SalesForms.displayedRows.find(r=>r.ownership);
     const source={cloudRevision:"rev",data:{companyId:"bakheet",recordId:"variant",standaloneBook:"12001",bookTitle:"نقل ملكية من زبون لآخر"}};

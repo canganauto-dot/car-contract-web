@@ -698,7 +698,7 @@ async function perform(db, id, p) {
       ...schedule(db, g, key, data, model),
       ...transferPages(db, key, data, config),
     );
-    if (book)
+    if (book || (old && Object.values(data.verificationCodes ?? {}).some(code => code?.change)))
       jobs.push(
         ...(await qrOnIssue(
           db,

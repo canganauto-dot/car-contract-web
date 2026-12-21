@@ -6,6 +6,7 @@ import { atomic, expect } from "./transaction.mjs";
 import { trashRow, agencyMutation } from "./form-changes.mjs";
 import { timestampUTC, same } from "./workspace.mjs";
 import { revisionData } from "./archive.mjs";
+import { printedCodes } from "./printed-codes.mjs";
 
 const deny = () => {
   throw new AuthError(403);
@@ -95,7 +96,7 @@ const lookup = async (db, record) =>
   stmt(
     db,
     `SELECT a.company_id,a.branch_id,w.version,w.draft_owner,w.draft,w.deleted_draft,w.draft_removed_at,
- c.id AS doc,c.current_revision_id,c.archive_removed_at,c.voided_at,r.custom_fields,r.issued_form_id,r.revision_no
+ c.id AS doc,c.kind,c.current_revision_id,c.archive_removed_at,c.voided_at,r.custom_fields,r.issued_form_id,r.revision_no
  FROM contract_private__reservations a JOIN contract_private__workspace_records w ON w.client_key=a.client_key
  LEFT JOIN app__contracts c ON c.client_key=a.client_key AND c.company_id=a.company_id AND c.branch_id=a.branch_id
  LEFT JOIN app__revisions r ON r.id=c.current_revision_id AND r.contract_id=c.id AND r.state='finalized' WHERE a.client_key=?`,
@@ -354,22 +355,17 @@ export async function removeTransfer(db, id, p) {
 
 export async function savePrevious(db, g, brand, record, old, now) {
   const data = await revisionData(db, old);
-  const ids = Object.values(data.verificationCodes ?? {})
-    .map((v) => v?.id)
-    .filter(Boolean);
-  const { results: codes } = await stmt(
-    db,
-    `SELECT q.id,q.details,l.fields letter,q.sheet_key sheet,q.fingerprint
- FROM public__ownership_qr q LEFT JOIN contract_private__ownership_letter_content l ON l.id=q.id
- WHERE q.company=? AND q.branch_id=? AND q.record_key=? AND q.archive_removed_at IS NULL AND q.id IN (SELECT value FROM json_each(?))`,
-    brand,
-    g.branch,
-    record,
-    JSON.stringify(ids),
-  ).all();
+  const snapshot = await printedCodes(db, brand, g.branch, record, old, data);
+  const codes = [
+    ...new Map(
+      snapshot.codes.map(({ id, details, letter, sheet, fingerprint }) => [
+        id,
+        { id, details, letter, sheet, fingerprint },
+      ]),
+    ).values(),
+  ];
   for (const q of codes) {
-    q.details =
-      q.details == null ? [] : JSON.parse(await unpack(db, q.details));
+    if (q.details != null) q.details = JSON.parse(await unpack(db, q.details));
     if (q.letter) q.letter = JSON.parse(await unpack(db, q.letter));
   }
   return trashRow(
@@ -494,7 +490,7 @@ async function restoreRevision(db, id, t, g, r, payload, now, brand) {
       stmt(
         db,
         `UPDATE public__ownership_qr SET details=?,sheet_key=?,fingerprint=?,revision=revision+1 WHERE id=? AND company=? AND branch_id=? AND record_key=? AND archive_removed_at IS NULL`,
-        JSON.stringify(q.details),
+        q.details == null ? null : JSON.stringify(q.details),
         q.sheet,
         q.fingerprint,
         q.id,
@@ -503,12 +499,24 @@ async function restoreRevision(db, id, t, g, r, payload, now, brand) {
         t.record,
       ),
     );
+    // Apply private fields only when the scoped public row was restored.
+    // A legacy revision with no private letter must not expose newer fields.
     if (Array.isArray(q.letter))
       jobs.push(
         stmt(
           db,
-          "UPDATE contract_private__ownership_letter_content SET fields=? WHERE id=? AND changes()=1",
+          `INSERT INTO contract_private__ownership_letter_content(id,fields)
+           SELECT ?,? WHERE changes()=1
+           ON CONFLICT(id) DO UPDATE SET fields=excluded.fields`,
+          q.id,
           JSON.stringify(q.letter),
+        ),
+      );
+    else if (q.letter === null)
+      jobs.push(
+        stmt(
+          db,
+          "DELETE FROM contract_private__ownership_letter_content WHERE id=? AND changes()=1",
           q.id,
         ),
       );

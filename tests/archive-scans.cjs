@@ -53,14 +53,20 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     const scan=row("زبون النقل").getByRole("button",{name:/سجل مسح الباركود/});
     await scan.waitFor();
     assert.equal(history().length,0,"listing transfers must not fetch individual histories");
+    assert.equal(await register.getByRole("columnheader",{name:"آخر مسح",exact:true}).count(),1);
+    assert.equal(await row("زبون النقل").locator('[data-column=scan] bdi').textContent(),latest.actor);
+    assert.doesNotMatch(await row("زبون النقل").locator('[data-column=seller]').innerText(),/حسين حامد/);
+    assert.equal(await row("بلا مسح").locator('[data-column=scan]').innerText(),"—");
     assert.match(await scan.innerText(),/حسين حامد/);
     assert.equal(await scan.locator("time").innerText(),"13/11/2026, 01:15");
     assert.equal(await row("بلا مسح").locator(".register-scan").count(),0,"a different sheet must not inherit its parent contract’s scan");
-    for(const width of [1280,820,390,320]){
+    for(const width of [1280,1000,820,790,390,320]){
       await page.setViewportSize({width,height:760});
       assert(await scan.evaluate(el=>{
         const box=el.getBoundingClientRect(),parent=el.closest("tr").getBoundingClientRect();
-        return box.left>=parent.left-1&&box.right<=parent.right+1&&box.height<46&&el.scrollWidth<=el.clientWidth+1;
+        const date=el.closest("tr").querySelector('[data-column=date]').getBoundingClientRect();
+        const inside=box.left>=parent.left-1&&box.right<=parent.right+1&&box.height<54&&el.scrollWidth<=el.clientWidth+1;
+        return inside && el.querySelector("span").scrollWidth<=el.querySelector("span").clientWidth+1 && box.width>0 && box.height>0 && (box.top>=date.bottom-1||box.left>=date.right-1);
       }),"scan metadata fits within a compact row at "+width);
     }
     await scan.click();

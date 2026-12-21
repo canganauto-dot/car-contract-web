@@ -108,7 +108,10 @@ const DocumentQR={
     for(let y=0;y<size;y++)for(let x=0;x<size;x++)if(qr.isDark(y,x))g.fillRect((x+4)*k,(y+4)*k,k,k);
     const src=canvas.toDataURL("image/png");if(this.cache.size>=64)this.cache.delete(this.cache.keys().next().value);this.cache.set(url,src);return src;
   },
-  mark(el,code){const img=new Image();img.alt="باركود تحقق";img.src=this.picture(code);img.style.cssText="width:100%;height:100%;object-fit:contain;image-rendering:pixelated";el.replaceChildren(img);el.dataset.issued=code.id;
+  mark(el,code,ready=true){
+    const img=new Image();img.alt="باركود تحقق";img.src=this.picture(code);img.style.cssText="width:100%;height:100%;object-fit:contain;image-rendering:pixelated";el.replaceChildren(img);
+    if(ready)el.dataset.issued=code.id;
+    else{delete el.dataset.issued;img.title="تبقى بيانات الباركود السابقة حتى تأكيد الاستبدال.";}
     if(code.pending){const status=document.createElement("small");status.className="qr-pending";status.textContent="بانتظار التسجيل";el.append(status);}},
   draw(el,n,pageId,values,frozen,page){
     const labels=this.labels,parties=this.parties(page)||{};
@@ -120,24 +123,33 @@ const DocumentQR={
     const payload={company:d.companyId,branch:d.numberBranch||cfg.fixed.branch,record:d.recordId,sheet:ContractTemplates.scopeKey()+"/"+pageId,fields};
     if((page?.qrAppOnly??n.qrAppOnly)!==false)payload.appOnly=true;
     if(page&&this.mandatory(page)){
-      if(![0,12001].includes(pageId))payload.ownership=true;
-      if(this.transferBook(d)){
-        payload.transferBook=String(d.standaloneBook);
-        payload.vehicleVin=String(d.vin||"").trim().toUpperCase();
-      }
+      payload.ownership=true;
+      payload.vehicleVin=String(d.vin||"").trim().toUpperCase();
+      if(this.transferBook(d)||String(d.standaloneBook)===String(pageId))payload.transferBook=String(d.standaloneBook);
       payload.letter=Object.entries(labels).filter(([key])=>!keys.includes(key)).map(([key,label])=>({key,label,value:String(values[key]??"").replace(/[\u2066-\u2069]/g,"").slice(0,2000)}));
     }
     el.dataset.qrPayload=JSON.stringify(payload);el.dataset.qrPage=pageId;
-    const code=d.verificationCodes?.[pageId];if(code&&(frozen||code.signature===el.dataset.qrPayload)){this.mark(el,code);return;}
-    const placeholder=document.createElement("span");placeholder.className="qr-placeholder";placeholder.textContent="QR · عند الإصدار";el.append(placeholder);
+    const code=d.verificationCodes?.[pageId];
+    if(code&&(frozen||code.signature===el.dataset.qrPayload)){this.mark(el,code);return;}
+    // Keep the printed symbol in the preview. Only the server can stage its
+    // updated fields, so do not mark this page ready for printing yet.
+    if(code&&d.rewriteRevision&&payload.ownership&&!code.pending){this.mark(el,code,false);return;}
+    const placeholder=document.createElement("span");placeholder.className="qr-placeholder";placeholder.textContent=d.rewriteRevision&&payload.ownership?"QR · عند الاستبدال":"QR · عند الإصدار";el.append(placeholder);
   },
   selected(){return [...$("pages").querySelectorAll("[data-qr-payload]")].filter(el=>Schedule.enabled(Number(el.closest(".paper").dataset.page)));},
   needsIssue(){return this.selected().some(el=>!el.dataset.issued);},
   async issue(elements,data){
-    for(const el of elements){
+    const pages=Array.from(elements,el=>({el,p:JSON.parse(el.dataset.qrPayload)}));
+    const book=data.standaloneBook===false?"":String(data.standaloneBook??"");
+    // A two-page transfer may carry its only QR on an attachment. Send all
+    // selected QR positions, including unchanged ones, in a stable order.
+    const transferPages=data.rewriteRevision&&book
+      ?[...new Set(pages.filter(({p})=>p.ownership).map(({el})=>String(el.dataset.qrPage)))]
+        .sort((a,b)=>Number(b===book)-Number(a===book))
+      :undefined;
+    for(const {el,p} of pages){
       if(el.dataset.issued)continue;
-
-      const p=JSON.parse(el.dataset.qrPayload);p.record=data.recordId||p.record;
+      p.record=data.recordId||p.record;
       if(!Cloud.enabled&&!p.record)p.record=data.recordId="contract-"+crypto.randomUUID();
       if(!p.branch?.trim())throw Error("اختر فرع المستند قبل إصدار الباركود.");
       if(!p.record)throw Error("احفظ المستند قبل إصدار الباركود.");
@@ -150,7 +162,12 @@ const DocumentQR={
         const code=previous||{id:crypto.randomUUID(),signature,appOnly:p.appOnly===true,local:!!seed.localQr,pending:true};
         if(!previous)ledger.push(code);data.pendingQr=ledger;(data.verificationCodes||={})[id]=code;this.mark(el,code);continue;
       }
-      const r=await Cloud.call("qr_issue",p);if(!this.uuid.test(r?.id))throw Error("تعذّر تأكيد إصدار الرمز.");
+      // The revision guards the request, not the printable data. Never attach
+      // it to the signature or an imported offline receipt.
+      const baseRevision=p.ownership&&data.rewriteRevision;
+      const r=await Cloud.call("qr_issue",baseRevision?{...p,baseRevision,transferPages}:p);
+      if(!this.uuid.test(r?.id))throw Error("تعذّر تأكيد إصدار الرمز.");
+      if(baseRevision&&data.rewriteRevision!==baseRevision)throw Error("تغيّر المستند أثناء تحديث الباركود. أعد فتحه من الأرشيف.");
       if(data.recordId!==p.record||data.companyId!==p.company)throw Error("تغيّرت شركة المستند أثناء إصدار الباركود. أعد الطباعة.");
       if(p.appOnly&&r.appOnly!==true)throw Error("حدّث خدمة الباركود قبل طباعة رمز مقفل.");
       const code={id:r.id,signature,appOnly:r.appOnly===true,...(r.change?{change:r.change}:{}),local:new URL(Cloud.endpoint).hostname==="127.0.0.1"};
@@ -208,7 +225,9 @@ const DocumentQR={
     if(d!==data||BranchNumbers.signature(data)!==identity)throw Error("تغيّر المستند المفتوح أثناء الإصدار.");
     if(elements.some(el=>!el.isConnected)){render();if(this.needsIssue())throw Error("تغيّرت بيانات الكتاب أثناء الإصدار. راجعها وأعد الطباعة.");}
     Services.saveCurrent(data);await Services.flush();await Promise.all(this.selected().flatMap(el=>[...el.querySelectorAll("img")].map(img=>img.decode())));
-    $("saveStatus").textContent=data.pendingQr?.length?"الباركود بانتظار استيراد ملف JSON في الموقع":"باركود التحقق جاهز";
+    $("saveStatus").textContent=data.pendingQr?.length?"الباركود بانتظار استيراد ملف JSON في الموقع":
+      data.rewriteRevision&&elements.some(el=>data.verificationCodes?.[el.dataset.qrPage]?.change)
+        ?"تتحدّث بيانات الباركود عند تأكيد الاستبدال.":"باركود التحقق جاهز";
   },
   verifyLocal(){
     location.replace("./reader/?id="+encodeURIComponent(new URLSearchParams(location.search).get("verify")||""));

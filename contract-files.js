@@ -56,7 +56,9 @@ const ContractFiles = {
   },
   paintTransferQrAction() {
     const action = $("issueTransferQr");
-    if(action)action.hidden=App.mode!=="fill"||!DocumentQR.needsIssue();
+    if(!action)return;
+    action.hidden=App.mode!=="fill"||!DocumentQR.needsIssue();
+    if(!action.hidden)action.textContent=d.rewriteRevision?"تهيئة الباركود للاستبدال":"إصدار باركود الصفحات المحددة";
   },
   async save(data = d) {
     // Keep this entire path inside the click. No cloud draft, number or QR request

@@ -71,6 +71,12 @@ When `WRITE_MODE=enabled`, a signed-in `qr_read` records a `document_qr` event i
 
 For existing databases, apply the two `CREATE INDEX IF NOT EXISTS` statements `cf_qr_read_recent` and `cf_qr_read_attempt` from `worker/archive.sql` before deploying the Worker and Pages bundle. The indexes do not rewrite archived records. The reader and archive integration test in `tests/release-browser.mjs` uses an isolated database and a generated barcode.
 
+## Ownership letter amendments
+
+Apply `worker/repair-transfer-codes.sql` once to existing D1 databases with the archive views and revision index, before releasing the updated Worker and Pages. It corrects the ownership flag only for active built-in transfer pages with a matching issued QR id, sheet, record, company and branch. It leaves approval, scan history, document content and access mode intact. The script can be repeated. Do not mark all codes on the same vehicle or record as transfers.
+
+The archive editor stages changed fields against the issued revision and QR version. Confirmation updates the original code and archive revision together. Cancelling a print does not replace the QR data. A new document number uses a separate code.
+
 ## Production deployment
 
 Production Pages builds set CONTRACT_HOSTED=1. Cloudflare sets CF_PAGES=1. For a direct production upload build with CONTRACT_CLOUDFLARE_API=1 as well. Keep wrangler.json at the root. Only production has the BAKHEET service binding. Preview environments must not be given the production service.

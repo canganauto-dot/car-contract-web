@@ -89,7 +89,7 @@ async function dealerFields(db, q, printed) {
       `
   SELECT r.company_id,r.branch_id,r.issued_form_id,r.custom_fields FROM app__contracts c
   JOIN app__revisions r ON r.contract_id=c.id AND r.company_id=c.company_id AND r.branch_id=c.branch_id AND r.state='finalized'
-  WHERE c.company_id=? AND c.branch_id=? AND c.client_key=? AND c.archive_removed_at IS NULL ORDER BY r.revision_no
+  WHERE c.company_id=? AND c.branch_id=? AND c.client_key=? AND c.archive_removed_at IS NULL ORDER BY r.revision_no DESC
  `,
     )
     .bind(q.company_id, q.branch_id, q.record_key)
