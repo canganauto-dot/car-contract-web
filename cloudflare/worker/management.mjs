@@ -11,6 +11,11 @@ export async function sellers(db, actor, p) {
   const branch = [...(await branchPolicy(db, actor, p.company)).values()].find(
     (b) => b.name === p.branch,
   );
+  return branchSellers(db, branch);
+}
+
+// Only accept a grant from the current request's branch policy.
+export async function branchSellers(db, branch) {
   if (
     !branch?.member ||
     !["contracts", "management", "sales"].includes(branch.department)

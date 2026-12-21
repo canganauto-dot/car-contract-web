@@ -658,19 +658,26 @@ const SalesForms = {
     dialog.append(header,this.el("p",[row.buyer,row.number,row.title].filter(Boolean).join(" · ")),list,status);
     this.panel.append(dialog);dialog.showModal();return load();
   },
-  async ownershipBatch(cursor,signal,dates,search,branch=this.registerBranch||""){
-    const items=await Cloud.request("ownership_list",{includePrinted:true,branch,search,
+  async ownershipBatch(cursor,signal,dates,search,branch=this.registerBranch||"",size){
+    const linked=size!==undefined;
+    const result=await Cloud.request("ownership_list",{includePrinted:true,branch,search,
+      ...(linked?{includeLinks:true,bulk:size>25,scope:cursor?.scope,from:dates.from,
+        branches:this.selectedBranches.length>1?this.selectedBranches:undefined}:{}),
       before:cursor?.before||dates.until,cursor:cursor?.cursor},true,signal);
+    signal?.throwIfAborted();
+    // Older Workers and standalone agent views still return just the array.
+    const items=Array.isArray(result)?result:result.items;
+    if(result.links?.scopeChanged)throw Object.assign(Error("تغيّرت صلاحيات السجل. حدّث القائمة."),{status:403});
     const from=dates.from?Date.parse(dates.from):-Infinity,until=dates.until?Date.parse(dates.until):Infinity;
     const rows=items.filter(item=>{const time=Date.parse(item.issued_at);return time>=from&&time<until;});
     const end=items.at(-1);
-    return {rows,next:items.length===25&&Date.parse(end.issued_at)>=from?{before:end.issued_at,cursor:end.id}:null};
+    return {rows,links:result.links,next:items.length===(result.pageSize||25)&&Date.parse(end.issued_at)>=from?{before:end.issued_at,cursor:end.id}:null};
   },
-  async ownershipPage(cursor,ticket,dates){
-    const {rows:range,next}=await this.ownershipBatch(cursor,ticket,dates);
+  async ownershipPage(cursor,ticket,dates,size){
+    const {rows:range,next,links:joined}=await this.ownershipBatch(cursor,ticket,dates,undefined,this.registerBranch||"",size);
     if(!range.length)return {rows:[],next};
     const records=[...new Set(range.map(row=>row.record).filter(Boolean))];
-    const links=await Cloud.documentPage({mode:"links",records},cursor?.scope?{scope:cursor.scope}:null,ticket);
+    const links=joined||await Cloud.documentPage({mode:"links",records},cursor?.scope?{scope:cursor.scope}:null,ticket);
     const sources=new Map(links.rows.map(item=>[JSON.stringify([item.company,item.record]),Cloud.documentEntry(item,true)]));
     return {rows:range.map(item=>this.ownershipRow(item,sources.get(JSON.stringify([item.company,item.record])))),
       next:next&&{...next,scope:links.scope}};
@@ -678,7 +685,7 @@ const SalesForms = {
   async loadOwnershipRows(ticket){
     if(Cloud.documentPages){
       const state=this.filterState("archive"),dates=this.registerDates(state);
-      const read=cursor=>this.ownershipPage(cursor,ticket,dates);
+      const read=(cursor,size)=>this.ownershipPage(cursor,ticket,dates,size);
       return this.pagedArchive("archive",read,ticket);
     }
     const dates=this.registerDates(this.filterState("archive"));
@@ -1285,10 +1292,11 @@ const SalesForms = {
       return this.register(tab,library.entries.filter(e=>e.kind===(drafts?"draft":"printed")).map(e=>this.contractRow(e)));
     }
     const state=this.filterState(tab);
-    const filters={mode:tab,collection:state.collection,branch:this.registerBranch||undefined,...this.registerDates(state)};
+    const filters={mode:tab,collection:state.collection,branch:this.registerBranch||undefined,
+      branches:this.selectedBranches.length>1?[...this.selectedBranches]:undefined,...this.registerDates(state)};
     const display=rows=>rows.map(row=>this.contractRow(Cloud.documentEntry(row,true)));
     if(!drafts)return this.pagedArchive(tab,async(cursor,size)=>{
-      const page=await Cloud.documentPage({...filters,size},cursor,ticket);
+      const page=await Cloud.documentPage({...filters,size,bulk:size>100||undefined},cursor,ticket);
       return {rows:display(page.rows),next:page.next};
     },ticket);
     const rows=await this.collectPages(cursor=>Cloud.documentPage({...filters,size:100},cursor,ticket),ticket,row=>row.type+":"+row.record);
@@ -1302,7 +1310,8 @@ const SalesForms = {
     const state=this.filterState(tab);
     const limited=()=>state.period==="recent"&&!this.hasRegisterFilter(state);
     if(!limited()||state.oldest){
-      const rows=await this.collectPages(cursor=>read(cursor,100),ticket,undefined,first=>{
+      // Paint the first page promptly. Fetch subsequent summaries in larger batches.
+      const rows=await this.collectPages(cursor=>read(cursor,cursor?250:100),ticket,undefined,first=>{
         // Never replace an already populated register with a partial background refresh.
         if(!state.oldest&&ticket===this.listTicket&&!this.content.querySelector(":scope > .forms-register"))
           this.register(tab,first,true);
@@ -1320,7 +1329,7 @@ const SalesForms = {
           const target=state.shown||25;
           do{
             ticket.throwIfAborted();
-            const page=await read(cursor,complete?100:Math.min(100,target-rows.length));
+            const page=await read(cursor,complete?250:Math.min(100,target-rows.length));
             ticket.throwIfAborted();
             if(page.next){
               const stamp=JSON.stringify(page.next);
@@ -1574,7 +1583,9 @@ const SalesForms = {
       if(tab==="archive")all.ariaLabel="تحديد جميع نتائج الأرشيف";
       if(salesReport)all.ariaLabel="تحديد جميع نتائج الاستمارات";
       all.onchange=()=>{
-        this.selected=new Set(all.checked?selectable.map(r=>r.id):[]);paint();
+        this.selected=new Set(all.checked?selectable.map(r=>r.id):[]);
+        for(const box of body.querySelectorAll(".register-index input"))box.checked=all.checked;
+        sync();
       };
       const scroller=this.el("section"),table=this.el("table"),head=table.createTHead().insertRow(),body=table.createTBody();scroller.className="forms-table-scroll";table.className=(forms?"sales-register":"document-register")+(showPrice?"":" vehicle-register");table.ariaLabel=forms?"سجل الاستمارات":"سجل المستندات";
       const columns={select:"ت",buyer:"الزبون",vin:"الشاصي",...(showPrice?{price:"السعر (د.ع)"}:{}),

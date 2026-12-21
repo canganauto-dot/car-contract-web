@@ -1,7 +1,7 @@
 import { attachLastScans, scanTarget } from "./qr-scans.mjs";
 import { AuthError } from "./auth.mjs";
 import { utcOrder, utcCursor } from "./list-time.mjs";
-import { branchPolicy } from "./access.mjs";
+import { readWithPolicies } from "./access.mjs";
 import { jsonObject, sha256 } from "./data.mjs";
 
 const fields =
@@ -55,22 +55,26 @@ const signed = `EXISTS(SELECT 1 FROM app__documents doc
  AND doc.revision_id IN (r.id,(SELECT source_id FROM contract_private__restored_revisions WHERE revision_id=r.id)))`;
 
 async function scopesFor(db, id, p) {
-  const { results } = await db
-    .prepare(
-      `
+  const {
+    rows: [results],
+    policy,
+  } = await readWithPolicies(db, id, [
+    db
+      .prepare(
+        `
  SELECT co.code FROM app__companies c JOIN app__companies co
  ON co.id=c.id OR (co.shared_brand AND c.shared_brand)
  JOIN app__company_memberships m ON m.company_id=c.id AND m.active=1
  WHERE c.code=? AND c.active=1 AND co.active=1 AND m.employee_id=?
  AND (m.role='administrator' OR m.department IN ('contracts','management') OR (?='picker' AND m.department='sales'))
  ORDER BY co.code`,
-    )
-    .bind(p.company, id, p.mode)
-    .all();
+      )
+      .bind(p.company, id, p.mode),
+  ]);
   if (!results.length) throw new AuthError(403);
   const grants = new Map();
   for (const r of results) {
-    const policies = await branchPolicy(db, id, r.code);
+    const policies = await policy(r.code);
     for (const [key, value] of policies)
       if (
         value.contracts ||
@@ -112,46 +116,28 @@ export async function readDocument(db, id, p) {
     ...(await jsonObject(db, row.settings)),
     ...(await jsonObject(db, row.company_snapshot)),
   };
-  const { results } = await db
+  const historyQuery = db
     .prepare(
       `SELECT id,company_id,branch_id,custom_fields,issued_form_id,finalized_at,${signed} AS signed
   FROM app__revisions r WHERE contract_id=? AND company_id=? AND branch_id=? AND state='finalized' AND revision_no<? ORDER BY revision_no DESC`,
     )
-    .bind(row.contract_id, row.company_id, row.branch_id, row.revision_no)
-    .all();
-  const history = [];
-  for (const r of results)
-    history.push({
-      data: await revisionData(db, r),
-      revision: r.id,
-      changed: timestamp(r.finalized_at),
-      signed: !!r.signed,
-    });
-  const fields = await revisionData(db, row);
-  const result = {
-    config,
-    history,
-    signed: !!row.signed,
-    issuedAt: timestamp(row.finalized_at),
-    transferExcluded: fields.transferExcluded === true,
-  };
-  if (row.kind !== "letter" && row.current_revision_id === row.id) {
-    const { results: links } = await db
-      .prepare(
-        `SELECT s.id,s.branch_id FROM contract_private__sales_forms s
+    .bind(row.contract_id, row.company_id, row.branch_id, row.revision_no);
+  const linksQuery =
+    row.kind !== "letter" && row.current_revision_id === row.id
+      ? db
+          .prepare(
+            `SELECT s.id,s.branch_id FROM contract_private__sales_forms s
      JOIN app__branches b ON b.id=s.branch_id AND b.company_id=s.company_id
      WHERE b.code=? AND (s.contract_key=? OR s.id=(SELECT form_id FROM contract_private__repeat_contracts WHERE client_key=?))
      AND s.approved IS NOT NULL AND s.published IS NOT NULL AND s.rejected_at IS NULL AND s.removed_at IS NULL`,
-      )
-      .bind(grant.code, p.record, p.record)
-      .all();
-    const form = links.find((v) => grants.get(v.branch_id)?.member);
-    if (form) result.repeatFormId = form.id;
-  }
-  if (p.includeTimeline === true) {
-    const { results: events } = await db
-      .prepare(
-        `WITH rev AS (
+          )
+          .bind(grant.code, p.record, p.record)
+      : null;
+  const timelineQuery =
+    p.includeTimeline === true
+      ? db
+          .prepare(
+            `WITH rev AS (
       SELECT id,revision_no,finalized_at,finalized_by FROM app__revisions WHERE contract_id=? AND state='finalized' AND revision_no<=?
     ),codes AS (
       SELECT id,issued_at,issued_by FROM public__ownership_qr WHERE company=? AND branch_id=? AND record_key=?
@@ -169,32 +155,70 @@ export async function readDocument(db, id, p) {
         OR (a.action='qr_read' AND (a.detail->>'$.revision' IS NULL OR a.detail->>'$.revision' IN (SELECT id FROM rev)))
     ) SELECT h.kind,h.at,coalesce(h.reader,e.display_name) AS actor,h.version FROM events h
       LEFT JOIN app__employees e ON e.id=h.employee ORDER BY ${utcOrder("h.at")} DESC,h.kind,h.tie`,
-      )
-      .bind(
-        row.contract_id,
-        row.revision_no,
-        p.company,
-        row.branch_id,
-        p.record,
-        row.company_id,
-        row.branch_id,
-      )
-      .all();
+          )
+          .bind(
+            row.contract_id,
+            row.revision_no,
+            p.company,
+            row.branch_id,
+            p.record,
+            row.company_id,
+            row.branch_id,
+          )
+      : null;
+  // Fetch the previously authorized revision, its history and optional metadata
+  // in parallel. The optional reads share a single snapshot.
+  const reads = [historyQuery, linksQuery, timelineQuery].filter(Boolean);
+  const [fields, sets] = await Promise.all([
+    revisionData(db, row),
+    db.batch(reads),
+  ]);
+  const { results } = sets[0];
+  const history = [];
+  for (const r of results)
+    history.push({
+      data: await revisionData(db, r),
+      revision: r.id,
+      changed: timestamp(r.finalized_at),
+      signed: !!r.signed,
+    });
+  const result = {
+    config,
+    history,
+    signed: !!row.signed,
+    issuedAt: timestamp(row.finalized_at),
+    transferExcluded: fields.transferExcluded === true,
+  };
+  if (linksQuery) {
+    const links = sets[1].results;
+    const form = links.find((v) => grants.get(v.branch_id)?.member);
+    if (form) result.repeatFormId = form.id;
+  }
+  if (timelineQuery) {
+    const events = sets.at(-1).results;
     result.timeline = events.map((e) => ({ ...e, at: timestamp(e.at) }));
   }
   return result;
 }
 
-export async function documents(db, id, p) {
+export async function documents(db, id, p, linkLimit = 25) {
   const mode = p.mode;
   if (!["archive", "drafts", "picker", "entry", "links"].includes(mode))
     throw new AuthError(400);
-  if (mode === "links" && (!Array.isArray(p.records) || p.records.length > 25))
+  if (
+    mode === "links" &&
+    (!Array.isArray(p.records) || p.records.length > linkLimit)
+  )
     throw new AuthError(400);
+  // The first page remains small. Only full archive scans request larger summaries.
+  const pageLimit = mode === "archive" && p.bulk === true ? 250 : 100;
   const size =
     mode === "entry"
       ? 1
-      : Math.max(1, Math.min(100, Number.isInteger(p.size) ? p.size : 25));
+      : Math.max(
+          1,
+          Math.min(pageLimit, Number.isInteger(p.size) ? p.size : 25),
+        );
   const grants = await scopesFor(db, id, p);
   const scope = await sha256(
     new TextEncoder().encode(JSON.stringify([id, p.company, [...grants]])),
@@ -229,6 +253,11 @@ export async function documents(db, id, p) {
       conditions.push("a.branch_name=?");
       args.push(p.branch);
     }
+    if (Array.isArray(p.branches) && p.branches.length) {
+      // Use the same stored branch label as single-branch and browser filters.
+      conditions.push("a.branch_name IN (SELECT value FROM json_each(?))");
+      args.push(JSON.stringify(p.branches.filter(b => typeof b === "string")));
+    }
     if (p.from) {
       conditions.push(key + ">=?");
       args.push(utcCursor(p.from));
@@ -262,10 +291,8 @@ export async function documents(db, id, p) {
   }
   if (mode === "links") {
     if (!p.records.length) return { rows: [], scope, more: false };
-    filters.push(
-      "a.client_key IN (" + p.records.map(() => "?").join(",") + ")",
-    );
-    args.push(...p.records);
+    filters.push("a.client_key IN (SELECT value FROM json_each(?))");
+    args.push(JSON.stringify(p.records));
   }
   const { results } = await db
     .prepare(
@@ -364,9 +391,10 @@ export async function documents(db, id, p) {
   entries.sort((a, b) =>
     mode === "entry" ? compare(a.type, b.type) : sort(a, b),
   );
-  const rows = [], scans = [];
-  let more=false;
-  const names = new Map();
+  const rows = [],
+    scans = [];
+  let more = false;
+  const missingNames = new Map();
   for (const { row, grant, type, changed } of entries) {
     if (
       p.before &&
@@ -389,27 +417,21 @@ export async function documents(db, id, p) {
         (book && row.pages?.split(",").includes(String(data.standaloneBook))))
     )
       continue;
-    if (rows.length === size) {more=true; break;}
+    if (rows.length === size) {
+      more = true;
+      break;
+    }
     const source = await jsonObject(db, row.form_data);
     const sellerId =
       source.formSellerId ||
       (row.form_department === "sales" ? row.form_author : null);
-    let seller = sellerId ? row.author_label : null;
+    const seller = sellerId ? row.author_label : null;
     if (!seller && sellerId) {
-      if (!names.has(sellerId))
-        names.set(
-          sellerId,
-          (
-            await db
-              .prepare("SELECT display_name FROM app__employees WHERE id=?")
-              .bind(sellerId)
-              .first()
-          )?.display_name,
-        );
-      seller = names.get(sellerId);
-    }
-    if (mode === "entry" && !data.formSellerId && seller)
+      if (!missingNames.has(sellerId)) missingNames.set(sellerId, []);
+      missingNames.get(sellerId).push(rows.length);
+    } else if (mode === "entry" && !data.formSellerId && seller) {
       Object.assign(data, { formSellerId: sellerId, formSellerName: seller });
+    }
     const organizer =
       printed && ["archive", "links"].includes(mode)
         ? row.organizer ||
@@ -442,10 +464,31 @@ export async function documents(db, id, p) {
       data: mode === "entry" ? data : summary(data),
     });
     if (printed && (mode === "archive" || (mode === "entry" && !p.revision)))
-      scans.push({target:scanTarget(row,data),result:rows.at(-1)});
+      scans.push({ target: scanTarget(row, data), result: rows.at(-1) });
     if (mode === "entry") break;
   }
-  await attachLastScans(db, scans);
+  // Legacy rows may lack the frozen label. Resolve the page in one query.
+  async function fillSellers() {
+    if (!missingNames.size) return;
+    const people = await db
+      .prepare(
+        "SELECT id,display_name FROM app__employees WHERE id IN (SELECT value FROM json_each(?))",
+      )
+      .bind(JSON.stringify([...missingNames.keys()]))
+      .all();
+    for (const { id: sellerId, display_name: name } of people.results) {
+      if (!name) continue;
+      for (const idx of missingNames.get(sellerId) || []) {
+        rows[idx].seller = name;
+        if (mode === "entry" && !rows[idx].data.formSellerId)
+          Object.assign(rows[idx].data, {
+            formSellerId: sellerId,
+            formSellerName: name,
+          });
+      }
+    }
+  }
+  await Promise.all([attachLastScans(db, scans), fillSellers()]);
   return { rows, scope, more };
 }
 

@@ -6,7 +6,9 @@ const path = require("node:path");
 const serve = require("./server.cjs");
 
 const sizes = [40, 400, 1200];
-const runs = 3;
+// --compare-paged uses identical API capabilities for both release builds.
+const comparePaged=process.argv.includes("--compare-paged");
+const runs = comparePaged ? 5 : 3;
 const buyer = i => "عميل تجريبي " + i;
 const recordId = i => "arch-" + String(i).padStart(5,"0");
 
@@ -199,6 +201,11 @@ async function run(browser, directory, paged, size, verify){
       await register.getByRole("button",{name:"إظهار المزيد",exact:true}).click();
       await register.getByRole("button",{name:buyer(49),exact:true}).waitFor();
       assert.equal(await register.locator("tbody tr").count(),50);
+      const selectAll=register.getByRole("checkbox",{name:"تحديد جميع نتائج الأرشيف",exact:true});
+      await selectAll.check();
+      assert.equal(await register.locator("tbody .register-index input:checked").count(),50);
+      await selectAll.uncheck();
+      assert.equal(await register.locator("tbody .register-index input:checked").count(),0);
       assert.ok(trace.at(-1).p.cursor);assert.equal(trace.at(-1).p.size,25);
       const rangeChoice=register.getByLabel("تاريخ السجل");
       await rangeChoice.selectOption("current");
@@ -407,8 +414,8 @@ async function run(browser, directory, paged, size, verify){
       const samples={before:[],after:[]};
       for(let runIndex=0;runIndex<runs;runIndex++){
         for(const label of runIndex%2?["after","before"]:["before","after"]){
-          const paged=label==="after";
-          samples[label].push(await run(browser,paged?after:before,paged,size,paged&&size===400&&runIndex===0));
+          const candidate=label==="after";
+          samples[label].push(await run(browser,candidate?after:before,comparePaged||candidate,size,candidate&&size===400&&runIndex===0));
         }
       }
       const summary=Object.fromEntries(Object.entries(samples).map(([label,list])=>[label,

@@ -4,9 +4,9 @@ import {
   projection,
   paymentConflict,
 } from "../../supabase/functions/contract-access/finance.ts";
-import { branchPolicy, canIssue } from "./access.mjs";
+import { branchPolicy, canIssue, readWithBranch } from "./access.mjs";
 import { AuthError } from "./auth.mjs";
-import { sellers, Conflict } from "./management.mjs";
+import { branchSellers, Conflict } from "./management.mjs";
 import { atomic, expect } from "./transaction.mjs";
 import { indexFields, revisionData } from "./archive.mjs";
 import { savePrevious } from "./trash.mjs";
@@ -154,19 +154,23 @@ async function formPlan(db, g, id, p, r, now, jobs, out, confirm, revision) {
     !scope.admin
   )
     deny();
-  const person = await stmt(
-    db,
-    "SELECT display_name FROM app__employees WHERE id=? AND active",
-    id,
-  ).first();
+  const authorLabel =
+    data.formSellerName ||
+    sale?.author_label ||
+    (
+      await stmt(
+        db,
+        "SELECT display_name FROM app__employees WHERE id=? AND active",
+        id,
+      ).first()
+    ).display_name;
   const row = {
     ...(sale ?? {}),
     id: sale?.id ?? uuid(),
     company_id: scope.company,
     branch_id: scope.branch,
     author: sale?.author ?? id,
-    author_label:
-      data.formSellerName || sale?.author_label || person.display_name,
+    author_label: authorLabel,
     contract_key: p.record,
     editor_origin: 1,
     created_at: sale?.created_at ?? now,
@@ -421,8 +425,12 @@ async function perform(db, id, p) {
   const now = timestampUTC(),
     jobs = [],
     out = {};
-  const r = await stmt(db, ticketSql, p.record).first();
-  const g = (await branchPolicy(db, id, p.company)).get(r?.branch_id);
+  const [r, g] = await readWithBranch(
+    db,
+    id,
+    p.company,
+    stmt(db, ticketSql, p.record),
+  );
   if (!g?.contracts || !g.writing || r.company_id !== g.company) deny();
   if (
     r.archive_removed_at ||
@@ -529,9 +537,9 @@ async function perform(db, id, p) {
       !publishOnly &&
       (data.contractType !== "external" || data.formSellerId)
     ) {
-      const person = (
-        await sellers(db, id, { company: p.company, branch: g.name })
-      ).find((x) => x.id === data.formSellerId);
+      const person = (await branchSellers(db, g)).find(
+        (x) => x.id === data.formSellerId,
+      );
       if (!person) invalid("اختر موظف مبيعات نشطاً في فرع العقد.");
       data.formSellerName = person.name;
       jobs.push(

@@ -157,9 +157,11 @@ test("a scanned image appears in the signed-in transfer archive without a page r
     .run(id,JSON.stringify([{key:"buyer",label:"المشتري",value:"زبون تجريبي"}]));
   const {page, errors, calls} = await signIn(t, DB, "demofixture", password);
   const panel = page.locator("#salesWorkspace");
+  const openAt = calls.length;
   await panel.getByRole("button", {name:"الأرشيف",exact:true}).click();
   await panel.locator(".shell-dropdown:popover-open").getByRole("button",{name:"نقل ملكية",exact:true}).click();
   await panel.getByRole("button",{name:"زبون تجريبي",exact:true}).waitFor();
+  assert.deepEqual(calls.slice(openAt).filter(action=>["ownership_list","document_page"].includes(action)),["ownership_list"]);
   assert.equal(await panel.locator(".register-scan").count(),0);
   const picture = await page.evaluate(id=>{
     const qr=window.qrcode(0,"M");
