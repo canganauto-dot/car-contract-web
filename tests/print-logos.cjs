@@ -72,7 +72,7 @@ const assert=require("node:assert/strict"),{chromium,devices}=require("playwrigh
           window.dispatchEvent(new Event("afterprint"));
         };
         await prepareDocumentOutput(false);
-        if($("printResultDialog").open)$("printResultDialog").close();
+        await Services.printPending;
         if(src(logos(pages)[0])!==preview||preview!==WebResources.url(original[id]))throw Error("Preview changed");
         await inspect(id+" editor",printed,id,2,1);
         ArchiveOutput.printFile=()=>{};

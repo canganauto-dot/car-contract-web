@@ -167,9 +167,7 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
      const fromMenu=await downloadFrom(editor.locator("#documentActions"));
      assert.equal(fromMenu.data.buyer,"آخر تعديل قبل الطباعة");
      await editor.evaluate(()=>{Services.beforePrint();Services.afterPrint();});
-     const result=editor.locator("#printResultDialog");
-     assert.deepEqual(await downloadFrom(result),fromMenu);
-     await result.locator("#confirmPrinted").click();
+     assert.equal(await editor.locator("#printResultDialog").count(),0);
      await Promise.race([sending,new Promise((_,reject)=>{setTimeout(()=>reject(Error("Issue did not start")),10000).unref();})]);
      const pending=editor.locator(".operation-wait:modal");
      assert(await pending.isVisible());assert.equal(await pending.locator(".document-json").count(),0);
@@ -186,7 +184,7 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
      assert.equal(requests,2);
      await error.locator("#feedbackCancel").click();
      await recovery.setOffline(true);
-     await result.locator("#cancelPrinted").click();
+     await editor.evaluate(()=>Services.printPending);
      await customer.fill("آخر تعديل دون اتصال");
      await editor.locator("#documentActionsToggle").click();
      const copy=await downloadFrom(editor.locator("#documentActions"));

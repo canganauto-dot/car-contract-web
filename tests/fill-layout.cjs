@@ -194,7 +194,7 @@ const serve = require("./server.cjs");
     await page.evaluate(entry=>Archive.rewrite(entry),source);
     await page.locator("#printShortcut").click();
     const choices=page.locator("#archiveRewriteActions");
-    for(const label of ["طباعة واستبدال","استبدال فقط","تصدير JSON"])assert(await choices.getByRole("button",{name:label,exact:true}).isVisible());
+    for(const label of ["طباعة واستبدال","تصدير فقط","تصدير JSON"])assert(await choices.getByRole("button",{name:label,exact:true}).isVisible());
     await choices.getByRole("button",{name:"رجوع"}).click();
     await page.waitForFunction(id=>d.recordId===id,source.data.recordId);
     assert.deepEqual(await page.evaluate(()=>[d.number,d.rewriteRevision]),[source.data.number,String(source.updatedAt)]);

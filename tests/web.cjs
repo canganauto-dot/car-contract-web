@@ -392,15 +392,14 @@ fs.mkdirSync(output, { recursive: true });
         .locator("#pdfRegression")
         .evaluate((canvas) => canvas.remove());
     });
-    await test("printing and confirmed archive remain usable", async () => {
+    await test("printing automatically archives the document", async () => {
       await page.evaluate(async()=>{await BranchNumbers.verify(d);BranchNumbers.printing=BranchNumbers.signature(d);});
       await page.pdf({
         path: path.join(output, "browser-print.pdf"),
         preferCSSPageSize: true,
         printBackground: true,
       });
-      await page.locator("#confirmPrinted").click();
-      // Confirmation flushes IndexedDB before updating the archive; await that operation.
+      assert.equal(await page.locator("#printResultDialog").count(),0);
       await page.waitForFunction(() =>
         Services.library.entries.some((entry) => entry.kind === "printed"),
       );

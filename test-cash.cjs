@@ -334,7 +334,7 @@ const assert = require("node:assert/strict");
       requestedPages,
     );
     await p.emulateMedia({ media: "screen" });
-    await p.locator("#cancelPrinted").click();
+    await p.evaluate(()=>Services.printPending);
     await p.locator('#contractPaper [data-key="cashReceived"]').fill("12000000");
     await p.locator('#contractPaper [data-key="cashReceived"]').blur();
     assert.match(await p.evaluate(() => calculate(d).errors.join(" ")), /الواصل يساوي كامل المبلغ/);
@@ -356,7 +356,7 @@ const assert = require("node:assert/strict");
       await App.approve();
       if(!$("settingsDrawer").hidden)$("closeSettings").click();
       Services.beforePrint();
-      await Services.confirmPrint();
+      await Services.afterPrint();
       await Services.showHome();
     });
     await p.reload();

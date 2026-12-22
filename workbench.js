@@ -255,10 +255,13 @@ const Workbench = {
     const title=document.createElement("h3");title.id="rewriteActionsTitle";
     title.textContent="تعديل المستند المؤرشف · "+source.number;
     dlg.setAttribute("aria-labelledby",title.id);dlg.append(title);
+    const note=document.createElement("p");
+    note.textContent="تتم الأرشفة عند إغلاق نافذة الطباعة حتى عند الإلغاء. «تصدير فقط» يحدّث المستند بنفس العدد دون طباعة.";
+    dlg.append(note);
     for(const [label,run] of [
       ["طباعة واستبدال",()=>prepareDocumentOutput(false)],
       ["طباعة بعدد جديد",()=>Archive.printAsNew()],
-      ["استبدال فقط",()=>prepareDocumentOutput(true)],
+      ["تصدير فقط",()=>prepareDocumentOutput(true)],
       ["تصدير JSON",()=>ContractFiles.save(source)],
       ["رجوع",null]
     ]){
@@ -514,7 +517,8 @@ const Workbench = {
   form() {
     const replacing=!!d.rewriteRevision&&App.mode!=="design";
     const shortcut=$("printShortcut");
-    shortcut.title=shortcut.ariaLabel=replacing?"خيارات استبدال المستند":"طباعة";
+    shortcut.ariaLabel=replacing?"خيارات الطباعة والاستبدال":"طباعة";
+    shortcut.title=replacing||seed.offline?shortcut.ariaLabel:"تتم الأرشفة عند إغلاق نافذة الطباعة حتى عند الإلغاء";
     let caption=shortcut.querySelector(".rewrite-caption");
     if(replacing&&!caption){
       caption=document.createElement("span");caption.className="rewrite-caption";caption.textContent="استبدال";shortcut.append(caption);

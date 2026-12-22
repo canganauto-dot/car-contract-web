@@ -34,8 +34,7 @@ const serve = require("./server.cjs");
         ]);
       const print = async () => {
         Services.beforePrint();
-        Services.afterPrint();
-        await Promise.all([Services.confirmPrint(), Services.confirmPrint()]);
+        await Promise.all([Services.afterPrint(), Services.afterPrint()]);
       };
       d.buyer = "مشتري أول";
       cfg.priceCatalogs=[{id:"fixture",items:[{id:"car",price:2500,model:"2026",trim:"اختبار"}]}];
@@ -69,14 +68,11 @@ const serve = require("./server.cjs");
     });
     assert.deepEqual(counts.first, [["printed", 0, false]]);
     assert.deepEqual(counts.repeated, [["printed", 0, true]]);
-    assert.deepEqual(counts.edited, [
-      ["draft", 0, false],
-      ["printed", 0, true],
-    ]);
+    assert.deepEqual(counts.edited, [["printed", 0, true]],"An edit must not recreate the archived item as a draft");
     assert.deepEqual(counts.changed, [["printed", 1, false]]);
     assert.deepEqual(counts.prior, ["مشتري أول", true]);
     console.log(
-      "PASS reprint, double confirmation, real edits and signed history",
+      "PASS automatic reprint, duplicate afterprint, real edits and signed history",
     );
     await page.getByRole("button",{name:"حسابي وصلاحياتي"}).click();
     let panel = page.locator("#staffSettings");

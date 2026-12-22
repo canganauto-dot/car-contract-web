@@ -169,7 +169,7 @@ const serve = require("./server.cjs");
         window.dispatchEvent(new Event("afterprint"));
       };
       await prepareDocumentOutput(false);
-      if ($("printResultDialog").open) $("printResultDialog").close();
+      await Services.printPending;
       if (!printed) throw Error("Print preview was not prepared");
       check(4, "letterhead", letter, printed);
       check(-1, "letterhead", letter, printed);

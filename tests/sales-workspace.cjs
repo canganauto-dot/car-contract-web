@@ -1603,8 +1603,8 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     const p=req.postDataJSON();if(p.action==="issue"&&p.record===directRecord)submitted.push(p);
   }};
   page.on("request",captureIssue);
-  const returnFromPrinter=()=>page.evaluate(()=>{Services.beforePrint();Services.afterPrint();});
-  await returnFromPrinter();await page.locator("#cancelPrinted").click();assert.equal(submitted.length,0);
+  const returnFromPrinter=()=>page.evaluate(()=>{Services.beforePrint();return Services.afterPrint();});
+  assert.equal(submitted.length,0);
   numbers.set(directRecord,"805");
   await page.evaluate(async()=>{
     d.numberRequest="804";d.numberUnconfirmed=true;
@@ -1614,13 +1614,14 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     Services.draftConflict={record:d.recordId,error:Object.assign(Error("stale draft"),{status:409})};
   });
   assert.equal(await page.evaluate(()=>d.number),"805");
-  await returnFromPrinter();await page.locator("#confirmPrinted").click();await page.locator("#printResultDialog").waitFor({state:"hidden"});
+  await returnFromPrinter();
+  assert.equal(await page.locator("#printResultDialog").count(),0);
   assert.equal(submitted[0].data.number,"805");assert.match(submitted[0].printRequest,/^[0-9a-f-]{36}$/);
   assert.equal(await page.evaluate(()=>Services.draftConflict),null);
   assert.equal(submitted.length,1);assert.equal(submitted[0].confirmedPrint,true);assert.equal(submitted[0].data.buyer,await page.evaluate(()=>d.buyer));
   assert.equal(await page.evaluate(()=>Services.issueSnapshot().confirmedPrint),false);
   page.off("request",captureIssue);
-  console.log("PASS only confirming the contract print requests publication of its form");
+  console.log("PASS printing auto-publishes the contract form, export alone does not");
   await paper.locator('[data-key="buyer"]').fill("تعديل محفوظ في التبويب");
   await page.reload();
   await page.waitForFunction(record=>typeof startReady!=="undefined"&&startReady&&!WorkspacePosition.restoring&&

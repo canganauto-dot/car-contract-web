@@ -69,7 +69,7 @@ const {chromium}=require("playwright"),{PGlite}=require("@electric-sql/pglite"),
     ArchiveOutput.printFrame={contentWindow:{focus(){},print(){this.onafterprint();}}};
     ArchiveOutput.printFile();
     assert.equal(confirmations,1);
-    Services.printCandidate=null; // Cancel the first prompt.
+    Services.printCandidate=null; // Drop one delivery before the queue starts.
     assert((await documents(clerk,"drafts")).some(owns));
     ArchiveOutput.printFile();
     const queue=Services.printCandidate.archiveJobs;
@@ -257,9 +257,11 @@ const {chromium}=require("playwright"),{PGlite}=require("@electric-sql/pglite"),
     assert(!(await documents(outside,"drafts")).some(isRow));
     assert((await documents(manager,"drafts")).some(r=>isRow(r)&&r.foreignDraft));
     assert(!(await archived(clerk,"letters")).some(isRow));
-    await page.evaluate(async()=>{await prepareDocumentOutput(false);if(!Services.printCandidate)throw Error("Missing print candidate");});
     if((await transfers(agent)).some(isRow))pending.push(id);
-    await page.evaluate(async()=>{await Services.confirmPrint();await Services.flush();});
+    await page.evaluate(async()=>{await prepareDocumentOutput(false);});
+    await page.waitForFunction(()=>!!d.rewriteRevision&&!Services.printPending);
+    assert.equal(await page.locator("#printResultDialog").count(),0);
+    await page.evaluate(()=>Services.flush());
     assert.equal((await documents(clerk,"drafts")).filter(isRow).length,0,"draft persisted after print "+name);
     assert.equal((await archived(clerk,"contracts")).filter(isRow).length,0,name);
     for(const who of [clerk,peer,manager,admin,outside]){
@@ -300,7 +302,7 @@ const {chromium}=require("playwright"),{PGlite}=require("@electric-sql/pglite"),
     console.log("PASS",id,name,transfer?"ownership":"letters","pages",data.pages.join(","));
   }
   assert.equal(new Set(books.map(t=>t.id)).size,13);
-  // Print via the drafts register, cancel once, confirm, then print again
+  // Print via the drafts register, auto-archive, then print again
   // from the same preview. A reprint must not try to publish a sales form.
   const draftId=await page.evaluate(async()=>{
     const print=ArchiveOutput.printFile;
@@ -319,12 +321,8 @@ const {chromium}=require("playwright"),{PGlite}=require("@electric-sql/pglite"),
     await SalesForms.documentOutput([row],"print");
     return record;
   });
-  await page.locator("#cancelPrinted").click();
+  await page.waitForFunction(id=>!Services.printPending&&Services.library.entries.some(e=>e.kind==="printed"&&e.data.recordId===id),draftId);
   const sameDraft=row=>row.record===draftId;
-  assert((await documents(clerk,"drafts")).some(sameDraft));
-  assert(!(await archived(clerk,"letters")).some(sameDraft));
-  await page.locator("#viewPrint").click();await page.locator("#confirmPrinted").click();
-  await page.locator("#printResultDialog").waitFor({state:"hidden"});
   assert(!(await documents(clerk,"drafts")).some(sameDraft));
   assert.equal((await archived(clerk,"letters")).filter(sameDraft).length,1);
   assert.deepEqual(await page.evaluate(record=>({
@@ -335,7 +333,8 @@ const {chromium}=require("playwright"),{PGlite}=require("@electric-sql/pglite"),
   await page.locator("#viewPrint").click();
   assert.equal(await page.locator("#printResultDialog").isVisible(),false);
   await page.locator("#viewClose").click();
-  console.log("PASS draft register cancel / confirm / reprint");
+  assert.equal((await archived(clerk,"letters")).filter(sameDraft).length,1);
+  console.log("PASS draft register auto-archive / reprint");
   for(const who of [agent,hr,sales,finance]){
     await assert.rejects(archived(who,"letters"),{code:"42501"});
     await assert.rejects(documents(who,"drafts"),{code:"42501"});
@@ -344,7 +343,7 @@ const {chromium}=require("playwright"),{PGlite}=require("@electric-sql/pglite"),
       {company,branch:main.name,record:randomUUID(),mode:"claim",document:{standaloneBook:String(book.id)}}),{code:"42501"});
   }
   assert.deepEqual(errors,[]);
-  assert.deepEqual(pending,[],"Agents saw a draft before print confirmation");
+  assert.deepEqual(pending,[],"Agents saw a draft before it was printed");
   console.log("PASS all role and branch checks",issued.length);
  }finally{await browser?.close();await server?.close();await db.close();}
 })().catch(e=>{console.error(e.stack,e.where||"");process.exitCode=1;});

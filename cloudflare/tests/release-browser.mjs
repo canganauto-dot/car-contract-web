@@ -519,12 +519,72 @@ test("brand and vehicle pictures sync across accounts and stay pinned to their p
   assert.deepEqual([...admin.errors,...staff.errors],[]);
 });
 
-test("editing archived transfer data preserves its printed code, while a separate number gets a new code", async t => {
+async function printWorkspace(t){
   const DB=staging(t), password=crypto.randomUUID();
   const build=JSON.parse(await readFile(resolve(root,"assets/template-sync.json"),"utf8")).build;
   DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
   DB.db.prepare("INSERT INTO contract_private__print_layouts VALUES('test',X'01',?)").run(JSON.stringify({design:{}}));
   DB.db.prepare("INSERT INTO contract_private__print_editions VALUES('test',?,X'01')").run(build+":0");
+  return {DB,password};
+}
+
+test("contract print archives immediately, export replaces and a new number creates a separate record", async t => {
+  const {DB,password}=await printWorkspace(t);
+  const revisions=()=>new Map(DB.db.prepare("SELECT client_key,current_revision_id FROM app__contracts WHERE current_revision_id IS NOT NULL")
+    .all().map(row=>[row.client_key,row.current_revision_id]));
+  const existing=revisions();
+  DB.db.exec(`
+    INSERT INTO auth__users(id,is_sso_user,is_anonymous) VALUES('${seller}',0,0);
+    INSERT INTO app__employees VALUES('${seller}','بائع تجريبي',1,CURRENT_TIMESTAMP);
+    INSERT INTO app__company_memberships VALUES('test','${seller}','staff',1,1,'sales');
+    INSERT INTO app__branch_memberships VALUES('test','br','${seller}','employee',1);
+  `);
+  const {page,errors,calls}=await signIn(t,DB,"demofixture",password);
+  await page.evaluate(async seller=>{
+    await SalesForms.directContract("cash","A");
+    Object.assign(d,{buyer:"تجربة بيع",formSellerId:seller,car:"شانجان",vin:"TEST0002",plate:"11A45678",
+      model:"2026",total:"5500000",cashReceived:"1000000",cashTransferLetter:false});
+    render();saveDraft();await Services.flush();
+    Feedback.ask=async()=>true;
+    window.printCount=0;
+    window.print=()=>{
+      window.printCount++;
+      window.dispatchEvent(new Event("beforeprint"));
+      window.dispatchEvent(new Event("afterprint"));
+      window.dispatchEvent(new Event("afterprint"));
+    };
+  },seller);
+  const issue=async (previous,label)=>{
+    await page.locator("#printShortcut").click();
+    if(label)await page.locator("#archiveRewriteActions").getByRole("button",{name:label,exact:true}).click();
+    await page.waitForFunction(old=>!!document.querySelector("#feedbackDialog[open]")||
+      (d.rewriteRevision&&d.rewriteRevision!==old&&!Services.printPending),previous?.revision,{timeout:10000});
+    assert.deepEqual(await page.locator("#feedbackDialog[open]").allTextContents(),[]);
+    return page.evaluate(()=>({record:d.recordId,number:d.number,revision:d.rewriteRevision,prints:window.printCount}));
+  };
+  const first=await issue();
+  assert.equal(first.prints,1);
+  assert.equal(calls.filter(k=>k==="issue").length,1);
+  assert.equal(DB.db.prepare("SELECT count(*) n FROM contract_private__sales_forms WHERE published IS NOT NULL").get().n,1);
+  assert.deepEqual(revisions(),new Map(existing).set(first.record,first.revision));
+  await page.evaluate(()=>{d.notes="تحديث دون طباعة";render();});
+  const exported=await issue(first,"تصدير فقط");
+  assert.deepEqual({...exported,revision:first.revision},first);
+  assert.deepEqual(revisions(),new Map(existing).set(first.record,exported.revision));
+  await page.evaluate(()=>{d.notes="تحديث مع الطباعة";render();});
+  const replacement=await issue(exported,"طباعة واستبدال");
+  assert.deepEqual({...replacement,revision:first.revision},{...first,prints:2});
+  const copy=await issue(replacement,"طباعة بعدد جديد");
+  assert.equal(copy.prints,3);
+  assert.notEqual(copy.number,first.number);
+  assert.notEqual(copy.record,first.record);
+  assert.equal(calls.filter(k=>k==="issue").length,4);
+  assert.deepEqual(revisions(),new Map(existing).set(first.record,replacement.revision).set(copy.record,copy.revision));
+  assert.deepEqual(errors,[]);
+});
+
+test("editing archived transfer data preserves its printed code, while a separate number gets a new code", async t => {
+  const {DB,password}=await printWorkspace(t);
   const {page,errors,calls,objects}=await signIn(t,DB,"demofixture",password);
   const bar=page.locator("#workspaceHeader");
   await bar.getByRole("button",{name:"+ كتاب",exact:true}).click();
@@ -549,17 +609,19 @@ test("editing archived transfer data preserves its printed code, while a separat
       const {data,width,height}=ctx.getImageData(0,0,canvas.width,canvas.height);
       window.lastPrinted=window.jsQR(data,width,height)?.data;
       Services.beforePrint();
-      Services.afterPrint();
+      if(!window.holdPreview)Services.afterPrint();
     };
   });
-  const print=page.locator("#printShortcut"), confirm=page.locator("#confirmPrinted");
+  const print=page.locator("#printShortcut");
   const state=()=>page.evaluate(()=>({
     record:d.recordId,number:d.number,revision:d.rewriteRevision,id:d.verificationCodes?.[d.standaloneBook]?.id,
     printed:window.lastPrinted
   }));
-  const finish=async()=>{
-    await confirm.click();
-    await page.locator("#printResultDialog").waitFor({state:"hidden"});
+  const finish=async previous=>{
+    await page.waitForFunction(old=>d.rewriteRevision&&d.rewriteRevision!==old,previous);
+    await page.locator(".operation-wait").waitFor({state:"hidden"});
+    assert.equal(await page.locator("#printResultDialog").isVisible(),false);
+    assert.equal(await page.evaluate(()=>Services.printCandidate),null);
     return state();
   };
   await print.click();
@@ -627,12 +689,19 @@ test("editing archived transfer data preserves its printed code, while a separat
   const choose=async name=>{
     await print.click();
     await page.locator("#archiveRewriteActions").getByRole("button",{name,exact:true}).click();
-    await confirm.waitFor();
   };
+  await page.evaluate(()=>{window.holdPreview=true;});
   await choose("طباعة واستبدال");
+  await page.waitForFunction(()=>Services.printCandidate?.confirmedPrint);
   assert.equal((await state()).printed,initial.printed);
   assert.deepEqual(await scan(initial.id),["المشتري الأول","TEST0001"]);
-  const replacement=await finish();
+  const beforeDismiss=calls.length;
+  await page.evaluate(async()=>{
+    window.holdPreview=false;
+    await Promise.all([Services.afterPrint(),Services.afterPrint()]);
+  });
+  const replacement=await finish(initial.revision);
+  assert.equal(calls.slice(beforeDismiss).filter(k=>k==="issue").length,1);
   assert.notEqual(replacement.revision,initial.revision);
   assert.deepEqual({...replacement,revision:initial.revision},initial);
   assert.deepEqual(await scan(initial.id),["المشتري الثاني","TEST0002"]);
@@ -645,19 +714,20 @@ test("editing archived transfer data preserves its printed code, while a separat
   assert.deepEqual(history,[1,initial.id,3]);
   await fill("المشتري الثالث","TEST0003");
   await print.click();
-  await page.locator("#archiveRewriteActions").getByRole("button",{name:"استبدال فقط",exact:true}).click();
+  await page.locator("#archiveRewriteActions").getByRole("button",{name:"تصدير فقط",exact:true}).click();
   await page.waitForFunction(old=>d.rewriteRevision&&d.rewriteRevision!==old,replacement.revision);
+  const third=await state();
   assert.deepEqual(await scan(initial.id),["المشتري الثالث","TEST0003"]);
   await page.locator("#bookType").selectOption("12001");
   await page.waitForFunction(()=>d.standaloneBook==="12001");
   await fill("المشتري الرابع","TEST0004");
   await choose("طباعة واستبدال");
-  const variant=await finish();
+  const variant=await finish(third.revision);
   assert.deepEqual({...variant,revision:initial.revision},initial);
   assert.deepEqual(await scan(initial.id),["المشتري الرابع","TEST0004"]);
   await fill("المشتري الخامس","TEST0005");
   await choose("طباعة بعدد جديد");
-  const copy=await finish();
+  const copy=await finish(variant.revision);
   assert.ok(copy.id&&copy.revision);
   assert.notEqual(copy.record,initial.record);
   assert.notEqual(copy.id,initial.id);

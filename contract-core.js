@@ -1252,8 +1252,7 @@ async function prepareDocumentOutput(issueOnly){
       await DocumentQR.issueSelected();
       if(!current()||deal!==BranchNumbers.repeatSignature(d))throw Error("تغيّرت بيانات المستند. راجعها وأعد المحاولة.");
       if(issueOnly){
-        Services.printCandidate=Services.issueSnapshot();
-        await Services.confirmPrint();
+        await Services.archivePrint(Services.issueSnapshot());
       }else{
         BranchNumbers.printing=BranchNumbers.signature(d);
         App.printLogos=printLogos;

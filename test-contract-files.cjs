@@ -68,7 +68,7 @@ const { chromium } = require("playwright"),
       Services.library.entries = [];
       Services.beforePrint();
     });
-    await p.evaluate(() => Services.confirmPrint());
+    await p.evaluate(() => Services.afterPrint());
     await p.evaluate(() => Services.showHome());
     await p.locator("#printedArchive .upload-signed").first().click();
     await p.waitForFunction(

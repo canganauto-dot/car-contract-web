@@ -735,7 +735,8 @@ class ContractServices {
     Archive.refresh();
   }
   beforePrint() {
-    if (this.home || !d.number) return;
+    this.printCandidate=null;
+    if (this.home || App.mode!=="fill" || !d.number || this.printPending) return;
     if(!BranchNumbers.printing)this.refreshPrintClock();
     if (!seed.offline) this.printCandidate = this.issueSnapshot(true);
   }
@@ -746,20 +747,15 @@ class ContractServices {
     return {data:TransferLetter.forIssue(data,pages.ownershipPages),confirmedPrint,settings:clone(cfg),...pages};
   }
   afterPrint() {
-    if (seed.offline) { this.printCandidate = null; return; }
+    // Consume the snapshot before yielding. Some print previews fire twice.
     const candidate=this.printCandidate;
-    if(!candidate)return;
-    const dialog=$("printResultDialog");
-    dialog.querySelector(".document-json")?.remove();
-    if(Cloud.enabled&&candidate.data&&!candidate.archiveJobs)
-      dialog.querySelector(".row-buttons").append(ContractFiles.downloadButton(candidate.data));
-    const publishesForm=candidate.archiveJobs
-      ?candidate.archiveJobs.some(job=>job.archive||!PrintPlan.isBook(job.draft.data))
-      :candidate.confirmedPrint&&!PrintPlan.isBook(candidate.data);
-    dialog.querySelector("p").textContent=Cloud.enabled&&publishesForm
-      ?"عند التأكيد تُحفظ بيانات العقد وتظهر فورمته في الفورمات المنشورة. تحتفظ الفورمة المنشورة باعتمادها."
-      :"عند التأكيد تُحفظ بيانات المستند في الأرشيف. يمكنك رفع النسخة الموقّعة بعد التوقيع.";
-    if(!dialog.open)dialog.showModal();
+    this.printCandidate=null;
+    if(seed.offline||!candidate)return this.printPending;
+    const pending=this.archivePrint(candidate).finally(()=>{
+      if(this.printPending===pending)this.printPending=null;
+    });
+    this.printPending=pending;
+    return pending;
   }
   refreshPrintClock() {
     const printed = this.library.entries.find(e => e.kind === "printed" && e.data.recordId === d.recordId);
@@ -779,19 +775,17 @@ class ContractServices {
     syncInstallmentStart(data);
     return changed || previousStart !== data.firstDate;
   }
-  async confirmPrint() {
-    if (!this.printCandidate) return;
-    const candidate = this.printCandidate;
-    this.printCandidate = null;
+  async archivePrint(candidate) {
     const jobs=candidate.archiveJobs;
-    const total=candidate.jobCount??=jobs?.length||1;
+    const total=jobs?.length||1;
+    const label=jobs?"جارٍ أرشفة المستندات":PrintPlan.isBook(candidate.data)?"جارٍ أرشفة الكتاب":"جارٍ أرشفة العقد";
     for(;;){
       try{
-        await Activity.blocking("جارٍ تأكيد الطباعة",async update=>{
+        await Activity.blocking(label,async update=>{
           let timer;
           const progress=()=>{
             const position=total>1?" · "+(total-jobs.length+1)+" من "+total:"";
-            update("جارٍ تأكيد الطباعة"+position);
+            update(label+position);
             clearTimeout(timer);
             timer=setTimeout(()=>update("ما زلنا ننتظر تأكيد الأرشفة. أبقِ الصفحة مفتوحة"+position),10000);
           };
@@ -800,15 +794,13 @@ class ContractServices {
             else{progress();await this.savePrinted(candidate);}
           }finally{clearTimeout(timer);}
         });
-        if($("printResultDialog").open)$("printResultDialog").close();
         return;
       }catch(error){
         // Completed jobs have already left the queue. Retry only the current
         // snapshot, with its original print ID, even when the reply was lost.
         const snapshot=Cloud.enabled?(jobs?jobs[0]?.draft?.data:candidate.data):null;
-        const retry=!!(candidate.printRequest||jobs?.length)&&$("printResultDialog").open;
+        const retry=!!(candidate.confirmedPrint||jobs?.length);
         if(await ContractFiles.outputError(error,snapshot,"issue",retry))continue;
-        this.printCandidate=candidate;
         return;
       }
     }
@@ -853,16 +845,11 @@ class ContractServices {
         }
       }
       const entry=this.rememberIssued(data,result);
-      if($("printResultDialog").open)$("printResultDialog").close();
       if(printedWaiver&&d.recordId===data.recordId&&d.contractType==="external")d.externalWaiverDate ||= printedWaiver;
       // Once a book is issued it is an archived revision too. Never autosave a
       // change of book type as a second draft under the same printed number.
       if(result.revision&&d.recordId===data.recordId&&d.companyId===data.companyId){
-        if(this.pendingData?.recordId===data.recordId)this.pendingData=null;
-        d.rewriteRevision=result.revision;
-        Archive.editSource={entry,request:crypto.randomUUID()};
-        Workbench.form();
-        this.cleanDraft={id:d.recordId,signature:this.fingerprint(d)};
+        this.trackPrinted(entry);
       }
       SalesForms.registerCache?.clear();Workbench.draftCache=null;
       if(candidate.confirmedPrint)SalesForms.editorPublication=null;
@@ -873,6 +860,7 @@ class ContractServices {
     }
     const key = candidate.data.recordId || "legacy-" + candidate.data.number;
     candidate.data.recordId = key;
+    delete candidate.data.rewriteRevision;
     // Store a single immutable copy per layout, shared by its local reprints.
     const settings={...(candidate.settings||clone(cfg)),issuedBranchOnLetters:true};
     const serialized=JSON.stringify(settings);
@@ -895,7 +883,7 @@ class ContractServices {
       const {history: older, ...snapshot} = previous;
       history = [snapshot, ...history];
     }
-    this.library.entries.unshift({
+    const entry={
       ...(same ? previous : {}),
       history,
       id: "printed:" + key,
@@ -904,12 +892,20 @@ class ContractServices {
       data: candidate.data,
       updatedAt: Date.now(),
       note: "نسخة الطباعة الحالية",
-    });
+    };
+    this.library.entries.unshift(entry);
     await this.persistLibrary();
     if(printedWaiver&&d.recordId===key&&d.contractType==="external")d.externalWaiverDate ||= printedWaiver;
-    $("printResultDialog").close();
-    $("saveStatus").textContent = "حُفظ العقد ضمن العقود المطبوعة";
+    if(d.recordId===key)this.trackPrinted(entry);
+    $("saveStatus").textContent = "حُفظ المستند في الأرشيف.";
     this.archivePanel();
+  }
+  trackPrinted(entry){
+    if(this.pendingData?.recordId===d.recordId)this.pendingData=null;
+    d.rewriteRevision=entry.cloudRevision||String(entry.updatedAt);
+    Archive.editSource={entry,request:crypto.randomUUID()};
+    Workbench.form();
+    this.cleanDraft={id:d.recordId,signature:this.fingerprint(d)};
   }
   publicationStatus(result){
     if(result.formPublishedNow)return "نُشرت الفورمة في الفورمات المنشورة.";
@@ -1091,18 +1087,6 @@ class ContractServices {
       Images.insert(slot==="letterhead"?"company":"companySlot", slot);
     };
     $("addCompanyField").onclick = () => this.addCompanyField();
-    $("confirmPrinted").onclick = () => this.confirmPrint();
-    $("printResultDialog").addEventListener("close",e=>{
-      if(!e.target.open)e.target.querySelector(".document-json")?.remove();
-    });
-    $("cancelPrinted").onclick = () => {
-      this.printCandidate = null;
-      $("printResultDialog").close();
-    };
-    $("printResultDialog").addEventListener(
-      "cancel",
-      () => (this.printCandidate = null),
-    );
     $("setupDialog").addEventListener("cancel", (e) => e.preventDefault());
     $("setupHasAgent").onchange = () =>
       ($("setupAgentFields").hidden = !$("setupHasAgent").checked);

@@ -533,7 +533,7 @@
   }
   dialog.operation-wait::backdrop {background:var(--ui-canvas,#182431)}
   dialog.operation-wait .loading-state {color:inherit}
-  #feedbackDialog .row-buttons,#printResultDialog .row-buttons{flex-wrap:wrap}
+  #feedbackDialog .row-buttons{flex-wrap:wrap}
   button.document-json{display:inline-flex;align-items:center;justify-content:center;gap:.45em;white-space:nowrap;cursor:pointer}
   button.document-json svg{width:1.2em;height:1.2em}
 }

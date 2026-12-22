@@ -83,7 +83,7 @@ const { pathToFileURL } = require("url");
     await p.emulateMedia({ media: "screen" });
     await p.evaluate(async () => {
       Services.beforePrint();
-      await Services.confirmPrint();
+      await Services.afterPrint();
       await Services.showHome();
     });
     await p.reload();
