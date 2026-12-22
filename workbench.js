@@ -609,6 +609,7 @@ const Workbench = {
     }
     const fields = [];
     for (const key of FieldStudio.sorted(keys)) {
+      if(BookModels.settlementPart(key))continue;
       if(SmartTables.variableLabel(key,pages))continue;
       if(key==="branch"){fields.push({key,label:"الفرع"});continue;}
       if(key==="numberBranch")continue;
@@ -640,7 +641,7 @@ const Workbench = {
         else if (field.spec?.source === "toggle") input.checked = !!d.bookValues?.[field.key];
         else if (input.value !== String(fieldValue(field))) input.value = fieldValue(field);
       }
-      this.updateSettlement();
+      this.updateSettlement(values);
       return;
     }
     this.bookPanel=panel; this.bookSchema=schema;
@@ -713,20 +714,20 @@ const Workbench = {
         if(key==="number")BranchNumbers.bind(input);
         grid.append(l);
       }
-      if(group.id==="payment"&&BookModels.isSettlement(d))this.settlementControls(grid);
+      if(group.id==="payment"&&BookModels.isSettlement(d))this.settlementControls(grid,values);
     }
   },
   routeBook(){
     const key=$("bookInput-plate")?"plate":$("bookInput-oldPlate")?"oldPlate":null;
     if(key)Plate.routeDocument(d,key).catch(error=>Feedback.error(error));
   },
-  updateSettlement(){
+  updateSettlement(values){
     const output=$("settlementTotals");
     if(!output)return;
-    const {text,errors}=BookModels.repayment(d,false);
-    output.textContent=errors.length?errors[0]:text;
+    const {errors}=BookModels.repayment(d,false);
+    output.textContent=errors[0]||values.settlementSummary||"";
   },
-  settlementControls(grid){
+  settlementControls(grid,values){
     const make=(tag,label)=>{
       const node=document.createElement(tag);if(label)node.textContent=label;return node;
     };
@@ -777,8 +778,8 @@ const Workbench = {
     }
     const notes=field(section,mode==="manual"?"طريقة السداد":"تفاصيل إضافية",d.bookValues.settlementText,value=>{d.bookValues.settlementText=value;},"textarea");
     notes.classList.add("settlement-note");
-    if(mode==="manual")notes.querySelector("textarea").placeholder=BookModels.defaultTerm;
+    if(mode==="manual")notes.querySelector("textarea").placeholder=values.settlementManual||BookModels.defaultTerm;
     const output=make("output");output.id="settlementTotals";output.setAttribute("aria-live","polite");section.append(output);
-    grid.append(section);this.updateSettlement();
+    grid.append(section);this.updateSettlement(values);
   },
 };

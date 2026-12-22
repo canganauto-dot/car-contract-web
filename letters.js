@@ -40,25 +40,42 @@ const BookModels = {
   },
   bankName:"مصرف نور العراق الإسلامي",
   defaultBank(data){return Number(data.standaloneBook)===184101?"مصرف نور العراق الاسلامي":this.bankName;},
-  defaultTerm:"خلال يومين من تاريخ توقيع",
+  // The editor and the printed book use the same wording. Calculation results
+  // and free text belong to the document and never become template literals.
+  settlementClauses:{
+    settlementManual:{label:"وصف السداد الافتراضي",text:"خلال يومين من تاريخ توقيع"},
+    settlementInstallments:{label:"أقساط شهرية",text:"يسدّد المبلغ على شكل أقساط شهرية عددها ({{settleCount}}) شاملة القسط الأخير بقيمة {{settlePayment}} د.ع. للقسط الاعتيادي، تبدأ بتاريخ {{settleStart}} وتنتهي بتاريخ {{settleEnd}}، وتبلغ قيمة القسط الأخير {{settleLast}} د.ع.."},
+    settlementSingle:{label:"قسط واحد",text:"يسدّد المبلغ على شكل أقساط شهرية عددها ({{settleCount}}) شاملة القسط الأخير، تبدأ بتاريخ {{settleStart}} وتنتهي بتاريخ {{settleEnd}}، وتبلغ قيمة القسط الأخير {{settleLast}} د.ع.."},
+    settlementPayments:{label:"دفعات",text:"يسدّد المبلغ على شكل دفعات عددها ({{settleCount}})، تبدأ بتاريخ {{settleStart}} وتنتهي بتاريخ {{settleEnd}}. {{settleRows}}الدفعة الأخيرة بقيمة {{settleLast}} د.ع. بتاريخ {{settleEnd}}."},
+    settleRows:{label:"نص كل دفعة قبل الأخيرة",text:"{{settleLabel}} بقيمة {{settleAmount}} د.ع. بتاريخ {{settleDate}}."},
+  },
+  settlementFields:{
+    settleCount:"عدد الأقساط أو الدفعات",settlePayment:"قيمة القسط الاعتيادي",settleStart:"تاريخ أول استحقاق",
+    settleEnd:"تاريخ آخر استحقاق",settleLast:"مبلغ آخر استحقاق",settleNote:"الوصف اليدوي أو التفاصيل الإضافية",
+    settleLabel:"تسلسل الدفعة",settleAmount:"مبلغ الدفعة",settleDate:"تاريخ الدفعة",
+  },
+  settlementLines:Symbol("settlement lines"),
+  settlementPart(key){return Object.hasOwn(this.settlementClauses,key)||Object.hasOwn(this.settlementFields,key);},
+  get defaultTerm(){return this.settlementClauses.settlementManual.text;},
+  waiverText:"وأقرّ بتنازلي عن المركبة المبينة تفاصيلها أدناه إلى الشركة بمحض إرادتي.",
   mode(data){const mode=data.bookValues?.settlementMode;return ["installments","payments"].includes(mode)?mode:"manual";},
   repayment(data,withRows=true){
     const mode=this.mode(data),total=amount(data.total),errors=[];
     if(!(total>0))errors.push("أدخل المبلغ المتبقي للتسوية.");
-    const moneyLabel=value=>money(value)+" د.ع.";
     const start=data.firstDate, payments=[];
-    let text="",rows=[];
+    const fields={},custom=String(data.bookValues?.settlementText||"").trim();
+    const phrase=(key,values)=>this.settlementClauses[key].text.replace(/\{\{(\w+)\}\}/g,(_,name)=>values[name]??"");
+    let clause="",rows=[];
     if(mode==="installments"){
       const agreement={...data,contractType:"installment",deposit:"",extras:[],phaseEnabled:false,intervalMonths:1};
       const result=calculate(agreement);
       errors.push(...result.errors);
       if(result.count>=1&&result.lastDate&&result.last>0&&!result.installmentsExceedBalance){
-        const regular=result.count>1?" بقيمة "+moneyLabel(result.payment)+" للقسط الاعتيادي":"";
-        text="يسدّد المبلغ على شكل أقساط شهرية عددها ("+result.count+") شاملة القسط الأخير"+regular+
-          "، تبدأ بتاريخ "+dateLabel(start)+" وتنتهي بتاريخ "+dateLabel(result.lastDate)+
-          "، وتبلغ قيمة القسط الأخير "+moneyLabel(result.last)+".";
+        clause=result.count>1?"settlementInstallments":"settlementSingle";
+        Object.assign(fields,{settleCount:result.count,settlePayment:money(result.payment),
+          settleStart:dateLabel(start),settleEnd:dateLabel(result.lastDate),settleLast:money(result.last)});
       }
-      if(text&&withRows)rows=Schedule.rows(agreement);
+      if(clause&&withRows)rows=Schedule.rows(agreement);
     }else if(mode==="payments"){
       (data.extras||[]).forEach((item,i)=>{
         if(!item.enabled&&!item.amount)return;
@@ -73,20 +90,24 @@ const BookModels = {
       rows=payments.map((item,i)=>({...item,label:"دفعة "+(i+1)}));
       if(rows.length){
         const last=rows.at(-1);
-        text="يسدّد المبلغ على شكل دفعات عددها ("+rows.length+")، تبدأ بتاريخ "+dateLabel(rows[0].date)+
-          " وتنتهي بتاريخ "+dateLabel(last.date)+". "+rows.slice(0,-1).map(p=>p.label+" بقيمة "+moneyLabel(p.value)+" بتاريخ "+dateLabel(p.date)+". ").join("")+
-          "الدفعة الأخيرة بقيمة "+moneyLabel(last.value)+" بتاريخ "+dateLabel(last.date)+".";
+        clause="settlementPayments";
+        const lines=rows.slice(0,-1).map(p=>({settleLabel:p.label,settleAmount:money(p.value),settleDate:dateLabel(p.date)}));
+        Object.assign(fields,{settleCount:rows.length,settleStart:dateLabel(rows[0].date),settleEnd:dateLabel(last.date),
+          settleLast:money(last.value),[this.settlementLines]:lines,settleRows:lines.map(line=>phrase("settleRows",line)+" ").join("")});
       }
-    }else if(!String(data.bookValues?.settlementText||"").trim())text=this.defaultTerm;
-    const custom=String(data.bookValues?.settlementText||"").trim();
-    return {text:[text,custom].filter(Boolean).join("\n"),rows,errors:[...new Set(errors)]};
+    }else if(!custom)clause="settlementManual";
+    const text=clause?phrase(clause,fields):"";
+    if(clause)fields[clause]=text;
+    fields.settleNote=text&&custom?"\n"+custom:custom;
+    return {text:text+fields.settleNote,fields,rows,errors:[...new Set(errors)]};
   },
   values(data){
     if(this.isBank(data))return {bankName:String(data.bookValues?.bankName||"").trim()||this.defaultBank(data)};
     if(!this.isSettlement(data))return {};
+    const repayment=this.repayment(data,false);
     return {
-      settlementSummary:this.repayment(data,false).text,
-      settlementWaiverText:data.bookValues?.settlementWaiver?"وأقرّ بتنازلي عن المركبة المبينة تفاصيلها أدناه إلى الشركة بمحض إرادتي.":"",
+      ...repayment.fields,settlementSummary:repayment.text,
+      settlementWaiverText:data.bookValues?.settlementWaiver?this.waiverText:"",
     };
   },
   errors(data){

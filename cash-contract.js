@@ -90,7 +90,8 @@ const Cash = {
       result["cashWords" + i] = words(row.value);
       result["cashDate" + i] = dateLabel(row.date);
     });
-    result.cashStatus = r.remaining > 0 && d.cashDueDate ? "تاريخ سداد المتبقي: " + dateLabel(d.cashDueDate) : "";
+    result.cashPaymentDeadline = r.remaining > 0 && d.cashDueDate ? dateLabel(d.cashDueDate) : "";
+    result.cashStatus = result.cashPaymentDeadline ? "تاريخ سداد المتبقي: " + result.cashPaymentDeadline : "";
   },
   // The installment page owns the measurements. Cash changes bindings, never
   // measures customer data to decide where a label or a value should start.

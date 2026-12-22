@@ -7,7 +7,7 @@ const VariableRules = {
   company:{company:"fullName",shortCompany:"name",manager:"manager",address:"address",phone:"phone",transferAddressee:"transferAddressee"},
   scheduleKey(key){return /^schedule(?:Page|(?:Value|Date|Label|Check)\d+)$/.test(key);},
   systemKey(key){
-    return this.scheduleKey(key)||/^(?:exchange(?:PaymentText|StageIntro|StageEnd|Plan|Extras|Last)|cash(?:Status|(?:Value|Date|Words)\d+)|external(?:WaiverPerson|(?:Buyer|Seller)Name)|settlement(?:Summary|WaiverText))$/.test(key);
+    return this.scheduleKey(key)||Object.hasOwn(this.clauses,key)||Object.hasOwn(BookModels.settlementFields,key)||/^(?:exchange(?:PaymentText|StageIntro|StageEnd|Plan|Extras|Last)|cash(?:PaymentDeadline|Status|(?:Value|Date|Words)\d+)|external(?:WaiverPerson|(?:Buyer|Seller)Name))$/.test(key);
   },
   outputs:{remaining:"total - deposit - extras",last:"IF(count, IF(POS(remaining) * (1 - POS(balancingLast)), IF(payment, payment, phaseAmount), balancingLast), 0)",
     balancingLast:"remaining - phaseCount * phaseAmount - phaseSecondCount * payment",
@@ -28,7 +28,22 @@ const VariableRules = {
     phaseFirstLine:"أقساط عددها ({{phaseCount}}) بقيمة ({{phaseAmount}}) د.ع. تبدأ بتاريخ {{firstDate}}{{phaseInterval}}",
     phaseSecondLine:"أقساط عددها ({{phaseSecondCount}}) بقيمة ({{payment}}) د.ع. تبدأ بتاريخ {{phaseSecondDate}}",
   },
-  titles:{balancingLast:"فرق الرصيد بعد الأقساط",count:"عدد الأقساط",warrantyService:"الصيانة حسب العلامة",deepalService:"صيانة ديبال",changanService:"صيانة شانجان",extras:"مجموع الدفعات الإضافية",
+  // Authored clauses keep their document's visibility conditions. Never use a
+  // rendered customer value as the shared source of a template.
+  clauses:{
+    settlementSummary:"{{settlementManual}}{{settlementInstallments}}{{settlementSingle}}{{settlementPayments}}{{settleNote}}",
+    ...Object.fromEntries(Object.entries(BookModels.settlementClauses).map(([id,part])=>[id,part.text])),
+    settlementWaiverText:BookModels.waiverText,
+    cashStatus:"تاريخ سداد المتبقي: {{cashPaymentDeadline}}",
+    externalBuyerIdentity:"رقم الهوية: {{externalBuyerId}}",
+    externalSellerIdentity:"رقم الهوية: {{externalSellerId}}",
+    exchangeLast:"القسط الأخير: {{last}} د.ع.   ·   تاريخ السداد: {{lastDate}}",
+    phaseInterval:"، كل {{intervalMonths}} أشهر",
+  },
+  titles:{settlementWaiverText:"فقرة التنازل في التسوية",settlementSummary:"طريقة السداد في التسوية",cashPaymentDeadline:"تاريخ سداد المتبقي",bankName:"المصرف",
+    ...BookModels.settlementFields,...Object.fromEntries(Object.entries(BookModels.settlementClauses).map(([id,part])=>[id,part.label])),
+    exchangeStageIntro:"مقدّمة دفع الفرق",exchangeStageEnd:"خاتمة دفع الفرق",exchangePlan:"خطة سداد الفرق",exchangeLast:"القسط الأخير للاستبدال",exchangeExtras:"دفعات الاستبدال",
+    balancingLast:"فرق الرصيد بعد الأقساط",count:"عدد الأقساط",warrantyService:"الصيانة حسب العلامة",deepalService:"صيانة ديبال",changanService:"صيانة شانجان",extras:"مجموع الدفعات الإضافية",
     phaseSecondDate:"بداية المرحلة الثانية",phaseInterval:"فاصل المرحلة الأولى",phaseAmount:"مبلغ المرحلة الأولى",phaseSecondCount:"عدد أقساط المرحلة الثانية",installmentFrequency:"وتيرة الأقساط"},
   validKey(key){return /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key)&&key!=="value"&&!(key in Object.prototype);},
   rules(config=cfg){
@@ -41,7 +56,7 @@ const VariableRules = {
   companyKey(key){return Object.hasOwn(this.company,key)||cfg.companyFields?.some(f=>f.key===key);},
   defaultText(key){
     if(key==="warrantyService")return selectedBrand()==="deepal"?"{{deepalService}}":"{{changanService}}";
-    return this.templates[key]??"{{value}}";
+    return this.templates[key]??this.clauses[key]??"{{value}}";
   },
   dependencies(key,spec,allBrands=false){
     const keys=new Set();
@@ -186,7 +201,8 @@ const VariableRules = {
       if(stack.includes(key))throw Error("ارتباط دائري بين المتغيرات "+[...stack,key].join(" ← "));
       if(stack.length>=32)throw Error("تداخل المتغيرات يتجاوز ٣٢ مستوى.");
       const rule=rules[key],spec=rule&&FieldStudio.applies(rule,scope)?rule:null;
-      const built=Object.hasOwn(this.templates,key)||key==="warrantyService";
+      const conditional=Object.hasOwn(this.clauses,key);
+      const built=conditional||Object.hasOwn(this.templates,key)||key==="warrantyService";
       if(!built&&!spec&&!Object.hasOwn(base,key)&&!Object.hasOwn(number,key)&&!rule&&!this.systemKey(key))throw Error("متغير غير معروف «"+key+"»");
       stack.push(key);
       try{
@@ -220,9 +236,19 @@ const VariableRules = {
           raw=this.format(n,spec?.format||(key.endsWith("Words")?"words":"money"));
         }
         const source=spec?.text??this.defaultText(key);
-        const original=built&&!expression&&source.includes("{{value}}")
-          ?this.rich(this.defaultText(key),null,id=>read(id).runs):scalar(raw);
-        let runs=this.rich(source,spec?.marks,id=>id==="value"?original:read(id).runs);
+        const compose=row=>{
+          const lookup=id=>row&&Object.hasOwn(row,id)?scalar(row[id]):read(id).runs;
+          const original=built&&!expression&&source.includes("{{value}}")
+            ?this.rich(this.defaultText(key),null,lookup):scalar(raw);
+          return this.rich(source,spec?.marks,id=>id==="value"?original:lookup(id));
+        };
+        // Omitted clauses must remain empty, even when their wording was edited.
+        // Each intermediate payment gets its own amount and date in the same template.
+        let runs;
+        if(conditional&&key!==previewKey&&!originalValue)runs=[];
+        else if(key==="settleRows"&&base[BookModels.settlementLines]?.length)
+          runs=base[BookModels.settlementLines].flatMap(row=>[...compose(row),{text:" "}]);
+        else runs=compose();
         if(key!==previewKey){
           if(key==="warrantyText"&&d.noWarranty)runs=[];
           if(key==="phaseFirstLine"&&!balance.earlyCount||key==="phaseSecondLine"&&!balance.secondCount)runs=scalar("—");
@@ -245,7 +271,8 @@ const VariableRules = {
       }catch(error){errors.set(key,error);throw error;}
       finally{stack.pop();}
     };
-    for(const key of [...Object.keys(this.templates),"warrantyService",...changed,...Object.keys(rules),previewKey]){
+    for(const key of [...Object.keys(this.templates),"warrantyService",...changed,...Object.keys(rules),
+      Object.hasOwn(base,"settlementSummary")?"settlementSummary":"",previewKey]){
       if(!this.validKey(key))continue;
       try{target(key);}catch(error){values[key]="—";errors.set(key,error);}
     }
