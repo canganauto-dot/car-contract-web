@@ -80,12 +80,12 @@ const Plate={
     apply();input.addEventListener("input",apply,true);
   }
 };
-function variableBase(r = calculate(d),compact=false) {
+function variableBase(r = calculate(d),compact=false,inputs=FieldStudio.inputValues()) {
   const c = co(),
     f = {...cfg.fixed,...contractAgent()};
   const result = {
     ...d,
-    ...FieldStudio.inputValues(),
+    ...inputs,
     ...f,
     company: d.bookNoCompany
       ? ""
@@ -155,7 +155,7 @@ function variableBase(r = calculate(d),compact=false) {
   return values;
 }
 function context(r=calculate(d),compact=false,pages=App.displayPages,design=App.mode==="design") {
-  const base=SmartTables.variables(variableBase(r,compact),pages,design);
+  const base=SmartTables.variables(variableBase(r,compact,FieldStudio.inputValues(pages)),pages,design);
   const result=VariableRules.resolve(base,r);
   Services.formulaErrors=VariableRules.errors(result.values,pages);
   return result.values;

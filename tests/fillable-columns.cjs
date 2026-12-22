@@ -1,8 +1,8 @@
 const assert=require("node:assert/strict"), {chromium}=require("playwright");
 const serve=require("./server.cjs");
 (async()=>{
-  const server=await serve(require("path").resolve("dist"),{sampleFaces:"missing"});
-  const browser=await chromium.launch({channel:"msedge"});
+  const server=await serve(require("path").resolve(process.env.CONTRACT_TEST_BUILD||"dist"),{sampleFaces:"missing"});
+  const browser=await chromium.launch({channel:process.env.TEST_BROWSER_CHANNEL||"msedge"});
   try{
     const page=await browser.newPage({viewport:{width:1520,height:990}});
     page.setDefaultTimeout(9000);
@@ -78,7 +78,7 @@ const serve=require("./server.cjs");
     await dialog.locator(".save-table").click();
     await page.evaluate(()=>{cfg.design=clone(App.scene);App.leave();Workbench.form();});
     assert.equal(await cell("شاصي المركبة",1).inputValue(),"S0");
-    assert.equal(await page.locator(".table-entry input").first().inputValue(),"أبيض");
+    assert.equal(await page.locator(".table-entry tbody input").first().inputValue(),"أبيض");
     assert.equal(await page.evaluate(()=>ctx.VIN1),"S1");
     assert.deepEqual(errors,[]);
     console.log("PASS authored tables, variable validation, paste matrix/row/column/HTML, JSON, row removal, pagination");

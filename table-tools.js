@@ -651,11 +651,15 @@ const TableTools = {
   },
   decorate(n, table) {
     const c = n.liveTable;
-    if (!c) return;
-    for (const [key, style] of Object.entries(c.cellStyles || {})) {
-      const [y, x] = key.split(":").map(Number),
-        cell = table.rows[y]?.cells[x];
-      if (!cell) continue;
+    if(!c?.cellStyles)return;
+    const keys=SmartTables.keys(c);
+    for(const row of table.rows)for(const cell of row.cells){
+      const footer=row.parentElement.tagName==="TFOOT",i=row.rowIndex;
+      const y=footer?c.initialRows+1:i===0?0:n.tableSlice?.[i-1]?._serial??i;
+      if(!footer&&y>c.initialRows)continue;
+      const x=footer&&cell.cellIndex?keys.length-1:cell.cellIndex;
+      const style=c.cellStyles[y+":"+x];
+      if (!style) continue;
       for (const prop of ["color", "backgroundColor", "fontSize"]) {
         const value = style[prop];
         if (
@@ -666,11 +670,9 @@ const TableTools = {
           cell.style[prop] = prop === "fontSize" ? EditorSettings.inlineFontSize(value) : value;
       }
     }
-    [...table.rows].forEach((row, i) => {
-      if (c.rowHeights?.[i]) row.style.height = c.rowHeights[i] + "mm";
-    });
   },
   save() {
+    SmartTables.sync(App.selected()[0]);
     App.render();
     App.persist();
     this.refresh();

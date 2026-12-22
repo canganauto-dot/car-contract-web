@@ -43,10 +43,11 @@ const FieldStudio = {
     if(!cache.has(scope))cache.set(scope,this.detached(SheetLibrary.pages(scope),scope));
     return cache.get(scope);
   },
-  inputValues() {
+  inputValues(pages=App.displayPages) {
     const values=Object.entries(d.bookValues || {});
     const rules=this.fields();
-    return Object.fromEntries(values.filter(([key])=>VariableRules.validKey(key)&&!Object.hasOwn(d,key)&&this.applies(rules[key])));
+    return Object.fromEntries(values.filter(([key])=>VariableRules.validKey(key)&&!Object.hasOwn(d,key)
+      &&this.applies(rules[key])&&!SmartTables.variableLabel(key,pages)));
   },
   applyForm() {
     if(d.standaloneBook)return;
@@ -58,6 +59,7 @@ const FieldStudio = {
       for(const ref of ContractTemplates.find(d.templateId,scene).pages){
         const page=ContractTemplates.resolve(scene,ref);
         for(const key of documentVariables(page)){
+          if(SmartTables.variableLabel(key))continue;
           if((!Object.hasOwn(known,key) || Object.hasOwn(d.bookValues||{},key)) && !Object.hasOwn(fields,key) && !(key in {}))
             fields[key]={label:this.label(key),source:"input",group:"buyerInputs",order:999};
         }

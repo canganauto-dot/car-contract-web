@@ -66,8 +66,84 @@ const SmartTables = {
   title(c,key) {
     return c.titles?.[key] || this.columns.find(col=>col[0]===key)?.[1] || key;
   },
-  tables(pages=App.displayPages) {
+  defaultName(c) {
+    if(c.columns.includes("trim")&&c.columns.includes("model"))
+      return c.columns.includes("price")?"جدول أسعار المركبات":"جدول المركبات";
+    return "جدول "+c.columns.map(k=>this.title(c,k)).join(" / ");
+  },
+  label(n) {
+    const c=n.liveTable;
+    const oldName="جدول "+c.columns.map(k=>this.title(c,k)).join(" / ");
+    return !n.name||n.name===oldName?this.defaultName(c):n.name;
+  },
+  linkedMessage(count) {
+    return count===2?"هذا الجدول مرتبط في موضعين.":"عدد المواضع المرتبطة "+count+".";
+  },
+  key(node) {
+    return String(node.tableKey || node.tableSource || node.id);
+  },
+  instances(pages=App.displayPages) {
     return (pages||[]).filter(p=>p.tableParent==null).flatMap(p=>p.nodes||[]).filter(n=>n.liveTable);
+  },
+  tables(pages=App.displayPages) {
+    const result=new Map();
+    for(const n of this.instances(pages))if(!result.has(this.key(n)))result.set(this.key(n),n);
+    return [...result.values()];
+  },
+  // Copies in older designs kept their column IDs and aliases but lost their
+  // source ID. Only reunite those copies if there are no conflicting records.
+  prepare(pages,archived=false) {
+    const instances=this.instances(pages);
+    if(instances.length<2)return;
+    const groups=new Map(), byKey=new Map();
+    for(const n of instances){
+      const c=n.liveTable;
+      if(!n.tableKey && c.columns.some(k=>c.bindings?.[k])){
+        const signature=JSON.stringify([...c.columns].sort().map(k=>[k,c.bindings?.[k]||""]));
+        const group=groups.get(signature)||[];
+        group.push(n);groups.set(signature,group);
+      }
+    }
+    const filled=id=>d.tableData?.[id]?.some(row=>Object.values(row).some(v=>v!=null&&v!==""));
+    for(const group of groups.values()){
+      if(group.length<2)continue;
+      const used=group.filter(n=>filled(n.id)), source=used[0]||group[0];
+      // Older print snapshots recorded both node IDs, even for a blank table.
+      // Leave those independent. New fills store one record for all occurrences.
+      if(archived&&group.filter(n=>Object.hasOwn(d.tableData||{},n.id)).length!==1)continue;
+      if(used.some(n=>JSON.stringify(d.tableData[n.id])!==JSON.stringify(d.tableData[source.id])))continue;
+      const ids=[...new Set(group.map(n=>n.id))];
+      for(const n of group){n.tableKey=source.id;n.tableLegacyIds=ids;}
+    }
+    for(const n of instances){
+      const key=this.key(n),first=byKey.get(key);
+      if(!first)byKey.set(key,n);
+      else if(first.liveTable!==n.liveTable)n.tableSetup=n.liveTable=first.liveTable;
+    }
+  },
+  records(node) {
+    const data=d.tableData||{},key=this.key(node);
+    if(Array.isArray(data[key])&&data[key].length)return data[key];
+    for(const old of node.tableLegacyIds||[])if(Array.isArray(data[old])&&data[old].length)return data[old];
+    return [];
+  },
+  link(target, source) {
+    // Each occurrence owns its position and layer. All content, styles and
+    // column definitions come from one editable table in this document.
+    const placement={id:target.id,x:target.x,y:target.y,z:target.z};
+    Object.assign(target,clone(source),placement,{tableKey:this.key(source)});
+    target.tableSetup=target.liveTable=source.liveTable;
+    target.x=Math.min(target.x,Math.max(0,210-target.w));
+  },
+  sync(node) {
+    if(!node?.liveTable)return;
+    node.tableKey=this.key(node);
+    node.tableSetup=node.liveTable;
+    node.w=this.validWidth(node);
+    node.h=this.height(node,this.initial(node));
+    for(const other of this.instances()){
+      if(other!==node && this.key(other)===node.tableKey)this.link(other,node);
+    }
   },
   // Column IDs are storage keys. A caption or an alias can change without
   // rewriting draft rows or exposing arbitrary object keys to a template.
@@ -84,7 +160,7 @@ const SmartTables = {
     const add=(key,title,width,selected,custom=false)=>{
       const line=document.createElement("div");
       line.className="smart-column";
-      line.innerHTML='<button type="button" aria-label="إزالة العمود">×</button><input data-caption aria-label="عنوان العمود" maxlength="60" placeholder="عنوان العمود"><input data-binding aria-label="رمز المتغير" dir="ltr" maxlength="56" placeholder="VIN"><input type="number" min="2" max="50" aria-label="عرض العمود"><button type="button" aria-label="تقديم العمود">↑</button><button type="button" aria-label="تأخير العمود">↓</button>';
+      line.innerHTML='<button type="button" aria-label="إزالة العمود">×</button><input data-caption aria-label="عنوان العمود" maxlength="60" placeholder="عنوان العمود"><input data-binding aria-label="رمز المتغير" dir="ltr" maxlength="56" placeholder="VIN"><input type="number" min="2" max="210" step="any" aria-label="عرض العمود"><button type="button" aria-label="تقديم العمود">↑</button><button type="button" aria-label="تأخير العمود">↓</button>';
       const [remove,caption,code,size,up,down]=line.children;
       line.hidden=!selected;line.dataset.key=key;
       caption.value=title;code.value=current.bindings?.[key]||"";
@@ -118,12 +194,12 @@ const SmartTables = {
       add(key,"",12,true,true).focus();
     };
     return ()=>{
-      const titles={},bindings={},columns=[],aliases=new Set();
-      const reserved=new Set([...Object.keys(variableBase()),...Object.keys(VariableRules.rules()),...Object.keys(d)]);
+      const titles={},bindings={},columns=[],aliases=new Set(),otherTables=new Set();
+      const reserved=new Set([...Object.keys(variableBase(undefined,false,{})),...Object.keys(VariableRules.rules())]);
       for(const n of this.tables()){
-        if(n.id===existing?.id)continue;
+        if(existing && this.key(n)===this.key(existing))continue;
         for(const key of n.liveTable.columns){
-          const code=n.liveTable.bindings?.[key];if(code)aliases.add(code);
+          const code=n.liveTable.bindings?.[key];if(code)otherTables.add(code);
         }
       }
       for(const line of list.children){
@@ -137,7 +213,8 @@ const SmartTables = {
         if(!VariableRules.validKey(alias)||/\d$/.test(alias)||alias.length>56){
           code.focus();throw Error("اكتب رمزاً مثل VIN يبدأ بحرف إنكليزي ولا ينتهي برقم. أرقام الصفوف تُضاف تلقائياً.");
         }
-        if(aliases.has(alias)||[...reserved].some(k=>k===alias||k.startsWith(alias)&&/^\d+$/.test(k.slice(alias.length)))){
+        const taken=otherTables.has(alias)&&current.bindings?.[key]!==alias;
+        if(aliases.has(alias)||taken||[...reserved].some(k=>k===alias||k.startsWith(alias)&&/^\d+$/.test(k.slice(alias.length)))){
           code.focus();throw Error("الرمز "+alias+" مستخدم. اختر رمزاً آخر للعمود.");
         }
         aliases.add(alias);bindings[key]=alias;
@@ -155,7 +232,7 @@ const SmartTables = {
       for(const key of c.columns){
         const alias=c.bindings[key];
         if(!alias||!VariableRules.validKey(alias)||/\d$/.test(alias))continue;
-        const count=design?Math.max(1,c.initialRows||1):Math.max(1,rows.length);
+        const count=design||!rows.length?Math.max(1,c.initialRows||1):rows.length;
         for(let i=0;i<count;i++){
           const code=alias+(i||"");
           if(!Object.hasOwn(values,code)&&!Object.hasOwn(rules,code))values[code]=rows[i]?.[key]??"";
@@ -172,14 +249,50 @@ const SmartTables = {
     }
   },
   wizard(existing) {
-    const current = existing?.liveTable || existing?.tableSetup || {};
-    const dialog = this.dialog("إضافة / إعداد جدول"),
-      body = dialog.querySelector(".smart-body");
-    body.innerHTML =
-      '<div class="smart-grid"><label>قالب جاهز<select name="preset"><option value="custom">جدول مخصص</option><option value="vehicle">بيانات مركبة — مثل تخويل القيادة</option><option value="prices">أسعار السيارات</option></select></label><label>شكل الجدول<select name="style"><option value="grid">جدول مقسم</option><option value="cards">خانات منفصلة</option></select></label><label>المحتوى<select name="mode"><option value="fillable">قابل للملء</option><option value="fixed">ثابت — يحرر بمود التعديل</option></select></label><label>اتجاه الأعمدة<select name="direction"><option value="rtl">من اليمين لليسار</option><option value="ltr">من اليسار لليمين</option></select></label><label><input name="numbered" type="checkbox"> عمود ترقيم (ت)</label><label><input name="total" type="checkbox"> مجموع السعر × العدد</label><label>ارتفاع السطر / مم<input name="rowHeight" type="number" min="6" max="20" value="9"></label><label>الأسطر الأولية<input name="initialRows" type="number" min="1" max="30" value="3"></label></div><div class="smart-columns-bar"><strong>أعمدة الجدول</strong><button type="button" class="smart-add-column">＋ عمود مخصص</button></div><p>حدّد الأعمدة واكتب رمزاً لإدراج قيمها في نص الكتاب. مثال للصفوف بالترتيب <bdi dir="ltr">{{VIN}} · {{VIN1}} · {{VIN2}}</bdi></p><div class="smart-column-head"><span></span><span>عنوان العمود</span><span>رمز المتغير</span><span>العرض</span><span>ترتيب</span></div><div class="column-options"></div><p class="smart-error" role="alert"></p><button class="primary save-table" type="button">' +
-      (existing ? "تطبيق الإعدادات" : "إضافة الجدول") +
-      "</button>";
-    const get = (name) => body.querySelector('[name="' + name + '"]');
+    const current=existing?.liveTable || existing?.tableSetup || {};
+    const dialog=this.dialog(existing?"إعدادات الجدول":"إضافة جدول");
+    dialog.classList.add("table-designer");
+    const body=dialog.querySelector(".smart-body");
+    body.innerHTML=`
+      <label class="table-source">مصدر الجدول<select name="source"><option value="">إنشاء جدول جديد</option></select></label>
+      <div class="table-link-note" hidden></div>
+      <div class="table-definition">
+        <label>اسم الجدول<input name="tableName" maxlength="80" placeholder="مثلاً بيانات المركبات"></label>
+        <div class="smart-grid">
+          <label>قالب جاهز<select name="preset"><option value="custom">جدول مخصص</option><option value="vehicle">بيانات مركبة — مثل تخويل القيادة</option><option value="prices">أسعار السيارات</option></select></label>
+          <label>شكل الجدول<select name="style"><option value="grid">جدول بخطوط</option><option value="cards">خانات منفصلة</option></select></label>
+          <label>المحتوى<select name="mode"><option value="fillable">قابل للملء</option><option value="fixed">ثابت</option></select></label>
+          <label>اتجاه الأعمدة<select name="direction"><option value="rtl">من اليمين لليسار</option><option value="ltr">من اليسار لليمين</option></select></label>
+          <label><input name="numbered" type="checkbox"> عمود ترقيم (ت)</label>
+          <label><input name="total" type="checkbox"> مجموع السعر × العدد</label>
+          <label>أدنى ارتفاع للصف (مم)<input name="rowHeight" type="number" min="6" max="20" value="9"></label>
+          <label>عدد الصفوف الأولي<input name="initialRows" type="number" min="1" max="100" value="3"></label></div>
+        <div class="smart-columns-bar"><strong>أعمدة الجدول</strong><button type="button" class="smart-add-column">＋ عمود مخصص</button></div>
+        <p>حدّد الأعمدة واكتب رمزاً لإدراج قيمها في نص الكتاب. مثال للصفوف بالترتيب <bdi dir="ltr">{{VIN}} · {{VIN1}} · {{VIN2}}</bdi></p>
+        <div class="smart-column-head"><span></span><span>عنوان العمود</span><span>رمز المتغير</span><span>العرض</span><span>ترتيب</span></div><div class="column-options"></div>
+      </div>
+      <footer><p class="smart-error" role="alert"></p><button class="primary save-table" type="button"></button></footer>`;
+    const get=name=>body.querySelector('[name="'+name+'"]');
+    const save=body.querySelector(".save-table"), source=get("source"),note=body.querySelector(".table-link-note");
+    const choices=this.tables(), copies=existing?.liveTable?this.instances().filter(n=>this.key(n)===this.key(existing)).length:0;
+    get("tableName").value=existing?.liveTable?this.label(existing):existing?.name||"";
+    for(const n of choices){
+      const page=App.displayPages.find(p=>p.nodes.includes(n));
+      source.add(new Option(this.label(n)+" · "+(page?.name||"الورقة "+page?.id),this.key(n)));
+    }
+    source.parentElement.hidden=!!existing||!choices.length;
+    const selectedSource=()=>choices.find(n=>this.key(n)===source.value);
+    source.onchange=()=>{
+      const n=selectedSource();
+      body.querySelector(".table-definition").hidden=!!n;
+      note.hidden=!n&&copies<2;
+      note.textContent=n
+        ? "ترتبط الأعمدة والصفوف والبيانات بالجدول الأصلي. يمكنك تغيير مكانه هنا بشكل مستقل.\n"+n.liveTable.columns.map(k=>this.title(n.liveTable,k)).join(" · ")
+        : copies>1?this.linkedMessage(copies)+" تسري التعديلات على جميع النسخ.":"";
+      save.textContent=n?"إضافة جدول مرتبط":existing?"تطبيق الإعدادات":"إضافة الجدول";
+      body.querySelector(".smart-error").textContent="";
+    };
+    source.onchange();
     const readColumns=this.columnEditor(body,current,existing);
     for (const name of [
       "style",
@@ -202,7 +315,18 @@ const SmartTables = {
       }
       if (get("preset").value === "vehicle") get("style").value = "cards";
     };
-    body.querySelector(".save-table").onclick = () => {
+    if(copies>1)get("mode").disabled=true;
+    if(existing)get("preset").querySelector('option[value="vehicle"]').disabled=true;
+    save.onclick = () => {
+      const linked=selectedSource();
+      if(linked){
+        const node=App.create("table","rect","",true);
+        this.link(node,linked);
+        node.x=Math.max(0,(210-node.w)/2);
+        this.place(node,App.current());
+        App.render();App.persist();dialog.close();
+        return;
+      }
       if (get("preset").value === "vehicle") {
         App.commitText();
         App.checkpoint();
@@ -234,7 +358,7 @@ const SmartTables = {
         widths: Object.fromEntries(
           [...body.querySelectorAll("[data-width]")].map((el) => [
             el.dataset.width,
-            Math.max(2, Math.min(50, Number(el.value) || 10)),
+            Math.max(2, Math.min(210, Number(el.value) || 10)),
           ]),
         ),
         style: get("style").value,
@@ -248,26 +372,43 @@ const SmartTables = {
         ),
         initialRows: Math.max(
           1,
-          Math.min(30, Number(get("initialRows").value) || 3),
+          Math.min(100, Math.floor(Number(get("initialRows").value) || 3)),
         ),
       };
       let node = existing;
-      if (!node) node = App.create("table");
+      if (!node) node = App.create("table","rect","",true);
       else {
         App.commitText();
         App.checkpoint();
       }
       node.tableSetup = config;
-      node.name =
-        "جدول " +
-        columns.map(k=>this.title(config,k)).join(" / ");
+      node.name=get("tableName").value.trim()||this.defaultName(config);
       if(!existing)Object.assign(node,{w:170,fill:"transparent",fontSize:18,strokeWidth:1,stroke:"#8299ad"});
       node.direction = config.direction;
       node.radius = config.style === "cards" ? 1.5 : 0;
-      if (config.mode === "fillable")node.liveTable=config;
-      else delete node.liveTable;
-      node.html = this.html(node,Array.from({length:config.initialRows},()=>({})));
-      node.h = (config.initialRows+1+Number(config.total))*config.rowHeight;
+      if (config.mode === "fillable"){
+        node.liveTable=config;
+        if(current.cellStyles){
+          const before=this.keys(current),after=this.keys(config);
+          config.cellStyles={};
+          for(const [pos,style] of Object.entries(current.cellStyles)){
+            const [y,x]=pos.split(":").map(Number),next=after.indexOf(before[x]);
+            const footer=current.total&&y===current.initialRows+1;
+            if(next>=0&&(footer?config.total:y<=config.initialRows))
+              config.cellStyles[(footer?config.initialRows+1:y)+":"+next]=style;
+          }
+        }
+        if(config.rowHeight!==current.rowHeight)delete config.rowHeights;
+        else if(current.rowHeights){
+          config.rowHeights=current.rowHeights.slice(0,Math.min(config.initialRows,current.initialRows)+1);
+          if(config.total&&current.total)config.rowHeights[config.initialRows+1]=current.rowHeights[current.initialRows+1];
+        }
+        if(config.explicitWidths && columns.some(k=>config.widths[k]!==current.widths?.[k]))delete config.explicitWidths;
+      }else delete node.liveTable;
+      const blank=Array.from({length:config.initialRows},()=>({}));
+      node.html=this.html(node,blank);
+      if(node.liveTable)this.sync(node);
+      else node.h=this.height(node,blank);
       if (!existing) this.place(node, App.current());
       App.render();
       App.persist();
@@ -275,9 +416,20 @@ const SmartTables = {
     };
     dialog.showModal();
   },
-  rows(node) {
-    const id = node.tableSource || node.id;
-    return (d.tableData?.[id] || []).map((row) => {
+  initial(node) {
+    return Array.from({length:Math.max(1,node.liveTable.initialRows||1)},()=>({}));
+  },
+  editableRows(node) {
+    const rows=this.records(node);
+    return rows.length?rows:this.initial(node);
+  },
+  commitRows(node,rows) {
+    const key=this.key(node);
+    (d.tableData||={})[key]=rows;
+    this.changed();
+  },
+  rows(node, records=this.records(node)) {
+    return records.map((row) => {
       if (!row.priceLink) return row;
       const catalog = cfg.priceCatalogs?.find(
         (c) => c.id === row.priceLink.catalog,
@@ -286,66 +438,71 @@ const SmartTables = {
       return item ? { ...row, ...item, qty: row.qty || 1 } : row;
     });
   },
-  html(node, rows, offset = 0, final = true, allRows = rows) {
-    const c = node.liveTable || node.tableSetup;
-    const cols = this.keys(c);
-    const weights = cols.map((k) => (k === "serial" ? 2 : c.widths?.[k] || 10)),
-      sum = weights.reduce((a, b) => a + b, 0);
-    const label = (k) =>
-      k === "serial" ? "ت" : this.title(c,k);
-    const td = (row, key, index) =>
-      key === "serial"
-        ? (row._serial ?? offset + index + 1)
-        : key === "price" && row[key] !== "" && row[key] != null
-          ? money(amount(row[key]))
-          : (row[key] ?? "");
-    return (
-      '<table class="smart-document ' +
-      (c.style === "cards" ? "smart-cards" : "") +
-      '" dir="' +
-      c.direction +
-      '"><colgroup>' +
-      weights
-        .map(
-          (w, i) =>
-            '<col style="width:' +
-            (c.numbered
-              ? cols[i] === "serial"
-                ? ((c.serialWidth || 8) / node.w) * 100
-                : (((w / (sum - 2)) * (node.w - (c.serialWidth || 8))) /
-                    node.w) *
-                  100
-              : (w / sum) * 100) +
-            '%">',
-        )
-        .join("") +
-      "</colgroup><thead><tr>" +
-      cols.map((k) => "<th>" + esc(label(k)) + "</th>").join("") +
-      "</tr></thead><tbody>" +
-      rows
-        .map(
-          (r, i) =>
-            '<tr style="height:' +
-            this.rowHeight(node, r, offset + i) +
-            'mm">' +
-            cols.map((k) => "<td>" + esc(td(r, k, i)) + "</td>").join("") +
-            "</tr>",
-        )
-        .join("") +
-      "</tbody>" +
-      (c.total && final
-        ? '<tfoot><tr><th colspan="' +
-          Math.max(1, cols.length - 1) +
-          '">المجموع الكلي' +
-          (cols.length === 1 ? " · " + money(this.total(allRows)) : "") +
-          "</th>" +
-          (cols.length > 1
-            ? "<td>" + money(this.total(allRows)) + "</td>"
-            : "") +
-          "</tr></tfoot>"
-        : "") +
-      "</table>"
-    );
+  // CSS grid lines, card gaps and the outer stroke consume part of the
+  // printable area. Ink layout and page breaking must use the same width.
+  metrics(node) {
+    const c=node.liveTable||node.tableSetup,keys=this.keys(c);
+    const w=roundMM(node.w),gap=c.style==="cards"?1:0;
+    const stroke=node.strokeEnabled===false?0:EditorSettings.display("strokeWidth",node.strokeWidth);
+    const serial=c.numbered?Math.min(Number(c.serialWidth)||8,w/2):0;
+    const weight=k=>Math.max(1,Number(c.widths?.[k])||10);
+    const sum=c.columns.reduce((s,k)=>s+weight(k),0);
+    const fractions=keys.map(k=>k==="serial"?serial/w:(1-serial/w)*weight(k)/sum);
+    const available=Math.max(1,w*MM-2*stroke-(gap?MM*(keys.length+1):1));
+    const widths=fractions.map(f=>f*available);
+    // Preserve manual millimetre widths. With proportional widths, reserve
+    // room for short headings before sharing the remaining space.
+    if(node.liveTable&&!c.explicitWidths){
+      const size=EditorSettings.display("fontSize",node.fontSize);
+      const limits=keys.map((key,x)=>{
+        if(key==="serial")return widths[x];
+        const title=this.title(c,key);
+        if(title.length>10||/\s/.test(title))return 0;
+        return Math.min(22*MM,Math.ceil(title.length*size*.44+0.8*MM+(gap?2:1)+2));
+      });
+      const need=limits.reduce((s,min,i)=>s+Math.max(0,min-widths[i]),0);
+      const free=widths.reduce((s,px,i)=>s+Math.max(0,px-limits[i]),0);
+      if(need>0&&free>=need){
+        widths.forEach((px,i)=>{
+          widths[i]=px<limits[i]?limits[i]:px-(px-limits[i])*need/free;
+          fractions[i]=widths[i]/available;
+        });
+      }
+    }
+    const cellWidth=(x,span=1)=>Math.max(1,widths.slice(x,x+span).reduce((a,b)=>a+b,0)
+      +gap*MM*(span-1)-(node.liveTable?0.8:2)*MM-(gap?2:1));
+    return {keys,fractions,widths,cellWidth,gap,frame:(2*stroke+(gap?0:1))/MM+gap};
+  },
+  values(row,keys) {
+    return keys.map(k=>k==="serial"?row._serial:
+      k==="price"&&row[k]!==""&&row[k]!=null?money(amount(row[k])):row[k]??"");
+  },
+  header(c,keys) {
+    return keys.map(k=>k==="serial"?"ت":this.title(c,k));
+  },
+  footer(rows,keys) {
+    const total=money(this.total(rows));
+    return keys.length===1?["المجموع الكلي · "+total]:["المجموع الكلي",total];
+  },
+  html(node,rows,offset=0,final=true,allRows=rows) {
+    const c=node.liveTable||node.tableSetup,layout=this.metrics(node),{keys,fractions}=layout;
+    const line=(values,y,foot=false)=>{
+      const h=this.lineHeight(node,values,y,layout,foot);
+      const cells=values.map((text,i)=>{
+        const tag=y===0||foot&&!i?"th":"td";
+        const span=foot&&!i&&keys.length>2?' colspan="'+(keys.length-1)+'"':"";
+        return "<"+tag+span+">"+esc(text)+"</"+tag+">";
+      });
+      return '<tr style="height:'+h+'mm">'+cells.join("")+"</tr>";
+    };
+    const cols=fractions.map(f=>'<col style="width:'+100*f+'%">').join("");
+    const body=rows.map((row,i)=>{
+      const y=row._serial??offset+i+1;
+      return line(this.values({...row,_serial:y},keys),y);
+    }).join("");
+    const foot=c.total&&final?"<tfoot>"+line(this.footer(allRows,keys),c.initialRows+1,true)+"</tfoot>":"";
+    return '<table dir="'+(c.direction==="ltr"?"ltr":"rtl")+'"><colgroup>'+cols+"</colgroup><thead>"+
+      line(this.header(c,keys),0)+"</thead><tbody>"+body+"</tbody>"+foot+"</table>";
   },
   keys(c) {
     const keys = c.numbered ? ["serial", ...c.columns] : [...c.columns];
@@ -364,33 +521,37 @@ const SmartTables = {
       0,
     );
   },
-  rowHeight(node, row, index = Number(row._serial || 1) - 1) {
-    const c = node.liveTable || node.tableSetup,
-      weights = c.columns.map((k) => c.widths?.[k] || 10),
-      sum = weights.reduce((a, b) => a + b, 0);
-    let height = Math.max(c.rowHeight, c.rowHeights?.[index + 1] || 0);
-    for (let i = 0; i < c.columns.length; i++) {
-      const fontSize =
-        parseFloat(
-          c.cellStyles?.[index + 1 + ":" + this.keys(c).indexOf(c.columns[i])]
-            ?.fontSize,
-        ) ||
-        node.fontSize ||
-        18;
-      const width =
-          ((node.w - (c.numbered ? c.serialWidth || 8 : 0)) * weights[i]) /
-            sum -
-          2,
-        chars = Math.max(3, Math.floor(width / (fontSize * 0.264 * 0.5)));
-      const lines = String(row[c.columns[i]] ?? "")
-        .split("\n")
-        .reduce(
-          (n, line) => n + Math.max(1, Math.ceil(line.length / chars)),
-          0,
-        );
-      height = Math.max(height, lines * fontSize * 0.264 * 1.15 + 2);
+  measurements:new Map(),
+  textHeight(node,text,width,size,bold) {
+    const weight=bold?"700":node.weight||"400",rtl=Plate.direction(String(text))==="rtl";
+    if(!String(text).trim())return size*1.1;
+    width=Math.round(width*64)/64;
+    if(!DocumentInk.k||!DocumentInk.fonts){
+      return String(text).split("\n").reduce((s,line)=>s+Math.max(1,Math.ceil(line.length*size*.55/width)),0)*size*1.1;
     }
-    return Math.ceil(height);
+    const style={size,weight,color:node.color||"#172c35",italic:node.fontStyle==="italic"};
+    const key=JSON.stringify([text,width,size,weight,style.italic,rtl]);
+    if(this.measurements.has(key))return this.measurements.get(key);
+    const {height}=DocumentInk.raster([{text:String(text),style}],width,1.1,node.align||"center",rtl,true);
+    if(this.measurements.size>=4096)this.measurements.delete(this.measurements.keys().next().value);
+    this.measurements.set(key,height);
+    return height;
+  },
+  lineHeight(node,values,y,layout,foot=false) {
+    const c=node.liveTable||node.tableSetup;
+    const styled=foot||y<=c.initialRows;
+    let height=(styled&&Number(c.rowHeights?.[y]))||Number(c.rowHeight)||9;
+    for(let i=0;i<values.length;i++){
+      const x=foot&&i?layout.keys.length-1:i;
+      const span=foot&&!i?Math.max(1,layout.keys.length-1):1;
+      const size=EditorSettings.display("fontSize",(styled&&parseFloat(c.cellStyles?.[y+":"+x]?.fontSize))||node.fontSize);
+      const px=this.textHeight(node,values[i],layout.cellWidth(x,span),size,y===0||foot);
+      height=Math.max(height,2+(px+(layout.gap?2:1)+.5)/MM);
+    }
+    return Math.ceil(height*100)/100;
+  },
+  rowHeight(node,row,index=Number(row._serial||1)-1,layout=this.metrics(node)) {
+    return this.lineHeight(node,this.values(row,layout.keys),index+1,layout);
   },
   place(n, page) {
     let at = 38;
@@ -409,32 +570,31 @@ const SmartTables = {
       gaps.find((g) => g[1] >= n.h) || gaps.sort((a, b) => b[1] - a[1])[0];
     if (gap) n.y = gap[0];
   },
-  rowExtent(n, row) {
-    return (
-      this.rowHeight(n, row) +
-      ((n.liveTable || n.tableSetup).style === "cards" ? 1 : 0.3)
-    );
+  rowExtent(n,row,layout=this.metrics(n)) {
+    return this.rowHeight(n,row,Number(row._serial||1)-1,layout)+layout.gap;
   },
-  overhead(n, total) {
-    const c = n.liveTable || n.tableSetup;
-    return (
-      Math.max(c.rowHeight, c.rowHeights?.[0] || 0) +
-      c.rowHeight * Number(total) +
-      (c.style === "cards" ? 1 : 0.3) * (2 + Number(total)) +
-      1
-    );
+  overhead(n,total,rows=[],layout=this.metrics(n)) {
+    const c=n.liveTable||n.tableSetup;
+    let h=layout.frame+this.lineHeight(n,this.header(c,layout.keys),0,layout)+layout.gap;
+    if(total)h+=this.lineHeight(n,this.footer(rows,layout.keys),c.initialRows+1,layout,true)+layout.gap;
+    return h;
+  },
+  height(n,rows,final=true,all=rows) {
+    const layout=this.metrics(n);
+    return roundMM(rows.reduce((h,row,i)=>h+this.rowExtent(n,{_serial:i+1,...row},layout),
+      this.overhead(n,(n.liveTable||n.tableSetup).total&&final,all,layout)));
+  },
+  validWidth(n) {
+    if(Number.isFinite(Number(n.w))&&Number(n.w)>0)return Number(n.w);
+    // Recover the width before measuring or paginating older resized tables.
+    const setup=n.liveTable||n.tableSetup;
+    const widths=(setup?.columns||[]).map(key=>Number(setup.widths?.[key]));
+    const measured=widths.length&&widths.every(w=>Number.isFinite(w)&&w>0)
+      ?widths.reduce((sum,w)=>sum+w,setup.numbered?Number(setup.serialWidth)||8:0):170;
+    return Math.min(measured,Math.max(1,210-(Number(n.x)||0)));
   },
   model(n) {
-    if (n.type === "table" && !(Number.isFinite(Number(n.w)) && Number(n.w)>0)) {
-      // Older resized tables could be saved with a null width. Recover the saved column measurements.
-      const setup = n.liveTable || n.tableSetup;
-      const columns = setup?.columns || [];
-      const widths = columns.map(key=>Number(setup.widths?.[key]));
-      const measured = widths.length && widths.every(w=>Number.isFinite(w) && w>0)
-        ? widths.reduce((sum,w)=>sum+w,setup.numbered ? Number(setup.serialWidth) || 8 : 0) : 170;
-      const available = Math.max(1,210-(Number(n.x) || 0));
-      n = {...n,w:Math.min(measured,available)};
-    }
+    if(n.type==="table"&&!(n.w>0))n={...n,w:this.validWidth(n)};
     if (!n.liveTable) {
       if (!n.tableSetup) return n;
       const holder = document.createElement("div");
@@ -466,30 +626,22 @@ const SmartTables = {
             : "") + money(this.total(rows));
       return { ...n, html: holder.innerHTML };
     }
-    const rows =
-      n.tableSlice ||
-      (App.mode === "design"
-        ? Array.from({ length: n.liveTable.initialRows }, () => ({}))
-        : this.rows(n));
-    const all = this.rows(n);
-    return {
-      ...n,
-      h:
-        n.tableHeight ||
-        Math.max(
-          n.liveTable.rowHeight * 2,
-          rows.reduce(
-            (sum, row) => sum + this.rowExtent(n, row),
-            this.overhead(n, n.liveTable.total && n.tableFinal !== false),
-          ),
-        ),
-      html: this.html(n, rows, n.tableOffset || 0, n.tableFinal !== false, all),
-    };
+    const rows=n.tableSlice||(App.mode==="design"?this.initial(n):this.rows(n,this.editableRows(n)));
+    const final=n.tableFinal!==false;
+    const all=n.tableSlice&&final&&n.liveTable.total?this.rows(n):rows;
+    return {...n,h:n.tableHeight||this.height(n,rows,final,all),
+      html:this.html(n,rows,n.tableOffset||0,final,all)};
   },
   expand(pages, design) {
     this.parents.clear();
     let nextId = 40000000;
-    if (design) return pages;
+    if(design){
+      for(const n of this.instances(pages)){
+        n.w=this.validWidth(n);
+        n.h=this.height(n,this.initial(n));
+      }
+      return pages;
+    }
     const output = [];
     for (const original of pages) {
       if (!original.nodes.some((n) => n.liveTable)) {
@@ -498,16 +650,12 @@ const SmartTables = {
       }
       const page = clone(original);
       output.push(page);
-      let index = 0;
       for (const n of page.nodes.filter((n) => n.liveTable)) {
-        const c = n.liveTable,
-          rows = this.rows(n).flatMap((row, i) =>
-            this.splitRow(
-              n,
-              { ...row, _serial: i + 1 },
-              221 - this.overhead(n, c.total),
-            ),
-          );
+        n.w=this.validWidth(n);
+        const c=n.liveTable,layout=this.metrics(n),all=this.rows(n,this.editableRows(n));
+        const overhead=this.overhead(n,c.total,all,layout);
+        const budgetMax=Math.max(1,220-overhead);
+        const rows=all.flatMap((row,i)=>this.splitRow(n,{...row,_serial:i+1},budgetMax,layout));
         const below = page.nodes
           .filter(
             (x) =>
@@ -522,21 +670,18 @@ const SmartTables = {
         const chunks = [];
         let chunk = [],
           used = 0,
-          budget = Math.max(
-            c.rowHeight,
-            limit - n.y - this.overhead(n, c.total),
-          );
+          budget = limit-n.y-overhead-1;
         for (const row of rows) {
-          const height = this.rowExtent(n, row);
+          const height = this.rowExtent(n,row,layout);
           if (!chunks.length && !chunk.length && height > budget) {
             chunks.push([]);
-            budget = 221 - this.overhead(n, c.total);
+            budget = budgetMax;
           }
           if (chunk.length && used + height > budget) {
             chunks.push(chunk);
             chunk = [];
             used = 0;
-            budget = 221 - this.overhead(n, c.total);
+            budget = budgetMax;
           }
           chunk.push(row);
           used += height;
@@ -545,16 +690,14 @@ const SmartTables = {
         let offset = 0;
         chunks.forEach((chunk, i) => {
           const target = i
-            ? { ...clone(n), id: n.id + "-part-" + i, tableSource: n.id, y: 55 }
+            ? { ...n, id: n.id + "-part-" + i, tableSource: this.key(n), y: 55 }
             : n;
           target.tableSlice = chunk;
           target.tableOffset = offset;
           offset += chunk.length;
           target.tableFinal = i === chunks.length - 1;
-          target.tableHeight = chunk.reduce(
-            (sum, row) => sum + this.rowExtent(n, row),
-            this.overhead(n, c.total && target.tableFinal),
-          );
+          target.tableHeight=this.height(n,chunk,target.tableFinal,all);
+          target.tableSkip=chunk.length===0;
           if (i) {
             const id = nextId++;
             this.parents.set(id, original.id);
@@ -583,43 +726,32 @@ const SmartTables = {
             });
           }
         });
-        index++;
       }
     }
     return output;
   },
-  splitRow(n, row, budget) {
-    if (this.rowExtent(n, row) <= budget) return [row];
-    const c = n.liveTable,
-      weights = c.columns.map((k) => c.widths?.[k] || 10),
-      sum = weights.reduce((a, b) => a + b, 0);
-    const parts = {};
-    let count = 1;
-    for (let i = 0; i < c.columns.length; i++) {
-      const key = c.columns[i],
-        text = String(row[key] ?? "");
-      if (["price", "qty"].includes(key)) {
-        parts[key] = [text];
-        continue;
+  splitRow(n,row,budget,layout=this.metrics(n)) {
+    if(this.rowExtent(n,row,layout)<=budget)return [row];
+    // Split only oversized rows. Count a wrapped row once in numbering and totals.
+    const columns=n.liveTable.columns;
+    const parts=columns.map(key=>{
+      const text=String(row[key]??"");
+      if(!text||key==="qty"||key==="price")return [text];
+      const chars=Array.from(text),chunks=[];
+      for(let start=0;start<chars.length;){
+        let low=start+1,high=chars.length;
+        while(low<high){
+          const mid=Math.ceil((low+high)/2),part=chars.slice(start,mid).join("");
+          const candidate={_serial:row._serial,[key]:part};
+          if(this.rowExtent(n,candidate,layout)<=budget)low=mid;
+          else high=mid-1;
+        }
+        chunks.push(chars.slice(start,low).join(""));start=low;
       }
-      const width = ((n.w - (c.numbered ? 8 : 0)) * weights[i]) / sum - 2,
-        chars = Math.max(
-          3,
-          Math.floor(width / ((n.fontSize || 18) * 0.264 * 0.5)),
-        ),
-        lines = Math.max(
-          1,
-          Math.floor((budget - 5) / ((n.fontSize || 18) * 0.264 * 1.15)),
-        );
-      const chunks = [];
-      for (let at = 0; at < text.length; at += chars * lines)
-        chunks.push(text.slice(at, at + chars * lines));
-      parts[key] = chunks;
-      count = Math.max(count, chunks.length);
-    }
-    return Array.from({ length: count }, (_, i) => ({
-      ...row,
-      ...Object.fromEntries(c.columns.map((k) => [k, parts[k][i] || ""])),
+      return chunks;
+    });
+    return Array.from({length:Math.max(1,...parts.map(a=>a.length))},(_,i)=>({
+      _serial:row._serial,...Object.fromEntries(columns.map((k,x)=>[k,parts[x][i]??""]))
     }));
   },
   changed() {
@@ -664,32 +796,41 @@ const SmartTables = {
       return Feedback.notice("عدد الأعمدة المنسوخة أكبر من المساحة المتاحة. ابدأ من العمود الأول أو أضف أعمدة.");
     if(rows.some(r=>r.some(v=>v.length>500)))return Feedback.notice("تحتوي إحدى الخلايا على أكثر من ٥٠٠ حرف. لم يتغير الجدول.");
     event.target.blur();
-    const records=d.tableData[node.id],resolved=this.rows(node);
+    const records=this.editableRows(node),resolved=this.rows(node,records);
     rows.forEach((cells,i)=>{
       const next={...resolved[index+i]};
       delete next.priceLink;
       cells.forEach((value,j)=>{next[keys[column+j]]=value;});
       records[index+i]=next;
     });
-    this.changed();
-    const table=[...document.querySelectorAll(".table-entry")].find(el=>el.dataset.tableId===node.id);
+    this.commitRows(node,records);
+    const table=[...document.querySelectorAll(".table-entry")].find(el=>el.dataset.tableId===this.key(node));
     const target=table?.querySelector("tbody")?.rows[index]?.querySelectorAll("input")[column];
     target?.focus({preventScroll:true});
+    if(target?.getAttribute("role")==="combobox")Workspace.closeCars(target);
     const status=table?.querySelector("[role=status]");
     if(status)status.textContent="تم لصق "+rows.length+" صف · "+Math.max(...rows.map(r=>r.length))+" عمود";
   },
   inputs() {
-    if (App.mode === "design" || Services.home) return;
     let root = $("smartTableInputs");
+    if (App.mode === "design" || Services.home) {
+      root?.remove();
+      document.body.classList.remove("has-smart-tables");
+      return;
+    }
     if (
       root?.contains(document.activeElement) &&
       document.activeElement.matches("input,textarea")
     )
       return;
-    root?.remove();
     const tables = this.tables();
     document.body.classList.toggle("has-smart-tables", !!tables.length);
-    if (!tables.length) return;
+    if (!tables.length) {root?.remove();return;}
+    const scroll=new Map([...root?.querySelectorAll(".table-entry")||[]].map(section=>{
+      const view=section.querySelector(".table-entry-scroll");
+      return [section.dataset.tableId,[view.scrollLeft,view.scrollTop]];
+    }));
+    root?.remove();
     root = document.createElement("section");
     root.id = "smartTableInputs";
     const host = d.standaloneBook ? $("bookFields") : $("fillPanel");
@@ -698,13 +839,14 @@ const SmartTables = {
       const section = document.createElement("section");
       section.className = "table-entry";
       const h = document.createElement("h4");
-      h.textContent = node.name;
-      section.append(h);
-      const id = node.id;
+      h.textContent = this.label(node);
+      const heading=document.createElement("div");
+      heading.className="table-entry-heading";
+      heading.append(h);section.append(heading);
+      const id = this.key(node);
       section.dataset.tableId=id;
       const keys=this.keys(node.liveTable).filter(k=>k!=="serial");
-      d.tableData ||= {};
-      d.tableData[id] ||= [];
+      const rows=this.editableRows(node);
       const catalogRow = document.createElement("div");
       catalogRow.className = "table-entry-tools";
       const select = document.createElement("select");
@@ -731,10 +873,11 @@ const SmartTables = {
       apply.textContent = "اختيار الأصناف";
       apply.onclick = () => this.pickPrices(node, select.value);
       catalogRow.append(select, apply);
-      if(keys.some(key=>key==="price"||key==="trim"))section.append(catalogRow);
+      if(select.options.length>1&&keys.some(key=>key==="price"||key==="trim"))section.append(catalogRow);
       const hint=document.createElement("small");
       hint.setAttribute("role","status");
-      hint.textContent="الصق عموداً أو صفاً أو جدولاً من الخلية التي تريد البدء منها.";
+      const copies=this.instances().filter(n=>this.key(n)===id).length;
+      hint.textContent=(copies>1?this.linkedMessage(copies)+" ":"")+"يمكنك لصق صف أو عمود أو جدول هنا.";
       section.append(hint);
       const wrap = document.createElement("div");
       wrap.className = "table-entry-scroll";
@@ -752,9 +895,8 @@ const SmartTables = {
           .join("") +
         "<th></th></tr></thead><tbody></tbody>";
       const tbody = table.querySelector("tbody");
-      const resolved = this.rows(node);
-      const rows=d.tableData[id];
-      (rows.length?rows:[{}]).forEach((row, i) => {
+      const resolved = this.rows(node,rows);
+      rows.forEach((row, i) => {
         const tr = document.createElement("tr");
         tr.insertCell().textContent=i+1;
         for (const [column,key] of keys.entries()) {
@@ -768,8 +910,10 @@ const SmartTables = {
           );
           const alias=node.liveTable.bindings?.[key];
           if(alias)input.title="{{"+alias+(i||"")+"}}";
-          input.dir="auto";
-          input.style.minWidth=Math.max(/^vin$/i.test(alias)?20:8,Math.min(32,Number(node.liveTable.widths?.[key])||12)+2)+"ch";
+          const align=()=>input.dir=Plate.direction(input.value);
+          input.addEventListener("input",align);align();
+          input.style.minWidth=/^vin$/i.test(alias)?"19ch":key==="model"||key==="qty"?"5ch":
+            key==="trim"?"13ch":Math.max(7,Math.min(22,Number(node.liveTable.widths?.[key])||10))+"ch";
           input.onpaste=e=>this.paste(node,i,column,e);
           input.maxLength = 500;
           input.inputMode = ["price", "qty", "model"].includes(key)
@@ -784,7 +928,7 @@ const SmartTables = {
             rows[i]=row;
             // Keep the next cell mounted while the browser transfers focus.
             this.committingCell = true;
-            try { this.changed(); }
+            try { this.commitRows(node,rows); }
             finally { this.committingCell = false; }
           };
           td.append(input);
@@ -795,8 +939,8 @@ const SmartTables = {
         remove.title = "حذف السطر";
         remove.ariaLabel="حذف السطر "+(i+1);
         remove.onclick = () => {
-          d.tableData[id].splice(i, 1);
-          this.changed();
+          rows.splice(i, 1);
+          this.commitRows(node,rows.length?rows:[{}]);
         };
         const td = document.createElement("td");
         td.append(remove);
@@ -805,18 +949,23 @@ const SmartTables = {
       });
       wrap.append(table);
       section.append(wrap);
-      const add = document.createElement("button");
+      const add = document.createElement("button"),count=document.createElement("input");
+      count.type="number";count.min="1";count.max="2000";count.value="1";
+      count.setAttribute("aria-label","عدد الصفوف المضافة");
+      add.type="button";
       add.textContent = "＋ سطر";
       add.onclick = () => {
-        if(rows.length>=2000)return Feedback.notice("بلغ الجدول ٢٠٠٠ صف.");
-        if(!rows.length)rows.push(keys.includes("qty")?{qty:1}:{});
-        rows.push(keys.includes("qty")?{qty:1}:{});
-        this.changed();
+        const amount=Number(count.value),start=rows.length;
+        if(!Number.isInteger(amount)||amount<1||start+amount>2000)
+          return Feedback.notice("اختر عدداً صحيحاً من الصفوف ضمن حد الجدول البالغ ٢٠٠٠ صف.");
+        for(let i=0;i<amount;i++)rows.push(keys.includes("qty")?{qty:1}:{});
+        this.commitRows(node,rows);
         [...document.querySelectorAll(".table-entry")].find(el=>el.dataset.tableId===id)
-          ?.querySelector("tbody tr:last-child input")?.focus();
+          ?.querySelector("tbody")?.rows[start]?.querySelector("input")?.focus();
       };
-      section.append(add);
+      heading.append(count,add);
       root.append(section);
+      if(scroll.has(id))wrap.scrollTo(...scroll.get(id));
     }
   },
   pickPrices(node, catalogId) {
@@ -833,7 +982,7 @@ const SmartTables = {
       const input = document.createElement("input");
       input.type = "checkbox";
       input.dataset.item = item.id;
-      input.checked = (d.tableData?.[node.id] || []).some(
+      input.checked = this.records(node).some(
         (r) =>
           r.priceLink?.catalog === catalog.id && r.priceLink?.item === item.id,
       );
@@ -862,14 +1011,14 @@ const SmartTables = {
           (c) => c.dataset.item,
         ),
       );
-      const rows = d.tableData[node.id] || [];
+      const rows = this.records(node);
       const existing = new Map(
         rows
           .filter((r) => r.priceLink?.catalog === catalog.id)
           .map((r) => [r.priceLink.item, r]),
       );
-      d.tableData[node.id] = [
-        ...rows.filter((r) => r.priceLink?.catalog !== catalog.id),
+      const picked = [
+        ...rows.filter((r) => r.priceLink?.catalog !== catalog.id && Object.keys(r).length),
         ...catalog.items
           .filter((i) => selected.has(i.id))
           .map(
@@ -882,7 +1031,7 @@ const SmartTables = {
           ),
       ];
       d.priceCatalogId = catalog.id;
-      this.changed();
+      this.commitRows(node,picked);
       dialog.close();
     };
     body.append(apply);

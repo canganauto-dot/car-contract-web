@@ -119,7 +119,7 @@ const DocumentInk = {
     walk(element,base);
     return runs;
   },
-  raster(runs,width,lineHeight,align,rtl) {
+  raster(runs,width,lineHeight,align,rtl,measureOnly=false) {
     const cacheKey=JSON.stringify([width,lineHeight,align,rtl,runs]);
     const hit=this.cache.get(cacheKey);
     if(hit){this.cache.delete(cacheKey);this.cache.set(cacheKey,hit);return hit;}
@@ -141,6 +141,7 @@ const DocumentInk = {
       for(const run of runs){builder.pushStyle(new k.TextStyle(toStyle(run.style)));builder.addText(run.text);builder.pop();}
       paragraph=builder.build();paragraph.layout(width);
       const height=Math.max(1,paragraph.getHeight()), visible=Math.min(297*MM,height);
+      if(measureOnly)return {height};
       const scale=Math.min(3,2048/width,3072/visible);
       surface=k.MakeSurface(Math.max(1,Math.ceil(width*scale)),Math.max(1,Math.ceil(visible*scale)));
       if(!surface)throw Error("تعذّر رسم مساحة النص "+width+" × "+visible);
@@ -206,18 +207,21 @@ const DocumentInk = {
     const table=el.querySelector("table");if(!table?.rows.length)return;
     const {grid,positions}=App.tableGrid(table);
     const count=Math.max(...grid.map(row=>row.length)), cols=Array.from(table.querySelectorAll("col"));
-    const widths=Array.from({length:count},(_,i)=>{
+    const layout=n.liveTable?SmartTables.metrics(n):null;
+    const widths=layout?.widths||Array.from({length:count},(_,i)=>{
       const size=cols[i]?.style.width || "";
       return size.endsWith("%")?parseFloat(size)*width/100:size.endsWith("mm")?parseFloat(size)*MM:size.endsWith("px")?parseFloat(size):width/count;
     });
-    const schedule=pageId<0, smart=n.liveTable || n.tableSetup;
+    const schedule=pageId<0 && !layout, smart=n.liveTable || n.tableSetup;
     const padding=schedule?1.2*MM:n.directory || n.letterGrid?2.4*MM:smart?2*MM:12;
     for(const row of table.rows)for(const cell of row.cells){
       const x=positions.get(cell).x;
       const bold=cell.tagName==="TH" && (smart || n.letterGrid) || n.directory && !x || cell.closest("tfoot");
-      this.paint(cell,widths.slice(x,x+cell.colSpan).reduce((sum,w)=>sum+w,0)-padding-1,
+      const inner=layout?layout.cellWidth(x,cell.colSpan):widths.slice(x,x+cell.colSpan).reduce((sum,w)=>sum+w,0)-padding-1;
+      this.paint(cell,inner,
         {...n,weight:bold?"700":n.weight,lineHeight:schedule || n.directory || n.letterGrid?1.05:smart?1.1:n.lineHeight,
-          align:cell.style.textAlign || (schedule || n.letterGrid?"center":n.align) || "center",direction:table.dir},true);
+          align:cell.style.textAlign || (schedule || n.letterGrid?"center":n.align) || "center",
+          direction:layout?Plate.direction(cell.textContent):table.dir},true);
     }
   }
 };

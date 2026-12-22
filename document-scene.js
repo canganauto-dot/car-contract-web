@@ -60,6 +60,7 @@ class DocumentSceneRenderer {
     }
     if(BookModels.isSettlement(d))displayPages.splice(1,0,...BookModels.schedule(d,design,scene));
     Workbench.pages(displayPages, scene);
+    SmartTables.prepare(displayPages,archived);
     ctx=context(balance,archived&&!scene.cashTemplate?.fixedLayout,displayPages,design);
     if(letterValues)for(const [key,value] of Object.entries(letterValues))if(Object.hasOwn(ctx,key))ctx[key]=value;
     if (!External.active() && ContractTemplates.find(d.templateId, scene)?.pages.some(r=>r.source==="external")) {
@@ -114,6 +115,7 @@ class DocumentSceneRenderer {
         (a, b) => (a.z || 0) - (b.z || 0),
       )) {
         const n = original;
+        if(n.tableSkip)continue;
         if (
           !design &&
           d.noWarranty &&
@@ -185,6 +187,7 @@ class DocumentSceneRenderer {
     if (n.vehicleCell) el.classList.add("vehicle-cell");
     if (n.liveTable || n.tableSetup) {
       el.classList.add("smart-node");
+      if(n.liveTable)el.classList.add("fillable-node");
       if ((n.liveTable || n.tableSetup).style === "cards")
         el.classList.add("smart-card-node");
     }

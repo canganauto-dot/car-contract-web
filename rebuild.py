@@ -135,7 +135,7 @@ def build(output):
     # The body contains static controls. Strip indentation before their tags only.
     body = '\n'.join(line.lstrip() if line.lstrip().startswith('<') else line for line in body.split('\n'))
     shell = '\n'.join(line.lstrip() for line in head.split('\n')) + end_head + body
-    theme_styles = ['interface-colors.css', 'theme.css', 'form-paper.css']
+    theme_styles = ['interface-colors.css', 'table-editor.css', 'theme.css', 'form-paper.css']
     if hosted:
         theme_styles.extend(['sales-forms.css', 'workspace-header.css', 'reader/reader.css'])
     theme_styles.extend(['camera.css', 'variable-studio.css', 'agency.css'])

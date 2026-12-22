@@ -816,6 +816,7 @@ class ContractEditor extends DocumentSceneRenderer {
           n.html = temp.innerHTML;
         }
       }
+    if(key!=="x"&&key!=="y")for(const n of nodes)SmartTables.sync(n);
     this.render();
     this.persist();
   }
@@ -1064,7 +1065,10 @@ class ContractEditor extends DocumentSceneRenderer {
     const changed = this.gesture.started,resized=changed && this.gesture.handle;
     this.gesture = null;
     if (changed) {
-      if(resized)this.render({persist:false});
+      if(resized){
+        for(const n of this.selected())SmartTables.sync(n);
+        this.render({persist:false});
+      }
       else this.inspector();
       this.persist();
     }
@@ -1210,7 +1214,7 @@ class ContractEditor extends DocumentSceneRenderer {
     if (getSelection().rangeCount)
       this.range = getSelection().getRangeAt(0).cloneRange();
   }
-  create(type, shape = "rect", src = "") {
+  create(type, shape = "rect", src = "", deferRender = false) {
     this.commitText();
     this.checkpoint();
     const page = this.current(),
@@ -1269,6 +1273,7 @@ class ContractEditor extends DocumentSceneRenderer {
     BoxAppearance.unify(n);
     page.nodes.push(n);
     this.selection = new Set([id]);
+    if(deferRender)return n;
     this.render();
     this.persist();
     return n;
@@ -1360,8 +1365,9 @@ class ContractEditor extends DocumentSceneRenderer {
     this.checkpoint();
     const copies=clone(source).sort((a,b)=>(a.z||0)-(b.z||0));
     for(const n of copies){
+      if(n.liveTable)n.tableKey=SmartTables.key(n);
       n.id="node-"+crypto.randomUUID();n.x=roundMM(n.x+dx);n.y=roundMM(n.y+dy);n.z=++z;
-      if(rename)n.name+=" · نسخة";
+      if(rename&&!n.liveTable)n.name+=" · نسخة";
     }
     if(qr){page.qrFields=[...DocumentQR.selection(null,qr)];page.qrAppOnly=qr.qrAppOnly!==false;delete page.qrRemoved;}
     page.nodes.push(...copies);this.selection=new Set(copies.map(n=>n.id));this.tableId=null;this.cells=[];
