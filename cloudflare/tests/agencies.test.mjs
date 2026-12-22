@@ -38,8 +38,88 @@ function setup(t) {
     const preview = await call("preview", { ids, batch });
     return { token: preview.token, ids, batch, request: crypto.randomUUID() };
   };
-  return { db: db.db, call, create, job };
+  const issue = async (items, batch) => {
+    const request = await job(items.map((row) => row.id), batch);
+    await call("prepare", request);
+    return call("confirm", request);
+  };
+  return { db: db.db, call, create, job, issue };
 }
+
+test("contracts may delete only the two most recently issued numbers, across filters and years", async (t) => {
+  const { db, call, create, issue } = setup(t);
+  const first = await issue([await create()]);
+  const second = await issue([await create("B")]);
+  db.exec("UPDATE contract_private__agency_batches SET issue_year=2000, created_at='2000-02-01 10:00:00+00'");
+  const third = await issue([await create("B")]);
+  const list = await call("list");
+  assert.deepEqual(list.batches.map((b) => [b.number, b.deletable]), [[1,true],[2,true],[1,false]]);
+  assert.equal(list.batches[1].editable, false);
+  assert.equal((await call("list", { branch:"A" })).batches[0].deletable, false);
+  await assert.rejects(call("delete", { ...first, branch:"A", managed:true }), {status:403});
+  await call("delete", second);
+  await call("delete", third);
+  await assert.rejects(call("delete", first), {status:403});
+  assert.equal((await call("list")).batches.length, 1);
+  assert.equal((await call("preview", {ids:[(await create()).id]})).number, 2);
+  db.exec("UPDATE app__company_memberships SET department='management'");
+  assert.equal((await call("list")).batches[0].deletable, true);
+  db.exec("UPDATE app__company_memberships SET role='administrator'");
+  await call("delete", first);
+  assert.equal((await call("list")).batches.length, 0);
+  assert.equal(db.prepare("SELECT count(*) n FROM app__audit_events WHERE action='agency_delete'").get().n, 3);
+});
+
+test("deleting a request releases its items, keeping completed work and notes out of duplicate issues", async (t) => {
+  const { call, create, job, issue } = setup(t);
+  const a=await create(), b=await create("B");
+  const p=await job([a.id,b.id]);
+  await call("prepare",p);
+  const batch=await call("confirm",p);
+  const saved=await call("save",{branch:"A",id:a.id,version:2,completed:true,memo:"تم الاستلام"});
+  await call("delete",batch);
+  const {items,batches}=await call("list");
+  assert.deepEqual(batches,[]);
+  assert.equal(items.length,2);
+  assert(items.every(i=>i.received&&!i.batch));
+  const done=items.find(i=>i.id===a.id);
+  assert.equal(done.memo,saved.memo);
+  assert.equal(done.completed,true);
+  assert.equal(done.version,saved.version+1);
+  await assert.rejects(call("preview",{...batch,original:true}),{status:403});
+  await assert.rejects(call("confirm",p),{status:403});
+  await assert.rejects(job([a.id]),{status:409});
+  await assert.rejects(call("save",{id:a.id,branch:"A",version:saved.version,memo:"stale"}),{status:409});
+  await call("save",{id:a.id,branch:"A",version:done.version,completed:false});
+  await issue([a,b]);
+  assert.equal((await call("list")).batches[0].number,2);
+});
+
+test("deletion respects write grants on every branch, current revision and in-progress printing", async (t) => {
+  const { db, call, create, issue, job } = setup(t);
+  const a=await create(), b=await create("B");
+  const first=await issue([a,b]);
+  const edit=await job([a.id,b.id],first.batch);
+  await call("prepare",edit);
+  await assert.rejects(call("delete",first),{status:409});
+  const corrected=await call("confirm",edit);
+  await assert.rejects(call("delete",first),{status:409});
+  await assert.rejects(call("delete",{batch:first.batch}),{status:400});
+  db.exec("INSERT INTO contract_private__employee_writing_branches VALUES('co','user','a')");
+  assert.equal((await call("list")).batches[0].deletable,false);
+  await assert.rejects(call("delete",corrected),{status:403});
+  db.exec("DELETE FROM contract_private__employee_writing_branches");
+  await issue([await create()]);
+  await issue([await create()]);
+  db.exec("UPDATE app__branch_memberships SET role='branch_manager' WHERE branch_id='a'");
+  await assert.rejects(call("delete",corrected),{status:403});
+  db.exec("UPDATE app__branch_memberships SET role='branch_manager' WHERE branch_id='b'");
+  assert.equal((await call("list")).batches.at(-1).deletable,true);
+  await call("delete",corrected);
+  assert.equal((await call("list")).items.filter(i=>!i.batch).length,2);
+  db.exec("UPDATE app__company_memberships SET department='sales'");
+  await assert.rejects(call("delete",corrected),{status:403});
+});
 test("a printed agency list stays frozen and no new list can take a leased number", async (t) => {
   const { call, create, job } = setup(t);
   const a = await create(),

@@ -2,7 +2,7 @@
 // stack traces, tokens, branch names, document keys, addresses or URLs.
 const actions = new Set(
   `
-agency_cancel agency_confirm agency_list agency_prepare agency_preview
+agency_cancel agency_confirm agency_delete agency_list agency_prepare agency_preview
 agency_save agency_settings agent_directory agent_directory_save alerts
 alerts_seen approve_design archive_edit_check assign_form_seller brand_save
 confirm_archive_print create diagnostic_list diagnostic_report document_page

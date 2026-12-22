@@ -19,6 +19,14 @@ body :is(#salesWorkspace,#contractPaper) select[data-key="agencyChoice"][data-re
 .agency-head{font-weight:700;padding:9px 14px;background:var(--reg-soft)}
 .agency-group{border-block:1px solid var(--reg-line);background:color-mix(in srgb,var(--ui-accent,#237ba3) 9%,var(--reg-surface))}
 .agency-group>div{margin-inline-start:auto}
+#salesWorkspace .agency-group button.agency-delete{
+ display:inline-grid;place-items:center;min-inline-size:36px;min-block-size:36px;padding:6px;
+ color:color-mix(in srgb,#e44b52 78%,var(--ui-ink));background:color-mix(in srgb,#d63843 12%,var(--reg-surface))
+}
+#salesWorkspace .agency-group .agency-delete svg{width:18px;height:18px}
+#salesWorkspace .agency-group button.agency-delete:is(:hover,:focus-visible),.agency-dialog footer button.agency-confirm-delete{
+ background:#b02633;color:white
+}
 #salesWorkspace .agency-register .agency-grid.agency-item{
  background:var(--reg-surface);border-radius:0;inline-size:100%;text-align:start;padding:12px 14px;
  border-block-end:1px solid var(--reg-line);line-height:1.35

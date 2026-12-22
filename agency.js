@@ -178,7 +178,7 @@ const AgencyRegister={
       this.lastChange=(this.lastChange||0)+1;
       const index=items.indexOf(old);
       if(index<0)items.unshift(fresh);else items[index]=fresh;
-      if(!node||this.query||this.filter)return paint();
+      if(!node||this.query||this.filter||(!fresh.batch&&fresh.completed!==old.completed))return paint();
       node.replaceWith(this.row(api,fresh,byId.get(fresh.batch)));
       const ready=root.querySelector(".agency-ready-count");
       if(ready)ready.textContent=this.candidates(api).length+" جاهزة";
@@ -189,34 +189,44 @@ const AgencyRegister={
     const paint=()=>{
       this.query=search.value;this.filter=filter.value;this.branch=branches.value;
       const waiting=this.candidates(api).length;
-      const term=normalize(search.value),groups=new Map();let n=0;
+      const term=normalize(search.value),groups=new Map(),finished=[];let n=0;
       for(const row of items){
         if(this.branch&&row.branch!==this.branch)continue;
         const b=byId.get(row.batch);
-        if(filter.value==="ready"&&(b||!row.received)||filter.value==="pending"&&row.received||
+        if(filter.value==="ready"&&(b||row.completed||!row.received)||filter.value==="pending"&&row.received||
             filter.value==="done"&&!row.completed||filter.value==="open"&&row.completed)continue;
         if(!matchesSearch(row,term))continue;
+        n++;
+        if(!row.batch&&row.completed){finished.push(row);continue;}
         if(!groups.has(row.batch))groups.set(row.batch,[]);
-        groups.get(row.batch).push(row);n++;
+        groups.get(row.batch).push(row);
       }
       count.textContent=n+" وكالة";
       const frag=document.createDocumentFragment();
-      const group=(b,rows)=>{
+      const group=(b,rows,done=false)=>{
         if(!rows?.length)return;
         const line=m("header","agency-group");
-        line.append(m("strong","",b?"طلب رقم "+b.number+" / "+b.year:"بانتظار الطلب"),
-          m("span",b?"":"agency-ready-count",b?[this.date(b.date),rows.length+" وكالة",b.revision>1?"تعديل "+(b.revision-1):""].filter(Boolean).join(" · "):waiting+" جاهزة"));
+        const title=b?"طلب رقم "+b.number+" / "+b.year:done?"منجزة دون طلب":"بانتظار الطلب";
+        const detail=b?[this.date(b.date),rows.length+" وكالة",b.revision>1?"تعديل "+(b.revision-1):""].filter(Boolean).join(" · "):
+          done?rows.length+" وكالة":waiting+" جاهزة";
+        line.append(m("strong","",title),m("span",b||done?"":"agency-ready-count",detail));
         if(b?.printable){
           const actions=m("div");
           actions.append(ui.button("عرض وطباعة",()=>this.preview(api,b,null,true)));
           if(b.editable)actions.append(ui.button("تعديل الطلب",()=>this.pick(api,b)));
+          if(b.deletable){
+            const remove=Archive.labelButton(ui.button("",()=>this.deleteBatch(api,b)),"trash","حذف الطلب رقم "+b.number+" / "+b.year);
+            remove.className="agency-delete";
+            actions.append(remove);
+          }
           line.append(actions);
-          if(!b.editable)line.append(m("small","","متابعة الإنجاز فقط"));
+          if(!b.editable)line.append(m("small","",b.deletable?"انتهت مهلة التعديل":"متابعة الإنجاز فقط"));
         }
         frag.append(line);
         for(const row of rows)frag.append(this.row(api,row,b));
       };
       group(null,groups.get(null));for(const b of batches)group(b,groups.get(b.id));
+      group(null,finished,true);
       if(!n)frag.append(m("p","agency-empty",term||filter.value?"لا توجد وكالات مطابقة.":"لا توجد وكالات في هذا الفرع."));
       body.replaceChildren(frag);api.updateToolbar();
     };
@@ -296,7 +306,7 @@ const AgencyRegister={
       note.replaceChildren(open);
     };
     display();
-    toggle("completed","منجزة","غير منجزة",write&&batch&&row.received,"متاح بعد الاستلام وإصدار الطلب");
+    toggle("completed","منجزة","غير منجزة",write&&(batch||row.completed)&&row.received,"متاح بعد الاستلام وإصدار الطلب");
     return item;
   },
   dialog(api,title){
@@ -364,10 +374,38 @@ const AgencyRegister={
       });
     };
   },
+  deleteBatch(api,batch){
+    if(!batch.deletable||api.ticket.aborted||api.busy)return;
+    const m=this.make,rows=api.records.items.filter(i=>i.batch===batch.id);
+    const branches=[...new Set(rows.map(i=>i.branch))].join("، ");
+    const {dlg,run}=this.dialog(api,"حذف الطلب رقم "+batch.number+" / "+batch.year+"؟");
+    const footer=m("footer"),cancel=m("button","","إلغاء"),remove=m("button","agency-confirm-delete","حذف الطلب");
+    cancel.onclick=()=>dlg.close();
+    remove.onclick=()=>run(async()=>{
+      try{
+        await api.call("delete",{batch:batch.id,revision:batch.revision});
+      }catch(error){
+        if(api.ticket.aborted)return;
+        if(error.status!==403&&error.status!==409)throw error;
+        dlg.close();
+        await Feedback.notice(error.status===409
+          ?"تغيّر الطلب أو تجري طباعته حالياً. راجع القائمة المحدّثة قبل الحذف."
+          :"لم يعد حذف هذا الطلب متاحاً لك. ستُحدّث قائمة الطلبات.");
+        return api.reload();
+      }
+      this.lastChange=(this.lastChange||0)+1;
+      dlg.close();
+      await api.reload();
+    });
+    footer.append(cancel,remove);
+    dlg.append(m("strong","",rows.length+" وكالة · "+branches),
+      m("p","","سيُحذف الطلب بالكامل ويبقى رقمه محجوزاً. تعود الوكالات غير المنجزة إلى قائمة الانتظار، وتبقى المنجزة بحالتها. لن تُحذف الأسماء أو الملاحظات."),footer);
+    cancel.focus();
+  },
   candidates(api,batch){
     // A branch filter must never silently remove the other branches on correction.
     return api.records.items.filter(i=>i.received&&api.writing.includes(i.branch)&&
-      (i.batch?i.batch===batch?.id:!this.branch||i.branch===this.branch));
+      (i.batch?i.batch===batch?.id:!i.completed&&(!this.branch||i.branch===this.branch)));
   },
   pick(api,batch){
     const m=this.make,{dlg,run}=this.dialog(api,batch?"تعديل الطلب "+batch.number+" / "+batch.year:"طلب وكالات · "+(this.branch||"جميع الفروع"));

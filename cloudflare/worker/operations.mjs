@@ -152,6 +152,7 @@ export async function operation(env, p, bearer, address) {
       return deviceAction(env, user.id, p);
     if (
       p.action === "agency_save" ||
+      p.action === "agency_delete" ||
       p.action === "agency_settings" ||
       p.action === "agency_prepare" ||
       p.action === "agency_confirm" ||

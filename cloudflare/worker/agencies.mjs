@@ -130,15 +130,20 @@ async function settings(db, id, s, p, old) {
   return next;
 }
 
+// Rank issued numbers across the workspace, before branch filters. Retired
+// numbers still count, so two deletions cannot unlock all older requests.
+const issueOrder = "issue_year DESC,seq DESC";
+const staffLimit = 2;
 async function fetchBatches(db, s) {
   const { results } = await db
     .prepare(
-      "SELECT id,branch_ids,seq AS number,issue_year AS year,revision,created_at FROM contract_private__agency_batches WHERE workspace=? ORDER BY created_at DESC",
+      `SELECT id,branch_ids,seq AS number,issue_year AS year,revision,created_at FROM contract_private__agency_batches WHERE workspace=? ORDER BY ${issueOrder}`,
     )
     .bind(s.co)
     .all();
   const map = new Map();
-  for (const b of results) {
+  for (const [index, b] of results.entries()) {
+    if (b.branch_ids === "[]") continue;
     const raw = await unpack(db, b.branch_ids);
     const ids = raw.startsWith("{")
       ? raw.slice(1, -1).split(",")
@@ -146,8 +151,11 @@ async function fetchBatches(db, s) {
     if (!ids.some((k) => s.read.has(k))) continue;
     const created = Date.parse(iso(b.created_at));
     const printable = ids.every((k) => s.read.has(k)),
-      editable =
-        ids.every((k) => s.write.has(k)) && created + week > Date.now();
+      writable = ids.every((k) => s.write.has(k)),
+      managed = ids.every((k) => {
+        const grant = s.read.get(k);
+        return grant?.manager || grant?.department === "management";
+      });
     const summary = {
       id: b.id,
       number: b.number,
@@ -155,11 +163,44 @@ async function fetchBatches(db, s) {
       date: day(created),
       revision: b.revision,
       printable,
-      editable,
+      editable: writable && created + week > Date.now(),
+      deletable: writable && (managed || index < staffLimit),
     };
-    map.set(b.id, { ids, summary });
+    map.set(b.id, { ids, summary, managed });
   }
   return map;
+}
+async function deleteBatch(db, s, actor, p, map) {
+  if (!uid(p.batch) || !Number.isSafeInteger(p.revision))
+    throw new AuthError(400);
+  const batch = map.get(p.batch);
+  if (!batch?.summary.deletable) throw new AuthError(403);
+  const { number, year, revision } = batch.summary;
+  if (p.revision !== revision) throw new Conflict();
+  const now = timestampUTC();
+  // Only issued batches have branches. Keep an empty number reservation for
+  // numbering and old confirmation receipts, without a printable document.
+  await atomic(db, [
+    db.prepare(
+      `UPDATE contract_private__agency_batches
+       SET branch_ids='[]',print_rows='[]',request_text='{}',revision=revision+1,updated_at=?
+       WHERE workspace=? AND id=? AND revision=? AND branch_ids<>'[]'
+         AND (?=1 OR id IN (SELECT id FROM contract_private__agency_batches
+              WHERE workspace=? ORDER BY ${issueOrder} LIMIT ${staffLimit}))
+         AND NOT EXISTS (SELECT 1 FROM contract_private__agency_leases
+              WHERE workspace=? AND issue_year=? AND seq=? AND expires_at>?)`,
+    ).bind(now, s.co, p.batch, revision, +batch.managed, s.co, s.co, year, number, now),
+    expect(db, "changes()=1"),
+    db.prepare(
+      `UPDATE contract_private__agency_items SET batch_id=NULL,version=version+1
+       WHERE workspace=? AND batch_id=?`,
+    ).bind(s.co, p.batch),
+    ...batch.ids.map((branch) =>
+      audit(db, s, actor, "agency_delete", "agency_batch", p.batch,
+        { year, number, revision }, branch),
+    ),
+  ]);
+  return true;
 }
 async function frozen(db, s, map, id) {
   const b = map.get(id);
@@ -282,7 +323,7 @@ async function save(db, id, s, p, map) {
     typeof completed !== "boolean" ||
     typeof memo !== "string" ||
     memo.length > 1000 ||
-    (completed && (!received || !row.batch))
+    (completed && (!received || (!row.batch && !row.completed)))
   )
     throw new AuthError(400);
   const next = { ...row, ...changes, memo, received, completed };
@@ -392,6 +433,7 @@ export async function agencies(db, id, p) {
         .map((b) => b.summary),
     };
   if (p.action === "agency_save") return save(db, id, s, p, map);
+  if (p.action === "agency_delete") return deleteBatch(db, s, id, p, map);
   const preview = p.action === "agency_preview",
     replace = p.batch ?? null;
   if (preview && replace && p.original === true) {
@@ -444,7 +486,8 @@ export async function agencies(db, id, p) {
   if (
     records.some((r) =>
       ids.has(r.id)
-        ? !r.received || (r.batch_id !== null && r.batch_id !== replace)
+        ? !r.received || (r.completed && !r.batch_id) ||
+          (r.batch_id !== null && r.batch_id !== replace)
         : r.completed,
     )
   )

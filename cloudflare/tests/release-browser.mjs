@@ -519,6 +519,58 @@ test("brand and vehicle pictures sync across accounts and stay pinned to their p
   assert.deepEqual([...admin.errors,...staff.errors],[]);
 });
 
+test("agency requests can be cancelled or deleted as a whole from a filtered register on mobile", async t=>{
+  const DB=staging(t), password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  DB.db.exec("INSERT INTO app__branch_memberships VALUES('test','br2','demo','employee',1)");
+  const {page,calls,errors}=await signIn(t,DB,"demofixture",password);
+  await page.evaluate(async()=>{
+    const send=(op,p)=>Cloud.request("agency_"+op,{workspace:"bakheet",...p});
+    for(let number=1;number<=3;number++){
+      const rows=[];
+      for(const branch of number===3?["A","B"]:["A"]){
+        rows.push(await send("save",{branch,company:"bakheet",name:"اختبار "+number+branch,vin:"TEST"+number+branch,received:true}));
+      }
+      const ids=rows.map(row=>row.id), {token}=await send("preview",{ids});
+      const job={ids,token,request:crypto.randomUUID()};
+      await send("prepare",job);
+      await send("confirm",job);
+      if(number===3)await send("save",{id:rows[1].id,branch:"B",version:2,completed:true,memo:"تمت المتابعة"});
+    }
+  });
+  await page.locator(".shell-archive-trigger:visible").first().click();
+  await page.locator(".shell-dropdown:popover-open").getByRole("button",{name:"الوكالات",exact:true}).click();
+  const register=page.locator(".agency-register");
+  const remove=register.getByRole("button",{name:/حذف الطلب رقم 3/});
+  await remove.waitFor();
+  assert.equal(await register.locator(".agency-delete").count(),2);
+  assert.equal(await register.getByRole("button",{name:/حذف الطلب رقم 1/}).count(),0);
+  await page.setViewportSize({width:375,height:765});
+  await register.locator(".agency-bar select").first().selectOption("A");
+  await remove.click();
+  const prompt=page.getByRole("dialog",{name:/حذف الطلب رقم 3/});
+  assert.match(await prompt.innerText(),/2 وكالة · (A، B|B، A)/);
+  await prompt.getByRole("button",{name:"إلغاء",exact:true}).click();
+  assert(!calls.includes("agency_delete"));
+  await remove.click();
+  await prompt.getByRole("button",{name:"حذف الطلب",exact:true}).click();
+  await register.getByText("بانتظار الطلب",{exact:true}).waitFor();
+  assert.equal(calls.filter(c=>c==="agency_delete").length,1);
+  assert.equal(await register.locator(".agency-delete").count(),1);
+  await register.locator(".agency-bar select").first().selectOption("");
+  await register.getByText("منجزة دون طلب",{exact:true}).waitFor();
+  assert.equal(await register.locator(".agency-item").count(),4);
+  await register.getByRole("button",{name:/حذف الطلب رقم 2/}).click();
+  DB.db.exec("UPDATE contract_private__agency_batches SET revision=revision+1 WHERE seq=2");
+  await page.getByRole("dialog",{name:/حذف الطلب رقم 2/}).getByRole("button",{name:"حذف الطلب",exact:true}).click();
+  await page.locator("#feedbackDialog").getByText(/تغيّر الطلب/).waitFor();
+  await page.locator("#feedbackAccept").click();
+  await register.locator(".agency-group").filter({hasText:"تعديل 1"}).waitFor();
+  await register.getByRole("button",{name:"إصدار طلب وكالات"}).click();
+  assert.equal(await page.locator(".agency-pick input:checked").count(),1);
+  assert.deepEqual(errors,[]);
+});
+
 async function printWorkspace(t){
   const DB=staging(t), password=crypto.randomUUID();
   const build=JSON.parse(await readFile(resolve(root,"assets/template-sync.json"),"utf8")).build;
