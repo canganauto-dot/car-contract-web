@@ -22,16 +22,20 @@ const VariableStudio={
             <label>الرمز<input name="key" dir="ltr" maxlength="64" required></label>
             <label>مصدر القيمة<select name="source"></select></label>
           </div>
-          <div data-place="rows" class="vs-rows"></div>
+          <div data-place="literal" class="vs-literal" hidden>
+            <div class="vs-line"><strong>النص المعروض</strong><button type="button" name="formatSource" aria-expanded="false">تنسيق النتيجة</button></div>
+            <div data-place="rows" class="vs-rows"></div>
+          </div>
           <div class="vs-expression" data-place="math">
             <div class="vs-line"><strong>معادلة الحساب</strong><bdi data-place="computed" dir="auto"></bdi><select name="format" aria-label="تنسيق النتيجة"><option value="number">رقم</option><option value="money">مبلغ بفواصل</option><option value="words">المبلغ كتابةً</option></select></div>
             <textarea dir="ltr" rows="2" name="expression" spellcheck="false" maxlength="500" aria-label="معادلة الحساب" placeholder="total - deposit - extras"></textarea>
             <div class="vs-line vs-functions" data-place="functions"></div>
             <small>مثال <bdi dir="ltr">MAX(0, total - deposit - extras)</bdi> · أدخل الرمز دون أقواس مزدوجة. معادلة العرض لا تغيّر رصيد الأرشيف أو جدول السداد.</small>
           </div>
-          <div class="vs-text">
-            <label data-place="settlement" hidden>صيغة السداد<select name="settlementPart"></select></label>
-            <div class="vs-line"><strong>النص المعروض</strong>
+          <div class="vs-text" data-place="presentation">
+            <label data-place="variant" hidden><span data-place="variantLabel"></span><select name="settlementPart"></select></label>
+            <small data-place="variantHint" hidden></small>
+            <div class="vs-line"><strong data-place="textTitle">النص المعروض</strong>
               <button name="bold" type="button" aria-label="عريض" title="عريض" aria-pressed="false"><b>B</b></button>
               <span data-place="palette"></span>
               <input type="color" name="color" value="#aa2434" aria-label="لون مخصص" title="لون مخصص">
@@ -92,7 +96,7 @@ const VariableStudio={
   // Expand only authored templates, never the resolved data of a customer.
   editableText(key,spec,type){
     const template=VariableRules.defaultText(key);
-    const text=spec.text??(type==="text"?spec.value??"":spec.expression?"{{value}}":template);
+    const text=spec.text??(type==="text"?spec.value??"":spec.expression||key==="warrantyService"?"{{value}}":template);
     const marks=clone(spec.marks||[]);
     if(type!=="native"||spec.expression||key==="warrantyService"||template==="{{value}}"||!text.includes("{{value}}"))
       return {text,marks};
@@ -135,7 +139,10 @@ const VariableStudio={
         const sheets=SheetLibrary.pages(scope);
         if(scope==="contract:external"&&!sheets.some(p=>p.id===0))
           sheets.push(TransferLetter.template(ContractTemplates.scoped(cfg.design,scope)));
-        const pages=sheets.map(p=>({name:p.name,keys:documentVariables(p)}));
+        const pages=sheets.map(p=>{
+          if(p.id===1&&scope==="contract:exchange")Exchange.stagedPayment(p);
+          return {name:p.name,keys:documentVariables(p)};
+        });
         return {scope,name,pages};
       }catch{return {scope,name};}
     });
@@ -144,20 +151,29 @@ const VariableStudio={
     const omit=new Set("customerPhoto updatedAt recordId formSellerId templateId printCompanyId numberYear numberRequest numberUnconfirmed companyId".split(" "));
     let rules=VariableRules.rules(),current="",dirty=false,saving=false,marks=[],original="",target=q("text");
     const part=q("settlementPart"),summary="settlementSummary";
-    const isPart=key=>Object.hasOwn(BookModels.settlementClauses,key);
-    const groupKey=key=>isPart(key)?summary:key;
+    let owner="";
+    const options=key=>{
+      const scope=documentFilter.value;
+      if(!VariableWording.applies(key,scope))return [];
+      if(key===summary)return Object.keys(BookModels.settlementClauses);
+      if(key==="warrantyService")return ["deepalService","changanService"];
+      if(key==="bankName"&&scope==="book:184101")return ["openBankName"];
+      if(key==="bankName"&&scope==="book:184102")return ["closeBankName"];
+      return VariableWording.options(key);
+    };
+    const isPart=key=>Object.hasOwn(BookModels.settlementClauses,key)||VariableWording.isPart(key);
+    const groupKey=key=>key===current&&owner?owner:key;
     const activeKey=()=>current||q("key").value.trim();
-    for(const [key,clause] of Object.entries(BookModels.settlementClauses))part.add(new Option(clause.label,key));
-    part.add(new Option("ترتيب النص والتفاصيل الإضافية",summary));
     part.onchange=async()=>{
       const key=part.value;
-      if(await allowed())load(key,true);
+      if(await allowed())load(key,true,owner);
       else part.value=current;
     };
     const title=key=>rules[key]?.label||FieldStudio.label(key);
-    for(const key of used)if(VariableRules.systemKey(key))native.add(key);
+    for(const key of [...used,...Object.keys(VariableWording.groups),...Object.keys(VariableWording.parts)])if(VariableRules.systemKey(key))native.add(key);
     const kind=key=>VariableRules.companyKey(key)?"company":rules[key]?.source||(native.has(key)?"native":"input");
-    const keys=()=>[...new Set([...Object.keys(rules),...used,...native])].filter(k=>VariableRules.validKey(k)&&!omit.has(k)&&!BookModels.settlementPart(k));
+    const keys=()=>[...new Set([...Object.keys(rules),...used,...native])].filter(k=>VariableRules.validKey(k)&&!omit.has(k)&&
+      !BookModels.settlementPart(k)&&!VariableWording.isPart(k)&&!/^external(Buyer|Seller)Represented$/.test(k));
     const status=(msg="",bad=false)=>{q("status").textContent=msg;q("status").classList.toggle("is-error",bad);};
     const allowed=async()=>!saving&&(!dirty||await Feedback.ask("لديك تعديلات غير محفوظة. هل تريد تجاهلها؟","تجاهل التعديلات"));
     const close=async()=>{if(await allowed())dialog.close();};
@@ -168,6 +184,7 @@ const VariableStudio={
     dialog.querySelector("fieldset").disabled=!admin;
     q("filter").add(new Option("كل المتغيرات",""));
     q("filter").add(new Option("المعدّلة والمضافة","changed"));
+    q("filter").add(new Option("النصوص والصيغ","wording"));
     q("filter").add(new Option("تحتوي على متغيرات","nested"));
     q("filter").add(new Option("جدول الأقساط","schedule"));
     for(const [key,label] of Object.entries(this.types))q("filter").add(new Option(label,key));
@@ -196,10 +213,17 @@ const VariableStudio={
       return {direct,included};
     };
     for(const [key,label] of Object.entries(FieldStudio.groups))q("group").add(new Option(label,key));
-    const select=async key=>{if((groupKey(current)!==key||!key)&&await allowed())load(key);};
+    const select=async key=>{
+      if((groupKey(current)!==key||!key)&&await allowed()){
+        if(isPart(key)&&options(owner).includes(key))load(key,true,owner);
+        else load(key);
+      }
+    };
     const list=()=>{
       const filter=q("filter").value,term=searchKey(q("search").value);
-      const matches=k=>!filter||(filter==="changed"?!!rules[k]||k===summary&&Object.keys(rules).some(isPart):filter==="nested"?VariableRules.dependencies(k,rules[k]).length>0:
+      const matches=k=>!filter||(filter==="changed"?!!rules[k]||options(k).some(id=>rules[id]):
+        filter==="wording"?options(k).length>0||VariableRules.defaultText(k)!=="{{value}}"||!!rules[k]?.text||["company","vehicle","toggle","text"].includes(kind(k))||!!rules[k]?.value:
+        filter==="nested"?VariableRules.dependencies(k,rules[k]).length>0:
         filter==="schedule"?VariableRules.scheduleKey(k):kind(k)===filter);
       const scoped=visibleFields();
       const visible=keys().filter(k=>(!scoped||scoped.included.has(k))&&matches(k)&&
@@ -228,7 +252,9 @@ const VariableStudio={
         slot("empty").hidden=false;
         dialog.querySelector("fieldset").hidden=q("remove").hidden=q("save").hidden=true;
         status();
-      }else if(!visible.includes(groupKey(current))||!slot("empty").hidden)load(visible.includes(groupKey(current))?current:visible[0]);
+      }else if(!visible.includes(groupKey(current))||!slot("empty").hidden||
+        options(owner).length!==Math.max(0,part.options.length-1)||current!==owner&&!options(owner).includes(current))
+        load(visible.includes(groupKey(current))?groupKey(current):visible[0]);
       slot("list").scrollTop=0;
     };
     documentFilter.onchange=()=>{
@@ -241,6 +267,12 @@ const VariableStudio={
     };
     sheetFilter.onchange=q("withDependencies").onchange=q("filter").onchange=refreshFilter;
     q("search").oninput=refreshFilter;
+    const showPresentation=show=>{
+      slot("presentation").hidden=!show;
+      q("formatSource").setAttribute("aria-expanded",String(show));
+      q("formatSource").textContent=show?"إخفاء التنسيق":"تنسيق النتيجة";
+    };
+    q("formatSource").onclick=()=>showPresentation(slot("presentation").hidden);
     const displaySource=()=>{
       const type=q("source").value,spec=rules[current]||{},input=["input","toggle"].includes(type);
       const math=type==="formula"||type==="computed"||Object.hasOwn(VariableRules.outputs,current);
@@ -249,19 +281,24 @@ const VariableStudio={
       for(const name of ["order","hidden","group"])slot(name).hidden=!input;
       slot("rows").replaceChildren();
       const items=type==="company"?cfg.companies:type==="vehicle"?cfg.cars:type==="toggle"?[{id:"on",name:"عند التفعيل"},{id:"off",name:"عند الإلغاء"}]:type==="input"?[{id:"value",name:"القيمة الافتراضية"}]:[];
+      slot("literal").hidden=!items.length;
+      slot("textTitle").textContent=items.length?"تنسيق القيمة وإضافة نص حولها":"النص المعروض";
+      showPresentation(!items.length||type==="input"||q("text").value!=="{{value}}"||marks.length>0);
       for(const item of items){
-        const row=document.createElement("label"),input=document.createElement("input");
+        const row=document.createElement("label"),input=document.createElement("textarea");
+        input.rows=2;input.dir="auto";
         row.textContent=item.name;input.dataset.value=item.id;input.maxLength=2000;
-        const prop=VariableRules.company[current];
-        const actual=prop?item[prop]:item.values?.[current];
+        const actual=type==="company"?VariableRules.companyText(current,item):item.values?.[current];
         input.value=["toggle","input"].includes(type)?spec[item.id]??"":spec.values?.[item.id]??actual??"";
+        if(type==="company"&&VariableRules.companyKey(current)&&spec.values?.[item.id]==null)input.defaultValue=input.value;
         input.placeholder="قيمة نصية";row.append(input);slot("rows").append(row);
       }
       const calculation=["total","deposit","remaining","last","balancingLast","extras","count","payment","lastDate","phaseCount","phaseSecondCount","duration"].includes(current);
-      const code=calculation?(["cash","external"].includes(d.contractType)?calculateCash:calculate):
+      const code=VariableWording.isPart(current)?(owner.startsWith("exchange")?VariableWording.exchange:owner==="duration"?VariableWording.term:VariableWording.render):
+        calculation?(["cash","external"].includes(d.contractType)?calculateCash:calculate):
         current.endsWith("Words")?words:current.startsWith("bill")?splitBills:
         current==="warrantyService"?selectedBrand:type==="formula"?arithmetic:
-        current.startsWith("exchange")?EditorEnhancements.exchangeContext:
+        current.startsWith("exchange")?VariableWording.exchange:
         current.startsWith("cash")?Cash.context:current.startsWith("external")?External.context:
         current.startsWith("settlement")?BookModels.repayment:VariableRules.scheduleKey(current)?Schedule.values:
         current in VariableRules.templates?null:current.endsWith("Date")||current==="date"?dateLabel:type==="native"?variableBase:null;
@@ -273,9 +310,13 @@ const VariableStudio={
     };
     const specFor=()=>{
       const source=q("source").value,label=q("label").value.trim();
-      const spec={source:source==="computed"?"native":source,label:isPart(current)?title(current):label};
+      const spec={source:source==="computed"?"native":source,label:current!==owner?title(current):label};
       if(!slot("fill").hidden)spec.scope=q("scope").value;
-      const vals=Object.fromEntries([...slot("rows").querySelectorAll("input")].map(input=>[input.dataset.value,input.value]));
+      // Editing one company must not freeze the other companies' current names,
+      // or replace a branch-specific addressee with the shared fallback.
+      const vals=Object.fromEntries([...slot("rows").querySelectorAll("[data-value]")].filter(input=>
+        source!=="company"||!VariableRules.companyKey(current)||rules[current]?.values?.[input.dataset.value]!=null||input.defaultValue!==input.value
+      ).map(input=>[input.dataset.value,input.value]));
       if(["input","toggle"].includes(source)){
         Object.assign(spec,vals,{group:q("group").value,order:Number(q("order").value),hidden:q("hidden").checked});
       }else if(["company","vehicle"].includes(source))spec.values=vals;
@@ -285,7 +326,7 @@ const VariableStudio={
           spec.expression=expr;spec.format=format;
         }
       }
-      if(q("text").value!==VariableRules.defaultText(current)||source==="text")spec.text=q("text").value;
+      if(q("text").value!==(current==="warrantyService"?"{{value}}":VariableRules.defaultText(current))||source==="text")spec.text=q("text").value;
       if(marks.length)spec.marks=marks;
       return spec;
     };
@@ -323,7 +364,7 @@ const VariableStudio={
       q("text").classList.toggle("vs-compact",q("text").value.length<65&&!q("text").value.includes("\n"));
       const fail=message=>{status(message,true);q("save").disabled=true;return false;};
       status();q("save").disabled=false;
-      if(!VariableRules.validKey(key)||(!current&&(keys().includes(key)||BookModels.settlementPart(key)||$(key)||key in base)))return fail("اختر رمزاً فريداً يبدأ بحرف إنجليزي ويحتوي على حروف وأرقام وشرطة سفلية فقط.");
+      if(!VariableRules.validKey(key)||(!current&&(keys().includes(key)||BookModels.settlementPart(key)||VariableWording.isPart(key)||$(key)||key in base)))return fail("اختر رمزاً فريداً يبدأ بحرف إنجليزي ويحتوي على حروف وأرقام وشرطة سفلية فقط.");
       if(!slot("math").hidden&&!q("expression").value.trim())return fail("أدخل معادلة الحساب.");
       if(spec.source==="text"&&!spec.text.trim())return fail("أدخل نص المتغير.");
       if(spec.order!==undefined&&!q("order").checkValidity())return fail("الترتيب من ١ إلى ٩٩٩.");
@@ -331,18 +372,23 @@ const VariableStudio={
       if(!q("text").value.trim())return fail("اكتب النص أو أدرج القيمة الأصلية.");
       if(marks.length>256)return fail("عدد أجزاء التنسيق كبير. امسح بعض التنسيقات.");
       const sample=groupKey(key)===summary&&key!=="settlementManual"&&!base[key];
-      const previewBase=sample?{...base,...this.settlementExample(key)}:base;
-      const proposed={...rules,[key]:spec},result=VariableRules.resolve(previewBase,balance,proposed,key);
+      const example=VariableWording.isPart(key);
+      const previewBase=sample?{...base,...this.settlementExample(key)}:example?VariableWording.exampleBase(base):base;
+      const previewBalance=example?{...balance,earlyCount:2,secondCount:4,interval:2}:balance;
+      const proposed={...rules,[key]:spec},result=VariableRules.resolve(previewBase,previewBalance,proposed,key);
       try{VariableRules.checkLinks(key,proposed);}catch(error){return fail(error.message);}
-      const deps=VariableRules.dependencies(key,spec);
+      const deps=[...new Set([...VariableRules.dependencies(key,spec).filter(id=>!VariableWording.isPart(id)||options(key).includes(id)),
+        ...VariableWording.localFields(key,q("text").value)])];
       const choices=new Set(keys());
       for(const id of deps){
-        const inline=Object.hasOwn(BookModels.settlementFields,id);
-        const chip=button(slot("deps"),title(id),()=>inline?insert(q("text"),"{{"+id+"}}"):select(id));
-        const v=result.cache.get(id)?.raw??result.values[id]??"";
+        const local=VariableWording.isLocal(key,id);
+        const inline=local||Object.hasOwn(BookModels.settlementFields,id);
+        const label=local?VariableWording.fields[id]:title(id);
+        const chip=button(slot("deps"),label,()=>inline?insert(q("text"),"{{"+id+"}}"):select(id));
+        const v=local?VariableWording.examples[id]:result.cache.get(id)?.raw??result.values[id]??"";
         const code=document.createElement("bdi");code.dir="ltr";code.textContent=id;chip.append(code);
         chip.disabled=!inline&&!choices.has(id)&&!isPart(id);
-        chip.title=inline?"إدراج "+title(id):String(v).slice(0,300)||"لا توجد قيمة حالية";
+        chip.title=inline?"إدراج "+label:String(v).slice(0,300)||"لا توجد قيمة حالية";
         if(String(v).length&&String(v).length<=28){
           const value=document.createElement("span");value.textContent=String(v);chip.append(value);
         }
@@ -363,23 +409,36 @@ const VariableStudio={
       if(differences)status([...differences].join(" · ")+" · جدول السداد يبقى على الحساب الأصلي.");
       return true;
     };
-    const load=(key,explicit=false)=>{
-      if(key===summary&&!explicit){
-        const custom=rules[summary];
-        if(!custom?.expression&&(!custom?.text||custom.text.includes("{{value}}")))
-          key=Object.keys(BookModels.settlementClauses).find(k=>base[k])||"settlementManual";
+    const load=(key,explicit=false,root=key)=>{
+      owner=root;
+      const variants=options(owner);
+      if(variants.length&&!explicit){
+        const custom=rules[owner];
+        if(!custom?.expression&&(!custom?.text||custom.text.includes("{{value}}"))){
+          const preferred=owner===summary?variants.find(k=>base[k]):owner==="warrantyService"?selectedBrand()+"Service":
+            VariableWording.preferred(owner,base,balance);
+          key=variants.includes(preferred)?preferred:variants[0];
+        }
       }
       slot("empty").hidden=true;dialog.querySelector("fieldset").hidden=false;q("save").hidden=!admin;
       current=key;dirty=false;target=q("text");
       const spec=rules[key]||{},type=key?kind(key):"text";
-      slot("settlement").hidden=groupKey(key)!==summary;
-      part.value=key;
+      slot("variant").hidden=slot("variantHint").hidden=!variants.length;
+      part.replaceChildren();
+      if(variants.length){
+        slot("variantLabel").textContent=owner===summary?"صيغة السداد":"الصيغة المراد تعديلها";
+        part.replaceChildren(...variants.map(id=>new Option(title(id),id)));
+        part.add(new Option(owner===summary?"ترتيب النص والتفاصيل الإضافية":owner==="cashTransferNote"?"الملاحظة اليدوية":
+          Object.hasOwn(VariableRules.outputs,owner)?"معادلة المبلغ وتنسيق النتيجة":"تنسيق النتيجة كاملة",owner));
+        part.value=key;
+        slot("variantHint").textContent=VariableWording.hint(owner,key);
+      }
       q("key").readOnly=!!key;q("key").value=groupKey(key);
-      q("label").readOnly=isPart(key);q("label").value=key?title(groupKey(key)):"";
+      q("label").readOnly=key!==owner;q("label").value=key?title(groupKey(key)):"";
       q("source").replaceChildren();
       const locked=type==="native"||VariableRules.companyKey(key);
       for(const [k,name] of Object.entries(this.types))if(locked?k===type:k!=="native")q("source").add(new Option(name,k));
-      const customCalc=type==="native"&&!isPart(key)&&!Object.hasOwn(VariableRules.outputs,key)&&!protectedKeys.has(key);
+      const customCalc=type==="native"&&key===owner&&!Object.hasOwn(VariableRules.outputs,key)&&!protectedKeys.has(key);
       if(customCalc)q("source").add(new Option("معادلة بديلة","computed"));
       q("source").value=customCalc&&spec.expression?"computed":type;
       q("source").disabled=!!locked&&!customCalc;
@@ -394,15 +453,17 @@ const VariableStudio={
       original=q("text").value=editable.text;
       marks=editable.marks;
       q("insert").replaceChildren();
-      if(groupKey(key)!==summary)q("insert").add(new Option("القيمة الأصلية · value","value"));
-      const local=groupKey(key)===summary?VariableRules.dependencies(key,null):[];
-      for(const id of [...local,...keys().filter(k=>k!==groupKey(key)).sort((a,b)=>title(a).localeCompare(title(b),"ar"))])
-        q("insert").add(new Option(title(id)+" · "+id,id));
+      if(owner!==summary&&!isPart(key))q("insert").add(new Option("القيمة الأصلية · value","value"));
+      const local=owner===summary?VariableRules.dependencies(key,null):
+        [...new Set([...VariableWording.localFields(key,VariableRules.defaultText(key)),...VariableWording.extraFields(key)])];
+      for(const id of [...local,...keys().filter(k=>k!==owner&&k!==key&&!local.includes(k)).sort((a,b)=>title(a).localeCompare(title(b),"ar"))])
+        q("insert").add(new Option((VariableWording.isLocal(key,id)?VariableWording.fields[id]:title(id))+" · "+id,id));
       q("remove").hidden=!admin||!rules[key];
       q("remove").textContent=native.has(key)||VariableRules.companyKey(key)?"استعادة الأصل":"حذف المتغير";
       slot("condition").textContent=key==="settlementWaiverText"?"تظهر عند تفعيل فقرة التنازل":key==="warrantyText"?"يُخفى خارج الضمان":key==="warrantyService"?"حسب علامة المركبة":key.startsWith("phase")?"حسب مرحلتي الأقساط":VariableRules.scheduleKey(key)?"تختلف القيمة حسب صفحة الجدول":"";
       if(key==="settlementManual")slot("condition").textContent="يُستخدم عند ترك وصف السداد فارغاً";
       else if(groupKey(key)===summary)slot("condition").textContent=base[key]?"بيانات التسوية الحالية":"مثال توضيحي · تتغيّر الأرقام والتواريخ حسب التسوية";
+      else if(VariableWording.isPart(key))slot("condition").textContent="مثال توضيحي · تُستبدل الرموز عند الملء";
       dialog.querySelector("details").open=false;
       dialog.querySelector("main").scrollTop=0;
       displaySource();list();preview();selection();
@@ -472,7 +533,7 @@ const VariableStudio={
         }
         rules=VariableRules.rules();dirty=false;
         App.scene=null;Workbench.bookSchema=null;ContractPaper.data=null;buildInputs();render();
-        q("search").value="";q("filter").value="";load(key,true);status(message);
+        q("search").value="";q("filter").value="";load(key,true,key===current&&owner?owner:key);status(message);
       }catch(error){status(error.message,true);}
       finally{
         saving=false;dialog.querySelector(".vs-body").inert=false;

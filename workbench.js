@@ -609,12 +609,12 @@ const Workbench = {
     }
     const fields = [];
     for (const key of FieldStudio.sorted(keys)) {
-      if(BookModels.settlementPart(key))continue;
+      if(BookModels.settlementPart(key)||VariableWording.isPart(key))continue;
       if(SmartTables.variableLabel(key,pages))continue;
       if(key==="branch"){fields.push({key,label:"الفرع"});continue;}
       if(key==="numberBranch")continue;
       const spec=key==="bankName"&&BookModels.isBank(d)
-        ?{label:"المصرف",source:"input",value:BookModels.defaultBank(d)}:FieldStudio.fields()[key];
+        ?{label:"المصرف",source:"input",value:values.bankName||BookModels.defaultBank(d)}:FieldStudio.fields()[key];
       if (!FieldStudio.applies(spec) || spec?.hidden || ["company","vehicle","formula","text"].includes(spec?.source)) continue;
       const dynamic = !(key in d) && (spec?.source==="input" || spec?.source==="toggle" || !(key in values) || Object.hasOwn(d.bookValues || {},key));
       if (

@@ -7,7 +7,8 @@ const VariableRules = {
   company:{company:"fullName",shortCompany:"name",manager:"manager",address:"address",phone:"phone",transferAddressee:"transferAddressee"},
   scheduleKey(key){return /^schedule(?:Page|(?:Value|Date|Label|Check)\d+)$/.test(key);},
   systemKey(key){
-    return this.scheduleKey(key)||Object.hasOwn(this.clauses,key)||Object.hasOwn(BookModels.settlementFields,key)||/^(?:exchange(?:PaymentText|StageIntro|StageEnd|Plan|Extras|Last)|cash(?:PaymentDeadline|Status|(?:Value|Date|Words)\d+)|external(?:WaiverPerson|(?:Buyer|Seller)Name))$/.test(key);
+    return this.scheduleKey(key)||VariableWording.isPart(key)||VariableWording.options(key).length>0||
+      Object.hasOwn(this.clauses,key)||Object.hasOwn(BookModels.settlementFields,key)||/^(?:cash(?:PaymentDeadline|Status|(?:Value|Date|Words)\d+)|external(?:WaiverPerson|(?:Buyer|Seller)Name))$/.test(key);
   },
   outputs:{remaining:"total - deposit - extras",last:"IF(count, IF(POS(remaining) * (1 - POS(balancingLast)), IF(payment, payment, phaseAmount), balancingLast), 0)",
     balancingLast:"remaining - phaseCount * phaseAmount - phaseSecondCount * payment",
@@ -53,9 +54,17 @@ const VariableRules = {
     if(!config.formulas?.length)return old;
     return {...old,...Object.fromEntries(config.formulas.map(f=>[f.key,{label:f.label,source:"formula",expression:f.expression,format:f.format}]))};
   },
-  companyKey(key){return Object.hasOwn(this.company,key)||cfg.companyFields?.some(f=>f.key===key);},
+  companyKey(key){return Object.hasOwn(this.company,key)||/^headerCompany[012]$/.test(key)||cfg.companyFields?.some(f=>f.key===key);},
+  companyText(key,item){
+    if(/^headerCompany[012]$/.test(key))return PaperLayout.companyLines(item)[Number(key.at(-1))];
+    if(key==="company"&&!item.fullName)return "شركة "+item.name+" للتجارة العامة والوكالات التجارية محدودة المسؤولية";
+    if(key==="transferAddressee"&&!item.transferAddressee)return "وكيل شركة "+item.name;
+    if(key==="address"&&!item.address)return "بغداد - الدورة";
+    return Object.hasOwn(this.company,key)?item[this.company[key]]:item.values?.[key];
+  },
   defaultText(key){
     if(key==="warrantyService")return selectedBrand()==="deepal"?"{{deepalService}}":"{{changanService}}";
+    if(VariableWording.isPart(key))return VariableWording.parts[key][1];
     return this.templates[key]??this.clauses[key]??"{{value}}";
   },
   dependencies(key,spec,allBrands=false){
@@ -64,7 +73,9 @@ const VariableRules = {
     if(text.includes("{{value}}")&&!spec?.expression)text+=this.defaultText(key);
     if(allBrands&&key==="warrantyService"&&!spec?.expression&&(!spec?.text||spec.text.includes("{{value}}")))
       text+="{{deepalService}}{{changanService}}";
-    for(const m of text.matchAll(/\{\{(\w+)\}\}/g))if(m[1]!=="value")keys.add(m[1]);
+    if((!spec?.expression||spec.format==="words")&&(text.includes("{{value}}")||key==="cashTransferNote"))
+      for(const part of VariableWording.options(key))keys.add(part);
+    for(const m of text.matchAll(/\{\{(\w+)\}\}/g))if(m[1]!=="value"&&!VariableWording.isLocal(key,m[1]))keys.add(m[1]);
     const expression=spec?.expression??this.outputs[key]??"";
     for(const m of expression.matchAll(/\b[A-Za-z_]\w*/g))if(m[0]!=="value"&&!/^\s*\(/.test(expression.slice(m.index+m[0].length)))keys.add(m[0]);
     return [...keys];
@@ -88,7 +99,12 @@ const VariableRules = {
       if(!this.validKey(key))continue;
       const spec=rules[key];
       if(scope&&spec&&!FieldStudio.applies(spec,scope))continue;
-      for(const dep of this.dependencies(key,spec,!!scope))result.add(dep);
+      for(const dep of this.dependencies(key,spec,!!scope)){
+        // A stand-alone title transfer has a free note but no sale balance.
+        // The dealer field on a book is also independent of the purchase contract.
+        if(scope&&VariableWording.isPart(dep)&&!VariableWording.applies(key,scope))continue;
+        result.add(dep);
+      }
     }
     return result;
   },
@@ -202,7 +218,8 @@ const VariableRules = {
       if(stack.length>=32)throw Error("تداخل المتغيرات يتجاوز ٣٢ مستوى.");
       const rule=rules[key],spec=rule&&FieldStudio.applies(rule,scope)?rule:null;
       const conditional=Object.hasOwn(this.clauses,key);
-      const built=conditional||Object.hasOwn(this.templates,key)||key==="warrantyService";
+      const variant=VariableWording.isPart(key),group=VariableWording.options(key).length>0;
+      const built=conditional||Object.hasOwn(this.templates,key)||key==="warrantyService"||variant;
       if(!built&&!spec&&!Object.hasOwn(base,key)&&!Object.hasOwn(number,key)&&!rule&&!this.systemKey(key))throw Error("متغير غير معروف «"+key+"»");
       stack.push(key);
       try{
@@ -235,17 +252,36 @@ const VariableRules = {
           });
           raw=this.format(n,spec?.format||(key.endsWith("Words")?"words":"money"));
         }
+        // A repeated phrase can have a different amount/date per row. Cache
+        // document variables, never the local bindings of an individual row.
+        const phrase=(id,params={})=>{
+          const rule=FieldStudio.applies(rules[id],scope)?rules[id]:null,template=this.defaultText(id);
+          const lookup=name=>{
+            if(id==="swapPlan"&&name==="count"&&balance.count===0&&!rules.count)return scalar(0);
+            if(!VariableWording.isLocal(id,name))return read(name).runs;
+            const local=params[name];
+            return Array.isArray(local)?local:scalar(local);
+          };
+          const source=rule?.text??template;
+          return this.rich(source,rule?.marks,name=>name==="value"?this.rich(template,null,lookup):lookup(name));
+        };
         const source=spec?.text??this.defaultText(key);
         const compose=row=>{
           const lookup=id=>row&&Object.hasOwn(row,id)?scalar(row[id]):read(id).runs;
-          const original=built&&!expression&&source.includes("{{value}}")
-            ?this.rich(this.defaultText(key),null,lookup):scalar(raw);
-          return this.rich(source,spec?.marks,id=>id==="value"?original:lookup(id));
+          let original;
+          return this.rich(source,spec?.marks,id=>{
+            if(id!=="value")return lookup(id);
+            if(!original)original=built&&!expression?this.rich(this.defaultText(key),null,lookup):
+              group&&(!expression||/Words\d*$/.test(key))?VariableWording.render(key,raw,base,balance,phrase,scalar):scalar(raw);
+            return original;
+          });
         };
         // Omitted clauses must remain empty, even when their wording was edited.
         // Each intermediate payment gets its own amount and date in the same template.
         let runs;
-        if(conditional&&key!==previewKey&&!originalValue)runs=[];
+        const enabled=key==="exchangeLast"?d.contractType==="exchange"&&balance.count>0:!!originalValue;
+        if(variant)runs=phrase(key,key===previewKey?VariableWording.examples:{});
+        else if(conditional&&key!==previewKey&&!enabled)runs=[];
         else if(key==="settleRows"&&base[BookModels.settlementLines]?.length)
           runs=base[BookModels.settlementLines].flatMap(row=>[...compose(row),{text:" "}]);
         else runs=compose();
@@ -253,17 +289,19 @@ const VariableRules = {
           if(key==="warrantyText"&&d.noWarranty)runs=[];
           if(key==="phaseFirstLine"&&!balance.earlyCount||key==="phaseSecondLine"&&!balance.secondCount)runs=scalar("—");
         }
+        if(key==="cashTransferNote"&&TransferLetter.needsAutomaticNote(d,balance))
+          values[VariableWording.transferLine]=phrase("transferDueText");
         const text=runs.map(r=>r.text).join("");
-        const item={runs,raw:source==="{{value}}"&&!built?raw:text,n,formatted:raw};
+        const item={runs,raw:source==="{{value}}"&&!built&&!group?raw:text,n,formatted:raw};
         if(["input","toggle","company","vehicle"].includes(spec?.source))item.input=raw;
         const amountKey=key.replace(/Words$/,"");
         if((spec||linked)&&Object.hasOwn(number,amountKey)&&number[amountKey]!=null){
           const differs=expression&&n!==number[amountKey]||!source.includes("{{value}}")&&text!==String(originalValue);
           if(differs)warnings.add(FieldStudio.label(amountKey)+" · الأصل "+money(number[amountKey])+" · المعروض "+(expression?money(n):text.slice(0,60)));
         }
-        if(warnings.size&&text)differences.set(key,warnings);
+        if(warnings.size&&(text||key==="cashTransferNote"&&values[VariableWording.transferLine]?.length))differences.set(key,warnings);
         cache.set(key,item);
-        if(spec||built||linked){
+        if(spec||built||linked||group){
           values[key]=item.raw;
           if(spec?.text!=null||spec?.marks?.length||runs.some(r=>r.bold||r.color))ink[key]=runs;
         }
@@ -271,7 +309,15 @@ const VariableRules = {
       }catch(error){errors.set(key,error);throw error;}
       finally{stack.pop();}
     };
-    for(const key of [...Object.keys(this.templates),"warrantyService",...changed,...Object.keys(rules),
+    // Ordinary values already have the correct text. Only rebuild them when
+    // a phrase was changed, or when this variable has to assemble its content.
+    const phrases=["installmentFrequency","externalBuyer","externalSeller","notes","cashTransferNote"];
+    for(const [key,parts] of Object.entries(VariableWording.groups)){
+      if(key.startsWith("exchange")&&d.contractType==="exchange"||Object.hasOwn(base,key)&&parts.some(id=>rules[id]))phrases.push(key);
+    }
+    if(base[VariableWording.scheduleRows])for(const key of Object.keys(base))if(/^scheduleLabel\d+$/.test(key))phrases.push(key);
+    if(d.contractType==="exchange")phrases.push("exchangeLast");
+    for(const key of [...Object.keys(this.templates),"warrantyService",...phrases,...changed,...Object.keys(rules).filter(k=>!VariableWording.isPart(k)),
       Object.hasOwn(base,"settlementSummary")?"settlementSummary":"",previewKey]){
       if(!this.validKey(key))continue;
       try{target(key);}catch(error){values[key]="—";errors.set(key,error);}

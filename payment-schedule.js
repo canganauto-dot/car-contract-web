@@ -7,13 +7,13 @@ const Schedule = {
   rows(data) {
     const r = calculate(data),
       rows = [];
-    const add = (label, value, date) =>
-      rows.push({ label, value, date: date || "" });
+    const add = (label, value, date, key, number) =>
+      rows.push({ label, value, date: date || "", key, number });
     const priorDate = archivedCalculations.has(data) && data.depositDate;
-    if (r.deposit > 0 && priorDate) add("المقدمة", r.deposit, priorDate);
+    if (r.deposit > 0 && priorDate) add("المقدمة", r.deposit, priorDate,"scheduleDeposit");
     for (const x of data.extras || [])
       if (amount(x.amount) > 0)
-        add(x.label || "دفعة إضافية", amount(x.amount), x.date);
+        add(x.label || "دفعة إضافية", amount(x.amount), x.date,!x.label||x.label==="دفعة إضافية"?"scheduleExtra":null);
     if (
       Number.isInteger(r.count) &&
       r.count <= 1200 &&
@@ -31,10 +31,11 @@ const Schedule = {
               ? r.earlyPayment
               : r.payment,
           addMonths(data.firstDate, i * r.interval),
+          last?"scheduleLast":"scheduleRegular",i+1,
         );
       }
     rows.sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"));
-    if (r.deposit > 0 && !priorDate) rows.unshift({label:"المقدمة",value:r.deposit,date:""});
+    if (r.deposit > 0 && !priorDate) rows.unshift({label:"المقدمة",value:r.deposit,date:"",key:"scheduleDeposit"});
     return rows;
   },
   template(scene) {
@@ -194,6 +195,7 @@ const Schedule = {
     const start = (-page.id - 1) * this.capacity,
       rows = this.entries.slice(start, start + this.capacity);
     const values = {
+      [VariableWording.scheduleRows]:{...rows,page:{pageNumber:-page.id,pageCount:Math.max(1,Math.ceil(this.entries.length/this.capacity))}},
       schedulePage:
         "صفحة " +
         -page.id +

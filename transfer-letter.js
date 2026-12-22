@@ -48,13 +48,17 @@ const TransferLetter = {
     if (this.paymentContract(data) && !this.paidInFull(data))
       data[data.contractType + "SkipPaidTransfer"] = false;
   },
-  automaticNote(data, balance) {
-    if (!this.paymentContract(data) || !this.applies(data) || this.paidInFull(data) ||
-        !data[data.contractType + "PayAtTransfer"] || !(balance.remaining > 0)) return "";
-    return "متبقي مبلغ قدره " + money(balance.remaining) + " د.ع. يسدّد عند التحويل.";
+  needsAutomaticNote(data,balance) {
+    return !!data[data.contractType+"PayAtTransfer"] && balance.remaining>0 &&
+      this.paymentContract(data) && this.applies(data) && !this.paidInFull(data);
   },
-  note(data, balance, customText = data.cashTransferNote) {
-    return [this.automaticNote(data, balance), String(customText || "").trim()].filter(Boolean).join("\n");
+  withNote(values) {
+    const auto=values[VariableWording.transferLine],text=String(values.cashTransferNote||"").trim();
+    if(!auto?.length)return {...values,cashTransferNote:text};
+    const manual=variableInk(values,"cashTransferNote")||[{text}];
+    const runs=VariableWording.join([auto,manual],"\n");
+    return {...values,cashTransferNote:runs.map(r=>r.text).join(""),
+      [VariableRules.ink]:{...values[VariableRules.ink],cashTransferNote:runs}};
   },
   decorate(data, balance) {
     const paymentContract = this.paymentContract(data);
@@ -64,7 +68,7 @@ const TransferLetter = {
     $("cashTransferLetter").checked = paymentContract && enabled;
     $("payAtTransferOption").hidden = !(paymentContract && enabled && !paid && balance.remaining > 0);
     $("payAtTransfer").checked = !!data[data.contractType + "PayAtTransfer"];
-    const text = this.automaticNote(data, balance);
+    const text = ctx[VariableWording.transferLine]?.map(r=>r.text).join("")||"";
     $("transferAutomaticNote").textContent = text;
     $("transferAutomaticNote").hidden = !text;
     $("transferNoteField").hidden = !!data.standaloneBook || !enabled;

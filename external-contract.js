@@ -118,12 +118,8 @@ const External = {
     ctx.manager = selected.manager;
     for (const key of ["externalSeller", "externalBuyer"]) {
       const company = cfg.companies.find((c) => c.id === d[key + "Company"]);
-      ctx[key] = company
-        ? company.manager +
-          " - المدير المفوض لـ" +
-          (company.fullName || "شركة " + company.name) +
-          " إضافةً لوظيفته"
-        : d[key] || "";
+      ctx[key] = d[key] || "";
+      ctx[key + "Represented"] = company ? company.fullName || "شركة " + company.name : "";
       ctx[key + "Identity"] = company
         ? ""
         : "رقم الهوية: " + (d[key + "Id"] || "");

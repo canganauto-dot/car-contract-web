@@ -45,6 +45,8 @@ function syncInstallmentStart(data, manualDate = data.firstAuto === true ? "" : 
   data.firstDate = manualDate || firstInstallmentDate(data.contractDate);
   return data.firstDate;
 }
+const issuerDefault="مديرية الجنسية والمعلومات المدنية";
+function extraLabelDefault(i){return i?"دفعة إضافية":"تكملة مقدمة";}
 function fresh() {
   const date=today(),cash=cashTerms({});
   for(const row of cash.cashPayments)row.date=date;
@@ -107,7 +109,7 @@ function fresh() {
     buyer: "",
     buyerId: "",
     buyerIdDate: "",
-    buyerIdFrom: "مديرية الجنسية والمعلومات المدنية",
+    buyerIdFrom: issuerDefault,
     buyerAddress: "",
     district: "",
     street: "",
@@ -149,7 +151,7 @@ function fresh() {
     guarantor: "",
     guarantorId: "",
     guarantorIdDate: "",
-    guarantorIdFrom: "مديرية الجنسية والمعلومات المدنية",
+    guarantorIdFrom: issuerDefault,
     guarantorAddress: "",
     guarantorPhone: "",
     guarantorDistrict: "",
@@ -157,7 +159,7 @@ function fresh() {
     guarantorHouse: "",
     extras: Array.from({ length: 4 }, (_, i) => ({
       enabled: false,
-      label: i ? "دفعة إضافية" : "تكملة مقدمة",
+      label: extraLabelDefault(i),
       amount: "",
       date,
     })),

@@ -127,16 +127,11 @@ function variableBase(r = calculate(d),compact=false,inputs=FieldStudio.inputVal
     ...d,
     ...inputs,
     ...f,
-    company: d.bookNoCompany
-      ? ""
-      : c.fullName ||
-        "شركة " +
-          c.name +
-          " للتجارة العامة والوكالات التجارية محدودة المسؤولية",
+    company: d.bookNoCompany?"":VariableRules.companyText("company",c),
     shortCompany: c.name,
-    transferAddressee: (branchHasAgent(d.numberBranch||cfg.fixed.branch)&&(cfg.provinceAgents||[]).find(a=>a.branch===(d.numberBranch||cfg.fixed.branch))?.name) || c.transferAddressee || "وكيل شركة " + c.name,
+    transferAddressee: (branchHasAgent(d.numberBranch||cfg.fixed.branch)&&(cfg.provinceAgents||[]).find(a=>a.branch===(d.numberBranch||cfg.fixed.branch))?.name) || VariableRules.companyText("transferAddressee",c),
     manager: c.manager,
-    address: c.address || "بغداد - الدورة",
+    address: VariableRules.companyText("address",c),
     phone: c.phone || "",
     date: dateLabel(d.contractDate),
     depositDate: archivedCalculations.has(d)&&d.depositDate?dateLabel(d.depositDate):"",
@@ -168,20 +163,10 @@ function variableBase(r = calculate(d),compact=false,inputs=FieldStudio.inputVal
   values.plate=Plate.documentValue(d,"plate");values.oldPlate=Plate.documentValue(d,"oldPlate");
   Object.assign(values,BookModels.values(d));
   PaperLayout.companyLines(c).forEach((line,i)=>values["headerCompany"+i]=line);
-  if(External.active()){
-    External.context(values);
-    const terms=r.cashRows.map(row=>money(row.value)+" د.ع. في "+dateLabel(row.date));
-    if(r.remaining>0&&d.cashDueDate&&(!archivedCalculations.has(d)||d.paymentPlanVersion===2))
-      terms.push("الرصيد في "+dateLabel(d.cashDueDate));
-    if(terms.length)values.notes=[values.notes,"السداد: "+terms.join("، ")].filter(Boolean).join(" · ");
-  }
+  if(External.active())External.context(values);
   if(d.contractType==="cash")Cash.context(values,r,compact);
   values.balancingLast=money(r.remaining-r.earlyCount*r.earlyPayment-r.secondCount*r.payment);
-  if(d.contractType==="exchange"){
-    values.phaseFirstLine=Services.installmentStageLine(r.earlyCount,r.earlyPayment,d.firstDate)+values.phaseInterval;
-    values.phaseSecondLine=Services.installmentStageLine(r.secondCount,r.payment,r.secondDate);
-    Exchange.context(values,r);
-  }
+  if(d.contractType==="exchange")values.note=d.notes||"";
   d.extras.forEach((x,i)=>{
     values["extraLabel"+i]=x.label;
     values["extraMoney"+i]=money(amount(x.amount));
@@ -194,8 +179,14 @@ function variableBase(r = calculate(d),compact=false,inputs=FieldStudio.inputVal
   });
   return values;
 }
-function context(r=calculate(d),compact=false,pages=App.displayPages,design=App.mode==="design") {
+function context(r=calculate(d),compact=false,pages=App.displayPages,design=App.mode==="design",external=false) {
   const base=SmartTables.variables(variableBase(r,compact,FieldStudio.inputValues(pages)),pages,design);
+  // Imported purchase pages need their parties before any text is composed.
+  // A borrowed sheet must not replace the main contract's company and manager.
+  if(external){
+    const fields={};External.context(fields);
+    for(const [key,value] of Object.entries(fields))if(key.startsWith("external")||external==="page")base[key]=value;
+  }
   const result=VariableRules.resolve(base,r);
   Services.formulaErrors=VariableRules.errors(result.values,pages);
   return result.values;

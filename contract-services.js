@@ -137,9 +137,6 @@ class ContractServices {
         if (!(f.key in c.values)) c.values[f.key] = "";
     }
   }
-  installmentStageLine(count,payment,date){
-    return count>0 ? "أقساط عددها ("+count+") بقيمة ("+money(payment)+") د.ع. تبدأ بتاريخ "+dateLabel(date) : "—";
-  }
   enrichContext(result,r = calculate(d)) {
     const c = co();
     result.day = /^\d{4}-\d{2}-\d{2}$/.test(d.contractDate || "")
@@ -159,7 +156,6 @@ class ContractServices {
     result.phaseCount=r.earlyCount;
     result.phaseSecondCount=r.secondCount;
     result.phaseInterval=r.interval>1&&r.earlyCount?"، كل "+r.interval+" أشهر":"";
-    result.installmentFrequency=r.interval===1 ? "شهرية" : "كل "+r.interval+" أشهر";
     result.intervalMonths = r.interval;
     result.phaseSecondDate = dateLabel(r.secondDate);
     return result;

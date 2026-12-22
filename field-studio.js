@@ -1,5 +1,6 @@
 const FieldStudio = {
   label(key,preferred,config=cfg,scene=App.scene){
+    if(VariableWording.isPart(key))return VariableWording.parts[key][0];
     this.baseLabels??=Object.fromEntries([...Object.values(dataDefs).flat(),...fixedDefs].map(([k,title])=>[k,title]));
     const named=[preferred,scene?.variableLabels?.[key],VariableRules.rules(config)[key]?.label,config.variableLabels?.[key],
       config.companyFields?.find(f=>f.key===key)?.label,config.formulas?.find(f=>f.key===key)?.label,this.baseLabels[key],this.titles[key],VariableRules.titles[key]];

@@ -57,7 +57,9 @@
   #variableStudio .vs-rows {display:grid;grid-template-columns:1fr 1fr;gap:10px;max-height:195px;overflow:auto}
   #variableStudio .vs-rows:empty,#variableStudio [hidden] {display:none!important}
   #variableStudio .vs-line strong {margin-inline-end:auto}
-  #variableStudio :is(.vs-expression,.vs-text,.vs-preview) {display:grid;gap:9px;min-width:0}
+  #variableStudio :is(.vs-expression,.vs-text,.vs-preview,.vs-literal) {display:grid;gap:9px;min-width:0}
+  #variableStudio .vs-rows textarea {line-height:1.5;min-height:67px}
+  #variableStudio [data-place=variantHint] {line-height:1.5}
   #variableStudio :is([name=expression],[name=key],pre) {font:14px/1.6 Consolas,monospace}
   #variableStudio [name=expression] {height:64px}
   #variableStudio [name=format] {width:auto}

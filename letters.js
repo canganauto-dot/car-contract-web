@@ -87,7 +87,7 @@ const BookModels = {
       const sum=payments.reduce((acc,item)=>acc+item.value,0);
       if(!payments.length)errors.push("أضف دفعة واحدة على الأقل.");
       if(payments.length&&sum!==total)errors.push("يجب أن يساوي مجموع الدفعات المبلغ المتبقي.");
-      rows=payments.map((item,i)=>({...item,label:"دفعة "+(i+1)}));
+      rows=payments.map((item,i)=>({...item,label:"دفعة "+(i+1),key:"schedulePayment",number:i+1}));
       if(rows.length){
         const last=rows.at(-1);
         clause="settlementPayments";

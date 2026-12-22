@@ -61,19 +61,17 @@ class DocumentSceneRenderer {
     if(BookModels.isSettlement(d))displayPages.splice(1,0,...BookModels.schedule(d,design,scene));
     Workbench.pages(displayPages, scene);
     SmartTables.prepare(displayPages,archived);
-    ctx=context(balance,archived&&!scene.cashTemplate?.fixedLayout,displayPages,design);
+    const mixed=!External.active()&&ContractTemplates.find(d.templateId,scene)?.pages.some(r=>r.source==="external");
+    ctx=context(balance,archived&&!scene.cashTemplate?.fixedLayout,displayPages,design,mixed);
     if(letterValues)for(const [key,value] of Object.entries(letterValues))if(Object.hasOwn(ctx,key))ctx[key]=value;
-    if (!External.active() && ContractTemplates.find(d.templateId, scene)?.pages.some(r=>r.source==="external")) {
-      const extra = {};
-      External.context(extra);
-      for (const [key, value] of Object.entries(extra)) if (key.startsWith("external")) ctx[key] = value;
-    }
     displayPages = SmartTables.expand(displayPages, design);
     const baseCtx = ctx;
     const rules=VariableRules.rules();
     const styledSchedule=Object.entries(rules).some(([key,spec])=>VariableRules.scheduleKey(key)||
+      VariableWording.scheduleParts.includes(key)||key==="schedulePagination"||
       VariableRules.dependencies(key,spec).some(id=>VariableRules.scheduleKey(id)));
     const phase=design?this.phasePreview??balance.phase:balance.phase&&balance.earlyCount>0&&balance.earlyPayment>0;
+    let externalPage;
     for (const page of displayPages) {
       if(!archived||d.verificationCodes?.[page.id])DocumentQR.ensure(page);
       if((!archived||cfg.issuedBranchOnLetters)&&page.id>=0&&
@@ -89,18 +87,24 @@ class DocumentSceneRenderer {
       if(!archived && page.id===1 && !d.standaloneBook && d.contractType==="exchange")Exchange.numberClauses(page);
       if (!include(page.tableParent ?? page.id)) continue;
       ctx = baseCtx;
-      if(page.sourceScope==="contract:external"){ctx={...baseCtx};External.context(ctx);}
+      if(page.sourceScope==="contract:external"&&!External.active()){
+        externalPage??=context(balance,false,displayPages,design,"page");
+        ctx={...externalPage,...letterValues};
+      }
       if(page.id<0||page.sourcePage<0){
         const row=Schedule.values({id:page.sourcePage<0?page.sourcePage:page.id});
         ctx=styledSchedule?VariableRules.resolve({...variableBase(balance),...row},balance,rules).values:{...baseCtx,...row};
       }
-      if(design&&phase&&!balance.earlyCount)ctx={...ctx,
-        phaseFirstLine:Services.installmentStageLine(6,1000000,d.firstDate),
-        phaseSecondLine:Services.installmentStageLine(12,750000,addMonths(d.firstDate,6))};
+      if(design&&phase&&!balance.earlyCount&&page.id===1){
+        const sample=context({...balance,phase:true,earlyCount:6,earlyPayment:1000000,secondCount:12,
+          payment:750000,secondDate:addMonths(d.firstDate,6),interval:1},false,displayPages,design);
+        ctx={...ctx,phaseFirstLine:sample.phaseFirstLine,phaseSecondLine:sample.phaseSecondLine,
+          [VariableRules.ink]:{...ctx[VariableRules.ink],phaseFirstLine:sample[VariableRules.ink]?.phaseFirstLine,
+            phaseSecondLine:sample[VariableRules.ink]?.phaseSecondLine}};
+      }
       if (page.id === 0 || page.sourcePage===0) ctx = {
-        ...baseCtx,
+        ...TransferLetter.withNote(baseCtx),
         ...(External.active()&&!DocumentQR.parties(page) ? {buyer:baseCtx.externalBuyer} : {}),
-        cashTransferNote: TransferLetter.note(d, balance, baseCtx.cashTransferNote),
       };
       const paper = document.createElement("article");
       paper.className = "paper scene-page";

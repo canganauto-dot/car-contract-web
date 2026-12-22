@@ -21,7 +21,7 @@ SCRIPTS = [
     'app-state.js', 'archive-cleanup.js', 'legacy-templates.js', 'contract-core.js', 'bill-layout.js',
     'payment-schedule.js', 'cash-contract.js', 'exchange-contract.js',
     'external-contract.js', 'transfer-letter.js', 'paper-layout.js',
-    'image-library.js', 'workspace-ui.js', 'contract-services.js', 'variable-rules.js', 'variable-studio.js', 'archive.js',
+    'image-library.js', 'workspace-ui.js', 'contract-services.js', 'variable-wording.js', 'variable-rules.js', 'variable-studio.js', 'archive.js',
     'archive-viewport.js', 'archive-output.js', 'archive-downloads.js', 'ownership-output.js', 'blank-model.js', 'editor-settings.js', 'document-text.js', 'document-ink.js', 'document-renderer.js', 'document-scene.js', 'editor-clean.js', 'table-tools.js', 'ui-preferences.js', 'field-studio.js', 'fill-designer.js', 'fill-layout.js', 'review-dialog.js', 'staff-console.js', 'diagnostics.js', 'cloud.js', 'form-photos.js', 'agency.js', 'form-paper.js', 'form-inbox.js', 'sales-forms.js', 'workspace-shell.js', 'app.js',
 ]
 STYLES = ['document.css', 'editor-clean.css', 'features.css', 'workspace.css',

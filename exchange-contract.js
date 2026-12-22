@@ -439,40 +439,4 @@ const Exchange = {
     }
     return page;
   },
-  context(ctx, r) {
-    ctx.note = d.notes || "";
-    EditorEnhancements.exchangeContext(ctx, r);
-    const extras = d.extras.filter((x) => amount(x.amount) > 0);
-    ctx.exchangeExtras = extras
-      .map(
-        (x) =>
-          (x.label || "دفعة") +
-          ": " +
-          money(amount(x.amount)) +
-          " د.ع. " +
-          dateLabel(x.date),
-      )
-      .join("   ·   ");
-    ctx.exchangePlan =
-      r.remaining > 0
-        ? r.phase
-          ? ctx.phaseFirstLine + "   ·   " + ctx.phaseSecondLine
-          : "عدد الأقساط شاملاً الأخير: " +
-            r.count +
-            "   ·   القسط الدوري: " +
-            money(r.payment) +
-            " د.ع.   ·   بدءاً من " +
-            ctx.firstDate +
-            "   ·   كل " +
-            r.interval +
-            " شهر"
-        : "";
-    ctx.exchangeLast =
-      r.count > 0
-        ? "القسط الأخير: " +
-          money(r.last) +
-          " د.ع.   ·   تاريخ السداد: " +
-          ctx.lastDate
-        : "";
-  },
 };

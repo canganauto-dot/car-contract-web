@@ -28,6 +28,8 @@ const run = (command, args, cwd, env = process.env) =>
   await run(process.execPath, ["tests/pages-templates.cjs"], source);
   await run(process.execPath, ["tests/document-editing.cjs"], source);
   await run(process.execPath, ["tests/variable-studio.cjs"], source);
+  await run(process.execPath, ["tests/settlement-wording.cjs"], source);
+  await run(process.execPath, ["tests/document-wording.cjs"], source);
   await run(process.execPath, ["tests/variable-impact.cjs"], source);
   await run(process.execPath, ["tests/variable-deletion.cjs"], source);
   await run(process.execPath, ["tests/fill-layout.cjs"], source);
