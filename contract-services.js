@@ -667,7 +667,7 @@ class ContractServices {
         bookTitle:BookModels.types().find(t=>t.id===bookId)?.name||"كتاب",
         bookBody:template?.body||"",contractType:bookId===0?"cash":"installment"});
     }
-    BookModels.setBrand(next);
+    BookModels.applyDefaults(next);
     if((!salesForm||seed.offlineCatalog)&&!Cloud.canCreateDocument(next))
       throw Error("هذا النموذج غير متاح ضمن صلاحيات الإنشاء في فرعك.");
     await BranchNumbers.begin(next);

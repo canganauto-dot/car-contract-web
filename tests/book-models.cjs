@@ -10,9 +10,9 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
       department:"contracts",role:"administrator",branches:[{id:"b-"+id,name:"الدورة"}],branchRoles:{}}));
     const account={userId:"office-staff",name:"منظّم الفحص",formsWorkspace:true,documentPages:true,companies:accounts};
     let next=30;
-    await page.route("**/functions/v1/contract-access",route=>{
+    await page.route(/\/(?:functions\/v1|api)\/contract-access$/,route=>{
       const p=route.request().postDataJSON();
-      const result={login:{account,access_token:"fixture",refresh_token:"fixture",expires_at:Date.now()/1000+3600},
+      const result={login:{account,sessionKey:"cookie."+"a".repeat(32),expires_at:Date.now()/1000+3600},
         session:account,layouts:{revision:"0",layouts:{}},layout_revision:"0",form_sellers:[],alerts:[],agent_directory:[],
         form_brand_preference:true,number:{number:String(next++)},draft:{version:1},document_page:{rows:[],more:false,scope:"desk"}};
       return route.fulfill({json:result[p.action]??{}});
@@ -82,6 +82,16 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
       await page.waitForFunction(()=>ctx.vin==="DUMMYVIN0123456789");
     }
     await addBook("تسوية");
+    const waiver=fields.getByLabel("إظهار فقرة التنازل");
+    const waiverParagraph=page.locator('#pages [data-node="book-184105-waiver"]');
+    assert(await waiver.isChecked());
+    await page.waitForFunction(()=>ctx.settlementWaiverText?.includes("بتنازلي عن المركبة"));
+    await waiverParagraph.waitFor({state:"visible"});
+    assert.deepEqual(await page.evaluate(()=>{
+      const legacy=JSON.parse(JSON.stringify(d));
+      delete legacy.bookValues.settlementWaiver;
+      return [normalizeData(d).bookValues.settlementWaiver,BookModels.values(normalizeData(legacy,{archived:true})).settlementWaiverText];
+    }),[true,""]);
     await set("model","2024");await set("plate","١١A12345");
     await page.waitForFunction(()=>printedCompany(d)==="imad");
     await set("model","2023");
@@ -106,7 +116,7 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     await input("قيمة القسط الاعتيادي","3000000");await input("عدد الأقساط مع الأخير","3");
     const due=new Date(Date.now()+3*86400000).toISOString().slice(0,10);
     await input("تاريخ أول قسط (dd/mm/yyyy)",due.split("-").reverse().join("/"));
-    await fields.getByLabel("إظهار فقرة التنازل").check();
+    assert(await waiver.isChecked());
     await page.waitForFunction(()=>ctx.settlementSummary?.includes("4,000,000")&&ctx.settlementWaiverText&&App.displayPages.some(x=>x.id===-1));
     const data=await page.evaluate(()=>{
       const pages=[...$("pages").querySelectorAll(".scene-page")];
@@ -116,9 +126,14 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     assert.deepEqual(data.rows.map(r=>r.value),[3000000,3000000,4000000]);
     assert.deepEqual(data.duplex,["184105","-1"]);assert.deepEqual(data.face,["184105"]);
     assert.deepEqual(data.errors,[]);assert.deepEqual(data.overflow,[]);
-    await fields.getByLabel("إظهار فقرة التنازل").uncheck();
+    await waiver.uncheck();
     await page.waitForFunction(()=>ctx.settlementWaiverText==="");
+    await waiverParagraph.waitFor({state:"detached"});
+    assert.equal(await page.evaluate(()=>normalizeData(JSON.parse(JSON.stringify(d))).bookValues.settlementWaiver),false);
+    await page.evaluate(()=>{Workbench.switchBook(4);Workbench.switchBook(184105);});
+    assert.equal(await waiver.isChecked(),false);
     await fields.getByRole("button",{name:"دفعات",exact:true}).click();
+    assert.equal(await waiver.isChecked(),false);
     await fields.getByRole("button",{name:"إضافة دفعة",exact:true}).click();
     await input("قيمة الدفعة 1","4000000");
     await fields.getByRole("button",{name:"إضافة دفعة",exact:true}).click();
@@ -136,6 +151,6 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     assert.deepEqual(dealer.parties,{externalBuyer:"التاجر",buyer:"المشتري"});
     assert.deepEqual(dealer.nodes,["{{buyer}}","التاجر","{{externalBuyer}}"]);
     assert.deepEqual(errors,[]);
-    console.log("PASS bank and vehicle letters, editable bank, company routing, settlement payments and installment reverse, dealer field");
+    console.log("PASS bank and vehicle letters, company routing, settlement waiver defaults and opt-out, payments and installment reverse, dealer field");
   }finally{await browser.close();await web.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

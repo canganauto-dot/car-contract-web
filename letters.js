@@ -31,7 +31,8 @@ const BookModels = {
       (String(t.id)===currentId||!SheetLibrary.retired("book:"+t.id,config.design)&&!SheetLibrary.pending("book:"+t.id,config.design)))
       .sort((a,b)=>this.priority(a,config)-this.priority(b,config)||a.name.localeCompare(b.name,"ar"));
   },
-  setBrand(data){
+  applyDefaults(data){
+    if(this.isSettlement(data))data.bookValues.settlementWaiver??=true;
     if(!this.isBank(data))return;
     if(Cloud.enabled)data.printCompanyId="bakheet";
     else data.companyId="bakheet";

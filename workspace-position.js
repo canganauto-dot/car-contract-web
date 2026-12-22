@@ -169,7 +169,7 @@ const WorkspacePosition={
       const id=Number(data.standaloneBook),book=BookModels.types().find(t=>t.id===id);
       if(!book)return;
       Object.assign(data,{pages:[id],bookTitle:book.name,bookBody:book.body||""});
-      BookModels.setBrand(data);
+      BookModels.applyDefaults(data);
     }
     const cached=await getDB("draft");
     const local=cached?.recordId===ref.id&&cached.companyId===ref.company&&cached.numberBranch===r.numberBranch?cached:null;

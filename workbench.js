@@ -505,7 +505,7 @@ const Workbench = {
     d.bookBody = d.bookBodies[id] ?? type.body ?? "";
     d.contractType = id === 0 ? "cash" : "installment";
     d.pages = [id];
-    BookModels.setBrand(d);
+    BookModels.applyDefaults(d);
     App.page = id;
     App.scene = null;
     render();
@@ -627,7 +627,7 @@ const Workbench = {
     }
     const groups=BookEntry.groups=BookEntry.arrange([{key:"companyId",label:"الشركة"},...fields],page);
     const schema = JSON.stringify([scope, d.bookTitle,
-      BookModels.isSettlement(d)?[BookModels.mode(d),d.extraSlotsShown,d.contractDate]:null,cfg.companies.map(c => [c.id,c.name]),
+      BookModels.isSettlement(d)?[d.recordId,BookModels.mode(d),d.extraSlotsShown,d.contractDate]:null,cfg.companies.map(c => [c.id,c.name]),
       groups.map(g=>[g.id,g.fields.map(({key,label,spec,dynamic,wide})=>[key,label,spec?.source,dynamic,wide])])]);
     const fieldValue = ({key,spec,dynamic}) => key==="branch"?values.branch:key==="total"&&BookModels.isSettlement(d) ? (amount(d.total)>0?money(amount(d.total)):"") : (key==="number" && d.numberUnconfirmed ? d.numberRequest :
       dynamic ? d.bookValues?.[key] ?? spec?.value : d[key]) ?? "";
