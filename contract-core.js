@@ -755,7 +755,7 @@ function scheduleConfig() {
     saveConfig().catch((e) => ($("saveStatus").textContent = e.message));
   }, 900);
 }
-async function saveConfig(approvedScope) {
+async function saveConfig(approvedScope,{localOnly=false}={}) {
   const saved = clone(cfg);
   saved.updatedAt = Date.now();
   cfg.updatedAt = saved.updatedAt;
@@ -778,7 +778,7 @@ async function saveConfig(approvedScope) {
       };
       if (approvedScope) await SharedDefaults.localDesignCache(backup);
       else await backup();
-      await SharedDefaults.publish(saved,approvedScope);
+      if(!localOnly)await SharedDefaults.publish(saved,approvedScope);
       try{
         await putDB("config", saved);
         await refreshBackups();

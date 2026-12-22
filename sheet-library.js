@@ -1,6 +1,9 @@
 const SheetLibrary = {
   isAdded(id){return Number.isSafeInteger(id) && id>=100000000;},
   catalogScope:"contract:template-catalog",
+  pending(scope,design=cfg.design){
+    return design?.documentLayouts?.[scope]?.approvedLayout===false;
+  },
   retired(scope,design=cfg.design){
     return design?.documentLayouts?.[this.catalogScope]?.retiredTemplates?.includes(scope) ?? false;
   },
@@ -26,8 +29,9 @@ const SheetLibrary = {
       ...(cfg.design.contractTemplates||[]).map(t=>["contract:"+t.id,t.name]),
       ...BookModels.types().map(t=>["book:"+t.id,t.name])];
   },
-  sources(){
-    return this.catalog().filter(([key])=>!this.retired(key)&&(!seed.offlineCatalog||seed.offlineCatalog.includes(key)));
+  sources({drafts=false}={}){
+    return this.catalog().filter(([key])=>!this.retired(key)&&(drafts||!this.pending(key))&&
+      (!seed.offlineCatalog||seed.offlineCatalog.includes(key)));
   },
   async loadCatalog(){
     const retiredTemplates=await Cloud.request("template_catalog");

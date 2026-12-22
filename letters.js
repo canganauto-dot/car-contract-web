@@ -28,7 +28,7 @@ const BookModels = {
   available(config=cfg,currentId=""){
     const transfer=Cloud.canTransfer(d.companyId),bank=config.companies.some(c=>c.id==="bakheet");
     return this.types(config).filter(t=>(transfer||!this.transfer(t,config))&&(!this.model(t.id)?.bank||bank)&&
-      (String(t.id)===currentId||!SheetLibrary.retired("book:"+t.id,config.design)))
+      (String(t.id)===currentId||!SheetLibrary.retired("book:"+t.id,config.design)&&!SheetLibrary.pending("book:"+t.id,config.design)))
       .sort((a,b)=>this.priority(a,config)-this.priority(b,config)||a.name.localeCompare(b.name,"ar"));
   },
   setBrand(data){

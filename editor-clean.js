@@ -226,16 +226,24 @@ class ContractEditor extends DocumentSceneRenderer {
     }));
     const scene = clone(this.scene);
     const originalDesign=cfg.design;
-    ContractTemplates.stamp(scene,this.sheetBaseline||this.approved,originalDesign,ContractTemplates.scopeKey());
+    const scope=ContractTemplates.scopeKey();
+    ContractTemplates.stamp(scene,this.sheetBaseline||this.approved,originalDesign,scope);
     const originalExtraPages = cfg.extraPages;
     const layout={approvedLayout:true};
     for(const key of ContractTemplates.layoutKeys)if(scene[key]!==undefined)layout[key]=clone(scene[key]);
-    cfg.design={...originalDesign,documentLayouts:{...originalDesign.documentLayouts,[ContractTemplates.scopeKey()]:layout}};
+    if(layout.contractTemplates)layout.contractTemplates=layout.contractTemplates.filter(t=>
+      scope==="contract:"+t.id||!SheetLibrary.pending("contract:"+t.id,originalDesign));
+    // Distribute a new book on its first approval only. Never resubmit the
+    // branch defaults on edits or lose them when approval fails.
+    const draft=originalDesign.documentLayouts?.[scope];
+    if(draft?.approvedLayout===false&&draft.initialBranches)layout.initialBranches=draft.initialBranches;
+    cfg.design={...originalDesign,documentLayouts:{...originalDesign.documentLayouts,[scope]:layout}};
     cfg.extraPages = scene.pages
       .filter((p) => p.id > 8 && !p.addedFor)
       .map((p) => ({ id: p.id, name: p.name }));
     try {
-      await saveConfig(ContractTemplates.scopeKey());
+      await saveConfig(scope);
+      delete layout.initialBranches;
     } catch (error) {
       cfg.design = originalDesign;
       cfg.extraPages = originalExtraPages;
@@ -243,7 +251,6 @@ class ContractEditor extends DocumentSceneRenderer {
     }
     this.approved = scene;
     await this.draftQueue;
-    const scope = ContractTemplates.scopeKey();
     this.unreadDrafts.delete(scope);
     try {
       await removeDB("designDraft:" + scope);

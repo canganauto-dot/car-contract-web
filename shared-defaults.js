@@ -71,6 +71,12 @@ const SharedDefaults = {
       for(const [target,key,items] of [[source.design,"contractTemplates",local.design?.contractTemplates],[source,"letterTemplates",local.letterTemplates]]){
         if(items?.length)target[key]=[...(target[key] || []),...items.filter(item=>!(target[key] || []).some(t=>t.id===item.id))];
       }
+      // Keep the starting layout of a new template until its first approval.
+      // A published version always wins over this browser's pending copy.
+      for(const [scope,layout] of Object.entries(local.design?.documentLayouts||{})){
+        if(layout?.approvedLayout===false&&!source.design.documentLayouts?.[scope])
+          source.design.documentLayouts={...source.design.documentLayouts,[scope]:layout};
+      }
     }
     const current=normalizeConfig(clone(source));
     if(current.design&&seed.config.design?.sharedLetterDefaults)current.design.sharedLetterDefaults=1;
@@ -114,6 +120,13 @@ const SharedDefaults = {
       if(!base || this.revision!==previous || this.busy() || !this.unavailable && base.sharedRevision===previous)return;
       await this.install(base);
     }finally{this.reading=false;}
+  },
+  async stageTemplate(scope,layout){
+    const layouts=cfg.design.documentLayouts||={};
+    layouts[scope]={...layout,approvedLayout:false};
+    // Use the normal config queue but never publish an unfinished template.
+    try{await this.localDesignCache(()=>saveConfig(undefined,{localOnly:true}));}
+    catch(error){delete layouts[scope];throw error;}
   },
   async localDesignCache(operation){
     try { return await operation(); }

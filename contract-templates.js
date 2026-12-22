@@ -82,12 +82,13 @@ const ContractTemplates = {
         ["contract:cash",{transferLetter:layouts["contract:cash"]?.transferLetter}]];
       for(const [scope,layout] of sources)for(const {page,code} of this.sheets(layout,scope))
         if(code&&!page.addedFor&&page.id!==1)heads.set(code,{...page,sheetCode:code,sheetVersion:1});
-      for(const [scope,layout] of Object.entries(layouts))if(scope.startsWith("book:")){
+      for(const [scope,layout] of Object.entries(layouts))if(scope.startsWith("book:")&&layout.approvedLayout!==false){
         const own=this.sheets(layout,scope).find(s=>s.page.id===Number(scope.slice(5)));
         if(own?.code)heads.set(own.code,{...own.page,sheetCode:own.code,sheetVersion:1});
       }
     }
     for(const [scope,layout] of [["",scene],...Object.entries(scene.documentLayouts||{})]){
+      if(layout.approvedLayout===false)continue;
       for(const page of layout.detachedSheetHeads||[])if(page.sheetVersion>(heads.get(page.sheetCode)?.sheetVersion||0))heads.set(page.sheetCode,page);
       for(const {page,code,slot} of this.sheets(layout,scope)){
         if(!code||!(page.sheetVersion>(heads.get(code)?.sheetVersion||0)))continue;
@@ -141,7 +142,7 @@ const ContractTemplates = {
   },
   list(select, scene = cfg.design, selected = select.value) {
     for (const o of [...select.querySelectorAll("option[data-template]")]) o.remove();
-    const available=(id,type)=>!SheetLibrary.retired("contract:"+id,scene)&&
+    const available=(id,type)=>!SheetLibrary.retired("contract:"+id,scene)&&!SheetLibrary.pending("contract:"+id,scene)&&
       (select.id!=="archiveContractType"||Cloud.canCreateDocument({companyId:d.companyId,numberBranch:d.numberBranch,
        contractType:type,templateId:id===type?"":id}));
     for (const o of select.options) {
@@ -178,7 +179,8 @@ const ContractTemplates = {
       return page ? [page] : [];
     });
   },
-  open() {
+  async open() {
+    if(SharedDefaults.initialHost)await SharedDefaults.ready();
     const scene = clone(cfg.design || App.scene);
     const dialog = document.createElement("dialog");
     dialog.className="template-dialog";
@@ -246,6 +248,8 @@ const ContractTemplates = {
     el.cancel.onclick=()=>dialog.close();
     form.onsubmit=async e=>{
       e.preventDefault();
+      const save=form.querySelector('[type=submit]');
+      if(save.disabled)return;
       const name=el.title.value.trim();
       if(!refs.length){status.textContent="أضف ورقة واحدة على الأقل للقالب.";return}
       if(!name || [...el.base.options].some(o=>o.text===name)){status.textContent="اختر اسماً مميزاً للقالب.";return}
@@ -263,10 +267,18 @@ const ContractTemplates = {
       const defaults=defaultsFor(el.base.value);
       const chosen=Object.fromEntries(refs.filter(r=>sides.has(r)||typeof defaults[r.id]==="boolean")
         .map(r=>[r.id,sides.get(r)??defaults[r.id]]));
-      if(Object.keys(chosen).length)PrintPlan.setSides(design,{templateId:id},chosen);
-      form.querySelector('[type=submit]').disabled=true;
-      try {await saveConfig(); this.list($("archiveContractType")); Archive.refresh(); dialog.close(); $("saveStatus").textContent="أضيف قالب "+name;}
-      catch(error){if(design.printLayouts)delete design.printLayouts[id+":single"];design.contractTemplates=design.contractTemplates.filter(t=>t.id!==id);status.textContent=error.message;form.querySelector('[type=submit]').disabled=false;}
+      const layout={};
+      if(Object.keys(chosen).length)PrintPlan.setSides(layout,{templateId:id},chosen);
+      save.disabled=el.cancel.disabled=true;
+      dialog.oncancel=event=>event.preventDefault();
+      try {await SharedDefaults.stageTemplate("contract:"+id,layout);}
+      catch(error){
+        design.contractTemplates=design.contractTemplates.filter(t=>t.id!==id);
+        status.textContent=error.message;save.disabled=el.cancel.disabled=false;dialog.oncancel=null;
+        return;
+      }
+      dialog.close();
+      await WorkspaceShell.openDesign("contract:"+id,name);
     };
     document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();el.title.focus();
   }

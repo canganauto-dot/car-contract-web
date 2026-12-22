@@ -202,7 +202,7 @@ const WorkspacePosition={
         if(p.settings!==undefined||p.design){
           if(hosted)await ui.settings(ui.panel.hidden?null:tab);else Workspace.open();
           const option=WorkspaceShell.options?.get(["new-contract","new-book"].includes(p.settings)?"design":p.settings);if(option)option.open=true;
-          const scope=p.design?.scope,title=new Map(SheetLibrary.sources()).get(scope);
+          const scope=p.design?.scope,title=new Map(SheetLibrary.sources({drafts:true})).get(scope);
           if(!seed.offline&&title)await WorkspaceShell.startDesign(scope,title,p.page??null,!!p.design.fill);
         }
         if(!Services.home&&(!hosted||ui.panel.hidden)&&$("settingsDrawer").hidden){

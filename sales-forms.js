@@ -286,7 +286,7 @@ const SalesForms = {
       const types=[["cash","كاش","cash"],["installment","أقساط","calendar"],["exchange","استبدال","transfer"],["external","خارجي","face"]];
       if(includeCustom)types.push(...(cfg.design.contractTemplates||[]).map(template=>[template.id,template.name]));
       return types.filter(([type])=>{
-        if(SheetLibrary.retired("contract:"+type))return false;
+        if(SheetLibrary.retired("contract:"+type)||SheetLibrary.pending("contract:"+type))return false;
         const template=ContractTemplates.find(type);
         return !includeCustom||Cloud.canCreateDocument({companyId:d?.companyId,numberBranch:branch,contractType:template?.baseType||type,templateId:template?.id});
       }).map(([type,name,icon])=>[name,()=>action(type),false,null,icon||"face"]);

@@ -139,26 +139,31 @@ const FieldStudio = {
       const branches=target?.value==="selected"?checks.filter(box=>box.checked).map(box=>box.value):"all";
       if(!branches.length){target.setCustomValidity("اختر فرعاً واحداً على الأقل.");target.reportValidity();return;}
       if(scene!==cfg.design){await Feedback.error(Error("تغيّرت القوالب. أعد فتح إضافة كتاب."));return;}
-      const id=Math.max(12000,...scene.pages.map(p=>p.id),...(cfg.letterTemplates||[]).map(t=>t.id),
-        ...Object.keys(scene.documentLayouts||{}).filter(key=>/^book:\d+$/.test(key)).map(key=>Number(key.slice(5))))+1;
+      // Concurrent local drafts must not claim the same next book number.
+      // Keep IDs below the range reserved for extra sheets.
+      const used=new Set([...scene.pages,...(cfg.letterTemplates||[])].map(t=>Number(t.id)));
+      let id;
+      do{id=1000000+crypto.getRandomValues(new Uint32Array(1))[0]%99000000;}
+      while(used.has(id)||scene.documentLayouts?.["book:"+id]);
       const scope="book:"+id,source=pages[select.value];
       save.disabled=cancel.disabled=true;
       dlg.oncancel=event=>event.preventDefault();
       const previous=cfg.letterTemplates;
       cfg.letterTemplates=[...(previous||[]),{id,name,body:source.body||""}];
       try {
-        const page=source.page?{...clone(source.page),id,name}:Letters.pages({pages:[...scene.pages]},[],String(id))[0];
-        const layout={approvedLayout:true,pages:[page]};
+        const page=source.page?{...clone(source.page),id,name,sheetTitle:name}:Letters.pages({pages:[...scene.pages]},[],String(id))[0];
+        delete page.addedFor;
+        const layout={pages:[page]};
         if(member)layout.initialBranches=branches;
-        (scene.documentLayouts||={})[scope]=layout;
-        await saveConfig(scope);
-        delete layout.initialBranches;
-        App.scene=null;dlg.close();
+        await SharedDefaults.stageTemplate(scope,layout);
       }catch(err){
-        cfg.letterTemplates=previous;delete scene.documentLayouts[scope];
+        cfg.letterTemplates=previous;
         save.disabled=cancel.disabled=false;dlg.oncancel=null;
         await Feedback.error(err);
+        return;
       }
+      dlg.close();
+      await WorkspaceShell.openDesign(scope,name);
     });
     title.oninput=()=>title.setCustomValidity("");
     const cancel=this.button(dlg,"إغلاق",()=>dlg.close());dlg.showModal();

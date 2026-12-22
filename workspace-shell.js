@@ -239,11 +239,11 @@ const WorkspaceShell={
     dialog.className="template-dialog";dialog.dir="rtl";dialog.setAttribute("aria-labelledby","designTargetTitle");
     form.innerHTML='<h3 id="designTargetTitle">اختيار قالب للتعديل</h3><label>العقد أو الكتاب<select name="scope" required><option value="" disabled selected>اختر العقد أو الكتاب</option></select></label><label hidden>الصفحة<select name="page"></select></label><footer><button type="submit" disabled>فتح القالب</button><button type="button" name="cancel">رجوع</button></footer>';
     const {scope,page,cancel}=form.elements,submit=form.querySelector('[type="submit"]');
-    const groups=new Map(),sources=new Map(SheetLibrary.sources());
+    const groups=new Map(),sources=new Map(SheetLibrary.sources({drafts:true}));
     for(const [key,name] of sources){
       const kind=key.split(":")[0];
       if(!groups.has(kind)){const group=document.createElement("optgroup");group.label=kind==="book"?"الكتب":"العقود";groups.set(kind,group);scope.append(group);}
-      groups.get(kind).append(new Option(name,key));
+      groups.get(kind).append(new Option(SheetLibrary.pending(key)?name+" (مسودة)":name,key));
     }
     scope.onchange=()=>{
       submit.disabled=!sources.has(scope.value);
@@ -264,9 +264,14 @@ const WorkspaceShell={
       e.preventDefault();const target=scope.value;if(!sources.has(target)||this.launchingEditor)return;
       const selectedPage=page.value===""?null:Number(page.value);
       dialog.close("open");
-      Activity.transition("design","جارٍ فتح القالب",()=>this.startDesign(target,sources.get(target),selectedPage,fill)).catch(err=>Feedback.error(err));
+      this.openDesign(target,sources.get(target),selectedPage,fill);
     };
     dialog.append(form);document.body.append(dialog);dialog.showModal();scope.focus();
+  },
+  openDesign(scope,title,page=null,fill=false){
+    if(seed.offline||Cloud.restricted||this.launchingEditor)return;
+    return Activity.transition("design","جارٍ فتح القالب",()=>this.startDesign(scope,title,page,fill))
+      .catch(err=>Feedback.error(err));
   },
   async startDesign(scope,title,page,fill){
     if(this.launchingEditor)return;
