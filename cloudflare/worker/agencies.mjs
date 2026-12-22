@@ -134,6 +134,13 @@ async function settings(db, id, s, p, old) {
 // numbers still count, so two deletions cannot unlock all older requests.
 const issueOrder = "issue_year DESC,seq DESC";
 const staffLimit = 2;
+// Only the tail of this year's sequence can be reused. Gaps below it stay
+// reserved, even if the request immediately above a gap is deleted later.
+const nextNumberSql = `SELECT
+  CASE WHEN branch_ids='[]' THEN seq ELSE seq+1 END AS n,
+  CASE WHEN branch_ids='[]' THEN id END AS released
+  FROM contract_private__agency_batches WHERE workspace=? AND issue_year=?
+  ORDER BY seq DESC LIMIT 1`;
 async function fetchBatches(db, s) {
   const { results } = await db
     .prepare(
@@ -142,6 +149,7 @@ async function fetchBatches(db, s) {
     .bind(s.co)
     .all();
   const map = new Map();
+  const currentYear = Number(day(Date.now()).slice(0, 4));
   for (const [index, b] of results.entries()) {
     if (b.branch_ids === "[]") continue;
     const raw = await unpack(db, b.branch_ids);
@@ -165,6 +173,7 @@ async function fetchBatches(db, s) {
       printable,
       editable: writable && created + week > Date.now(),
       deletable: writable && (managed || index < staffLimit),
+      releasesNumber: index === 0 && b.year === currentYear,
     };
     map.set(b.id, { ids, summary, managed });
   }
@@ -175,11 +184,13 @@ async function deleteBatch(db, s, actor, p, map) {
     throw new AuthError(400);
   const batch = map.get(p.batch);
   if (!batch?.summary.deletable) throw new AuthError(403);
-  const { number, year, revision } = batch.summary;
-  if (p.revision !== revision) throw new Conflict();
+  const { number, year, revision, releasesNumber } = batch.summary;
+  if (p.revision !== revision ||
+      (p.releasesNumber !== undefined && p.releasesNumber !== releasesNumber))
+    throw new Conflict();
   const now = timestampUTC();
-  // Only issued batches have branches. Keep an empty number reservation for
-  // numbering and old confirmation receipts, without a printable document.
+  // Do not move the counter under an unconfirmed print of the next number.
+  // Recheck the tail in the transaction in case a different clerk just issued it.
   await atomic(db, [
     db.prepare(
       `UPDATE contract_private__agency_batches
@@ -187,9 +198,12 @@ async function deleteBatch(db, s, actor, p, map) {
        WHERE workspace=? AND id=? AND revision=? AND branch_ids<>'[]'
          AND (?=1 OR id IN (SELECT id FROM contract_private__agency_batches
               WHERE workspace=? ORDER BY ${issueOrder} LIMIT ${staffLimit}))
+         AND (?=0 OR id=(SELECT id FROM contract_private__agency_batches
+              WHERE workspace=? ORDER BY ${issueOrder} LIMIT 1))
          AND NOT EXISTS (SELECT 1 FROM contract_private__agency_leases
-              WHERE workspace=? AND issue_year=? AND seq=? AND expires_at>?)`,
-    ).bind(now, s.co, p.batch, revision, +batch.managed, s.co, s.co, year, number, now),
+              WHERE workspace=? AND issue_year=? AND seq IN (?,?) AND expires_at>?)`,
+    ).bind(now, s.co, p.batch, revision, +batch.managed, s.co,
+      +releasesNumber, s.co, s.co, year, number, releasesNumber ? number+1 : number, now),
     expect(db, "changes()=1"),
     db.prepare(
       `UPDATE contract_private__agency_items SET batch_id=NULL,version=version+1
@@ -197,7 +211,7 @@ async function deleteBatch(db, s, actor, p, map) {
     ).bind(s.co, p.batch),
     ...batch.ids.map((branch) =>
       audit(db, s, actor, "agency_delete", "agency_batch", p.batch,
-        { year, number, revision }, branch),
+        { year, number, revision, releasesNumber }, branch),
     ),
   ]);
   return true;
@@ -471,11 +485,8 @@ export async function agencies(db, id, p) {
   if (batch && !batch.summary.editable) throw new Conflict();
   const date = batch?.summary.date ?? day(now),
     year = Number(date.slice(0, 4));
-  const sequence =
-    "SELECT coalesce(max(seq),0)+1 AS n FROM contract_private__agency_batches WHERE workspace=? AND issue_year=?";
-  const number =
-    batch?.summary.number ??
-    (await db.prepare(sequence).bind(co, year).first()).n;
+  const next = batch ? null : await db.prepare(nextNumberSql).bind(co, year).first();
+  const number = batch?.summary.number ?? next?.n ?? 1;
   if (!Array.isArray(p.ids) || !p.ids.length || !p.ids.every(uid))
     throw new AuthError(400);
   const ids = new Set(p.ids);
@@ -515,7 +526,9 @@ export async function agencies(db, id, p) {
     rows,
     requestText,
   };
-  const proof = await sha256(new TextEncoder().encode(json(result)));
+  const proof = await sha256(
+    new TextEncoder().encode(json(next?.released ? [result, next.released] : result)),
+  );
   if (preview) return { ...result, token: proof };
   if (proof !== p.token) throw new Conflict();
   const guards = [
@@ -530,9 +543,8 @@ export async function agencies(db, id, p) {
         )
       : expect(
           db,
-          "(" +
-            sequence +
-            ")=? AND coalesce((SELECT version FROM contract_private__agency_preferences WHERE workspace=?),0)=?",
+          `coalesce((SELECT n FROM (${nextNumberSql})),1)=?
+            AND coalesce((SELECT version FROM contract_private__agency_preferences WHERE workspace=?),0)=?`,
           co,
           year,
           number,
@@ -595,7 +607,19 @@ export async function agencies(db, id, p) {
         )
         .bind(co, key, json([...ids])),
     );
-  } else
+  } else {
+    // Consume the empty reservation only on confirmation. The replacement
+    // gets a fresh ID so stale edits, print receipts and links cannot target it.
+    if (next?.released) {
+      tasks.push(
+        db.prepare("DELETE FROM contract_private__agency_confirmations WHERE batch_id=?")
+          .bind(next.released),
+        db.prepare(`DELETE FROM contract_private__agency_batches
+          WHERE workspace=? AND issue_year=? AND seq=? AND id=? AND branch_ids='[]'`)
+          .bind(co, year, number, next.released),
+        expect(db, "changes()=1"),
+      );
+    }
     tasks.push(
       db
         .prepare(
@@ -616,6 +640,7 @@ export async function agencies(db, id, p) {
           json(requestText),
         ),
     );
+  }
   tasks.push(
     db
       .prepare(

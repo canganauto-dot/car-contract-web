@@ -550,6 +550,7 @@ test("agency requests can be cancelled or deleted as a whole from a filtered reg
   await remove.click();
   const prompt=page.getByRole("dialog",{name:/حذف الطلب رقم 3/});
   assert.match(await prompt.innerText(),/2 وكالة · (A، B|B، A)/);
+  assert.match(await prompt.innerText(),/العدد 3/);
   await prompt.getByRole("button",{name:"إلغاء",exact:true}).click();
   assert(!calls.includes("agency_delete"));
   await remove.click();
@@ -561,6 +562,7 @@ test("agency requests can be cancelled or deleted as a whole from a filtered reg
   await register.getByText("منجزة دون طلب",{exact:true}).waitFor();
   assert.equal(await register.locator(".agency-item").count(),4);
   await register.getByRole("button",{name:/حذف الطلب رقم 2/}).click();
+  assert.match(await page.getByRole("dialog",{name:/حذف الطلب رقم 2/}).innerText(),/لن يتغيّر تسلسل الأعداد/);
   DB.db.exec("UPDATE contract_private__agency_batches SET revision=revision+1 WHERE seq=2");
   await page.getByRole("dialog",{name:/حذف الطلب رقم 2/}).getByRole("button",{name:"حذف الطلب",exact:true}).click();
   await page.locator("#feedbackDialog").getByText(/تغيّر الطلب/).waitFor();
@@ -568,6 +570,18 @@ test("agency requests can be cancelled or deleted as a whole from a filtered reg
   await register.locator(".agency-group").filter({hasText:"تعديل 1"}).waitFor();
   await register.getByRole("button",{name:"إصدار طلب وكالات"}).click();
   assert.equal(await page.locator(".agency-pick input:checked").count(),1);
+  await page.getByRole("button",{name:"معاينة الطلب (1)"}).click();
+  const preview=page.locator(".agency-preview");
+  const printBody=preview.frameLocator("iframe").locator("body");
+  await printBody.locator("tbody tr").first().waitFor();
+  assert.match(await printBody.locator("header").innerText(),/العدد\s+3\s*\//);
+  assert.equal(await printBody.locator("tbody tr").count(),1);
+  await printBody.evaluate(el=>{el.ownerDocument.defaultView.print=()=>{};});
+  await preview.getByRole("button",{name:"طباعة الطلب",exact:true}).click();
+  await preview.getByRole("button",{name:"تمت الطباعة",exact:true}).click();
+  await remove.waitFor();
+  assert.equal(await register.locator(".agency-group").filter({hasText:"طلب رقم 3"}).count(),1);
+  assert.equal(DB.db.prepare("SELECT count(*) n FROM contract_private__agency_batches WHERE seq=3").get().n,1);
   assert.deepEqual(errors,[]);
 });
 

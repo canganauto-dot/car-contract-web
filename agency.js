@@ -383,7 +383,7 @@ const AgencyRegister={
     cancel.onclick=()=>dlg.close();
     remove.onclick=()=>run(async()=>{
       try{
-        await api.call("delete",{batch:batch.id,revision:batch.revision});
+        await api.call("delete",{batch:batch.id,revision:batch.revision,releasesNumber:batch.releasesNumber});
       }catch(error){
         if(api.ticket.aborted)return;
         if(error.status!==403&&error.status!==409)throw error;
@@ -398,8 +398,11 @@ const AgencyRegister={
       await api.reload();
     });
     footer.append(cancel,remove);
-    dlg.append(m("strong","",rows.length+" وكالة · "+branches),
-      m("p","","سيُحذف الطلب بالكامل ويبقى رقمه محجوزاً. تعود الوكالات غير المنجزة إلى قائمة الانتظار، وتبقى المنجزة بحالتها. لن تُحذف الأسماء أو الملاحظات."),footer);
+    const numbering=batch.releasesNumber
+      ?"هذا آخر طلب صادر. سيأخذ الطلب الجديد في السنة نفسها العدد "+batch.number+"."
+      :"لن يتغيّر تسلسل الأعداد بحذف هذا الطلب.";
+    dlg.append(m("strong","",rows.length+" وكالة · "+branches),m("p","",numbering),
+      m("p","","سيُحذف الطلب بالكامل. تعود الوكالات غير المنجزة إلى قائمة الانتظار، وتبقى المنجزة بحالتها. لن تُحذف الأسماء أو الملاحظات."),footer);
     cancel.focus();
   },
   candidates(api,batch){

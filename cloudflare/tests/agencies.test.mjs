@@ -20,8 +20,8 @@ function setup(t) {
  CREATE TABLE contract_private__sales_forms(id TEXT,data TEXT,company_id TEXT);
  CREATE TABLE app__audit_events(company_id TEXT,branch_id TEXT,actor_id TEXT,action TEXT,entity_type TEXT,entity_id TEXT,occurred_at TEXT,detail TEXT);
  `);
-  const call = (action, params = {}) =>
-    agencies(db, "user", {
+  const call = (action, params = {}, actor = "user") =>
+    agencies(db, actor, {
       action: "agency_" + action,
       workspace: "bakheet",
       ...params,
@@ -61,7 +61,7 @@ test("contracts may delete only the two most recently issued numbers, across fil
   await call("delete", third);
   await assert.rejects(call("delete", first), {status:403});
   assert.equal((await call("list")).batches.length, 1);
-  assert.equal((await call("preview", {ids:[(await create()).id]})).number, 2);
+  assert.equal((await call("preview", {ids:[(await create()).id]})).number, 1);
   db.exec("UPDATE app__company_memberships SET department='management'");
   assert.equal((await call("list")).batches[0].deletable, true);
   db.exec("UPDATE app__company_memberships SET role='administrator'");
@@ -91,8 +91,99 @@ test("deleting a request releases its items, keeping completed work and notes ou
   await assert.rejects(job([a.id]),{status:409});
   await assert.rejects(call("save",{id:a.id,branch:"A",version:saved.version,memo:"stale"}),{status:409});
   await call("save",{id:a.id,branch:"A",version:done.version,completed:false});
-  await issue([a,b]);
-  assert.equal((await call("list")).batches[0].number,2);
+  const reissued=await issue([a,b]);
+  assert.notEqual(reissued.batch,batch.batch);
+  assert.equal((await call("list")).batches[0].number,1);
+  await assert.rejects(call("confirm",p),{status:409});
+  await assert.rejects(call("delete",batch),{status:403});
+  assert.equal((await call("list")).batches[0].id,reissued.batch);
+});
+
+test("only the deleted tail is offered again, with earlier gaps and old links untouched", async t=>{
+  const {call,create,issue}=setup(t);
+  const a=await create(),b=await create("B"),c=await create();
+  const first=await issue([a]), second=await issue([b]), third=await issue([c]);
+  const next=async item=>(await call("preview",{ids:[item.id]})).number;
+  const released=async()=> (await call("list")).batches.filter(b=>b.releasesNumber).map(b=>b.number);
+  assert.deepEqual(await released(),[3]);
+  assert.equal((await call("list",{branch:"B"})).batches[0].releasesNumber,false);
+  await call("delete",{...second,releasesNumber:false});
+  assert.equal(await next(b),4);
+  await call("delete",{...third,releasesNumber:true});
+  assert.equal(await next(b),3);
+  assert.deepEqual(await released(),[]);
+  const newThird=await issue([b]);
+  assert.notEqual(newThird.batch,third.batch);
+  assert.equal(await next(c),4);
+  const fourth=await issue([c]);
+  assert.deepEqual((await call("list")).batches.map(b=>[b.id,b.number]),
+    [[fourth.batch,4],[newThird.batch,3],[first.batch,1]]);
+  await assert.rejects(call("preview",{...third,original:true}),{status:403});
+  assert.equal((await call("preview",{...newThird,original:true})).rows[0].id,b.id);
+});
+
+test("a reused number has a single lease, survives cancellation and stays safe on retries", async t=>{
+  const {db,call,create,issue,job}=setup(t);
+  db.exec(`
+    INSERT INTO app__employees VALUES('colleague',1);
+    INSERT INTO app__company_memberships VALUES('colleague','co',1,'staff','contracts');
+    INSERT INTO app__branch_memberships VALUES('co','b','colleague',1,'employee');
+  `);
+  const a=await create(), b=await create("B");
+  const first=await issue([a]);
+  const pending=await job([b.id]);
+  await call("prepare",pending);
+  await assert.rejects(call("delete",first),{status:409});
+  await call("cancel",pending);
+  await call("delete",first);
+  await assert.rejects(call("prepare",pending),{status:409});
+  const left=await job([a.id]),right=await job([b.id]);
+  const clerk=p=>p===left?"user":"colleague";
+  const results=await Promise.allSettled([left,right].map(p=>call("prepare",p,clerk(p))));
+  assert.equal(results.filter(x=>x.status==="fulfilled").length,1);
+  assert.equal(results.find(x=>x.status==="rejected").reason.status,409);
+  const [winner,other]=results[0].status==="fulfilled"?[left,right]:[right,left];
+  await call("cancel",winner,clerk(winner));
+  assert.equal((await call("prepare",other,clerk(other))).number,1);
+  const issued=await call("confirm",other,clerk(other));
+  assert.deepEqual(await call("confirm",other,clerk(other)),issued);
+  await assert.rejects(call("confirm",winner,clerk(winner)),{status:409});
+  assert.equal(db.prepare("SELECT count(*) n FROM contract_private__agency_batches").get().n,1);
+  assert.equal(db.prepare("SELECT count(*) n FROM app__audit_events WHERE action='agency_delete'").get().n,1);
+  assert.equal((await call("preview",{ids:winner.ids})).number,2);
+});
+
+test("an interrupted replacement keeps the original number, receipt and lease until the retry commits",async t=>{
+  const {db,call,create,issue,job}=setup(t);
+  const row=await create(), first=await issue([row]);
+  await call("delete",first);
+  const retry=await job([row.id]);
+  assert.equal((await call("prepare",retry)).number,1);
+  db.exec(`CREATE TRIGGER fail_issue BEFORE INSERT ON contract_private__agency_batches
+    BEGIN SELECT RAISE(ABORT,'simulated interruption'); END`);
+  await assert.rejects(call("confirm",retry),/simulated interruption/);
+  assert.equal(db.prepare("SELECT batch_id FROM contract_private__agency_confirmations").get().batch_id,first.batch);
+  assert.equal(db.prepare("SELECT id FROM contract_private__agency_batches WHERE seq=1").get().id,first.batch);
+  assert.equal(db.prepare("SELECT request_id FROM contract_private__agency_leases").get().request_id,retry.request);
+  assert.equal((await call("list")).items[0].batch,null);
+  db.exec("DROP TRIGGER fail_issue");
+  const result=await call("confirm",retry);
+  assert.notEqual(result.batch,first.batch);
+  assert.equal((await call("list")).batches[0].number,1);
+  assert.deepEqual(await call("confirm",retry),result);
+});
+
+test("stale deletion decisions and earlier years cannot move the current counter", async t=>{
+  const {db,call,create,issue}=setup(t);
+  const a=await create(),b=await create(),c=await create();
+  const first=await issue([a]);
+  await issue([b]);
+  await assert.rejects(call("delete",{...first,releasesNumber:true}),{status:409});
+  db.exec("UPDATE contract_private__agency_batches SET issue_year=2000");
+  await issue([c]);
+  db.exec("UPDATE app__company_memberships SET role='administrator'");
+  await call("delete",{...first,releasesNumber:false});
+  assert.equal((await call("preview",{ids:[a.id]})).number,2);
 });
 
 test("deletion respects write grants on every branch, current revision and in-progress printing", async (t) => {
