@@ -653,12 +653,16 @@ const TableTools = {
     const c = n.liveTable;
     if(!c)return;
     const align=n.align||"center",vertical=n.verticalAlign||"middle";
-    const keys=SmartTables.keys(c);
+    const keys=SmartTables.keys(c),fonts=SmartTables.fonts(n);
     for(const row of table.rows)for(const cell of row.cells){
       cell.style.textAlign=align;
       cell.style.verticalAlign=vertical;
-      if(!c.cellStyles)continue;
       const footer=row.parentElement.tagName==="TFOOT",i=row.rowIndex;
+      const font=footer?fonts.total:i===0?fonts.header:fonts.body;
+      cell.style.fontWeight=font.weight;
+      cell.style.color=font.color;
+      cell.style.fontSize=font.fontSize+"px";
+      if(!c.cellStyles)continue;
       const y=footer?c.initialRows+1:i===0?0:n.tableSlice?.[i-1]?._serial??i;
       if(!footer&&y>c.initialRows)continue;
       const x=footer&&cell.cellIndex?keys.length-1:cell.cellIndex;

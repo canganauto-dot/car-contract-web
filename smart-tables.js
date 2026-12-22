@@ -97,6 +97,7 @@ const SmartTables = {
     // Older tables inherited the text box's right alignment. A deliberate
     // choice in the alignment grid already has both axes set.
     for(const n of instances){
+      n.weight||="700";
       if(n.verticalAlign)continue;
       if(!n.align||n.align==="right")n.align="center";
       n.verticalAlign="middle";
@@ -255,6 +256,66 @@ const SmartTables = {
       if(key)return this.title(c,key)+" · صف "+(Number(num)+1);
     }
   },
+  // The regular text inspector controls the base font. Only differences
+  // for headings and totals need to be stored in the table definition.
+  fonts(node={}) {
+    const custom=node.liveTable?.fonts;
+    const read=(style={},fallbackWeight="700")=>{
+      const ink=BoxAppearance.parse(String(style.color||node.color||"#213b47"));
+      return {
+        fontSize:EditorSettings.display("fontSize",style.fontSize??node.fontSize??18),
+        color:BoxAppearance.rgba(ink.hex,ink.alpha),
+        weight:String(style.weight??fallbackWeight)==="400"?"400":"700"
+      };
+    };
+    return {header:read(custom?.header),body:read({},node.weight),total:read(custom?.total)};
+  },
+  fontControls(body,node) {
+    const fonts=this.fonts(node),panel=body.querySelector(".table-fonts");
+    const controls={};
+    for(const [section,label] of [["header","عناوين الأعمدة"],["body","البيانات"],["total","المجموع"]]){
+      const font=fonts[section],row=document.createElement("div");
+      row.className="table-font-line";
+      row.innerHTML='<span>'+label+'</span><input type="number" dir="ltr" name="'+section+'Size" aria-label="حجم خط '+label+'" required>'+
+        '<input type="color" name="'+section+'Color" aria-label="لون خط '+label+'">'+
+        '<button type="button" name="'+section+'Bold" aria-label="خط عريض '+label+'">B</button><output>أب 123</output>';
+      const [,size,color,bold,preview]=row.children;
+      EditorSettings.input(size,EditorSettings.text.fontSize);
+      const ink=BoxAppearance.parse(font.color);
+      size.value=font.fontSize;color.value=ink.hex;
+      if(size.validity.stepMismatch)size.step="any";
+      bold.setAttribute("aria-pressed",String(font.weight==="700"));
+      const read=()=>({fontSize:EditorSettings.display("fontSize",size.value),color:BoxAppearance.rgba(color.value,ink.alpha),
+        weight:bold.getAttribute("aria-pressed")==="true"?"700":"400"});
+      const paint=()=>{
+        const value=read();
+        preview.style.setProperty("font-size",value.fontSize+"px","important");
+        preview.style.setProperty("font-weight",value.weight,"important");
+        preview.style.color=value.color;
+        preview.style.backgroundColor=UIPreferences.luminance(color.value)>.18?"#182733":"#f5f7fa";
+      };
+      size.oninput=color.oninput=paint;
+      bold.onclick=()=>{bold.setAttribute("aria-pressed",String(read().weight!=="700"));paint();};
+      controls[section]={row,size,read};
+      panel.append(row);paint();
+    }
+    const refresh=()=>{
+      panel.hidden=body.querySelector("[name=mode]").value!=="fillable"||body.querySelector("[name=preset]").value==="vehicle";
+      controls.total.row.hidden=!body.querySelector("[name=total]").checked;
+    };
+    for(const field of body.querySelectorAll("[name=mode],[name=total],[name=preset]"))field.addEventListener("change",refresh);
+    refresh();
+    return ()=>{
+      for(const {row,size} of Object.values(controls))if(!row.hidden&&!size.reportValidity())return null;
+      const base=controls.body.read(),overrides={};
+      for(const section of ["header","total"]){
+        const value=controls[section].read(),defaults={...base,weight:"700"};
+        const diff=Object.entries(value).filter(([key,v])=>v!==defaults[key]);
+        if(diff.length)overrides[section]=Object.fromEntries(diff);
+      }
+      return {base,overrides};
+    };
+  },
   wizard(existing) {
     const current=existing?.liveTable || existing?.tableSetup || {};
     const dialog=this.dialog(existing?"إعدادات الجدول":"إضافة جدول");
@@ -274,6 +335,9 @@ const SmartTables = {
           <label><input name="total" type="checkbox"> مجموع السعر × العدد</label>
           <label>أدنى ارتفاع للصف (مم)<input name="rowHeight" type="number" min="6" max="20" value="9"></label>
           <label>عدد الصفوف الأولي<input name="initialRows" type="number" min="1" max="100" value="3"></label></div>
+        <fieldset class="table-fonts"><legend>خطوط الجدول</legend>
+          <div class="table-font-line table-font-head"><span>القسم</span><span>الحجم</span><span>اللون</span><span>عريض</span><span>معاينة</span></div>
+        </fieldset>
         <div class="smart-columns-bar"><strong>أعمدة الجدول</strong><button type="button" class="smart-add-column">＋ عمود مخصص</button></div>
         <p>حدّد الأعمدة واكتب رمزاً لإدراج قيمها في نص الكتاب. مثال للصفوف بالترتيب <bdi dir="ltr">{{VIN}} · {{VIN1}} · {{VIN2}}</bdi></p>
         <div class="smart-column-head"><span></span><span>عنوان العمود</span><span>رمز المتغير</span><span>العرض</span><span>ترتيب</span></div><div class="column-options"></div>
@@ -322,6 +386,7 @@ const SmartTables = {
       }
       if (get("preset").value === "vehicle") get("style").value = "cards";
     };
+    const readFonts=this.fontControls(body,existing);
     if(copies>1)get("mode").disabled=true;
     if(existing)get("preset").querySelector('option[value="vehicle"]').disabled=true;
     save.onclick = () => {
@@ -357,6 +422,8 @@ const SmartTables = {
       let definition;
       try{definition=readColumns();}
       catch(e){body.querySelector(".smart-error").textContent=e.message;return;}
+      const fonts=get("mode").value==="fillable"?readFonts():null;
+      if(get("mode").value==="fillable"&&!fonts)return;
       const {columns}=definition,order=[...columns];
       if(get("numbered").checked)order.splice(Math.max(0,current.columnOrder?.indexOf("serial")||0),0,"serial");
       const config = {
@@ -394,6 +461,8 @@ const SmartTables = {
       node.direction = config.direction;
       node.radius = config.style === "cards" ? 1.5 : 0;
       if (config.mode === "fillable"){
+        Object.assign(node,fonts.base);
+        config.fonts=fonts.overrides;
         if(!existing?.liveTable)Object.assign(node,{align:"center",verticalAlign:"middle"});
         node.liveTable=config;
         if(current.cellStyles){
@@ -450,6 +519,7 @@ const SmartTables = {
   // printable area. Ink layout and page breaking must use the same width.
   metrics(node) {
     const c=node.liveTable||node.tableSetup,keys=this.keys(c);
+    const fonts=this.fonts(node);
     const w=roundMM(node.w),gap=c.style==="cards"?1:0;
     const stroke=node.strokeEnabled===false?0:EditorSettings.display("strokeWidth",node.strokeWidth);
     const serial=c.numbered?Math.min(Number(c.serialWidth)||8,w/2):0;
@@ -461,7 +531,7 @@ const SmartTables = {
     // Preserve manual millimetre widths. With proportional widths, reserve
     // room for short headings before sharing the remaining space.
     if(node.liveTable&&!c.explicitWidths){
-      const size=EditorSettings.display("fontSize",node.fontSize);
+      const size=fonts.header.fontSize;
       const limits=keys.map((key,x)=>{
         if(key==="serial")return widths[x];
         const title=this.title(c,key);
@@ -479,7 +549,7 @@ const SmartTables = {
     }
     const cellWidth=(x,span=1)=>Math.max(1,widths.slice(x,x+span).reduce((a,b)=>a+b,0)
       +gap*MM*(span-1)-(node.liveTable?0.8:2)*MM-(gap?2:1));
-    return {keys,fractions,widths,cellWidth,gap,frame:(2*stroke+(gap?0:1))/MM+gap};
+    return {keys,fractions,widths,cellWidth,fonts,gap,frame:(2*stroke+(gap?0:1))/MM+gap};
   },
   values(row,keys) {
     return keys.map(k=>k==="serial"?row._serial:
@@ -530,8 +600,8 @@ const SmartTables = {
     );
   },
   measurements:new Map(),
-  textHeight(node,text,width,size,bold) {
-    const weight=bold?"700":node.weight||"400",rtl=Plate.direction(String(text))==="rtl";
+  textHeight(node,text,width,size,weight) {
+    const rtl=Plate.direction(String(text))==="rtl";
     if(!String(text).trim())return size*1.1;
     width=Math.round(width*64)/64;
     if(!DocumentInk.k||!DocumentInk.fonts){
@@ -547,13 +617,14 @@ const SmartTables = {
   },
   lineHeight(node,values,y,layout,foot=false) {
     const c=node.liveTable||node.tableSetup;
+    const font=foot?layout.fonts.total:y===0?layout.fonts.header:layout.fonts.body;
     const styled=foot||y<=c.initialRows;
     let height=(styled&&Number(c.rowHeights?.[y]))||Number(c.rowHeight)||9;
     for(let i=0;i<values.length;i++){
       const x=foot&&i?layout.keys.length-1:i;
       const span=foot&&!i?Math.max(1,layout.keys.length-1):1;
-      const size=EditorSettings.display("fontSize",(styled&&parseFloat(c.cellStyles?.[y+":"+x]?.fontSize))||node.fontSize);
-      const px=this.textHeight(node,values[i],layout.cellWidth(x,span),size,y===0||foot);
+      const size=EditorSettings.display("fontSize",(styled&&parseFloat(c.cellStyles?.[y+":"+x]?.fontSize))||font.fontSize);
+      const px=this.textHeight(node,values[i],layout.cellWidth(x,span),size,font.weight);
       height=Math.max(height,2+(px+(layout.gap?2:1)+.5)/MM);
     }
     return Math.ceil(height*100)/100;
@@ -891,6 +962,15 @@ const SmartTables = {
       wrap.className = "table-entry-scroll";
       const table = document.createElement("table");
       table.dir=node.liveTable.direction==="ltr"?"ltr":"rtl";
+      const fonts=this.fonts(node);
+      for(const section of ["header","body"]){
+        const font=fonts[section],prefix="--table-"+section+"-";
+        const hex=BoxAppearance.parse(font.color).hex;
+        table.style.setProperty(prefix+"weight",font.weight);
+        table.style.setProperty(prefix+"size",font.fontSize+"px");
+        table.style.setProperty(prefix+"color",hex);
+        table.style.setProperty(prefix+"surface",UIPreferences.luminance(hex)>.18?"#182733":section==="header"?"#e0eaf3":"#fff");
+      }
       table.innerHTML =
         "<thead><tr><th>ت</th>" +
         keys
