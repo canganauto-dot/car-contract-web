@@ -153,6 +153,36 @@ const SmartTables = {
       if(other!==node && this.key(other)===node.tableKey)this.link(other,node);
     }
   },
+  // Keep the original spelling and punctuation of a choice, even if two
+  // values have the same search key. Tabs allow pasting a spreadsheet row.
+  optionLines(text) {
+    return [...new Set(text.split(/[\r\n\t]+/).map(s=>s.trim()).filter(Boolean))];
+  },
+  columnChoices(line,current,key,caption,sync) {
+    const toggle=document.createElement("input"),box=document.createElement("div");
+    toggle.type="checkbox";
+    toggle.dataset.dropdown="";
+    const values=current.choices?.[key];
+    toggle.checked=Array.isArray(values)&&values.length>0;
+    box.className="smart-choice-editor";
+    box.innerHTML='<div><strong></strong><small>كل خيار في سطر. يمكنك أيضاً كتابة قيمة أخرى عند الملء.</small></div>'+
+      '<textarea data-options rows="3" dir="auto" placeholder="أبيض&#10;أسود&#10;فضي"></textarea>';
+    const field=box.querySelector("textarea"),count=box.querySelector("strong");
+    if(toggle.checked)field.value=values.join("\n");
+    const refresh=()=>{
+      const title=caption.value.trim()||"العمود";
+      toggle.ariaLabel=toggle.title="قائمة منسدلة · "+title;
+      field.ariaLabel="خيارات "+title;
+      box.hidden=!toggle.checked;
+      field.rows=Math.max(3,Math.min(6,field.value.split("\n").length));
+      count.textContent="الخيارات ("+this.optionLines(field.value).length+")";
+    };
+    toggle.onchange=()=>{refresh();sync();if(toggle.checked)field.focus();};
+    field.oninput=()=>{refresh();sync();};
+    caption.addEventListener("input",refresh);
+    line.append(toggle,box);
+    refresh();
+  },
   // Column IDs are storage keys. A caption or an alias can change without
   // rewriting draft rows or exposing arbitrary object keys to a template.
   columnEditor(body,current,existing) {
@@ -173,6 +203,7 @@ const SmartTables = {
       line.hidden=!selected;line.dataset.key=key;
       caption.value=title;code.value=current.bindings?.[key]||"";
       size.dataset.width=key;size.value=width;
+      this.columnChoices(line,current,key,caption,sync);
       if(custom){
         line.dataset.custom="true";
         remove.onclick=()=>{line.remove();sync();};
@@ -202,7 +233,7 @@ const SmartTables = {
       add(key,"",12,true,true).focus();
     };
     return ()=>{
-      const titles={},bindings={},columns=[],aliases=new Set(),otherTables=new Set();
+      const titles={},bindings={},choices={},columns=[],aliases=new Set(),otherTables=new Set();
       const reserved=new Set([...Object.keys(variableBase(undefined,false,{})),...Object.keys(VariableRules.rules())]);
       for(const n of this.tables()){
         if(existing && this.key(n)===this.key(existing))continue;
@@ -217,6 +248,14 @@ const SmartTables = {
         columns.push(key);
         if(!name){caption.focus();throw Error("اكتب عنواناً لكل عمود محدد.");}
         titles[key]=name;
+        if(line.querySelector("[data-dropdown]").checked){
+          const field=line.querySelector("[data-options]"),values=this.optionLines(field.value);
+          if(body.querySelector("[name=mode]").value==="fillable"){
+            if(!values.length){field.focus();throw Error("أضف خياراً واحداً على الأقل إلى قائمة «"+name+"».");}
+            if(values.some(v=>v.length>500)){field.focus();throw Error("يجب ألا يتجاوز الخيار الواحد في «"+name+"» ٥٠٠ حرف.");}
+          }
+          if(values.length)choices[key]=values;
+        }
         if(!alias&&!line.dataset.custom)continue;
         if(!VariableRules.validKey(alias)||/\d$/.test(alias)||alias.length>56){
           code.focus();throw Error("اكتب رمزاً مثل VIN يبدأ بحرف إنكليزي ولا ينتهي برقم. أرقام الصفوف تُضاف تلقائياً.");
@@ -228,7 +267,7 @@ const SmartTables = {
         aliases.add(alias);bindings[key]=alias;
       }
       if(!columns.length)throw Error("اختر عموداً واحداً على الأقل.");
-      return {titles,bindings,columns};
+      return {titles,bindings,columns,choices};
     };
   },
   variables(values,pages,design=false) {
@@ -299,12 +338,6 @@ const SmartTables = {
       controls[section]={row,size,read};
       panel.append(row);paint();
     }
-    const refresh=()=>{
-      panel.hidden=body.querySelector("[name=mode]").value!=="fillable"||body.querySelector("[name=preset]").value==="vehicle";
-      controls.total.row.hidden=!body.querySelector("[name=total]").checked;
-    };
-    for(const field of body.querySelectorAll("[name=mode],[name=total],[name=preset]"))field.addEventListener("change",refresh);
-    refresh();
     return ()=>{
       for(const {row,size} of Object.values(controls))if(!row.hidden&&!size.reportValidity())return null;
       const base=controls.body.read(),overrides={};
@@ -340,7 +373,7 @@ const SmartTables = {
         </fieldset>
         <div class="smart-columns-bar"><strong>أعمدة الجدول</strong><button type="button" class="smart-add-column">＋ عمود مخصص</button></div>
         <p>حدّد الأعمدة واكتب رمزاً لإدراج قيمها في نص الكتاب. مثال للصفوف بالترتيب <bdi dir="ltr">{{VIN}} · {{VIN1}} · {{VIN2}}</bdi></p>
-        <div class="smart-column-head"><span></span><span>عنوان العمود</span><span>رمز المتغير</span><span>العرض</span><span>ترتيب</span></div><div class="column-options"></div>
+        <div class="smart-column-head"><span></span><span>عنوان العمود</span><span>رمز المتغير</span><span>العرض</span><span>ترتيب</span><span class="smart-choice-title" title="قائمة منسدلة">قائمة</span></div><div class="column-options"></div>
       </div>
       <footer><p class="smart-error" role="alert"></p><button class="primary save-table" type="button"></button></footer>`;
     const get=name=>body.querySelector('[name="'+name+'"]');
@@ -364,7 +397,6 @@ const SmartTables = {
       body.querySelector(".smart-error").textContent="";
     };
     source.onchange();
-    const readColumns=this.columnEditor(body,current,existing);
     for (const name of [
       "style",
       "mode",
@@ -373,6 +405,7 @@ const SmartTables = {
       "initialRows",
     ])
       if (current[name] != null) get(name).value = current[name];
+    const readColumns=this.columnEditor(body,current,existing);
     get("numbered").checked = !!current.numbered;
     get("total").checked = !!current.total;
     get("preset").onchange = () => {
@@ -387,6 +420,14 @@ const SmartTables = {
       if (get("preset").value === "vehicle") get("style").value = "cards";
     };
     const readFonts=this.fontControls(body,existing);
+    const refresh=()=>{
+      const fillable=get("mode").value==="fillable"&&get("preset").value!=="vehicle";
+      body.querySelector(".table-definition").classList.toggle("with-column-choices",fillable);
+      body.querySelector(".table-fonts").hidden=!fillable;
+      get("totalSize").closest(".table-font-line").hidden=!get("total").checked;
+    };
+    for(const name of ["mode","total","preset"])get(name).addEventListener("change",refresh);
+    refresh();
     if(copies>1)get("mode").disabled=true;
     if(existing)get("preset").querySelector('option[value="vehicle"]').disabled=true;
     save.onclick = () => {
@@ -886,9 +927,43 @@ const SmartTables = {
     const table=[...document.querySelectorAll(".table-entry")].find(el=>el.dataset.tableId===this.key(node));
     const target=table?.querySelector("tbody")?.rows[index]?.querySelectorAll("input")[column];
     target?.focus({preventScroll:true});
-    if(target?.getAttribute("role")==="combobox")Workspace.closeCars(target);
+    if(target?.getAttribute("role")==="combobox")Workspace.closeChoices(target);
     const status=table?.querySelector("[role=status]");
     if(status)status.textContent="تم لصق "+rows.length+" صف · "+Math.max(...rows.map(r=>r.length))+" عمود";
+  },
+  // Manual values are suggestions only within this document. Read them from
+  // the current rows so deleting or editing a row never leaves a stale option.
+  choiceSource(options,rows,key) {
+    if(!Array.isArray(options)||!options.length)return null;
+    return query=>{
+      const values=new Set(options),term=searchKey(query);
+      for(const row of rows){
+        const value=String(row[key]??"").trim();
+        if(value&&!/[\r\n\t]/.test(value))values.add(value);
+      }
+      return [...values].filter(v=>!term||searchKey(v).includes(term)).map(value=>({value}));
+    };
+  },
+  choiceCell(td,input,source) {
+    td.classList.add("table-choice-cell");
+    // Leave equal room on both sides so the text stays under its heading.
+    input.style.minWidth="calc("+input.style.minWidth+" + 56px)";
+    const trigger=document.createElement("button");
+    trigger.type="button";
+    trigger.tabIndex=-1;
+    trigger.className="table-choice-trigger";
+    trigger.ariaLabel=trigger.title="خيارات "+input.ariaLabel;
+    const open=Workspace.bindChoices(input,source,()=>{
+      input.dir=Plate.direction(input.value);
+      input.dispatchEvent(new Event("change",{bubbles:true}));
+    });
+    trigger.onpointerdown=e=>e.preventDefault();
+    trigger.onclick=()=>{
+      if(document.activeElement!==input)input.focus({preventScroll:true});
+      else if(input.ariaExpanded==="true")Workspace.closeChoices(input);
+      else open();
+    };
+    td.append(trigger);
   },
   inputs() {
     let root = $("smartTableInputs");
@@ -926,6 +1001,7 @@ const SmartTables = {
       section.dataset.tableId=id;
       const keys=this.keys(node.liveTable).filter(k=>k!=="serial");
       const rows=this.editableRows(node);
+      const choices=keys.map(k=>this.choiceSource(node.liveTable.choices?.[k],rows,k));
       const catalogRow = document.createElement("div");
       catalogRow.className = "table-entry-tools";
       const select = document.createElement("select");
@@ -956,7 +1032,8 @@ const SmartTables = {
       const hint=document.createElement("small");
       hint.setAttribute("role","status");
       const copies=this.instances().filter(n=>this.key(n)===id).length;
-      hint.textContent=(copies>1?this.linkedMessage(copies)+" ":"")+"يمكنك لصق صف أو عمود أو جدول هنا.";
+      hint.textContent=(copies>1?this.linkedMessage(copies)+" ":"")+
+        (choices.some(Boolean)?"اختر من السهم أو اكتب مباشرة. ":"")+"يمكنك لصق صف أو عمود أو جدول هنا.";
       section.append(hint);
       const wrap = document.createElement("div");
       wrap.className = "table-entry-scroll";
@@ -991,7 +1068,6 @@ const SmartTables = {
           const td = document.createElement("td"),
             input = document.createElement("input");
           input.value = resolved[i]?.[key] ?? "";
-          if(key==="trim")Workspace.bindCar(input);
           input.setAttribute(
             "aria-label",
             this.title(node.liveTable,key) + " " + (i + 1),
@@ -1020,6 +1096,8 @@ const SmartTables = {
             finally { this.committingCell = false; }
           };
           td.append(input);
+          if(choices[column])this.choiceCell(td,input,choices[column]);
+          else if(key==="trim")Workspace.bindCar(input);
           tr.append(td);
         }
         const remove = document.createElement("button");

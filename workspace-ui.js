@@ -147,45 +147,52 @@ class WorkspaceUI {
     }
     ContractPaper.markRequired();
   }
-  bindCar(input, commit = () => input.dispatchEvent(new Event("change", {bubbles:true}))) {
+  bindCar(input, commit) {
+    this.bindChoices(input, null, commit);
+  }
+  // One editable listbox for the whole workspace, including long tables.
+  bindChoices(input, source, commit = () => input.dispatchEvent(new Event("change", {bubbles:true}))) {
     input.setAttribute("role", "combobox");
     input.setAttribute("aria-autocomplete", "list");
     input.setAttribute("aria-expanded", "false");
     input.autocomplete = "off";
-    const open = (query = "") => this.showCars(input, query, commit);
+    const open = (query = "") => this.showChoices(input, query, commit, source);
     input.onfocus = () => open();
-    input.onclick = () => { if (!this.carList?.matches(":popover-open")) open(); };
+    input.onclick = () => { if (!this.choiceList?.matches(":popover-open")) open(); };
     input.addEventListener("input", () => open(input.value));
-    input.onblur = () => this.closeCars(input);
+    input.onblur = () => this.closeChoices(input);
     input.onkeydown = (e) => {
-      const visible = this.carList?.matches(":popover-open");
+      if(e.isComposing)return;
+      const visible = this.choiceList?.matches(":popover-open");
       if (e.key === "Escape") {
-        this.closeCars(input);
+        this.closeChoices(input);
         return;
       }
       if (!["ArrowDown", "ArrowUp", "Enter"].includes(e.key)) return;
       if (e.key === "Enter") {
-        if (visible && this.carIndex >= 0) {
+        if (visible && this.choiceIndex >= 0) {
           e.preventDefault();
-          this.carList.children[this.carIndex]?.click();
+          this.choiceList.children[this.choiceIndex]?.click();
         }
         return;
       }
       e.preventDefault();
       if (!visible) open();
-      const items = [...this.carList.children];
+      const items = [...this.choiceList.children];
       if (!items.length) return;
-      if(this.carIndex<0)this.carIndex=e.key==="ArrowDown"?0:items.length-1;
-      else this.carIndex=(this.carIndex+(e.key==="ArrowDown"?1:-1)+items.length)%items.length;
+      if(this.choiceIndex<0)this.choiceIndex=e.key==="ArrowDown"?0:items.length-1;
+      else this.choiceIndex=(this.choiceIndex+(e.key==="ArrowDown"?1:-1)+items.length)%items.length;
       items.forEach((b, i) =>
-        b.setAttribute("aria-selected", String(i === this.carIndex)),
+        b.setAttribute("aria-selected", String(i === this.choiceIndex)),
       );
-      items[this.carIndex].scrollIntoView({ block: "nearest" });
-      input.setAttribute("aria-activedescendant", items[this.carIndex].id);
+      items[this.choiceIndex].scrollIntoView({ block: "nearest" });
+      input.setAttribute("aria-activedescendant", items[this.choiceIndex].id);
     };
+    return open;
   }
-  closeCars(input) {
-    const list = this.carList;
+  closeChoices(input) {
+    this.choiceEvents?.abort();
+    const list = this.choiceList;
     if (list?.matches(":popover-open")) list.hidePopover();
     list?.remove();
     list?.replaceChildren();
@@ -193,70 +200,78 @@ class WorkspaceUI {
     input.removeAttribute("aria-activedescendant");
     input.removeAttribute("aria-controls");
   }
-  showCars(input, query, commit) {
-    if (!this.carList) {
-      this.carList=document.createElement("div");
-      this.carList.id="carChoices";
-      this.carList.popover="manual";
-      this.carList.setAttribute("role","listbox");
-      this.carList.setAttribute("aria-label","قائمة المركبات");
-    }
-    const carKey=v=>searchKey(v).replace(/[_-]/g,"");
-    const list=this.carList,q=carKey(query);
+  carOptions(query) {
+    const carKey=v=>searchKey(v).replace(/[_-]/g,""),q=carKey(query);
+    return [...cfg.cars]
+      .sort((a,b)=>a.order-b.order)
+      .filter(c=>[c.name,String(c.order),...(c.aliases||[])].some(v=>carKey(v).includes(q)))
+      .map(car=>({value:car.name,car}));
+  }
+  showChoices(input, query, commit, source) {
+    if(!input.isConnected)return;
+    const list=this.choiceList||=document.createElement("div");
+    list.id=source?"tableChoices":"carChoices";
+    list.popover="manual";
+    list.setAttribute("role","listbox");
+    list.setAttribute("aria-label",source?input.ariaLabel:"قائمة المركبات");
     // Keep popovers out of the table row so they never count as a data cell.
     const anchor=input.closest("table")||input.parentElement;
     if(list.previousElementSibling!==anchor)anchor.after(list);
-    this.carIndex = -1;
+    this.choiceIndex=-1;
     input.removeAttribute("aria-activedescendant");
     list.replaceChildren();
-    for (const car of [...cfg.cars]
-      .sort((a, b) => a.order - b.order)
-      .filter((c) =>
-        [c.name, String(c.order), ...(c.aliases || [])].some((v) =>
-          carKey(v).includes(q),
-        ),
-      )) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.id = "vehicle-choice-" + list.children.length;
-      b.dataset.brand = car.brand || "";
-      const series=car.name.match(/\b(CS|UNI|S|G)(?=\s*[-\d])/i);
-      if(series)b.dataset.series=series[1].toUpperCase();
-      if (car.cargo === true) b.dataset.cargo = "true";
-      b.tabIndex = -1;
-      b.setAttribute("role", "option");
-      b.textContent = car.order + " · " + car.name;
-      if(car.cargo===true){
-        const tag=document.createElement("span");
-        tag.className="car-cargo";tag.textContent="حمل";b.append(tag);
+    const items=source?source(query):this.carOptions(query);
+    for(const {value,car} of items){
+      const b=document.createElement("button");
+      b.type="button";
+      b.id=(car?"vehicle-choice-":"table-choice-")+list.children.length;
+      b.tabIndex=-1;
+      b.setAttribute("role","option");
+      if(car){
+        b.dataset.brand=car.brand||"";
+        const series=car.name.match(/\b(CS|UNI|S|G)(?=\s*[-\d])/i);
+        if(series)b.dataset.series=series[1].toUpperCase();
+        b.textContent=car.order+" · "+value;
+        if(car.cargo===true){
+          b.dataset.cargo="true";
+          const tag=document.createElement("span");
+          tag.className="car-cargo";tag.textContent="حمل";b.append(tag);
+        }
+      }else{
+        b.dir="auto";
+        b.textContent=value;
+        if(input.value===value)b.classList.add("current");
       }
-      b.onpointerdown = (e) => e.preventDefault();
-      b.onclick = () => {
-        this.closeCars(input);
-        input.value = car.name;
+      b.onpointerdown=e=>e.preventDefault();
+      b.onclick=()=>{
+        this.closeChoices(input);
+        input.value=value;
         commit();
       };
       list.append(b);
     }
-    if (!list.children.length) {
-      this.closeCars(input);
-      return;
-    }
-    const r = input.getBoundingClientRect(),
-      w = Math.min(innerWidth-8,Math.max(220, r.width)),
-      below = innerHeight - r.bottom - 8,
-      above = r.top - 8,
-      down = below >= 180 || below >= above;
-    Object.assign(list.style, {
-      width: w + "px",
-      left: Math.max(4, Math.min(innerWidth - w - 4, r.right - w)) + "px",
-      top: down ? r.bottom + 3 + "px" : "auto",
-      bottom: down ? "auto" : innerHeight - r.top + 3 + "px",
-      maxHeight: Math.min(270, down ? below : above) + "px",
-    });
+    if(!list.children.length)return this.closeChoices(input);
     list.showPopover();
     input.setAttribute("aria-controls", list.id);
     input.setAttribute("aria-expanded", "true");
+    this.choiceEvents?.abort();
+    const {signal}=this.choiceEvents=new AbortController();
+    const position=()=>{
+      const r=input.getBoundingClientRect();
+      const view=window.visualViewport,top=view?.offsetTop||0;
+      if(!r.width||r.bottom<=top||r.top>=top+(view?.height||innerHeight))return this.closeChoices(input);
+      const zoom=list.getBoundingClientRect().width/list.offsetWidth||1;
+      const space=Math.max(r.top-top,top+(view?.height||innerHeight)-r.bottom);
+      list.style.width=Math.min((view?.width||innerWidth)-16,Math.max(220*zoom,r.width))/zoom+"px";
+      list.style.maxHeight=Math.min(270,Math.max(44,space-14)/zoom)+"px";
+      UIPreferences.placeOverlay(list,{left:r.right-list.getBoundingClientRect().width,top:r.top,bottom:r.bottom});
+    };
+    position();
+    window.visualViewport?.addEventListener("resize",position,{signal});
+    window.visualViewport?.addEventListener("scroll",position,{signal});
+    window.addEventListener("scroll",e=>{
+      if(!list.contains(e.target))this.closeChoices(input);
+    },{capture:true,signal});
   }
 
   addRemovePayment(field, index, cash) {
