@@ -19,6 +19,27 @@ const SalesForms = {
     s.value=value;return s;
   },
   value(v,key){return key.split(".").reduce((o,k)=>o?.[k],v);},
+  get registerScroller(){
+    return this.content?.firstElementChild?.classList.contains("forms-register")?this.content:this.panel;
+  },
+  watchRegisterViewport(){
+    const view=window.visualViewport;
+    if(!view||this.registerViewport)return;
+    // The keyboard can cover part of the layout viewport without resizing it.
+    // Leave pinch zoom to the browser. Only lists and their menus use these insets.
+    this.registerViewport=()=>{
+      const top=view.scale===1?Math.max(0,view.offsetTop):0;
+      const bottom=view.scale===1?Math.max(0,document.documentElement.clientHeight-view.height-top):0;
+      const style=document.documentElement.style;
+      for(const [name,px] of [["--register-top",top],["--register-bottom",bottom]]){
+        const next=px>1?Math.ceil(px)+"px":"";
+        if(style.getPropertyValue(name)!==next)style.setProperty(name,next);
+      }
+    };
+    view.addEventListener("resize",this.registerViewport);
+    view.addEventListener("scroll",this.registerViewport);
+    this.registerViewport();
+  },
   set(v,key,value){if(key==="car")return setDocumentCar(v,value);const keys=key.split(".");let o=v;while(keys.length>1){const k=keys.shift();o=o[k]??=(/^\d+$/.test(keys[0])?[]:{});}o[keys[0]]=value;},
   async init(){
     document.body.classList.add("hosted-workspaces");
@@ -27,6 +48,7 @@ const SalesForms = {
     this.status=this.el("output");this.status.id="archiveStatus";this.status.setAttribute("role","status");this.bar=this.el("header");this.bar.id="workspaceHeader";this.bar.dir="rtl";
     this.toolbar=$("toolbar");
     this.content=this.el("div");
+    this.watchRegisterViewport();
     this.panel.append(this.status,this.content);document.body.append(this.panel);
     const refresh=(returning=false)=>{
       // Avoid reconstructing historical transfer registers on every background
@@ -983,7 +1005,7 @@ const SalesForms = {
       button.setAttribute("aria-expanded",String(open));
       if(open){search.value="";if(load)populate(opened);else find();}
       if(open)layout?.observe(dialog);else layout?.disconnect();
-      for(const host of [window,window.visualViewport,dialog?box.closest(".report-fields"):this.panel]){
+      for(const host of [window,window.visualViewport,dialog?box.closest(".report-fields"):this.content]){
         if(open){host?.addEventListener("resize",place);host?.addEventListener("scroll",place);}
         else{host?.removeEventListener("resize",place);host?.removeEventListener("scroll",place);}
       }
@@ -1208,9 +1230,7 @@ const SalesForms = {
       if(menu.showPopover)menu.setAttribute("popover","auto");
       trigger.after(menu);menu.showPopover?.();
       const anchor=trigger.getBoundingClientRect(),size=menu.getBoundingClientRect();
-      menu.style.left=Math.max(4,Math.min(anchor.right-size.width,innerWidth-size.width-4))+"px";
-      const top=anchor.bottom+4+size.height<=innerHeight-4?anchor.bottom+4:anchor.top-size.height-4;
-      menu.style.top=Math.max(4,Math.min(top,innerHeight-size.height-4))+"px";
+      UIPreferences.placeOverlay(menu,{left:anchor.right-size.width,top:anchor.top,bottom:anchor.bottom});
       trigger.setAttribute("aria-expanded","true");trigger.setAttribute("aria-controls",menu.id);
       menu.firstElementChild.focus({preventScroll:true});
       menu.addEventListener("toggle",e=>{if(e.newState==="closed")close();},options);

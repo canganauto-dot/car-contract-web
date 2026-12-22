@@ -50,7 +50,7 @@ const WorkspacePosition={
     const editing=!Cloud.restricted&&(design?!design.tab&&!design.home:
       (!ui.panel||ui.panel.hidden)&&!ui.settingsReturn&&!Services.home);
     const p={tab:design?.tab||ui.settingsReturn||ui.currentTab,filters:ui.filtersByTab,formTab:ui.formTab,
-      branch:ui.selectedBranches,scroll:ui.panel?.scrollTop,collection:Workbench.archiveKind};
+      branch:ui.selectedBranches,scroll:ui.registerScroller?.scrollTop,collection:Workbench.archiveKind};
     if(editing)p.doc=this.document(design?.data||d);
     if(design||editing){
       p.page=App.page;p.zoom=$("zoom").value;p.canvas=$("canvas").scrollTop;
@@ -235,7 +235,7 @@ const WorkspacePosition={
           }
         }
       }
-      if(hosted&&!ui.panel.hidden)ui.panel.scrollTop=p.scroll||0;
+      if(hosted&&!ui.panel.hidden)ui.registerScroller.scrollTop=p.scroll||0;
       if(p.reader&&hosted)WorkspaceShell.reader();
     }catch(error){
       if(hosted&&!Cloud.agent){await ui.open(tab);ui.status.textContent="تعذّرت استعادة المكان السابق. "+error.message;}

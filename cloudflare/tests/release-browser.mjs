@@ -173,6 +173,61 @@ for (const flagged of [true, false]) {
     t => checkTransferScan(t, flagged));
 }
 
+test("archive and forms scroll through the last record above the keyboard, including after show more", async t => {
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  const panel=page.locator("#salesWorkspace"),rows=panel.locator(".forms-lists tbody tr");
+  const records=Array.from({length:53},(_,i)=>({
+    record:"doc-"+i,company:"test",branch:"A",type:"printed",changed:new Date(Date.now()-i*1000).toISOString(),
+    seller:"بائع",organizer:"كاتب",data:{buyer:"مستفيد "+i,number:i+1,vin:"VIN"+i,contractType:"cash",total:"1000000"}
+  }));
+  await page.route("**/api/contract-access",async route=>{
+    const req=route.request(),p=req.method()==="POST"?req.postDataJSON():{};
+    if(p.action==="forms_list")return route.fulfill({json:records.map(r=>({
+      ...r.data,id:r.record,company:r.company,branch:r.branch,changed:r.changed,
+      seller_name:r.seller,kind:"cash",published:r.changed
+    }))});
+    if(p.action!=="document_page"||p.mode!=="archive")return route.fallback();
+    const start=records.findIndex(r=>r.record===p.cursor)+1,end=start+p.size;
+    return route.fulfill({json:{rows:records.slice(start,end),more:end<records.length}});
+  });
+  for(const [tab,width,height,visible,scale] of [["archive",1280,680,520,1.3],["forms",390,680,390,1.25]]){
+    await page.setViewportSize({width,height});
+    await page.evaluate(async({tab,visible,scale})=>{
+      document.documentElement.style.setProperty("--ui-scale",scale);
+      // On some mobile browsers only the visual viewport shrinks, not innerHeight.
+      Object.defineProperty(visualViewport,"height",{configurable:true,value:visible});
+      visualViewport.dispatchEvent(new Event("resize"));
+      await SalesForms.open(tab);
+    },{tab,visible,scale});
+    const more=panel.locator(".register-more");
+    for(const count of [25,50,53]){
+      await rows.nth(count-1).waitFor();
+      await page.mouse.move(width/2,visible-50);
+      await page.mouse.wheel(0,250);
+      await page.waitForFunction(()=>SalesForms.registerScroller.scrollTop>0);
+      await page.evaluate(()=>{const host=SalesForms.registerScroller;host.scrollTop=host.scrollHeight;});
+      // Check visibility before clicking. Playwright clicks can otherwise scroll on our behalf.
+      const target=count===53?rows.last():more;
+      assert.ok(await target.evaluate(el=>{
+        const r=el.getBoundingClientRect(),bar=document.getElementById("workspaceHeader").getBoundingClientRect();
+        return r.top>=bar.bottom-1&&r.bottom<=visualViewport.height+1&&
+          el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+      }),tab+" "+count);
+      if(count<53)await more.click();
+    }
+    assert.equal(await more.count(),0);
+    assert.equal(await rows.count(),53);
+    await rows.last().locator(".row-more").click();
+    const menu=panel.locator("#registerRowActions");
+    await menu.waitFor();
+    assert.ok(await menu.evaluate(el=>el.getBoundingClientRect().bottom<=visualViewport.height+1));
+    await page.keyboard.press("Escape");
+  }
+  assert.deepEqual(errors,[]);
+});
+
 test("Excel report filters select exact sellers across pages and share one snapshot", async t => {
   const DB=staging(t),password=crypto.randomUUID();
   DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
@@ -209,6 +264,11 @@ test("Excel report filters select exact sellers across pages and share one snaps
   await check("كاتب العقد");
   await page.keyboard.press("Escape");
   await page.setViewportSize({width:390,height:780});
+  await page.evaluate(()=>document.documentElement.style.setProperty("--ui-scale",1.25));
+  assert.ok(await picker.evaluate(el=>{
+    const r=el.getBoundingClientRect();
+    return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight;
+  }));
   assert.ok(await picker.locator(".report-fields").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   await button("البائع").click();
   assert.equal(await picker.getByRole("checkbox",{checked:true}).count(),2);

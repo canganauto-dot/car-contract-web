@@ -227,6 +227,11 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
   }
   @media(pointer:coarse){.filter-date-field .filter-date{height:max(44px,2.4em)}}
   /* The hosted register and the offline report share the same checkbox menus. */
+  #salesWorkspace,dialog.report-picker{
+    --register-insets:calc(var(--register-top,0px) / var(--ui-scale,1)) calc(var(--register-bottom,0px) / var(--ui-scale,1));
+    --register-width:calc((100vw - 16px) / var(--ui-scale,1));
+    --register-height:calc((min(100dvh,100vh - var(--register-top,0px) - var(--register-bottom,0px)) - 16px) / var(--ui-scale,1));
+  }
   :is(#salesWorkspace,.report-picker) .filter-symbol{
     display:block;flex:none;inline-size:1.08em;block-size:1.08em;
     stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round;pointer-events:none
@@ -247,8 +252,8 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
   }
   :is(#salesWorkspace,.report-picker) .filter-select[aria-expanded=true] .filter-symbol:last-child{transform:rotate(180deg)}
   :is(#salesWorkspace,.report-picker) .filter-menu{
-    position:fixed;z-index:20001;inset:auto;margin:0;inline-size:16.5em;max-inline-size:calc(100vw - 16px);
-    max-block-size:calc(100dvh - 16px);padding:6px;background:var(--reg-surface);
+    position:fixed;z-index:20001;inset:auto;margin:0;inline-size:16.5em;max-inline-size:var(--register-width);
+    max-block-size:var(--register-height);padding:6px;background:var(--reg-surface);
     border:1px solid var(--filter-edge);border-radius:10px;box-shadow:0 10px 28px #07132240;
     color:var(--reg-ink);font:inherit;text-align:start
   }
@@ -280,14 +285,15 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
     --reg-line:var(--ui-divider,#b3bbc1);--reg-surface:var(--ui-surface,#fff);--reg-ink:var(--ui-ink,#1c3241);
     --filter-edge:var(--ui-control-edge,#8995a2);
     --filter-active:color-mix(in srgb,var(--ui-accent) 14%,var(--reg-surface));
-    --filter-h:max(40px,2.3em);--register-size:calc(18px * var(--ui-scale,1));
-    font:var(--register-size)/1.3 Alyamama,sans-serif;inline-size:min(46em,calc(100vw - 24px));
-    max-width:none;max-height:94dvh;overflow:hidden;padding:0;border-radius:16px;
+    --filter-h:max(40px,2.3em);--register-size:18px;
+    font:var(--register-size)/1.3 Alyamama,sans-serif;inline-size:min(46em,var(--register-width));
+    inset-block:var(--register-insets);max-width:none;max-height:var(--register-height);
+    container:report / inline-size;overflow:auto;padding:0;border-radius:16px;
     background:var(--ui-panel,#f8f9fa);color:var(--reg-ink)
   }
   .report-picker,.report-picker *{box-sizing:border-box}
   .report-picker [hidden]{display:none!important}
-  .report-picker form{display:flex;flex-direction:column;max-height:calc(94dvh - 4px);margin:0;gap:0}
+  .report-picker form{display:flex;flex-direction:column;max-height:calc(var(--register-height) - 4px);margin:0;gap:0}
   .report-picker :is(header,footer){display:flex;align-items:center;gap:10px;padding:12px 18px;flex:none;margin:0}
   .report-picker header{justify-content:space-between;border-bottom:1px solid var(--reg-line)}
   .report-picker h2{font:700 1.25em/1.25 Alyamama,sans-serif;margin:0;color:inherit}
@@ -319,7 +325,7 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
   .report-picker form button:hover:enabled{filter:brightness(1.07)}
   .report-picker .filter-multi button.filter-select:hover{background:var(--filter-active)}
   .report-picker :is(input,button):focus-visible{outline:2px solid var(--ui-focus);outline-offset:1px}
-  @media(max-width:760px){
+  @container report (max-width:740px){
     .report-picker .report-fields{gap:10px;padding:12px}
     .report-picker .report-fields>section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
     .report-picker .report-fields>section:first-child{grid-template-columns:minmax(0,1fr)}
@@ -328,7 +334,7 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
     .report-picker form footer button{flex:1}
     .report-picker form footer button.primary{min-width:0}
   }
-  @media(max-width:360px){.report-picker .report-fields>section{grid-template-columns:minmax(0,1fr)}}
+  @container report (max-width:332px){.report-picker .report-fields>section{grid-template-columns:minmax(0,1fr)}}
 }
 
 @media screen{
