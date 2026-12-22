@@ -52,12 +52,16 @@ const serve = require("./server.cjs");
       const bounds=await page.locator("#pages .fillable-node").evaluateAll(nodes=>nodes.map(node=>{
         const box=node.getBoundingClientRect(),table=node.querySelector("table");
         const last=table.rows[table.rows.length-1].getBoundingClientRect();
+        const centered=[...table.querySelectorAll("th,td")].every(cell=>{
+          const style=getComputedStyle(cell);
+          return style.textAlign==="center"&&style.verticalAlign==="middle";
+        });
         const sheet=node.closest(".paper").getBoundingClientRect();
-        return {visible:box.height>0,inside:last.bottom<=box.bottom+.2&&box.bottom<=sheet.bottom+.2,
+        return {centered,visible:box.height>0,inside:last.bottom<=box.bottom+.2&&box.bottom<=sheet.bottom+.2,
           width:table.getBoundingClientRect().width<=box.width+.2,rows:table.tBodies[0].rows.length};
       }));
       assert.ok(bounds.length>=2);
-      for(const b of bounds)assert.ok(b.visible&&b.inside&&b.width,JSON.stringify(b));
+      for(const b of bounds)assert.ok(b.centered&&b.visible&&b.inside&&b.width,JSON.stringify(b));
       assert.equal(bounds.reduce((s,b)=>s+b.rows,0),count);
     };
     await frame(6);
@@ -86,6 +90,7 @@ const serve = require("./server.cjs");
     });
     const entry=page.locator(".table-entry");
     assert.equal(await entry.count(),1);
+    assert.ok(await entry.locator("th,tbody input").evaluateAll(els=>els.every(el=>getComputedStyle(el).textAlign==="center")));
     assert.equal(await entry.locator("tbody tr").count(),3);
     await entry.locator("input[type=number]").fill("2");
     await entry.getByRole("button",{name:"＋ سطر"}).click();

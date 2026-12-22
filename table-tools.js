@@ -651,9 +651,13 @@ const TableTools = {
   },
   decorate(n, table) {
     const c = n.liveTable;
-    if(!c?.cellStyles)return;
+    if(!c)return;
+    const align=n.align||"center",vertical=n.verticalAlign||"middle";
     const keys=SmartTables.keys(c);
     for(const row of table.rows)for(const cell of row.cells){
+      cell.style.textAlign=align;
+      cell.style.verticalAlign=vertical;
+      if(!c.cellStyles)continue;
       const footer=row.parentElement.tagName==="TFOOT",i=row.rowIndex;
       const y=footer?c.initialRows+1:i===0?0:n.tableSlice?.[i-1]?._serial??i;
       if(!footer&&y>c.initialRows)continue;

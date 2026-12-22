@@ -94,6 +94,13 @@ const SmartTables = {
   // source ID. Only reunite those copies if there are no conflicting records.
   prepare(pages,archived=false) {
     const instances=this.instances(pages);
+    // Older tables inherited the text box's right alignment. A deliberate
+    // choice in the alignment grid already has both axes set.
+    for(const n of instances){
+      if(n.verticalAlign)continue;
+      if(!n.align||n.align==="right")n.align="center";
+      n.verticalAlign="middle";
+    }
     if(instances.length<2)return;
     const groups=new Map(), byKey=new Map();
     for(const n of instances){
@@ -387,6 +394,7 @@ const SmartTables = {
       node.direction = config.direction;
       node.radius = config.style === "cards" ? 1.5 : 0;
       if (config.mode === "fillable"){
+        if(!existing?.liveTable)Object.assign(node,{align:"center",verticalAlign:"middle"});
         node.liveTable=config;
         if(current.cellStyles){
           const before=this.keys(current),after=this.keys(config);
