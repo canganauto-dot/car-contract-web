@@ -52,10 +52,6 @@
   --filter-active:color-mix(in srgb,var(--ui-accent) 14%,var(--reg-surface));
   --filter-h:max(40px,2.25em)
 }
-#salesWorkspace .filter-symbol{
-  display:block;flex:none;inline-size:1.08em;block-size:1.08em;
-  stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round;pointer-events:none
-}
 #salesWorkspace .forms-register :is(.register-filter-toggle,.filter-period-select){
   display:inline-flex;align-items:center;justify-content:center;gap:.4em;min-height:var(--filter-h);
   padding:5px .65em;border-radius:8px;position:relative;white-space:nowrap;max-inline-size:100%;
@@ -110,56 +106,11 @@
 #salesWorkspace .filter-fields :is(legend,.filter-heading){
   display:block;padding:0 2px .36em;font-size:calc(var(--register-size) - 2px);color:var(--ui-secondary);font-weight:700
 }
-#salesWorkspace .filter-fields fieldset>div,#salesWorkspace .filter-multi button.filter-select{
-  display:flex;align-items:stretch;position:relative;background:var(--reg-surface);
-  border:1px solid var(--filter-edge);border-radius:8px;min-height:var(--filter-h)
-}
-#salesWorkspace .filter-multi button.filter-select{
-  width:100%;min-width:0;align-items:center;text-align:start;gap:.45em;padding:4px .6em
-}
-#salesWorkspace .filter-select span{flex:1;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-#salesWorkspace .filter-select bdi{font-weight:700;color:var(--ui-accent)}
-#salesWorkspace .filter-select .filter-symbol{color:var(--ui-secondary)}
 @container workspace-shell (min-width:851px){
   #salesWorkspace .filter-fields:has(>.filter-multi:nth-child(4))>.filter-multi{flex-basis:21%}
   #salesWorkspace .filter-fields:has(>.filter-multi:nth-child(4))>fieldset{flex-basis:40%}
 }
-#salesWorkspace :is(.filter-period-select,.filter-select) .filter-symbol:last-child{inline-size:.88em}
-#salesWorkspace .filter-multi .filter-select:is([aria-expanded=true],.has-selection){
-  border-color:var(--ui-accent);background:var(--filter-active)
-}
-#salesWorkspace .filter-select[aria-expanded=true] .filter-symbol:last-child{transform:rotate(180deg)}
 #salesWorkspace .forms-actions .published-seller{flex:0 1 11em;min-width:0}
-#salesWorkspace .filter-menu{
-  position:fixed;z-index:20001;inset:auto;margin:0;inline-size:16.5em;max-inline-size:calc(100vw - 16px);
-  max-block-size:calc(100dvh - 16px);padding:6px;background:var(--reg-surface);
-  border:1px solid var(--filter-edge);border-radius:10px;box-shadow:0 10px 28px #07132240;
-  color:var(--reg-ink);font:inherit;text-align:start
-}
-#salesWorkspace .filter-menu:popover-open{display:flex;flex-direction:column;gap:4px}
-#salesWorkspace .filter-menu>div:first-child{
-  display:flex;align-items:center;justify-content:space-between;gap:6px;
-  color:var(--ui-secondary);padding-inline:8px 0;padding-bottom:4px;border-bottom:1px solid var(--reg-line)
-}
-#salesWorkspace .filter-menu>div:first-child button{
-  padding:4px 8px;background:transparent;color:var(--ui-accent);min-height:38px
-}
-#salesWorkspace .filter-menu>div:first-child button:disabled{opacity:.6;cursor:default}
-#salesWorkspace .filter-menu>div:first-child button:enabled:hover{background:var(--ui-hover);color:var(--reg-ink)}
-#salesWorkspace .filter-menu input[type=search]{padding:6px 10px;min-height:40px;width:100%;margin-block:3px}
-#salesWorkspace .filter-choices{overflow:auto;overscroll-behavior:contain;max-height:min(18em,48dvh);display:grid;gap:2px}
-#salesWorkspace .filter-menu .filter-choices label{
-  display:flex;align-items:center;gap:.6em;padding:6px 10px;min-height:44px;
-  border-radius:6px;cursor:pointer;font:inherit;color:var(--reg-ink);overflow-wrap:anywhere
-}
-#salesWorkspace .filter-choices label:has(:checked){background:var(--filter-active)}
-#salesWorkspace .filter-choices label:hover{background:var(--ui-hover)}
-#salesWorkspace .filter-choices label:has(:focus-visible){outline:2px solid var(--ui-focus);outline-offset:-2px}
-#salesWorkspace .filter-menu .filter-choices input{
-  flex:none;appearance:auto;align-self:center;width:max(24px,1.1em);height:max(24px,1.1em);margin:0;
-  font:inherit;cursor:pointer;accent-color:var(--ui-accent);outline:none
-}
-#salesWorkspace .filter-menu p{margin:6px;text-align:center;color:var(--ui-secondary)}
 
 #salesWorkspace .filter-fields fieldset>div{padding:3px;gap:2px}
 #salesWorkspace .filter-fields fieldset label{flex:1 1 auto;position:relative;display:flex;cursor:pointer}

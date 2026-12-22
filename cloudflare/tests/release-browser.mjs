@@ -173,6 +173,71 @@ for (const flagged of [true, false]) {
     t => checkTransferScan(t, flagged));
 }
 
+test("Excel report filters select exact sellers across pages and share one snapshot", async t => {
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  const panel=page.locator("#salesWorkspace");
+  await panel.locator(".register-more-tools summary").click();
+  await panel.getByRole("button",{name:"تصدير كشف",exact:true}).click();
+  const picker=page.locator("dialog.report-picker");
+  const button=name=>picker.getByRole("button",{name,exact:true});
+  const check=name=>picker.getByRole("checkbox",{name,exact:true}).check();
+  const rows=Array.from({length:26},(_,i)=>({
+    type:"printed",record:"sample-"+i,company:"test",branch:"A",changed:new Date().toISOString(),
+    seller:i===0?"علي حسن":i===1?"علي حسن محمود":i===25?"حسين سالم":"بائع "+i,organizer:"كاتب العقد",
+    data:{buyer:"مستفيد "+i+" تجريبي",number:i+1,vin:"VIN"+i,contractType:"cash",total:"1000000"}
+  }));
+  const pages=[];
+  await page.route("**/api/contract-access",async route=>{
+    const req=route.request(),args=req.method()==="POST"?req.postDataJSON():{};
+    if(args.action!=="document_page"||args.mode!=="archive"||!args.bulk)return route.fallback();
+    pages.push(args.collection);
+    return route.fulfill({json:{rows:args.cursor?rows.slice(25):rows.slice(0,25),more:!args.cursor}});
+  });
+  await button("السجل").click();
+  await check("العقود");
+  await button("السجل").click();
+  assert.deepEqual(pages,[]);
+  await button("البائع").click();
+  await picker.getByRole("searchbox",{name:"بحث في البائع"}).fill("علي");
+  await check("علي حسن");
+  await picker.getByRole("searchbox",{name:"بحث في البائع"}).fill("حسين");
+  await check("حسين سالم");
+  await page.keyboard.press("Escape");
+  await button("المنظّم").click();
+  await check("كاتب العقد");
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({width:390,height:780});
+  assert.ok(await picker.locator(".report-fields").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await button("البائع").click();
+  assert.equal(await picker.getByRole("checkbox",{checked:true}).count(),2);
+  await page.keyboard.press("Escape");
+  const saved=page.waitForEvent("download");
+  await button("تنزيل Excel").click();
+  const workbook=await readFile(await (await saved).path());
+  for(const i of [0,25])assert.ok(workbook.includes(Buffer.from("مستفيد "+i+" تجريبي")));
+  assert.ok(!workbook.includes(Buffer.from("مستفيد 1 تجريبي")));
+  assert.deepEqual(pages,["contracts","contracts"]);
+  await panel.locator(".register-more-tools summary").click();
+  await panel.getByRole("button",{name:"تصدير كشف",exact:true}).click();
+  await button("السجل").click();
+  await check("الاستمارات المنشورة");
+  await page.keyboard.press("Escape");
+  assert.equal(await button("النسخة الموقعة").count(),0);
+  await button("السجل").click();
+  await check("نقل الملكية");
+  await page.keyboard.press("Escape");
+  await button("الاعتماد").click();
+  await check("غير معتمد");
+  await check("مرفوضة");
+  await page.keyboard.press("Escape");
+  await button("مسح الكل").click();
+  assert.equal(await picker.locator(".filter-select.has-selection").count(),0);
+  await button("رجوع").click();
+  assert.deepEqual(errors,[]);
+});
+
 async function checkTransferScan(t, flagged) {
   const DB = staging(t), password = crypto.randomUUID(), id = crypto.randomUUID();
   DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'")

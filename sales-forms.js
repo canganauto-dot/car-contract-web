@@ -672,11 +672,11 @@ const SalesForms = {
     dialog.append(header,this.el("p",[row.buyer,row.number,row.title].filter(Boolean).join(" · ")),list,status);
     this.panel.append(dialog);dialog.showModal();return load();
   },
-  async ownershipBatch(cursor,signal,dates,search,branch=this.registerBranch||"",size){
+  async ownershipBatch(cursor,signal,dates,search,branch=this.registerBranch||"",size,branches=this.selectedBranches){
     const linked=size!==undefined;
     const result=await Cloud.request("ownership_list",{includePrinted:true,branch,search,from:dates.from,
       ...(linked?{includeLinks:true,bulk:size>25,scope:cursor?.scope,
-        branches:this.selectedBranches.length>1?this.selectedBranches:undefined}:{}),
+        branches:branches.length>1?branches:undefined}:{}),
       before:cursor?.before||dates.until,cursor:cursor?.cursor},true,signal);
     signal?.throwIfAborted();
     // Older Workers and standalone agent views still return just the array.
@@ -687,8 +687,8 @@ const SalesForms = {
     const end=items.at(-1);
     return {rows,links:result.links,next:items.length===(result.pageSize||25)&&Date.parse(end.issued_at)>=from?{before:end.issued_at,cursor:end.id}:null};
   },
-  async ownershipPage(cursor,ticket,dates,size){
-    const {rows:range,next,links:joined}=await this.ownershipBatch(cursor,ticket,dates,undefined,this.registerBranch||"",size);
+  async ownershipPage(cursor,ticket,dates,size,branches=this.selectedBranches){
+    const {rows:range,next,links:joined}=await this.ownershipBatch(cursor,ticket,dates,undefined,branches.length===1?branches[0]:"",size,branches);
     if(!range.length)return {rows:[],next};
     const records=[...new Set(range.map(row=>row.record).filter(Boolean))];
     const links=joined||await Cloud.documentPage({mode:"links",records},cursor?.scope?{scope:cursor.scope}:null,ticket);
@@ -778,6 +778,9 @@ const SalesForms = {
       formBranch:"M12 21s7-6.5 7-12a7 7 0 1 0-14 0c0 5.5 7 12 7 12Zm2.5-12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z",
       publisher:"m5 15 12-12 4 4-12 12-6 2 2-6ZM14 6l4 4",
       approval:"M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-13 0 3 3 5-6",
+      scope:"M3 4h18v5H3zM5 9v11h14V9M10 13h4",
+      balance:"M3 5h18v14H3zM9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M6 12h.1M18 12h.1",
+      signed:"M5 3h10l4 4v14H5zM14 3v5h5M8 15l2 2 5-5",
       kind:"M5 3h14v18H5zM9 8h6m-6 4h6m-6 4h4",
       reset:"M3 5v6h6m-6 0a9 9 0 1 1 2 7",
       close:"m6 6 12 12M18 6 6 18",
@@ -885,14 +888,14 @@ const SalesForms = {
     if(active==="range")period.selectedOptions[0].text=label;
     return {month,actions,close,label};
   },
-  registerChoices(key,label,all,items,owner,change){
+  registerChoices(key,label,all,items,owner,change,{dialog,load}={}){
     const box=this.el("div"),button=this.el("button"),caption=this.el("span");
     box.className="filter-multi";button.className="filter-select";button.type="button";
     button.ariaLabel=label;button.setAttribute("aria-expanded","false");
     const extra=this.el("bdi");extra.dir="ltr";extra.setAttribute("aria-hidden","true");
-    button.append(this.filterIcon(key==="selectedBranches"?"formBranch":key),caption,extra,this.filterIcon("down"));
+    button.append(this.filterIcon(["branch","selectedBranches"].includes(key)?"formBranch":key),caption,extra,this.filterIcon("down"));
     const menu=this.el("div"),header=this.el("div"),clearBtn=this.el("button","مسح التحديد");
-    menu.className="filter-menu";menu.popover="auto";menu.id="register-options-"+key;
+    menu.className="filter-menu";menu.popover="auto";menu.id=(dialog?"report":"register")+"-options-"+key;
     menu.setAttribute("role","group");menu.ariaLabel=label;menu.dir="rtl";
     button.popoverTargetElement=menu;button.setAttribute("aria-controls",menu.id);
     const count=this.el("span");count.setAttribute("role","status");
@@ -929,12 +932,17 @@ const SalesForms = {
     const place=()=>{
       if(!menu.matches(":popover-open"))return;
       const rect=button.getBoundingClientRect(),width=menu.getBoundingClientRect().width;
+      const view=window.visualViewport,top=view?.offsetTop||0,height=view?.height||innerHeight;
+      const room=Math.max(rect.top-top,top+height-rect.bottom)-14;
+      const scale=width/menu.offsetWidth||1;
+      menu.style.maxBlockSize=Math.max(Math.min(180,height-16),room)/scale+"px";
       UIPreferences.placeOverlay(menu,{left:rect.right-width,top:rect.top,bottom:rect.bottom});
     };
+    const layout=dialog?new ResizeObserver(place):null;
     const update=values=>{
       const focused=list.contains(document.activeElement)?document.activeElement.value:null;
-      if(labels.size===values.length&&values.every(([v,name])=>labels.get(v)===name)&&list.childElementCount){
-        sync();return;
+      if(values.length&&labels.size===values.length&&values.every(([v,name])=>labels.get(v)===name)&&list.childElementCount===values.length){
+        search.hidden=values.length<8;find();sync();place();return;
       }
       labels.clear();
       const choices=values.map(([v,name])=>{
@@ -956,11 +964,26 @@ const SalesForms = {
     };
     const close=()=>{menu.hidePopover();button.focus({preventScroll:true});};
     clearBtn.onclick=()=>{clear();change();close();};
+    let opened=0;
+    const populate=async token=>{
+      search.hidden=true;list.hidden=true;empty.hidden=false;empty.textContent="جارٍ تحميل الأسماء…";
+      try{
+        const values=await load();
+        if(token!==opened)return;
+        list.hidden=false;update(values);
+        if(document.activeElement===button)(search.hidden?options()[0]:search)?.focus({preventScroll:true});
+      }catch(error){
+        if(token!==opened||error.name==="AbortError")return;
+        empty.textContent="تعذّر تحميل الأسماء. أعد فتح القائمة للمحاولة.";
+      }
+    };
     menu.onbeforetoggle=e=>{
       const open=e.newState==="open";
+      opened++;
       button.setAttribute("aria-expanded",String(open));
-      if(open){search.value="";find();}
-      for(const host of [window,window.visualViewport,this.panel]){
+      if(open){search.value="";if(load)populate(opened);else find();}
+      if(open)layout?.observe(dialog);else layout?.disconnect();
+      for(const host of [window,window.visualViewport,dialog?box.closest(".report-fields"):this.panel]){
         if(open){host?.addEventListener("resize",place);host?.addEventListener("scroll",place);}
         else{host?.removeEventListener("resize",place);host?.removeEventListener("scroll",place);}
       }
@@ -968,6 +991,7 @@ const SalesForms = {
     menu.ontoggle=()=>{
       if(!menu.matches(":popover-open"))return;
       place();
+      if(list.hidden)return;
       const first=options().find(el=>el.checked)||options()[0];
       (search.hidden?first:search)?.focus({preventScroll:true});
       if(search.hidden)first?.scrollIntoView({block:"nearest"});
@@ -1229,68 +1253,208 @@ const SalesForms = {
     menu.append(trigger,item);menu.onkeydown=e=>{if(e.key==="Escape"){menu.open=false;trigger.focus();}};
     menu.addEventListener("focusout",e=>{if(!menu.contains(e.relatedTarget))menu.open=false;});return menu;
   },
+  // Reuse the authorized register summaries. Only fetch the chosen collections,
+  // without loading drafts, attachments, or the full data for each document.
+  async reportRows(scopes,branches,from,to,signal){
+    const rows=[],dates=this.registerDates({period:"range",from,to});
+    const add=row=>{
+      const time=new Date(row.when).getTime();
+      if(!Number.isFinite(time)||branches.length&&!branches.includes(row.branch))return;
+      if(dates.from&&time<Date.parse(dates.from)||dates.until&&time>=Date.parse(dates.until))return;
+      rows.push(row);
+    };
+    const documentRow=entry=>{
+      const v=entry.data,book=v.standaloneBook!=null&&v.standaloneBook!==""&&v.standaloneBook!==false;
+      return {scope:book?(DocumentQR.transferBook(v)?"ownership":"letters"):"contracts",
+        kind:book?"":v.contractType,title:book?v.bookTitle||"كتاب":this.types[v.contractType]||"عقد",
+        buyer:ContractFiles.customer(v),number:v.number,vin:v.vin,car:v.car,branch:v.numberBranch,
+        company:printedCompany(v),when:entry.updatedAt,seller:entry.seller||v.formSellerName,
+        publisher:entry.organizer||v.organizer||entry.publisher,total:book?null:amount(v.total),
+        remaining:book?null:Archive.balances(v).remaining,signed:!!(entry.cloudSigned||Archive.signed(entry))};
+    };
+    const addTransfer=r=>add({scope:"ownership",title:r.title||"نقل ملكية",number:r.number,car:r.car,
+      buyer:r.buyer,vin:r.vin,company:r.ownership.printCompanyId||r.company,branch:r.branch,
+      seller:r.seller,publisher:r.organizer,when:r.when,approved:r.approved,signed:this.registerSigned(r)});
+    if(scopes.some(key=>key!=="forms")){
+      if(Cloud.documentPages){
+        for(const collection of ["contracts","letters"]){
+          if(!scopes.includes(collection))continue;
+          const docs=await this.collectPages(cursor=>Cloud.documentPage({
+            mode:"archive",collection,size:250,bulk:true,branches,...dates
+          },cursor,signal),signal,r=>r.record);
+          for(const doc of docs)add(documentRow(Cloud.documentEntry(doc,true)));
+        }
+        if(scopes.includes("ownership")){
+          const transfers=await this.collectPages(cursor=>this.ownershipPage(cursor,signal,dates,100,branches),signal);
+          for(const row of transfers)addTransfer(row);
+        }
+      }else{
+        const library=Cloud.formsReady?await Cloud.archive(signal,false):Services.library;
+        const printed=library.entries.filter(e=>e.kind==="printed");
+        const linked=new Map(printed.map(e=>[e.data.recordId,e])),included=new Set();
+        if(Cloud.formsReady&&scopes.includes("ownership")){
+          const transfers=await this.collectPages(cursor=>this.ownershipBatch(cursor,signal,dates,undefined,branches.length===1?branches[0]:""),signal);
+          for(const item of transfers){
+            included.add(item.record);
+            addTransfer(this.ownershipRow(item,linked.get(item.record)));
+          }
+        }
+        for(const entry of printed){
+          const row=documentRow(entry);
+          if(scopes.includes(row.scope)&&!(row.scope==="ownership"&&included.has(entry.data.recordId)))add(row);
+        }
+      }
+    }
+    if(scopes.includes("forms")&&Cloud.formsReady){
+      const month=from&&to&&from.slice(0,7)===to.slice(0,7)?from.slice(0,7):undefined;
+      const forms=await this.collectPages(async cursor=>{
+        const batch=await Cloud.request("forms_list",{scope:"active",month,...cursor},true,signal),last=batch.at(-1);
+        return {rows:batch,next:batch.length===100?{before:last.changed,cursor:last.id}:null};
+      },signal);
+      for(const r of forms)if(r.published&&!r.removed_at&&!r.history_only)add({
+        scope:"forms",kind:r.kind,title:"استمارة · "+(this.types[r.kind]||""),buyer:r.buyer,vin:r.vin,car:r.car,
+        company:r.printCompanyId||r.company,branch:r.branch,seller:r.seller_name??r.author_name,
+        publisher:r.organizer_name||r.organizer||r.author_name,when:r.listed_on||r.published,total:amount(r.total),
+        approved:!!r.approved,rejected:!!r.rejected_at
+      });
+    }
+    return rows;
+  },
+  reportMatches(r,f){
+    const matches=(key,value)=>!f[key]?.length||f[key].includes(value);
+    if(!matches("company",r.company)||!matches("seller",r.seller)||!matches("publisher",r.publisher)||!matches("kind",r.kind))return false;
+    if(f.balance.length&&(r.remaining==null||!matches("balance",r.remaining>0?"due":"paid")))return false;
+    if(f.signed.length&&(r.signed==null||!matches("signed",r.signed?"yes":"no")))return false;
+    if(f.approval.length){
+      const state=r.rejected?"rejected":r.approved?"yes":r.scope==="forms"?"pending":"no";
+      if(r.approved==null||!matches("approval",state))return false;
+    }
+    if(f.min!==""&&(r.total==null||r.total<amount(f.min))||f.max!==""&&(r.total==null||r.total>amount(f.max)))return false;
+    return !f.query||[r.buyer,r.vin,r.number,r.car].some(v=>searchKey(v).includes(f.query));
+  },
   exportArchive(){
+    if(Cloud.agent||document.querySelector(".report-picker[open]"))return;
     const dialog=this.el("dialog"),form=this.el("form"),fields=this.el("div"),footer=this.el("footer"),status=this.el("output");
     dialog.className="report-picker";dialog.dir="rtl";dialog.ariaLabel="تصدير كشف";status.setAttribute("role","status");
-    const controller=new AbortController(),signal=controller.signal,roles=Cloud.restricted;
     const online=Cloud.formsReady,brands=online?Cloud.brands:cfg.companies;
-    const catalogs=roles?[["forms","الاستمارات المنشورة"]]:[["","كل الأرشيف"],["contracts","العقود"],["letters","الكتب"],["ownership","نقل الملكية"],["forms","الاستمارات المنشورة"]];
-    const inputs={};
-    const field=(key,title,control)=>{const box=this.el(control.type==="date"?"div":"label",title);box.append(control);fields.append(box);inputs[key]=control;return control;};
-    field("scope","السجل",this.select("السجل",catalogs.filter(([key])=>online||key!=="forms"),catalogs[0][0]));
-    const filter=(key,title,options)=>field(key,title,this.select(title,[["","الكل"],...options],""));
-    filter("branch","الفرع",[...new Set(online?brands.flatMap(c=>c.branches.map(b=>b.name)):Services.library.entries.map(e=>e.data.numberBranch).filter(Boolean))].map(b=>[b,b]));
-    filter("company","الشركة",brands.map(c=>[c.id,c.name]));
-    filter("kind","نوع العقد",Object.entries(this.types));filter("balance","حالة السداد",[["due","متبقٍ"],["paid","مسدّد"]]);
-    filter("signed","النسخة الموقعة",[["yes","مرفوعة"],["no","غير مرفوعة"]]);
-    filter("approval","الاعتماد",[["yes","معتمد"],["no","غير معتمد"]]);
-    for(const [key,title,type] of [["from","من تاريخ","date"],["to","إلى تاريخ","date"],["min","أقل مبلغ","number"],["max","أعلى مبلغ","number"],["seller","البائع","text"],["query","الزبون أو الشاصي أو العدد","search"]]){
-      if(key==="seller"&&this.ownSalesForms)continue;
-      const input=this.el("input");input.type=type;if(type==="number")input.min="0";field(key,title,input);
+    const catalogs=[];
+    if(!online||!Cloud.restricted&&Cloud.canBrowseArchive())
+      catalogs.push(["contracts","العقود"],["letters","الكتب"],["ownership","نقل الملكية"]);
+    if(online)catalogs.push(["forms","الاستمارات المنشورة"]);
+    const branchNames=online?this.registerBranches("forms"):[...new Set(Services.library.entries
+      .filter(e=>e.kind==="printed").map(e=>e.data.numberBranch).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"ar"));
+    const archiveBranches=online?this.registerBranches("archive"):branchNames;
+    const state={},controls={},inputs={};
+    fields.className="report-fields";
+    let group;
+    const row=()=>{group=this.el("section");fields.append(group);};
+    const scopes=()=>state.scope?.length?state.scope:catalogs.map(([key])=>key);
+    const field=(key,title,type)=>{
+      const box=this.el(type==="date"?"div":"label",title),input=this.el("input");
+      input.type=type;input.ariaLabel=title;
+      if(type==="number"){input.min="0";input.inputMode="numeric";}
+      box.className="report-field report-"+key;box.append(input);group.append(box);inputs[key]=input;
+      return input;
+    };
+    // Option lists and the spreadsheet share a single, dialog-local snapshot.
+    // Opening the dialog alone never fetches the archive.
+    let source;
+    const records=()=>{
+      const scope=scopes(),branches=state.branch,from=inputs.from.value,to=inputs.to.value;
+      const key=JSON.stringify([scope,branches,from,to]);
+      if(source?.key!==key){
+        source?.controller.abort();
+        const controller=new AbortController();
+        source={key,controller,promise:this.reportRows(scope,branches,from,to,controller.signal).catch(error=>{
+          if(source?.controller===controller)source=null;
+          throw error;
+        })};
+      }
+      return source.promise;
+    };
+    const names=key=>async()=>{
+      const unique=new Set((await records()).map(row=>row[key]).filter(Boolean));
+      for(const value of state[key])unique.add(value);
+      return [...unique].sort((a,b)=>a.localeCompare(b,"ar")).map(name=>[name,name]);
+    };
+    const multi=(key,title,all,items=[],load)=>{
+      state[key]=[];
+      const control=this.registerChoices(key,title,all,items,state,changed,{dialog,load});
+      const heading=this.el("span",title);heading.className="filter-heading";
+      control.box.prepend(heading);group.append(control.box);controls[key]=control;
+    };
+    const changed=()=>{
+      status.textContent="";
+      const active=scopes(),contracts=active.includes("contracts"),forms=active.includes("forms"),transfer=active.includes("ownership");
+      const branches=forms?branchNames:archiveBranches;
+      state.branch=state.branch.filter(name=>branches.includes(name));
+      controls.branch.update(branches.map(name=>[name,name]));
+      const visible={kind:contracts||forms,balance:contracts,signed:active.some(s=>s!=="forms"),approval:forms||transfer};
+      for(const [key,show] of Object.entries(visible)){
+        const control=controls[key];control.box.hidden=!show;
+        if(!show)control.clear();
+      }
+      const approvals=[["yes","معتمد"],...(transfer?[["no","غير معتمد"]]:[]),
+        ...(forms?[["pending","بانتظار الاعتماد"],["rejected","مرفوضة"]]:[])];
+      state.approval=state.approval.filter(key=>approvals.some(([id])=>id===key));
+      controls.approval.update(approvals);
+      for(const input of [inputs.min,inputs.max]){
+        input.parentElement.hidden=!contracts&&!forms;
+        if(!contracts&&!forms)input.value="";
+      }
+      inputs.min.max=inputs.max.value;inputs.max.min=inputs.min.value||"0";
+    };
+    const header=this.el("header"),reset=this.el("button");
+    reset.type="button";reset.append(this.filterIcon("reset"),this.el("span","مسح الكل"));
+    header.append(this.el("h2","تصدير كشف"),reset);
+    row();
+    const query=field("query","الزبون أو الشاصي أو العدد","search");
+    query.placeholder="بحث بالاسم أو الشاصي أو العدد أو المركبة";
+    if(catalogs.length>1)multi("scope","السجل","كل الأرشيف",catalogs);
+    row();
+    multi("branch","الفرع","جميع الفروع");
+    multi("company","الشركة","كل الشركات",brands.map(c=>[c.id,c.name]));
+    if(!this.ownSalesForms){
+      multi("seller","البائع","كل البائعين",[],names("seller"));
+      multi("publisher","المنظّم","كل المنظّمين",[],names("publisher"));
     }
+    row();
+    field("from","من تاريخ","date");field("to","إلى تاريخ","date");
+    field("min","أقل مبلغ","number");field("max","أعلى مبلغ","number");
+    row();
+    multi("kind","نوع العقد","كل العقود",Object.entries(this.types));
+    multi("balance","حالة السداد","الكل",[["paid","واصل كامل"],["due","متبقٍ"]]);
+    multi("signed","النسخة الموقعة","الكل",[["yes","مرفوعة"],["no","غير مرفوعة"]]);
+    multi("approval","الاعتماد","الكل");
     const close=this.el("button","رجوع");close.type="button";close.onclick=()=>dialog.close();
-    const submit=this.el("button","تنزيل Excel");submit.type="submit";
-    footer.append(submit,close);form.append(this.el("h2","تصدير كشف"),fields,status,footer);dialog.append(form);document.body.append(dialog);
-    EntryDates.filterRange(inputs.from,inputs.to);
-    inputs.min.oninput=()=>{inputs.max.min=inputs.min.value;};
-    inputs.max.oninput=()=>{inputs.min.max=inputs.max.value;};
-    dialog.onclose=()=>{controller.abort();dialog.remove();};dialog.showModal();
-    form.onsubmit=async e=>{e.preventDefault();const f=Object.fromEntries(Object.entries(inputs).map(([k,input])=>[k,input.value.trim()]));
-      submit.disabled=true;status.textContent="جارٍ جمع السجلات…";
+    const submit=this.el("button","تنزيل Excel");submit.type="submit";submit.className="primary";
+    footer.append(submit,close);form.append(header,fields,status,footer);dialog.append(form);
+    document.body.append(dialog);
+    const dates=EntryDates.filterRange(inputs.from,inputs.to);
+    reset.onclick=()=>{
+      for(const control of Object.values(controls))control.clear();
+      inputs.query.value=inputs.min.value=inputs.max.value="";dates.reset();changed();
+      fields.scrollTop=0;
+    };
+    inputs.min.oninput=inputs.max.oninput=changed;
+    fields.oninput=()=>{status.textContent="";};
+    dialog.onclose=()=>{source?.controller.abort();dialog.remove();};
+    changed();dialog.showModal();reset.focus({preventScroll:true});
+    form.onsubmit=async e=>{
+      e.preventDefault();if(submit.disabled)return;
+      const f={...state,query:searchKey(query.value),min:inputs.min.value,max:inputs.max.value};
+      submit.disabled=reset.disabled=fields.inert=true;status.textContent="جارٍ جمع السجلات…";
       try{
-        const rows=[],signedTransfers=new Set(),loggedTransfers=new Set();
-        const seller=searchKey(f.seller),term=searchKey(f.query);
-        const add=r=>{
-          const date=new Date(r.when);const day=Number.isFinite(+date)?new Date(+date+10800000).toISOString().slice(0,10):"";
-          if(f.scope&&f.scope!==r.scope||f.branch&&f.branch!==r.branch||f.company&&f.company!==r.company||f.kind&&f.kind!==r.kind||
-            f.from&&day<f.from||f.to&&day>f.to||seller&&!searchKey(r.seller).includes(seller)||term&&![r.buyer,r.vin,r.number].some(v=>searchKey(v).includes(term))||
-            f.balance&&(r.remaining==null||(r.remaining>0)!==(f.balance==="due"))||f.signed&&(r.signed==null||r.signed!==(f.signed==="yes"))||
-            f.approval&&(r.approved==null||r.approved!==(f.approval==="yes"))||f.min&&(r.total==null||r.total<amount(f.min))||f.max&&(r.total==null||r.total>amount(f.max)))return;
-          rows.push(r);
-        };
-        if(!roles&&["","contracts","letters","ownership"].includes(f.scope)){
-          const library=online?await Cloud.archive(signal,false):Services.library,transfers=[];
-          for(const entry of library.entries){if(entry.kind!=="printed")continue;const v=entry.data,letter=v.standaloneBook!=null&&v.standaloneBook!==""&&v.standaloneBook!==false,transfer=DocumentQR.transferBook(v);
-            const row={scope:transfer?"ownership":letter?"letters":"contracts",kind:letter?"":v.contractType,title:letter?v.bookTitle||"كتاب":this.types[v.contractType],buyer:ContractFiles.customer(v),number:v.number,
-              vin:v.vin,car:v.car,branch:v.numberBranch,company:printedCompany(v),when:entry.updatedAt,seller:v.formSellerName||entry.seller,
-              total:letter?null:amount(v.total),remaining:letter?null:Archive.balances(v).remaining,signed:!!(entry.cloudSigned||Archive.signed(entry))};
-            if(transfer){transfers.push([v.recordId,row]);if(row.signed)signedTransfers.add(v.recordId);}else add(row);}
-          if(!f.scope||f.scope==="ownership"){let cursor={};while(online){
-            const batch=await Cloud.request("ownership_list",{...cursor,includePrinted:true,branch:f.branch},true,signal);
-            for(const q of batch){const v=Object.fromEntries((q.fields||[]).map(x=>[x.key,x.value]));loggedTransfers.add(q.record);
-              add({scope:"ownership",title:"نقل ملكية",number:v.number,car:v.car,buyer:v.buyer,vin:v.vin,company:printedCompany({companyId:q.company,printCompanyId:q.printCompanyId}),branch:q.branch,seller:v.formSellerName,when:q.issued_at,approved:q.approved,signed:q.signed??signedTransfers.has(q.record)});}
-            if(batch.length<25)break;const last=batch.at(-1);cursor={before:last.issued_at,cursor:last.id};}
-            for(const [id,row] of transfers)if(!loggedTransfers.has(id))add(row);}
-        }
-        if(online&&(!f.scope||f.scope==="forms")){let cursor={};for(;;){const batch=await Cloud.request("forms_list",{scope:"active",...cursor},true,signal);
-          for(const r of batch)if(r.published&&!r.removed_at&&!r.history_only)add({scope:"forms",kind:r.kind,title:"استمارة · "+(this.types[r.kind]||""),buyer:r.buyer,vin:r.vin,car:r.car,company:r.printCompanyId||r.company,branch:r.branch,seller:r.seller_name??r.author_name,when:r.published,total:amount(r.total),approved:!!r.approved});
-          if(batch.length<100)break;const last=batch.at(-1);cursor={before:last.changed,cursor:last.id};}}
-        if(signal.aborted)return;if(!rows.length){status.textContent="لا توجد سجلات مطابقة لهذه الفلاتر.";return;}
+        const rows=(await records()).filter(row=>this.reportMatches(row,f));
+        if(!dialog.open)return;
+        if(!rows.length){status.textContent="لا توجد سجلات مطابقة لهذه الفلاتر.";return;}
         rows.sort((a,b)=>new Date(b.when)-new Date(a.when));
-        ExcelExport.write([["المستند","العدد","التاريخ والوقت","الفرع","الشركة","الزبون","المركبة","الشاصي","البائع","السعر","المتبقي","النسخة الموقعة","الاعتماد"],
-          ...rows.map(r=>[r.title,r.number,this.time(r.when),r.branch,brands.find(c=>c.id===r.company)?.name,r.buyer,r.car,r.vin,r.seller,r.total,r.remaining,r.signed==null?"":r.signed?"نعم":"لا",r.approved==null?"":r.approved?"معتمد":"غير معتمد"].map(v=>v??""))]);
+        ExcelExport.write([["المستند","العدد","التاريخ والوقت","الفرع","الشركة","الزبون","المركبة","الشاصي","البائع","السعر","المتبقي","النسخة الموقعة","الاعتماد","المنظّم"],
+          ...rows.map(r=>[r.title,r.number,this.time(r.when),r.branch,brands.find(c=>c.id===r.company)?.name,r.buyer,r.car,r.vin,r.seller,r.total,r.remaining,
+            r.signed==null?"":r.signed?"نعم":"لا",r.approved==null?"":r.rejected?"مرفوضة":r.approved?"معتمد":r.scope==="forms"?"بانتظار الاعتماد":"غير معتمد",r.publisher].map(v=>v??""))]);
         dialog.close();
-      }catch(error){if(!signal.aborted)status.textContent=error.message;}finally{submit.disabled=false;}
+      }catch(error){if(dialog.open&&error.name!=="AbortError")status.textContent=error.message;}
+      finally{submit.disabled=reset.disabled=fields.inert=false;}
     };
   },
   contractRow(entry){

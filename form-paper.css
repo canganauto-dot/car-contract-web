@@ -226,11 +226,109 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
     background:var(--ui-hover);color:var(--ui-ink)
   }
   @media(pointer:coarse){.filter-date-field .filter-date{height:max(44px,2.4em)}}
-  .report-picker{inline-size:min(480px,calc(100vw - 24px));box-sizing:border-box;max-height:90dvh;overflow:auto}
-  .report-picker form>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
-  .report-picker form>div>label:first-child{grid-column:1/-1}
-  .report-picker label{display:grid;gap:3px}.report-picker :is(input,select){width:100%;min-width:0;box-sizing:border-box}
-  .report-picker footer{display:flex;gap:8px;align-items:end;margin-block:12px;flex-wrap:wrap}
+  /* The hosted register and the offline report share the same checkbox menus. */
+  :is(#salesWorkspace,.report-picker) .filter-symbol{
+    display:block;flex:none;inline-size:1.08em;block-size:1.08em;
+    stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round;pointer-events:none
+  }
+  #salesWorkspace .filter-fields fieldset>div,:is(#salesWorkspace,.report-picker) .filter-multi button.filter-select{
+    display:flex;align-items:stretch;position:relative;background:var(--reg-surface);
+    border:1px solid var(--filter-edge);border-radius:8px;min-height:var(--filter-h)
+  }
+  :is(#salesWorkspace,.report-picker) .filter-multi button.filter-select{
+    width:100%;min-width:0;align-items:center;text-align:start;gap:.45em;padding:4px .6em
+  }
+  :is(#salesWorkspace,.report-picker) .filter-select span{flex:1;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+  :is(#salesWorkspace,.report-picker) .filter-select bdi{font-weight:700;color:var(--ui-accent)}
+  :is(#salesWorkspace,.report-picker) .filter-select .filter-symbol{color:var(--ui-secondary)}
+  :is(#salesWorkspace,.report-picker) :is(.filter-period-select,.filter-select) .filter-symbol:last-child{inline-size:.88em}
+  :is(#salesWorkspace,.report-picker) .filter-multi .filter-select:is([aria-expanded=true],.has-selection){
+    border-color:var(--ui-accent);background:var(--filter-active)
+  }
+  :is(#salesWorkspace,.report-picker) .filter-select[aria-expanded=true] .filter-symbol:last-child{transform:rotate(180deg)}
+  :is(#salesWorkspace,.report-picker) .filter-menu{
+    position:fixed;z-index:20001;inset:auto;margin:0;inline-size:16.5em;max-inline-size:calc(100vw - 16px);
+    max-block-size:calc(100dvh - 16px);padding:6px;background:var(--reg-surface);
+    border:1px solid var(--filter-edge);border-radius:10px;box-shadow:0 10px 28px #07132240;
+    color:var(--reg-ink);font:inherit;text-align:start
+  }
+  :is(#salesWorkspace,.report-picker) .filter-menu:popover-open{display:flex;flex-direction:column;gap:4px}
+  :is(#salesWorkspace,.report-picker) .filter-menu>div:first-child{
+    display:flex;align-items:center;justify-content:space-between;gap:6px;
+    color:var(--ui-secondary);padding-inline:8px 0;padding-bottom:4px;border-bottom:1px solid var(--reg-line)
+  }
+  :is(#salesWorkspace,.report-picker) .filter-menu>div:first-child button{
+    padding:4px 8px;background:transparent;color:var(--ui-accent);min-height:38px
+  }
+  :is(#salesWorkspace,.report-picker) .filter-menu>div:first-child button:disabled{opacity:.6;cursor:default}
+  :is(#salesWorkspace,.report-picker) .filter-menu>div:first-child button:enabled:hover{background:var(--ui-hover);color:var(--reg-ink)}
+  :is(#salesWorkspace,.report-picker) .filter-menu input[type=search]{padding:6px 10px;min-height:40px;width:100%;margin-block:3px}
+  :is(#salesWorkspace,.report-picker) .filter-choices{overflow:auto;overscroll-behavior:contain;max-height:min(18em,48dvh);display:grid;gap:2px}
+  :is(#salesWorkspace,.report-picker) .filter-menu .filter-choices label{
+    display:flex;align-items:center;gap:.6em;padding:6px 10px;min-height:44px;
+    border-radius:6px;cursor:pointer;font:inherit;color:var(--reg-ink);overflow-wrap:anywhere
+  }
+  :is(#salesWorkspace,.report-picker) .filter-choices label:has(:checked){background:var(--filter-active)}
+  :is(#salesWorkspace,.report-picker) .filter-choices label:hover{background:var(--ui-hover)}
+  :is(#salesWorkspace,.report-picker) .filter-choices label:has(:focus-visible){outline:2px solid var(--ui-focus);outline-offset:-2px}
+  :is(#salesWorkspace,.report-picker) .filter-menu .filter-choices input{
+    flex:none;appearance:auto;align-self:center;width:max(24px,1.1em);height:max(24px,1.1em);margin:0;
+    font:inherit;cursor:pointer;accent-color:var(--ui-accent);outline:none
+  }
+  :is(#salesWorkspace,.report-picker) .filter-menu p{margin:6px;text-align:center;color:var(--ui-secondary)}
+  dialog.report-picker{
+    --reg-line:var(--ui-divider,#b3bbc1);--reg-surface:var(--ui-surface,#fff);--reg-ink:var(--ui-ink,#1c3241);
+    --filter-edge:var(--ui-control-edge,#8995a2);
+    --filter-active:color-mix(in srgb,var(--ui-accent) 14%,var(--reg-surface));
+    --filter-h:max(40px,2.3em);--register-size:calc(18px * var(--ui-scale,1));
+    font:var(--register-size)/1.3 Alyamama,sans-serif;inline-size:min(46em,calc(100vw - 24px));
+    max-width:none;max-height:94dvh;overflow:hidden;padding:0;border-radius:16px;
+    background:var(--ui-panel,#f8f9fa);color:var(--reg-ink)
+  }
+  .report-picker,.report-picker *{box-sizing:border-box}
+  .report-picker [hidden]{display:none!important}
+  .report-picker form{display:flex;flex-direction:column;max-height:calc(94dvh - 4px);margin:0;gap:0}
+  .report-picker :is(header,footer){display:flex;align-items:center;gap:10px;padding:12px 18px;flex:none;margin:0}
+  .report-picker header{justify-content:space-between;border-bottom:1px solid var(--reg-line)}
+  .report-picker h2{font:700 1.25em/1.25 Alyamama,sans-serif;margin:0;color:inherit}
+  .report-picker .report-fields{
+    display:grid;gap:12px;grid-template-columns:minmax(0,1fr);
+    padding:16px 18px;overflow:auto;overscroll-behavior:contain;min-height:0
+  }
+  .report-picker .report-fields>section{display:flex;align-items:end;gap:12px;min-width:0}
+  .report-picker section>:is(.report-field,.filter-multi){
+    min-width:0;flex:1;color:var(--ui-secondary);font:inherit;margin:0;padding:0
+  }
+  .report-picker section>label.report-query{flex:2}
+  .report-picker section>label{display:grid;gap:4px;grid-template-columns:minmax(0,1fr)}
+  .report-picker .filter-heading{display:block;padding-bottom:4px}
+  .report-picker button{font:inherit;line-height:1.2;color:var(--reg-ink);min-width:0;cursor:pointer}
+  dialog.report-picker form :is(header,footer) button{
+    display:inline-flex;align-items:center;justify-content:center;gap:7px;
+    min-height:var(--filter-h);border-radius:9px;padding:4px 14px;background:var(--ui-button);border:0;margin:0
+  }
+  .report-picker section>label>input,.report-picker .filter-menu input[type=search]{
+    width:100%;min-width:0;min-height:var(--filter-h);font:inherit;background:var(--reg-surface);
+    color:var(--reg-ink);border:1px solid var(--filter-edge);border-radius:8px;padding:4px .65em
+  }
+  .report-picker form .filter-date-field .filter-date{height:var(--filter-h)}
+  .report-picker form>output:not(:empty){padding:6px 18px;color:var(--reg-ink)}
+  .report-picker footer{border-top:1px solid var(--reg-line);justify-content:end}
+  .report-picker form footer button.primary{background:var(--ui-primary,var(--ui-accent));color:var(--ui-accent-ink);min-width:8em}
+  .report-picker form button:disabled{cursor:default;opacity:.65}
+  .report-picker form button:hover:enabled{filter:brightness(1.07)}
+  .report-picker .filter-multi button.filter-select:hover{background:var(--filter-active)}
+  .report-picker :is(input,button):focus-visible{outline:2px solid var(--ui-focus);outline-offset:1px}
+  @media(max-width:760px){
+    .report-picker .report-fields{gap:10px;padding:12px}
+    .report-picker .report-fields>section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    .report-picker .report-fields>section:first-child{grid-template-columns:minmax(0,1fr)}
+    .report-picker :is(header,footer){padding:9px 12px}
+    .report-picker .filter-select .filter-symbol:first-child{display:none}
+    .report-picker form footer button{flex:1}
+    .report-picker form footer button.primary{min-width:0}
+  }
+  @media(max-width:360px){.report-picker .report-fields>section{grid-template-columns:minmax(0,1fr)}}
 }
 
 @media screen{
