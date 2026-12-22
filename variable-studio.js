@@ -273,8 +273,36 @@ const VariableStudio={
       q("formatSource").textContent=show?"إخفاء التنسيق":"تنسيق النتيجة";
     };
     q("formatSource").onclick=()=>showPresentation(slot("presentation").hidden);
+    const picker=q("insert");
+    const syncInsert=()=>{q("add").disabled=picker.disabled||!picker.value;};
+    picker.onchange=syncInsert;
+    const populateInsert=type=>{
+      const composite=type==="text";
+      q("text").placeholder=composite?"مثال: المركبة {{car}}، الشاصي {{vin}}":"";
+      picker.disabled=protectedKeys.has(current);
+      picker.replaceChildren();
+      if(composite){
+        const prompt=new Option("اختر متغيراً لإدراجه في النص","",true,true);
+        prompt.disabled=true;
+        picker.add(prompt);
+      }else if(owner!==summary&&!isPart(current))picker.add(new Option("القيمة الأصلية · value","value"));
+      const local=owner===summary?VariableRules.dependencies(current,null):
+        [...new Set([...VariableWording.localFields(current,VariableRules.defaultText(current)),...VariableWording.extraFields(current)])];
+      const available=keys().filter(k=>k!==owner&&k!==current&&!local.includes(k)).sort((a,b)=>title(a).localeCompare(title(b),"ar"));
+      const nested=document.createElement("optgroup");
+      nested.label="نصوص مركّبة محفوظة";
+      for(const id of [...local,...available]){
+        const label=VariableWording.isLocal(current,id)?VariableWording.fields[id]:title(id);
+        const option=new Option(label+" · "+id,id);
+        if(composite&&rules[id]?.source==="text")nested.append(option);
+        else picker.add(option);
+      }
+      if(nested.childElementCount)picker.firstElementChild.after(nested);
+      syncInsert();
+    };
     const displaySource=()=>{
       const type=q("source").value,spec=rules[current]||{},input=["input","toggle"].includes(type);
+      populateInsert(type);
       const math=type==="formula"||type==="computed"||Object.hasOwn(VariableRules.outputs,current);
       slot("math").hidden=!math;
       slot("fill").hidden=["native","computed"].includes(type)||VariableRules.companyKey(current);
@@ -367,6 +395,7 @@ const VariableStudio={
       if(!VariableRules.validKey(key)||(!current&&(keys().includes(key)||BookModels.settlementPart(key)||VariableWording.isPart(key)||$(key)||key in base)))return fail("اختر رمزاً فريداً يبدأ بحرف إنجليزي ويحتوي على حروف وأرقام وشرطة سفلية فقط.");
       if(!slot("math").hidden&&!q("expression").value.trim())return fail("أدخل معادلة الحساب.");
       if(spec.source==="text"&&!spec.text.trim())return fail("أدخل نص المتغير.");
+      if(spec.source==="text"&&spec.text.includes("{{value}}"))return fail("لا توجد قيمة أصلية للنص المركّب. اختر متغيراً من القائمة بدلاً من {{value}}.");
       if(spec.order!==undefined&&!q("order").checkValidity())return fail("الترتيب من ١ إلى ٩٩٩.");
       if(protectedKeys.has(key)&&spec.text!==undefined)return fail("العدد والفرع محجوزان للنظام. يمكنك تنسيق القيمة الأصلية.");
       if(!q("text").value.trim())return fail("اكتب النص أو أدرج القيمة الأصلية.");
@@ -443,7 +472,6 @@ const VariableStudio={
       q("source").value=customCalc&&spec.expression?"computed":type;
       q("source").disabled=!!locked&&!customCalc;
       q("text").readOnly=protectedKeys.has(key);
-      q("add").disabled=q("insert").disabled=protectedKeys.has(key);
       q("scope").value=spec.scope&&!spec.scope.includes(":")?"contract:"+spec.scope:spec.scope||"";
       if(q("scope").selectedIndex<0)q("scope").add(new Option("نموذج غير متاح",spec.scope,true,true));
       q("group").value=spec.group||"buyerInputs";q("order").value=spec.order||1;q("hidden").checked=!!spec.hidden;
@@ -452,12 +480,6 @@ const VariableStudio={
       const editable=this.editableText(key,spec,type);
       original=q("text").value=editable.text;
       marks=editable.marks;
-      q("insert").replaceChildren();
-      if(owner!==summary&&!isPart(key))q("insert").add(new Option("القيمة الأصلية · value","value"));
-      const local=owner===summary?VariableRules.dependencies(key,null):
-        [...new Set([...VariableWording.localFields(key,VariableRules.defaultText(key)),...VariableWording.extraFields(key)])];
-      for(const id of [...local,...keys().filter(k=>k!==owner&&k!==key&&!local.includes(k)).sort((a,b)=>title(a).localeCompare(title(b),"ar"))])
-        q("insert").add(new Option((VariableWording.isLocal(key,id)?VariableWording.fields[id]:title(id))+" · "+id,id));
       q("remove").hidden=!admin||!rules[key];
       q("remove").textContent=native.has(key)||VariableRules.companyKey(key)?"استعادة الأصل":"حذف المتغير";
       slot("condition").textContent=key==="settlementWaiverText"?"تظهر عند تفعيل فقرة التنازل":key==="warrantyText"?"يُخفى خارج الضمان":key==="warrantyService"?"حسب علامة المركبة":key.startsWith("phase")?"حسب مرحلتي الأقساط":VariableRules.scheduleKey(key)?"تختلف القيمة حسب صفحة الجدول":"";
@@ -494,7 +516,7 @@ const VariableStudio={
     for(const [color,label] of [["#203449","كحلي"],["#aa2434","أحمر"],["#116547","أخضر"],["#195dba","أزرق"]]){
       const b=button(slot("palette"),"",()=>apply({color}));b.style.setProperty("--swatch",color);b.title=label;b.ariaLabel=label;
     }
-    q("add").onclick=()=>insert(target,target===q("expression")?q("insert").value:"{{"+q("insert").value+"}}");
+    q("add").onclick=()=>insert(target,target===q("expression")?picker.value:"{{"+picker.value+"}}");
     const help={SUM:"المجموع",MIN:"أصغر قيمة",MAX:"أكبر قيمة",ABS:"القيمة المطلقة",ROUND:"التقريب إلى عدد من المنازل العشرية",
       FLOOR:"التقريب لأسفل",CEIL:"التقريب لأعلى",POS:"واحد إن كان العدد موجباً، وصفر فيما عدا ذلك",IF:"الشرط، النتيجة عند تحققه، النتيجة عند عدم تحققه"};
     for(const [id,caption] of Object.entries(help))button(slot("functions"),id,()=>insert(q("expression"),id+"()",1)).title=caption;
