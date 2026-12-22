@@ -7,17 +7,43 @@ function contractAgent(data=d,config=cfg){
   return {...fields,hasAgent:branchHasAgent(branch)&&!!fields.hasAgent};
 }
 const Plate={
-  clean(value){return normalizeDigits(value).replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,"");},
+  clean(value){return normalizeDigits(value).replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g,"");},
+  // A pasted plate can arrive in visual order, with the letter at either end.
+  // Keep serials as strings so a leading zero is never lost.
+  parse(value){
+    const text=this.clean(value).trim();
+    const parts=text.match(/\d+|[^\d\s.,،:\/\\\-\u2010-\u2015]+/gu)||[];
+    const letter=parts.find(s=>/^(?:[a-z]|(?=\p{L})\p{Script=Arabic})$/iu.test(s));
+    const numbers=parts.filter(s=>/^\d+$/.test(s));
+    const result={text,region:"",arabic:false};
+    if(parts.length!==numbers.length+(letter?1:0)||numbers.length>2)return result;
+    result.arabic=!!letter&&/\p{Script=Arabic}/u.test(letter);
+    const isCode=s=>/^(?:1[1-9]|2\d)$/.test(s);
+    if(letter&&numbers.length===1){
+      const digits=numbers[0];
+      if(digits.length<=6){
+        // Baghdad plates are also entered without a province code. Never invent one in print.
+        result.region="baghdad";
+        return result;
+      }
+      if(digits.length!==7)return result;
+      const first=isCode(digits.slice(0,2)),last=isCode(digits.slice(-2));
+      if(first===last)return result;
+      numbers.splice(0,1,...(first?[digits.slice(0,2),digits.slice(2)]:[digits.slice(-2),digits.slice(0,-2)]));
+    }
+    const index=numbers.findIndex(isCode);
+    if(index<0)return result;
+    const code=numbers[index],serial=numbers[1-index];
+    result.region=code==="11"?"baghdad":/^(?:21|22|23|24)$/.test(code)?"north":"other";
+    if(letter&&serial&&(result.arabic||parts[0]!==code||parts[1]!==letter))
+      result.text=[code,letter,serial].join(" ");
+    return result;
+  },
   direction(value){
     const raw=this.clean(value).trim();
     return /^\d{2}/.test(raw)||!/\p{Script=Arabic}/u.test(raw)?"ltr":"rtl";
   },
-  region(value){
-    const prefix=this.clean(value).trim().match(/^(\d{2})(?!\d)/)?.[1];
-    if(["21","22","23","24"].includes(prefix))return "north";
-    if(prefix==="11")return "baghdad";
-    return /^(?:1[2-9]|20|2[5-9])$/.test(prefix||"")?"other":"";
-  },
+  region(value){return this.parse(value).region;},
   labels:{north:"شمالي",baghdad:"بغداد",other:"محافظة أخرى"},
   effective(data,key="plate"){
     const override=data[key+"RegionOverride"];
@@ -69,15 +95,29 @@ const Plate={
     if(Cloud.formsReady&&!Cloud.brands.some(c=>c.id===next&&c.branches.some(b=>b.name===(data.numberBranch||cfg.fixed.branch))))return;
     await Services.selectCompany(next,false,true);
   },
-  printed(value){const raw=this.clean(value);return raw?(this.direction(raw)==="rtl"?"\u2067":"\u2066")+raw+"\u2069":"";},
+  printed(value){
+    const {text,arabic}=this.parse(value);
+    // Isolate the single Arabic letter too, or it pulls the following digits to its left.
+    if(arabic)return "\u2066"+text.replace(/\p{Script=Arabic}/u,"\u2066$&\u2069")+"\u2069";
+    return text?(this.direction(text)==="rtl"?"\u2067":"\u2066")+text+"\u2069":"";
+  },
+  setInput(input,value,commit=true){
+    const parsed=this.parse(value),clean=commit?parsed.text:this.clean(value);
+    if(input.value!==clean){
+      const start=input.selectionStart,end=input.selectionEnd;
+      input.value=clean;
+      if(!commit&&start!==null)input.setSelectionRange(this.clean(value.slice(0,start)).length,this.clean(value.slice(0,end)).length);
+    }
+    input.dir=parsed.arabic?"ltr":this.direction(clean);
+    input.style.unicodeBidi=parsed.arabic?"isolate-override":"";
+  },
   bind(input){
-    const apply=()=>{
-      const raw=input.value,start=input.selectionStart,end=input.selectionEnd;
-      const clean=this.clean(raw);
-      if(clean!==raw){input.value=clean;if(start!==null)input.setSelectionRange(this.clean(raw.slice(0,start)).length,this.clean(raw.slice(0,end)).length);}
-      input.dir=this.direction(clean);
-    };
-    apply();input.addEventListener("input",apply,true);
+    this.setInput(input,input.value);
+    // Do not move the prefix or the caret in the middle of typing a serial.
+    input.addEventListener("input",e=>{
+      if(!e.isComposing)this.setInput(input,input.value,e.inputType==="insertFromPaste"||e.inputType==="insertFromDrop"||e.data?.length>1);
+    },true);
+    input.addEventListener("change",()=>this.setInput(input,input.value),true);
   }
 };
 function variableBase(r = calculate(d),compact=false,inputs=FieldStudio.inputValues()) {

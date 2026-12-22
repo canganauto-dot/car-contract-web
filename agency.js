@@ -247,7 +247,7 @@ const AgencyRegister={
       name.append(details);
     }
     cell(row.branch,"agency-branch");cell(this.company(row),"agency-brand");
-    const vehicle=m("span","agency-identifiers"),plate=m("bdi","",Plate.clean(row.plate||"")||"—"),vin=m("bdi","agency-vin",row.vin||"—");
+    const vehicle=m("span","agency-identifiers"),plate=m("bdi","",Plate.printed(row.plate)||"—"),vin=m("bdi","agency-vin",row.vin||"—");
     plate.dir=Plate.direction(row.plate||"");vin.dir="ltr";vehicle.append(plate,vin);item.append(vehicle);
     const setBusy=busy=>{
       item.inert=busy;
@@ -419,7 +419,7 @@ const AgencyRegister={
       input.checked=!batch||!!row.batch;input.disabled=row.completed;
       if(input.checked)set.add(row.id);
       input.onchange=()=>{if(input.checked)set.add(row.id);else set.delete(row.id);change();};
-      line.append(input,m("strong","",row.name),m("small","agency-branch",row.branch),m("span","",[row.plate,row.vin].filter(Boolean).join(" · ")));
+      line.append(input,m("strong","",row.name),m("small","agency-branch",row.branch),m("span","",[Plate.printed(row.plate),row.vin].filter(Boolean).join(" · ")));
       if(batch&&!row.batch)line.append(m("small","","إضافة"));
       list.append(line);
     }
@@ -500,7 +500,7 @@ const AgencyRegister={
     view.rows.forEach((r,i)=>{
       const tr=body.insertRow();
       for(const value of [i+1,r.name,r.branch,this.company(r)])tr.insertCell().textContent=value||"—";
-      const plate=el("bdi",Plate.clean(r.plate||"")||"—"),vin=el("bdi",r.vin||"—");
+      const plate=el("bdi",Plate.printed(r.plate)||"—"),vin=el("bdi",r.vin||"—");
       plate.dir=Plate.direction(r.plate||"");vin.dir="ltr";
       tr.insertCell().append(plate);
       tr.insertCell().append(vin);

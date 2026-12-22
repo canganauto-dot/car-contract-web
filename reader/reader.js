@@ -41,6 +41,10 @@ const ContractReader = (() => {
       label.textContent = title || field?.label || key;
       value.textContent = String(field?.value ?? "").trim() || empty;
       value.dir = key==="vin" || key==="number" ? "ltr" : "auto";
+      if(key==="plate"&&/^\P{L}*\p{Script=Arabic}\P{L}*$/u.test(value.textContent)){
+        value.dir="ltr";
+        value.style.unicodeBidi="isolate-override";
+      }
       group.append(label,value);
       list.append(group);
     }

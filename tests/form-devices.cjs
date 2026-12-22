@@ -98,7 +98,33 @@ async function checkLandscapeKeyboard(page,viewer,field){
             assert.deepEqual(await Promise.all(dest.map(k=>field(k).inputValue())),data);
             assert.deepEqual(await page.evaluate(keys=>keys.map(k=>d[k]),dest),data);
           }
-          await commit("model","2024");await commit("plate","٢٤ A١٢٣٤");
+          const plate=field("plate");
+          const cases=await page.evaluate(()=>{
+            const variants=["11 ق 61460","61460 ق 11","١١ ٦١٤٦٠ ق","61460 11 ق","ق ۱۱ ۶۱۴۶۰","ق 61460 11",
+              "\u200f٦١٤٦٠-ق/١١\u200e","11ق61460","61460ق11","ق1161460","6146011ق"];
+            return variants.map(value=>[Plate.region(value),Plate.parse(value).text,Plate.clean(Plate.printed(value))]);
+          });
+          for(const row of cases)assert.deepEqual(row,["baghdad","11 ق 61460","11 ق 61460"]);
+          assert.deepEqual(await page.evaluate(()=>["ق 61460","٦١٤٦٠ ق","Q61460","61460Q"].map(plate=>[
+            Plate.suggestedCompany({...fresh(),model:"2023",plate}),Plate.suggestedCompany({...fresh(),model:"2024",plate}),
+            Plate.clean(Plate.printed(plate))
+          ])),["ق 61460","61460 ق","Q61460","61460Q"].map(x=>["bakheet","imad",x]));
+          await commit("model","2024");
+          await plate.pressSequentially("٦١٤٦٠ ق ١١");
+          assert.equal(await plate.inputValue(),"61460 ق 11");
+          await plate.press("Tab");
+          await page.waitForFunction(()=>d.plate==="11 ق 61460"&&d.companyId==="imad");
+          assert.equal(await plate.inputValue(),"11 ق 61460");
+          assert.deepEqual(await plate.evaluate(input=>[getComputedStyle(input).direction,getComputedStyle(input).unicodeBidi]),["ltr","isolate-override"]);
+          assert(await page.evaluate(()=>{
+            const display=FormPaper.displayValue({type:"plate",value:d.plate});
+            return display===context().plate&&display==="\u206611 \u2066ق\u2069 61460\u2069";
+          }));
+          await commit("plate","ق ٠١٤٦٠ ٢٢");
+          await page.waitForFunction(()=>d.companyId==="bakheet"&&d.plate==="22 ق 01460");
+          await commit("plate","ق 61460");
+          await page.waitForFunction(()=>d.companyId==="imad"&&d.plate==="ق 61460"&&Plate.clean(context().plate)===d.plate);
+          await commit("plate","٢٤ A١٢٣٤");
           await page.waitForFunction(()=>d.companyId==="bakheet");
           await field("plateRegionOverride").selectOption("baghdad");
           await page.waitForFunction(()=>d.companyId==="imad"&&Plate.effective(d)==="baghdad"&&!context().plate.includes("بغداد"));

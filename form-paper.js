@@ -354,7 +354,7 @@ const FormPaper = {
     if(s.key==="agencyChoice")return s.options.find(([key])=>key===s.value)?.[1].split(" · ")[0]||"";
     let v=s.options?s.options.find(([key])=>key===s.value)?.[1]??s.value:s.value;
     if(s.type==="checkbox"||s.type==="manual")return (s.type==="manual"?v==="1":v===true)?"✓":"";
-    if(s.type==="plate")return Plate.clean(v);
+    if(s.type==="plate")return Plate.printed(v);
     if(s.type==="date")return String(v).replace(/^(\d{4})-(\d{2})-(\d{2})$/,"$3/$2/$1");
     if(this.groupsNumber(s))return this.formattedNumber(v);
     return v;
@@ -363,6 +363,7 @@ const FormPaper = {
     return field.type==="money"||(field.type==="number"&&!/model$/i.test(field.key));
   },
   inputValue(field,input){
+    if(field.type==="plate")return Plate.parse(input.value).text;
     return this.groupsNumber(field)?this.rawNumber(input.value):input.value;
   },
   prepareNumber(input,field){
@@ -1005,6 +1006,7 @@ const ContractPaper={
       const k=el.dataset.key;
       if(el===document.activeElement||el.type==="checkbox"||el.dataset.datePart||["contractType","companyId","branch","formSellerId"].includes(k))continue;
       const value=SalesForms.value(d,k)??(k.startsWith("bookValues.")?FieldStudio.fields()[k.slice(11)]?.value:"")??"";
+      if(k==="plate"||k==="oldPlate"){Plate.setInput(el,value);continue;}
       const next=Object.hasOwn(el.dataset,"groupedNumber")?FormPaper.formattedNumber(value):String(value);
       if(next!==el.value)el.value=next;
     }

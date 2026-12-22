@@ -636,7 +636,8 @@ const Workbench = {
       for (const field of fields) {
         const input = $("bookInput-" + field.key);
         if (!input || document.activeElement === input) continue;
-        if (field.spec?.source === "toggle") input.checked = !!d.bookValues?.[field.key];
+        if(field.key==="plate"||field.key==="oldPlate")Plate.setInput(input,fieldValue(field));
+        else if (field.spec?.source === "toggle") input.checked = !!d.bookValues?.[field.key];
         else if (input.value !== String(fieldValue(field))) input.value = fieldValue(field);
       }
       this.updateSettlement();
