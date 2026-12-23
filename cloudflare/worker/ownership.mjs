@@ -63,7 +63,7 @@ async function transferAccess(db, actor, company, agentOnly) {
 }
 
 const pageQuery = overview => `
- SELECT ${overview ? "t.id,t.company_id,t.branch_id,t.branch,t.record,t.issued_at,t.approved,t.revision_id,t.page_ids,t.standalone,t.paper_only" : "t.*"} FROM cf_transfer_files t
+ SELECT ${overview ? "t.id,t.company_id,t.branch_id,t.branch,t.record,t.issued_at,t.revision_id,t.page_ids,t.standalone,t.paper_only" : "t.*"} FROM cf_transfer_files t
  WHERE (t.revision_id IS NOT NULL OR t.scan_id IS NOT NULL OR NOT EXISTS (
    SELECT 1 FROM contract_private__reservations s WHERE s.client_key=t.record))
 `;
@@ -162,8 +162,7 @@ export async function transfers(db, actor, p) {
     const grant = grants.get(row.branch_id);
     if (!grant || grant.company !== row.company_id) continue;
     if (overview) {
-      const entry = {id:row.id,branch:row.branch,issued_at:toISO(row.issued_at),scanned:false,
-        approved:row.approved == null ? null : !!row.approved};
+      const entry = {id:row.id,branch:row.branch,issued_at:toISO(row.issued_at),scanned:false};
       result.push(entry);
       if (!row.paper_only) {
         const data = row.codes ? {verificationCodes:JSON.parse(row.codes)}

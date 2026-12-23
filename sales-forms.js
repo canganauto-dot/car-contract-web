@@ -1422,7 +1422,7 @@ const SalesForms = {
           const transfers=await this.collectPages(cursor=>this.ownershipBatch(cursor,signal,dates,undefined,
             branches.length===1?branches[0]:"",500,branches,false,true),signal);
           for(const r of transfers)add({scope:"ownership",transferId:r.id,branch:r.branch,when:r.issued_at,
-            approved:r.approved,scanned:r.scanned??!!r.last_scan});
+            scanned:r.scanned??!!r.last_scan});
         }else if(scopes.includes("ownership")){
           const transfers=await this.collectPages(cursor=>this.ownershipPage(cursor,signal,dates,100,branches,true),signal);
           for(const row of transfers)addTransfer(row);

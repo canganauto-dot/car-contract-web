@@ -446,7 +446,7 @@ test("dashboard transfer summaries page without links, suppress details and hono
   assert.equal(new Set(all.map(r=>r.id)).size,501);
   assert.equal(all.filter(r=>r.scanned).length,1);
   assert.equal(all.find(r=>r.id===first).scanned,true);
-  assert.deepEqual(Object.keys(all[0]).sort(),["approved","branch","id","issued_at","scanned"]);
+  assert.deepEqual(Object.keys(all[0]).sort(),["branch","id","issued_at","scanned"]);
   await assert.rejects(run("ownership_list",options,agent),{status:403});
   db.exec("INSERT INTO app__branch_memberships VALUES('test','br2','demo','employee',1)");
   assert.deepEqual(await run("ownership_list",next),{scopeChanged:true});

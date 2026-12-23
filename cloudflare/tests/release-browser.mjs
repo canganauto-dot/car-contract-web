@@ -331,7 +331,7 @@ test("the monthly dashboard counts issued sales once and keeps search and branch
   assert.ok(await rail.getByRole("button",{name:"فورمة جديدة",exact:true}).isVisible());
   await page.locator(".bk-metrics").waitFor();
   const totals=()=>page.locator(".bk-metrics strong").allTextContents();
-  assert.deepEqual(await totals(),["0","0","0"],"published forms alone are not issued sales");
+  assert.deepEqual(await totals(),["0","0"],"published forms alone are not issued sales");
   await page.evaluate(async()=>{
     const issued=["cash","exchange","installment","external"].map((contractType,i)=>({
       seller:i?"الاختبار الثاني":"الاختبار الأول",branch:i?"B":"A",
@@ -351,14 +351,14 @@ test("the monthly dashboard counts issued sales once and keeps search and branch
     await SalesForms.open("home");
   });
   const rows=page.locator(".bk-analysis > .bk-ranking li");
-  assert.deepEqual(await totals(),["15,000","6","2,500"]);
+  assert.deepEqual(await totals(),["15,000","6"]);
   assert.equal(await rows.count(),3);
   const unassigned=rows.filter({hasText:"غير محدد"});
   assert.equal(await unassigned.locator(".bk-sold").textContent(),"3 من 6");
   assert.match(await unassigned.locator(".bk-amount").textContent(),/^6,000 /);
   assert.deepEqual(await page.locator(".bk-distribution .bk-ranking").first().locator(".bk-sold").allTextContents(),["2 من 6","2 من 6","1 من 6","1 من 6"]);
   await page.locator(".bk-branch select").selectOption("B");
-  assert.deepEqual(await totals(),["7,000","2","3,500"]);
+  assert.deepEqual(await totals(),["7,000","2"]);
   assert.equal(await rows.count(),1);
   assert.match(await rows.first().innerText(),/الثاني/);
   await page.locator(".bk-branch select").selectOption("");
@@ -369,7 +369,11 @@ test("the monthly dashboard counts issued sales once and keeps search and branch
   assert.equal(await rows.count(),1);
   for(const [width,height] of [[390,780],[568,320],[1366,768]]){
     await page.setViewportSize({width,height});
-    assert.ok(await page.locator(".bk-main").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    // Wait for the rail to finish collapsing before checking the usable width.
+    await page.waitForFunction(()=>{
+      const panel=document.querySelector(".bk-main");
+      return panel.clientWidth>=280&&panel.scrollWidth<=panel.clientWidth+1;
+    });
   }
   // Firefox can classify a protocol reload as a fresh navigation, skipping tab restoration.
   await Promise.all([page.waitForEvent("load"),page.evaluate(()=>location.reload())]);
@@ -1239,7 +1243,7 @@ test("dashboard uses original installment terms and keeps report-only details ou
   await page.locator(".bk-rail").getByRole("button",{name:"الرئيسية"}).click();
   const figures=page.locator('[data-widget="finance"] .dash-num');
   await figures.first().waitFor();
-  assert.deepEqual((await figures.allTextContents()).slice(0,3),["2,000 د.ع","6,000 د.ع","2,000 د.ع"]);
+  assert.deepEqual(await figures.allTextContents(),["2,000 د.ع","6,000 د.ع","0 د.ع"]);
   await page.locator(".dash-attention").getByRole("button",{name:/مبيعات بدون بائع/}).click();
   const panel=page.locator("#salesWorkspace");
   await panel.getByRole("button",{name:/إزالة الرئيسية/}).waitFor();
@@ -1292,15 +1296,22 @@ test("dashboard bank outcomes, scan counts, date ranges, saved layout and archiv
   });
   const home=page.locator(".bk-rail").getByRole("button",{name:"الرئيسية"});
   const main=page.locator(".bk-main"),bank=main.locator('[data-widget="banks"]'),transfer=main.locator('[data-widget="ownership"]');
-  await home.click();await bank.waitFor();
+  await home.click();await bank.locator("tfoot button").first().waitFor();
   assert.deepEqual(await bank.locator("tfoot button").allTextContents(),["7","3","2","1","1"]);
   assert.deepEqual(await bank.locator("tbody tr").first().locator("button").allTextContents(),["5","2","1","1","1"]);
+  await transfer.locator(".dash-num").first().waitFor();
   assert.deepEqual(await transfer.locator(".dash-num").allTextContents(),["3","2","1"]);
-  assert.equal(await main.locator('[data-widget="finance"] .dash-num').last().textContent(),"2,000 د.ع");
-  assert.equal(await page.evaluate(()=>{
-    const {rows,purchases}=BakheetDesk.dashboard;
-    return BakheetDesk.matchedSales(rows,[...purchases,...purchases]).size;
-  }),0);
+  assert.equal(await main.getByText("نقل ملكية بانتظار الاعتماد").count(),0);
+  assert.equal(await main.locator(".dash-attention .dash-line").count(),4);
+  assert.deepEqual(await main.locator(".bk-metrics strong").allTextContents(),["6,000","1"]);
+  assert.deepEqual(await main.locator('[data-widget="branches"] thead th').allTextContents(),
+    ["الفرع","العقود","القيمة · د.ع","الحصة"]);
+  const finance=main.locator('[data-widget="finance"]');
+  assert.deepEqual(await finance.locator(".dash-num").allTextContents(),["6,000 د.ع","0 د.ع","4,000 د.ع"]);
+  await finance.getByRole("button",{name:/مشتريات الشركة/}).click();
+  await page.locator(".forms-lists tbody tr").first().waitFor();
+  assert.deepEqual(await page.evaluate(()=>SalesForms.filterState("archive").desk.ids),["doc0"]);
+  await home.click();
   await bank.getByRole("button",{name:/الرافدين · المسلّمة/}).click();
   const list=page.locator(".forms-lists tbody tr");
   await list.nth(1).waitFor();

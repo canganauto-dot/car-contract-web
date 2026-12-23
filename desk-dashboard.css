@@ -4,6 +4,8 @@
     & .bk-dash-title{margin-bottom:8px}
     & h1{font-size:clamp(18px,2cqw,23px)}
     & .bk-metrics{padding-block:12px}
+    & .bk-sales-totals{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
+    & .bk-sales-totals .bk-metric:first-child{grid-column:auto}
     & .bk-metric strong{font-size:clamp(17px,2cqw,25px)}
     & .bk-ranking li{padding-block:9px}
     & .bk-ranking .bk-rank{width:24px;height:24px}
@@ -20,6 +22,7 @@
     & .dash-card{min-width:0;padding:12px 15px;border:1px solid var(--bk-line);border-radius:12px;background:var(--bk-bg)}
     & .dash-card h2{display:flex;align-items:center;font-size:16px;gap:7px;margin:0 0 5px}
     & .dash-card h2 svg{color:var(--bk-accent);width:18px;height:18px}
+    & [data-widget=finance]{align-self:stretch}
     & .dash-attention,& [data-widget=ownership]{background:var(--bk-side);align-self:stretch}
     & .bk-distribution{min-width:0;padding:0}
     & .bk-distribution .dash-card{background:transparent}
@@ -68,12 +71,13 @@
     @container dashboard (max-width:790px){
       & .bk-analysis{grid-template-columns:minmax(0,1fr);gap:12px}
       & .dash-card{padding:10px 12px}
-      & .bk-metrics button.bk-metric:nth-child(2){padding:0;border:0}
+      & .bk-metrics:not(.bk-sales-totals) button.bk-metric:nth-child(2){padding:0;border:0}
     }
     @container dashboard (max-width:600px){
       & .dash-actions{justify-content:space-between;width:100%}
       & .bk-metrics{gap:8px 0}
       & .bk-metric:first-child strong{font-size:22px}
+      & .bk-sales-totals .bk-metric strong{font-size:clamp(16px,5.3cqw,22px)}
       & .dash-period{gap:4px}
       & .dash-period button{font-size:13px;padding:6px 7px;flex:auto}
       & .dash-card .dash-line{gap:5px;font-size:13px}
