@@ -1,0 +1,18 @@
+{
+  "uni-t":       ["شانجان", "UNI-T",     "desk/uni-t.webp"],
+  "uni-v":       ["شانجان", "UNI-V",     "desk/uni-v.webp"],
+  "uni-k":       ["شانجان", "UNI-K",     "avatars/uni-k.webp"],
+  "cs75-plus":   ["شانجان", "CS75 Plus", "avatars/cs75-plus.webp"],
+  "eado-plus":   ["شانجان", "EADO Plus", "avatars/eado-plus.webp"],
+  "cs35-plus":   ["شانجان", "CS35 Plus", "avatars/cs35-plus.webp"],
+  "uni-s":       ["شانجان", "UNI-S",     "avatars/uni-s.webp"],
+  "cs95":        ["شانجان", "CS95",      "desk/cs95.webp"],
+  "alsvin":      ["شانجان", "Alsvin",    "desk/alsvin.webp"],
+  "deepal-s05":  ["ديبال",  "S05",       "avatars/deepal-s05.png"],
+  "deepal-s07":  ["ديبال",  "S07",       "avatars/deepal-s07.png"],
+  "deepal-g318": ["ديبال",  "G318",      "avatars/deepal-g318.webp"],
+  "avatr-06":    ["أفاتار", "AVATR 06",  "avatars/avatr-06.png"],
+  "avatr-07":    ["أفاتار", "AVATR 07",  "avatars/avatr-07.png"],
+  "avatr-11":    ["أفاتار", "AVATR 11",  "avatars/avatr-11.png"],
+  "avatr-12":    ["أفاتار", "AVATR 12",  "avatars/avatr-12.png"]
+}

@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import avatarCatalog from "../../assets/avatars/catalog.json" with {type:"json"};
 import { AuthError } from "./auth.mjs";
 import { username, stillAdmin } from "./accounts.mjs";
 import { allManaged, confirm } from "./staff.mjs";
@@ -8,7 +9,7 @@ import { timestampUTC } from "./workspace.mjs";
 const week=7*86400000;
 const stmt=(db,sql,...args)=>db.prepare(sql).bind(...args);
 function fail(message,status=400){throw Object.assign(new AuthError(status),{message});}
-const cars=["uni-t","uni-v","uni-k","cs75-plus","eado-plus","cs35-plus"];
+const cars=Object.keys(avatarCatalog);
 const colors=["original","silver","ruby","ocean","gold","forest"];
 
 // A reviewer must manage every company of the applicant, not just the current brand.

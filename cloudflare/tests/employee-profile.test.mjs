@@ -32,6 +32,17 @@ test("access phone and weekly avatar are independent and survive login",async t=
   await saveAvatar(db,"demo",{...a,tone:"ocean"});
   assert.equal((await accountInfo(db,"demo")).tone,"ocean");
 });
+test("new car avatars persist with their own background and retain the weekly cooldown",async t=>{
+  const {db}=setup(t);
+  for(const avatar of ["uni-s","cs95","alsvin","deepal-s05","deepal-s07","deepal-g318","avatr-06","avatr-07","avatr-11","avatr-12"]){
+    await saveAvatar(db,"demo",{company,avatar,tone:"forest"});
+    const me=await profile(db,"demo");
+    assert.equal(me.avatar,avatar);
+    assert.equal(me.tone,"forest");
+    await assert.rejects(saveAvatar(db,"demo",{company,avatar,tone:"ocean"}),{status:409});
+    db.db.exec("UPDATE cf_employee_profiles SET avatar_at=avatar_at-604800000 WHERE employee='demo'");
+  }
+});
 test("only reviewer sees request, password stays private and approval revokes prior sessions",async t=>{
   const {db,password}=setup(t),proposed=crypto.randomUUID(),p={company,kind:"password",password:proposed,current:password};
   const session=await login(db,{username:"demofixture",password},ip);

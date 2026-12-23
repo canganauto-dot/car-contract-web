@@ -714,8 +714,47 @@ test("employee changes avatar and requests a new username from the account panel
   const btn=name=>dlg.getByRole("button",{name,exact:true});
   await dlg.getByText("07701234567",{exact:true}).waitFor();
   await btn("تغيير الصورة").click();
+  const gallery=dlg.getByRole("group",{name:"السيارة",exact:true});
+  for(const [brand,count] of [["شانجان",9],["ديبال",3],["أفاتار",4]]){
+    await btn(brand).click();
+    const images=await gallery.locator("img").evaluateAll(async cars=>Promise.all(cars.map(async img=>{
+      await img.decode();
+      const canvas=document.createElement("canvas");
+      canvas.width=64;canvas.height=32;
+      const ctx=canvas.getContext("2d");
+      ctx.drawImage(img,0,0,64,32);
+      const pixels=ctx.getImageData(0,0,64,32).data;
+      return pixels[3]===0&&pixels[pixels.length-1]===0&&pixels.some((n,i)=>i%4===3&&n>245);
+    })));
+    assert.equal(images.length,count);
+    assert.ok(images.every(Boolean),brand+" must have transparent car cutouts");
+  }
+  await btn("AVATR 12").click();
+  await btn("ديبال").click();
+  await btn("أفاتار").click();
+  assert.equal(await btn("AVATR 12").getAttribute("aria-pressed"),"true");
+  await btn("شانجان").click();
   await btn("EADO Plus").click();
+  // Transparent corners alone did not catch the strip below the EADO's doors.
+  const eado=gallery.locator('[data-car="eado-plus"]');
+  const rendered=await eado.screenshot({style:'.person-cars [data-car="eado-plus"] {background:#192032!important;width:84px!important;max-width:none!important}'});
+  const clear=await page.evaluate(async src=>{
+    const img=new Image();
+    img.src="data:image/png;base64,"+src;
+    await img.decode();
+    const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");
+    ctx.drawImage(img,0,0);
+    const strip=ctx.getImageData(34,35,16,4).data;
+    return strip.every((n,i)=>Math.abs(n-[25,32,50,255][i%4])<6);
+  },rendered.toString("base64"));
+  assert.ok(clear,"EADO should expose the selected background between the tyres");
+  const preview=dlg.locator(".person-preview .person-picture");
+  const original=await preview.locator("img").elementHandle();
+  const background=await preview.evaluate(el=>getComputedStyle(el).backgroundColor);
   await btn("أزرق").click();
+  assert.notEqual(await preview.evaluate(el=>getComputedStyle(el).backgroundColor),background);
+  assert(await original.evaluate(img=>img.isConnected&&getComputedStyle(img).filter==="none"&&
+    getComputedStyle(img.parentElement,"::after").content==="none"));
   await btn("حفظ الصورة").click();
   await dlg.locator(".person-bio [data-tone=ocean] img").waitFor();
   assert.ok(await btn("تغيير الصورة").isDisabled());

@@ -161,7 +161,17 @@ def build(output):
     }).encode('utf-8')
     for name in ['contract-math.js'] + SCRIPTS:
         files['assets/js/' + name] = read(name).encode('utf-8')
-    files['assets/js/sales-forms.js'] = (read('desk-icons.js') + '\n' + read('desk-dashboard.js') + '\n' + read('bakheet-desk.js') + '\n' + read('employee-account.js') +
+    # Both account panels use the same models accepted by the Worker. Reuse desk images.
+    avatars = json.loads(read('assets/avatars/catalog.json'))
+    for entry in avatars.values():
+        asset = 'assets/' + entry[2]
+        entry[2] = asset
+        if hosted:
+            if asset not in files:
+                files[asset] = (SOURCE / asset).read_bytes()
+            entry[2] += '?v=' + hashlib.sha256(files[asset]).hexdigest()[:12]
+    account_script = 'const AvatarModels=' + json.dumps(avatars, ensure_ascii=False, separators=(',', ':')) + ';\n' + read('employee-account.js')
+    files['assets/js/sales-forms.js'] = (read('desk-icons.js') + '\n' + read('desk-dashboard.js') + '\n' + read('bakheet-desk.js') + '\n' + account_script +
                                        '\n' + read('sales-forms.js')).encode('utf-8')
     schema = read('supabase/functions/contract-access/variable-schema.js').replace('export function validVariableRules', 'function validVariableRules', 1)
     files['assets/js/variable-rules.js'] = schema.encode('utf-8') + b'\n' + files['assets/js/variable-rules.js']
@@ -176,15 +186,13 @@ def build(output):
     if hosted:
         # Keep sign-in assets separate from the printable document and offline pack.
         login_css = read('desk-font.css') + '\n' + read('login.css')
-        for avatar in (SOURCE / 'assets' / 'avatars').glob('*.webp'):
-            files['assets/avatars/' + avatar.name] = avatar.read_bytes()
-        for name in ('uni-t.webp','uni-v.webp','uni-v-track.webp','uni-v-small.webp','uni-t-small.webp'):
+        for name in ('uni-t.webp','uni-v.webp','uni-v-track.webp'):
             asset = SOURCE / 'assets' / 'login' / name
             content = asset.read_bytes()
             files['assets/login/' + asset.name] = content
             login_css = login_css.replace('../login/' + asset.name, '../login/' + asset.name + '?v=' + hashlib.sha256(content).hexdigest()[:12])
         files['assets/css/login.css'] = login_css.encode('utf-8')
-        files['assets/js/agent-account.js'] = (read('desk-icons.js') + '\n' + read('employee-account.js')).encode('utf-8')
+        files['assets/js/agent-account.js'] = (read('desk-icons.js') + '\n' + account_script).encode('utf-8')
         files['assets/css/agent-account.css'] = read('employee-account.css').encode('utf-8')
         files['assets/js/hosted-entry.js'] = files['assets/js/hosted-auth.js'] + b'\n;\n' + read('hosted-entry.js').encode('utf-8')
         seed_digest = hashlib.sha256(files['assets/js/seed.js'])
