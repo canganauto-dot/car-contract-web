@@ -1,5 +1,8 @@
 // Device delivery is optional. The account inbox remains authoritative.
 const FormInbox={
+  installed(){
+    return navigator.standalone===true||matchMedia("(display-mode: standalone), (display-mode: window-controls-overlay)").matches;
+  },
   names:{published:"تم نشر فورمة",updated:"تم تعديل الفورمة",approved:"اعتُمدت استمارة",rejected:"رُفضت استمارة"},
   async init(ui){
     this.ui=ui;
@@ -8,11 +11,16 @@ const FormInbox={
       const prior=localStorage.getItem("form-device-owner");
       if(prior&&!localStorage.getItem(this.preference(prior)))localStorage.setItem(this.preference(prior),"on");
       if(prior&&prior!==Cloud.account.userId){const reg=await this.registration;const sub=await reg?.pushManager?.getSubscription();if(sub)await sub.unsubscribe();localStorage.removeItem("form-device-owner");}
-      const renew=()=>{if(window.Notification?.permission==="granted"&&localStorage.getItem(this.preference())==="on")
+      const renew=()=>{if(this.installed()&&window.Notification?.permission==="granted"&&localStorage.getItem(this.preference())==="on")
         this.device(false).catch(error=>{this.deliveryError=error.message;});};
       renew();
       window.addEventListener("online",renew);
-      navigator.serviceWorker.addEventListener("message",e=>{if(e.data==="renew-device")renew();if(e.data==="refresh-inbox")this.refresh().catch(()=>{});if(e.data==="open-inbox")this.open().catch(e=>ui.status.textContent=e.message);});
+      navigator.serviceWorker.addEventListener("message",e=>{
+        if(e.data==="installed-window")e.ports[0]?.postMessage(this.installed());
+        if(e.data==="renew-device")renew();
+        if(e.data==="refresh-inbox")this.refresh().catch(()=>{});
+        if(e.data==="open-inbox"&&this.installed())this.open().catch(e=>ui.status.textContent=e.message);
+      });
     }
     const refresh=()=>{if(!document.hidden||this.deliveryError&&window.Notification?.permission==="granted")this.refresh().catch(()=>{});};
     if(Cloud.documentPages)Cloud.watchRefresh("inbox",refresh,()=>this.deliveryError&&window.Notification?.permission==="granted");
@@ -54,15 +62,17 @@ const FormInbox={
     if(rows[0]&&Number(rows[0].id)<=this.readThrough)rows[0].unread_count=0;
     this.rows=rows.concat(tail);this.updateBadge();this.redraw?.();
     this.lastAlert=Math.max(previous||0,Number(rows[0]?.id)||0);
-    if(previous===undefined||window.Notification?.permission!=="granted"||
-       localStorage.getItem(this.preference(owner))!=="on"&&!this.deliveryError)return;
-    if(localStorage.getItem(this.preference(owner))==="off")return;
+    // Tabs and installed windows can share the same service worker. Only use
+    // polling for device banners when the installed app could not subscribe.
+    if(!this.installed()||!this.deliveryError||previous===undefined||
+       window.Notification?.permission!=="granted"||localStorage.getItem(this.preference(owner))!=="on")return;
     const reg=await this.registration;
+    if(await reg?.pushManager?.getSubscription()||Cloud.account?.userId!==owner||epoch!==this.epoch)return;
     for(const alert of rows.filter(r=>!r.seen&&Number(r.id)>previous).reverse()){
       if(!reg?.active||this.delivered?.has(alert.id))continue;
       this.delivered??=new Set();if(this.delivered.size>=100)this.delivered.delete(this.delivered.values().next().value);
       this.delivered.add(alert.id);
-      reg.active.postMessage({type:"inbox-notification",id:alert.id,kind:alert.kind,details:alert.details?{publisher:alert.details.publisher,branch:alert.branch}:null});
+      reg.active.postMessage({type:"app-inbox-fallback",id:alert.id,kind:alert.kind,details:alert.details?{publisher:alert.details.publisher,branch:alert.branch}:null});
     }
   },
   preference(owner=Cloud.account.userId){return "form-device-enabled:"+owner;},
@@ -72,6 +82,7 @@ const FormInbox={
     return this.connecting;
   },
   async registerDevice(prompt){
+    if(!this.installed())throw Error("افتح التطبيق المثبّت لتفعيل إشعارات الجهاز.");
     if(!this.registration||!("Notification" in window))throw Error("إشعارات الجهاز غير متاحة هنا. على iPhone أضف الموقع إلى الشاشة الرئيسية وافتحه منها.");
     const permission=prompt&&Notification.permission!=="granted"?await Notification.requestPermission():Notification.permission;
     if(permission!=="granted")throw Error("يمكنك السماح بالإشعارات من إعدادات الموقع في المتصفح.");
@@ -97,7 +108,7 @@ const FormInbox={
         throw new Error(this.deliveryError,{cause:error});
       }}
     const encode=key=>btoa(String.fromCharCode(...new Uint8Array(sub.getKey(key)))).replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");
-    await Cloud.call("push_subscribe",{endpoint:sub.endpoint,p256dh:encode("p256dh"),auth:encode("auth")});
+    await Cloud.call("push_subscribe",{installedApp:true,endpoint:sub.endpoint,p256dh:encode("p256dh"),auth:encode("auth")});
     localStorage.setItem("form-device-owner",Cloud.account.userId);
     localStorage.setItem(this.preference(),"on");this.deliveryError="";
     return sub;
@@ -117,7 +128,7 @@ const FormInbox={
       timer=setTimeout(()=>resolve(false),20000);
     });
     try{
-      await Cloud.call("push_test",{endpoint:sub.endpoint,receipt});
+      await Cloud.call("push_test",{installedApp:true,endpoint:sub.endpoint,receipt});
       if(!await arrived)throw Error("سُجّل الجهاز، لكن لم يصل تأكيد الاستلام. راجع إشعارات المتصفح والنظام، ثم أعد التفعيل.");
       this.deliveryError="";
     }catch(error){
@@ -148,6 +159,10 @@ const FormInbox={
     const on=action("تفعيل إشعارات الجهاز",async()=>{status.textContent="جارٍ التحقق من وصول الإشعار إلى هذا الجهاز…";await this.confirmDevice();syncTools();status.textContent="وصل إشعار التفعيل إلى هذا الجهاز.";});
     const off=action("إيقاف إشعارات الجهاز",async()=>{await this.detach(true);syncTools();status.textContent="أُوقفت إشعارات الجهاز.";});
     const syncTools=()=>{
+      if(!this.installed()){
+        tools.replaceChildren(ui.el("span","إشعارات الجهاز متاحة من التطبيق المثبّت فقط."));
+        return;
+      }
       let active=false;
       try{active=window.Notification?.permission==="granted"&&localStorage.getItem(this.preference())==="on"&&!this.deliveryError;}catch{}
       tools.replaceChildren(active?off:on);

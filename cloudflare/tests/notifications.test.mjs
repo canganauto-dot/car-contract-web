@@ -14,6 +14,7 @@ async function setup(t) {
  CREATE TABLE contract_private__form_alerts(id INTEGER PRIMARY KEY,kind TEXT,seen INTEGER,recipient TEXT,company_id TEXT,branch_id TEXT,form_id TEXT,created_at TEXT,event_actor_name TEXT);
  CREATE TABLE contract_private__sales_forms(id TEXT, data TEXT, author TEXT, published TEXT, removed_at TEXT);
  INSERT INTO contract_private__sales_forms VALUES('form','{"vin":"example"}','user',CURRENT_TIMESTAMP,NULL);`);
+  db.exec(readFileSync(new URL("../worker/app-push.sql",import.meta.url),"utf8"));
   db.exec(
     readFileSync(new URL("../worker/activate.sql", import.meta.url), "utf8"),
   );
@@ -37,6 +38,7 @@ async function setup(t) {
   };
   const subscription = {
     action: "push_subscribe",
+    installedApp:true,
     endpoint: "https://fcm.googleapis.com/fcm/send/fixture",
     auth: Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString(
       "base64url",
@@ -51,6 +53,24 @@ async function setup(t) {
     );
   return { env, queue, subscription, db };
 }
+test("only the installed app receives pushes when a recipient also has a browser subscription",async t=>{
+  const {env,db,queue,subscription}=await setup(t);
+  const browser=subscription.endpoint+"-browser";
+  db.prepare("INSERT INTO contract_private__form_devices(endpoint,recipient,auth_key,p256dh) VALUES(?,?,?,?)")
+    .run(browser,"user",subscription.auth,subscription.p256dh);
+  await assert.rejects(deviceAction(env,"user",{...subscription,endpoint:browser,installedApp:undefined}),{status:400});
+  await deviceAction(env,"user",subscription);
+  await deviceAction(env,"user",subscription);
+  queue();
+  const sent=[];
+  const http=async url=>{sent.push(url);return new Response(null,{status:201});};
+  assert.equal(await drain(env,http),1);
+  assert.equal(await drain(env,http),0);
+  assert.deepEqual(sent,[subscription.endpoint]);
+  assert.equal(db.prepare("SELECT count(*) n FROM contract_private__form_devices").get().n,2);
+  await deviceAction(env,"user",{action:"push_unsubscribe",endpoint:subscription.endpoint});
+  assert.equal(db.prepare("SELECT count(*) n FROM cf_app_push").get().n,0);
+});
 test("subscription stays bound to its owner and provider, key cannot reveal the signing identity", async (t) => {
   const { env, subscription: p, db } = await setup(t);
   assert.deepEqual(Object.keys(pushKey(env)), ["key"]);
@@ -240,6 +260,8 @@ test("an employee change goes only to devices of active reviewers while pending"
   `);
   for(const id of ["manager","user","unrelated"])
     await deviceAction(env,id,{...subscription,endpoint:subscription.endpoint+"-"+id});
+  db.prepare("INSERT INTO contract_private__form_devices(endpoint,recipient,auth_key,p256dh) VALUES(?,?,?,?)")
+    .run(subscription.endpoint+"-browser","manager",subscription.auth,subscription.p256dh);
   const seen=[];
   const http=async (url,opts)=>{
     seen.push([url,new Headers(opts.headers).get("content-encoding")]);

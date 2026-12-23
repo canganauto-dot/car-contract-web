@@ -1646,7 +1646,13 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     for(const r of list)if(r.id===9001||r.id===9000)r.kind=r.id===9001?"updated":"published";
     return route.fulfill({json:sendAlert?list:[]});
   });
-  await page.evaluate(async()=>{await navigator.serviceWorker.ready;FormInbox.deliveryError="اختبار انقطاع مزود الإشعارات";await FormInbox.refresh();});
+  await page.evaluate(async()=>{
+    await navigator.serviceWorker.ready;
+    FormInbox.installed=()=>true;
+    localStorage.setItem(FormInbox.preference(),"on");
+    FormInbox.deliveryError="اختبار انقطاع مزود الإشعارات";
+    await FormInbox.refresh();
+  });
   const worker=ctx.serviceWorkers().find(w=>new URL(w.url()).pathname.endsWith("/sw.js"));
   assert(worker,"notification worker is active");
   await worker.evaluate(()=>{

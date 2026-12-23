@@ -68,5 +68,16 @@ const serve=require("./server.cjs");
       assert.match(notice.icon,/icon-192\.png\?v=[a-f0-9]{12}$/);
     }
     console.log("PASS new publication and correction have different device messages and a versioned application icon");
+    await page.evaluate(async()=>{
+      const reg=await navigator.serviceWorker.ready;
+      reg.active.postMessage({type:"inbox-notification",id:83,kind:"published"});
+      reg.active.postMessage({type:"app-inbox-fallback",id:84,kind:"published"});
+    });
+    const tags=await worker.evaluate(async()=>{
+      for(let i=0;i<100&&!self.displayed.has("form-alert-84");i++)await new Promise(resolve=>setTimeout(resolve,40));
+      return [...self.displayed.keys()];
+    });
+    assert.ok(!tags.includes("form-alert-83")&&tags.includes("form-alert-84"));
+    console.log("PASS service worker ignores notifications from previously loaded browser tabs");
   }finally{await browser.close();await server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

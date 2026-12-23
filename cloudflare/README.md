@@ -102,6 +102,10 @@ For an existing D1 database, save the current `cf_transfer_register` definition 
 
 The bootstrap uses `IF NOT EXISTS`, so replaying it leaves an existing view unchanged. Replace only this view in one D1 batch containing `DROP VIEW cf_transfer_register`, its complete `CREATE VIEW` statement from `worker/archive.sql`, and `SELECT count(*) FROM cf_transfer_files`. Keep the drop and creation together so a failure rolls back both. No table updates, QR reissue or index rebuild are needed. Deploy the matching Worker and verify the archive and scan history. For rollback, restore the saved view definition in the same way and revert the Worker.
 
+## Installed app notifications
+
+Apply `worker/app-push.sql` before deploying the notification Worker. Existing subscriptions have no app or browser indicator. Opening the installed app with notifications enabled registers its current endpoint in `cf_app_push`. Browser tabs retain the account inbox but do not register for pushes or display device alerts. The installed app can show a local alert if the provider failed to create a subscription.
+
 ## Production deployment
 
 Production Pages builds set CONTRACT_HOSTED=1. Cloudflare sets CF_PAGES=1. For a direct production upload build with CONTRACT_CLOUDFLARE_API=1 as well. Keep wrangler.json at the root. Only production has the BAKHEET service binding. Preview environments must not be given the production service.

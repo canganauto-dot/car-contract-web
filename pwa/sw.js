@@ -89,7 +89,7 @@ async function displayAlert(info){
   }catch(error){if(id)displayedIds.delete(id);throw error;}
 }
 self.addEventListener("message",event=>{
-  if(event.data?.type==="inbox-notification"&&event.source?.url?.startsWith(self.registration.scope)&&Number(event.data.id)>0)
+  if(event.data?.type==="app-inbox-fallback"&&event.source?.url?.startsWith(self.registration.scope)&&Number(event.data.id)>0)
     event.waitUntil(displayAlert(event.data));
 });
 self.addEventListener("push",event=>{
@@ -105,11 +105,19 @@ self.addEventListener("push",event=>{
 self.addEventListener("notificationclick",event=>{
   event.notification.close();event.waitUntil((async()=>{
     const scope=new URL(self.registration.scope);
-    for(const view of await self.clients.matchAll({type:"window",includeUncontrolled:true})){
-      const url=new URL(view.url);if(url.origin===scope.origin&&url.pathname===scope.pathname){
-        await view.focus();view.postMessage("open-inbox");return;
-      }
-    }
+    const views=(await self.clients.matchAll({type:"window",includeUncontrolled:true})).filter(view=>{
+      const url=new URL(view.url);
+      return url.origin===scope.origin&&[scope.pathname,scope.pathname+"index.html"].includes(url.pathname);
+    });
+    const apps=await Promise.all(views.map(view=>new Promise(resolve=>{
+      const channel=new MessageChannel();
+      const finish=installed=>{clearTimeout(timer);channel.port1.close();resolve(installed?view:null);};
+      const timer=setTimeout(()=>finish(false),500);
+      channel.port1.onmessage=e=>finish(e.data===true);
+      try{view.postMessage("installed-window",[channel.port2]);}catch{finish(false);}
+    })));
+    const app=apps.find(Boolean);
+    if(app){await app.focus();app.postMessage("open-inbox");return;}
     await self.clients.openWindow(new URL("./?inbox=1",scope).href);
   })());
 });
