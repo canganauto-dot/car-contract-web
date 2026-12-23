@@ -52,7 +52,7 @@ const WorkspacePosition={
     const p={tab:design?.tab||ui.settingsReturn||ui.currentTab,filters:ui.filtersByTab,formTab:ui.formTab,
       branch:ui.selectedBranches,scroll:ui.registerScroller?.scrollTop,collection:Workbench.archiveKind};
     if(p.tab==="home"&&Cloud.formsReady){
-      p.desk={query:BakheetDesk.query,explicit:true};
+      p.desk={query:BakheetDesk.query,period:BakheetDesk.period,explicit:true};
     }
     if(editing)p.doc=this.document(design?.data||d);
     if(design||editing){
@@ -100,6 +100,8 @@ const WorkspacePosition={
         state.period="range";state.from=month+"-01";
         state.to=new Date(Date.UTC(+month.slice(0,4),+month.slice(5),0)).toISOString().slice(0,10);
       }
+      if(typeof from.desk?.title==="string"&&Array.isArray(from.desk.ids))
+        state.desk={title:from.desk.title.slice(0,180),ids:choices(from.desk.ids)};
       state.filtersOpen=from.filtersOpen===true;
     }
   },
@@ -192,9 +194,13 @@ const WorkspacePosition={
     const p=this.saved;if(!p)return;
     this.saved=null;this.restoring=true;
     if(p.tab==="home"&&!p.desk?.explicit&&!p.doc&&!p.form&&!p.design&&p.settings===undefined)p.tab="archive";
-    const ui=SalesForms,hosted=Cloud.formsReady,tab=Cloud.restricted?"forms":(["home","archive","drafts","forms"].includes(p.tab)?p.tab:"archive");
+    const ui=SalesForms,hosted=Cloud.formsReady,tab=Cloud.restricted&&!(p.tab==="home"&&BakheetDesk.formsDashboard())?"forms":(["home","archive","drafts","forms"].includes(p.tab)?p.tab:"archive");
     try{
-      if(hosted&&!Cloud.agent){this.register(p);await ui.open(tab);}
+      if(hosted&&!Cloud.agent){
+        this.register(p);
+        if(tab==="home"&&p.desk?.period)ui.restoredPeriod=p.desk.period;
+        await ui.open(tab);
+      }
       if(tab==="home"&&p.desk&&BakheetDesk.root?.isConnected){
         const view=p.desk;
         BakheetDesk.query=BakheetDesk.search.value=String(view.query||"").slice(0,250);

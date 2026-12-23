@@ -591,6 +591,13 @@ async function checkTransferScan(t, flagged) {
   assert.equal(await dialog.locator("li").count(),1);
   assert.equal(calls.filter(action=>action==="qr_read").length,1);
   assert.equal(calls.filter(action=>action==="ownership_scans").length,1);
+  await dialog.evaluate(el=>el.close());
+  await page.evaluate(id=>Cloud.request("qr_read",{id}),id);
+  assert.equal(DB.db.prepare("SELECT count(*) n FROM app__audit_events WHERE action='qr_read'").get().n,2);
+  await page.locator(".bk-rail").getByRole("button",{name:"الرئيسية"}).click();
+  const scans=page.locator('[data-widget="ownership"] .dash-num');
+  await scans.first().waitFor();
+  assert.deepEqual(await scans.allTextContents(),["1","1","0"]);
   assert.deepEqual(errors,[]);
 }
 
@@ -1197,5 +1204,146 @@ test("editing archived transfer data preserves its printed code, while a separat
   assert.deepEqual(await scan(copy.id),["المشتري الخامس","TEST0005"]);
   assert.deepEqual(await scan(initial.id),["المشتري الرابع","TEST0004"]);
   assert.equal(DB.db.prepare("SELECT count(*) AS n FROM public__ownership_qr").get().n,2);
+  assert.deepEqual(errors,[]);
+});
+
+test("dashboard uses original installment terms and keeps report-only details out of the summary",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  DB.db.exec(`
+    INSERT INTO contract_private__reservations VALUES('archived','test','br','demo','A',1,0,'1',1,2026);
+    INSERT INTO contract_private__workspace_records(client_key,version,modified) VALUES('archived',1,CURRENT_TIMESTAMP);
+    INSERT INTO cf_revision_index(revision_id,fields) VALUES('rev','{"contractType":"installment","total":"8000"}');
+  `);
+  const day=new Date(Date.now()+10800000).toISOString().slice(0,10);
+  const doc={contractType:"installment",buyer:"عميل",number:"55",vin:"TEST",total:"8000",deposit:"2000",count:"3",
+    firstDate:day,contractDate:day,intervalMonths:2,payment:"2000",buyerPhone:"private",notes:"private"};
+  DB.db.prepare("UPDATE app__revisions SET custom_fields=? WHERE id='rev'").run(JSON.stringify(doc));
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  const data=await page.evaluate(async()=>(await Cloud.documentPage({mode:"archive",collection:"contracts",dashboard:true})).rows[0].data);
+  assert.equal(data.plan.intervalMonths,2);
+  assert.equal(data.plan.firstDate,day);
+  assert.ok(!JSON.stringify(data).includes("private"));
+  // The frozen form and its overrides must agree with the inline legacy plan.
+  DB.db.prepare("INSERT INTO contract_private__form_sources(id,sealed) VALUES('source',?)").run(JSON.stringify({...doc,payment:"99000"}));
+  DB.db.exec(`
+    INSERT INTO contract_private__issued_forms(id,company_id,branch_id,source_id,omitted,fields,created_xid)
+      VALUES('issued','test','br','source','[]','{"payment":"2000"}','fixture');
+    UPDATE app__revisions SET issued_form_id='issued',custom_fields='{}' WHERE id='rev';
+  `);
+  await page.locator(".bk-rail").getByRole("button",{name:"الرئيسية"}).click();
+  const figures=page.locator('[data-widget="finance"] .dash-num');
+  await figures.first().waitFor();
+  assert.deepEqual((await figures.allTextContents()).slice(0,3),["2,000 د.ع","6,000 د.ع","2,000 د.ع"]);
+  await page.locator(".dash-attention").getByRole("button",{name:/مبيعات بدون بائع/}).click();
+  const panel=page.locator("#salesWorkspace");
+  await panel.getByRole("button",{name:/إزالة الرئيسية/}).waitFor();
+  assert.equal(await panel.locator(".forms-lists tbody tr").count(),1);
+  assert.deepEqual(errors,[]);
+});
+
+for(const department of ["sales","finance"])test("dashboard for "+department+" uses only permitted published forms",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  DB.db.prepare("UPDATE app__company_memberships SET department=? WHERE employee_id='demo'").run(department);
+  DB.db.prepare("INSERT INTO contract_private__sales_forms(id,company_id,branch_id,author,data,version,changed,created_at,published,editor_origin) VALUES(?,'test','br','demo',?,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,0)")
+    .run(crypto.randomUUID(),JSON.stringify({buyer:"زبون",total:"8000",cashReceived:"5000",contractType:"cash",vin:"TEST"}));
+  const {page,errors,calls}=await signIn(t,DB,"demofixture",password);
+  const at=calls.length;
+  await page.locator(".bk-rail").getByRole("button",{name:"الرئيسية"}).click();
+  await page.locator(".bk-metrics").waitFor();
+  assert.deepEqual(await page.locator(".bk-metrics strong").allTextContents(),["8,000","1","8,000"]);
+  assert.equal(await page.locator('[data-widget="finance"]').count(),department==="finance"?1:0);
+  if(department==="finance")assert.deepEqual(await page.locator('[data-widget="finance"] .dash-num').allTextContents(),["5,000 د.ع","3,000 د.ع"]);
+  assert.equal(await page.locator('[data-widget="ownership"],[data-widget="banks"]').count(),0);
+  await page.locator(".dash-attention").getByRole("button",{name:/بانتظار الاعتماد/}).click();
+  await page.locator(".forms-lists tbody tr").first().waitFor();
+  assert.ok(!calls.slice(at).some(k=>["document_page","ownership_list"].includes(k)));
+  assert.deepEqual(errors,[]);
+});
+
+test("dashboard bank outcomes, scan counts, date ranges, saved layout and archive drill-down",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  const changed=new Date().toISOString(),vin="WBA8D9G5X12345678";
+  const statuses=["مرشّح","تم تسليم المركبة","ملغاة","مرفوضة","بانتظار نقل الملكية","مقبولة","تم نقل الملكية"];
+  const rows=statuses.map((status,i)=>({record:"bank"+i,company:"bakheet",branch:"A",changed,type:"printed",bankUpdate:{status},
+    data:{standaloneBook:184106,number:String(30+i),buyer:"عميل "+i,bookValues:{nomBank:i<5?"الرافدين":"الرشيد"}}}));
+  const docs=[
+    {contractType:"external",externalBuyerCompany:"bakheet",externalSeller:"بائع",vin,total:"4000"},
+    {contractType:"cash",buyer:"عميل",vin,cashReceived:"6000",total:"6000"},
+    {contractType:"external",externalBuyer:"طرف",externalSeller:"طرف آخر",total:"2000"}
+  ].map((data,i)=>({record:"doc"+i,type:"printed",branch:"A",company:"bakheet",changed:i?changed:new Date(Date.now()-1).toISOString(),data:{...data,number:String(i+1)}}));
+  await page.route("**/api/contract-access",route=>{
+    const p=route.request().postDataJSON();
+    if(p.action==="document_page"&&p.mode==="archive")
+      return route.fulfill({json:{rows:p.collection==="banks"?rows:docs,scope:"mock",more:false}});
+    if(p.action==="ownership_list")return route.fulfill({json:{items:[0,1,2].map(i=>({
+      id:"q"+i,unit_id:"o"+i,branch:"A",company:"bakheet",issued_at:changed,approved:i!==0,fields:[],
+      last_scan:i?{actor:"موظف",at:changed}:null
+    })),links:{rows:[],scope:"mock"}}});
+    return route.fallback();
+  });
+  const home=page.locator(".bk-rail").getByRole("button",{name:"الرئيسية"});
+  const main=page.locator(".bk-main"),bank=main.locator('[data-widget="banks"]'),transfer=main.locator('[data-widget="ownership"]');
+  await home.click();await bank.waitFor();
+  assert.deepEqual(await bank.locator("tfoot button").allTextContents(),["7","3","2","1","1"]);
+  assert.deepEqual(await bank.locator("tbody tr").first().locator("button").allTextContents(),["5","2","1","1","1"]);
+  assert.deepEqual(await transfer.locator(".dash-num").allTextContents(),["3","2","1"]);
+  assert.equal(await main.locator('[data-widget="finance"] .dash-num').last().textContent(),"2,000 د.ع");
+  assert.equal(await page.evaluate(()=>{
+    const {rows,purchases}=BakheetDesk.dashboard;
+    return BakheetDesk.matchedSales(rows,[...purchases,...purchases]).size;
+  }),0);
+  await bank.getByRole("button",{name:/الرافدين · المسلّمة/}).click();
+  const list=page.locator(".forms-lists tbody tr");
+  await list.nth(1).waitFor();
+  assert.equal(await list.count(),2);
+  await page.getByRole("button",{name:/إزالة الرئيسية/}).click();
+  assert.equal(await list.count(),7);
+  await home.click();
+  await transfer.getByRole("button",{name:/تم مسح الباركود/}).click();
+  await list.nth(1).waitFor();
+  assert.equal(await list.count(),2);
+  await home.click();await bank.waitFor();
+  const click=async name=>{
+    await main.getByRole("button",{name,exact:true}).click();
+    if(!["تخصيص","فترة مخصصة"].includes(name))
+      await main.getByRole("button",{name,exact:true,pressed:true}).waitFor();
+  };
+  for(const name of ["اليوم","هذا الأسبوع","هذه السنة","هذا الشهر"]){
+    await click(name);await bank.waitFor();
+    assert.equal(await main.locator('[aria-pressed="true"]').innerText(),name);
+  }
+  await click("فترة مخصصة");
+  const inputs=page.locator(".dash-sheet input");
+  assert.equal(await inputs.first().inputValue(),await page.evaluate(()=>BakheetDesk.day()));
+  await inputs.first().fill("2020-01-02");await inputs.last().fill("2020-01-01");
+  await page.getByRole("button",{name:"تطبيق الفترة"}).click();
+  assert.ok(await page.locator(".dash-sheet").isVisible());
+  await inputs.last().fill("2020-01-02");
+  await page.getByRole("button",{name:"تطبيق الفترة"}).click();
+  await main.getByRole("button",{name:"فترة مخصصة",pressed:true}).waitFor();
+  assert.equal(await main.locator(".bk-metrics strong").first().innerText(),"0");
+  await click("هذا الشهر");await bank.waitFor();
+  await click("تخصيص");
+  const options=page.locator(".dash-options");
+  await options.locator('[data-widget="banks"]').dragTo(options.locator('[data-widget="metrics"]'));
+  assert.equal(await options.locator("li").first().getAttribute("data-widget"),"banks");
+  await options.getByRole("checkbox",{name:"نقل الملكية"}).uncheck();
+  await options.getByRole("button",{name:"رفع النظرة المالية"}).click();
+  await page.getByRole("button",{name:"حفظ الترتيب"}).click();
+  await page.waitForFunction(()=>document.querySelector(".bk-analysis")?.firstChild.dataset.widget==="banks");
+  assert.equal(await transfer.count(),0);
+  await page.evaluate(()=>{BakheetDesk.layout=null;return SalesForms.open("home");});
+  assert.deepEqual((await main.locator("[data-widget]").evaluateAll(items=>items.map(i=>i.dataset.widget))).slice(0,3),["banks","finance","metrics"]);
+  for(const width of [320,390,760,1100]){
+    await page.setViewportSize({width,height:780});
+    await page.waitForFunction(()=>{
+      const panel=document.querySelector(".bk-main");
+      return panel.clientWidth>=280&&panel.scrollWidth<=panel.clientWidth+1;
+    });
+  }
   assert.deepEqual(errors,[]);
 });

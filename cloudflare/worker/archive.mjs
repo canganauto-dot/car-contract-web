@@ -54,6 +54,10 @@ export async function revisionData(db, row) {
     )
     .bind(row.issued_form_id, row.company_id, row.branch_id)
     .first();
+  return issuedData(db,form);
+}
+
+async function issuedData(db,form) {
   if (!form || (form.source_id && !form.source))
     throw Error("Missing issued form");
   const fixed = await jsonObject(db, form.fields);
@@ -254,6 +258,9 @@ export async function documents(db, id, p, linkLimit = 25) {
   const branchKeys = JSON.stringify(branches);
   const nominations = mode === "archive" && p.collection === "banks";
   const report = (mode==="archive" || mode==="links") && p.report===true;
+  // Only issued contracts need the original installment terms. Never expose
+  // the report's contact details, notes or identity fields on the dashboard.
+  const dashboard = mode==="archive" && p.collection==="contracts" && p.dashboard===true;
   const args = [branchKeys];
   if (mode === "drafts" || mode === "picker")
     filters.push("w.draft IS NOT NULL");
@@ -323,6 +330,7 @@ export async function documents(db, id, p, linkLimit = 25) {
     w.draft_owner,w.modified,${mode === "archive" || mode === "links" ? "NULL" : "w.draft"} AS draft,r.id AS revision,r.finalized_at,CASE WHEN ix.revision_id IS NULL THEN r.custom_fields END AS custom_fields,r.issued_form_id,ix.fields indexed_fields,
     r.organizer_snapshot,CASE WHEN ix.revision_id IS NOT NULL THEN ix.organizer WHEN typeof(r.company_snapshot)='text' THEN json_extract(r.company_snapshot,'$.fixed.organizer') END AS organizer, CASE WHEN ix.revision_id IS NULL AND typeof(r.company_snapshot)='blob' THEN r.company_snapshot END AS legacy_config,
     emp.display_name AS author,wrote.display_name AS publisher,
+    ${dashboard ? `fin.source_id,fin.fields,fin.omitted,coalesce(src.sealed,live.data) AS source,` : ""}
     ${nominations ? `(SELECT json_object('status',n.status,'stamp',n.stamp,'author',n.author,'note',substr(n.note,1,${p.report===true ? 2000 : 140}))
       FROM cf_bank_updates n WHERE n.contract_id=c.id ORDER BY n.seq DESC LIMIT 1) AS bank_update,` : ""}
     CASE WHEN typeof(f.data)='text' THEN json_object('formSellerId',f.data->>'$.formSellerId') ELSE f.data END AS form_data,f.author_label,f.author AS form_author,ms.department AS form_department,
@@ -334,6 +342,10 @@ export async function documents(db, id, p, linkLimit = 25) {
   LEFT JOIN app__revisions r ON r.contract_id=c.id AND r.company_id=a.company_id AND r.branch_id=a.branch_id AND r.state='finalized'
      AND r.id=coalesce(?,c.current_revision_id)
   LEFT JOIN cf_revision_index ix ON ix.revision_id=r.id AND ?=1${nominations ? " AND json_type(ix.fields,'$.buyerPhone') IS NOT NULL" : ""}
+  ${dashboard ? `AND json_extract(ix.fields,'$.contractType') IN ('cash','external')
+  LEFT JOIN contract_private__issued_forms fin ON ix.revision_id IS NULL AND fin.id=r.issued_form_id AND fin.company_id=r.company_id AND fin.branch_id=r.branch_id
+  LEFT JOIN contract_private__form_sources src ON src.id=fin.source_id
+  LEFT JOIN contract_private__sales_forms live ON live.id=src.live_form` : ""}
   LEFT JOIN app__employees wrote ON wrote.id=r.finalized_by
   LEFT JOIN contract_private__repeat_contracts rep ON rep.client_key=a.client_key
   LEFT JOIN contract_private__sales_forms f ON f.contract_key=a.client_key OR f.id=rep.form_id
@@ -434,7 +446,9 @@ export async function documents(db, id, p, linkLimit = 25) {
     const data = printed
       ? row.indexed_fields
         ? JSON.parse(row.indexed_fields)
-        : await revisionData(db, row)
+        : dashboard && row.issued_form_id && row.fields != null
+          ? await issuedData(db,row)
+          : await revisionData(db, row)
       : await jsonObject(db, row.draft);
     // Older drafts may omit the year or inherit it from the source document.
     if (grant.bankOnly && !BankTerms.is(data)) continue;
@@ -494,7 +508,10 @@ export async function documents(db, id, p, linkLimit = 25) {
       data: mode === "entry" ? data : {
         ...summary(data),
         ...(!book && (data.formSellerId||sellerId)?{formSellerId:data.formSellerId||sellerId}:{}),
-        ...(report?reportFields(data):{}),
+        ...(dashboard ? {plan: Object.fromEntries(
+          ["contractDate","firstDate","intervalMonths","count","payment","phaseEnabled","phaseCount","phasePayment","phaseSecondCount"]
+            .filter(k=>Object.hasOwn(data,k)).map(k=>[k,data[k]])
+        )} : report?reportFields(data):{}),
       },
       ...(nominations && row.bank_update ? {bankUpdate:JSON.parse(row.bank_update)} : {}),
     });

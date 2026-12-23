@@ -1,6 +1,7 @@
 // Presentation only. Never save a vehicle cut-out or a display font in a printable document.
 const BakheetDesk={
   ...DeskControls,
+  ...DeskDashboard,
   url(name){
     const path="assets/desk/"+name;
     return globalThis.contractPack?.[path]||path;
@@ -28,7 +29,7 @@ const BakheetDesk={
   },
   query:"",
   clearScope(){
-    this.items=null;this.query="";this.root?.replaceChildren();
+    this.dashboard=this.period=this.layout=null;this.query="";this.root?.replaceChildren();
   },
   drawer(show){
     document.body.classList.toggle("bk-drawer",show);
@@ -117,8 +118,8 @@ const BakheetDesk={
     const home=()=>this.go("home"),forms=()=>this.go("forms");
     const shortcuts=el("nav","bk-shortcuts");shortcuts.ariaLabel="اختصارات";
     const tail=el("div","bk-footer");
+    if(browse||this.formsDashboard())menu.append(nav("الرئيسية","home",home,tab==="home"));
     if(!Cloud.restricted){
-      if(browse)menu.append(nav("الرئيسية","home",home,tab==="home"));
       if(browse){
         const section=el("div","bk-archive");
         const entries=el("div","bk-nested");
@@ -164,7 +165,7 @@ const BakheetDesk={
     if(!Cloud.restricted)tail.append(this.action("الإعدادات","settings",()=>{this.drawer(false);return ui.settings(tab);},"bk-mode",true));
     rail.append(brand,menu,shortcuts,tail);
     const bar=el("nav","bk-bottom");bar.ariaLabel="التنقل السريع";
-    if(browse)bar.append(nav("الرئيسية","home",home,tab==="home"));
+    if(browse||this.formsDashboard())bar.append(nav("الرئيسية","home",home,tab==="home"));
     if(browse)bar.append(nav("الأرشيف","archive",()=>{
       this.drawer(true);if(this.archiveClosed)menu.querySelector(".bk-archive>.bk-link").click();
     },archive));
@@ -320,83 +321,6 @@ const BakheetDesk={
   inBranch(row){
     const branches=this.ui.selectedBranches;
     return !branches.length||branches.includes(row.branch);
-  },
-  async open(ui,ticket,quiet){
-    if(!quiet||!this.root?.isConnected){
-      this.root=this.el("section","bk-main");
-      this.root.append(Activity.indicator("جارٍ تحميل مبيعات الشهر"));
-      ui.showContent("home",this.root);
-    }
-    const month=new Date(Date.now()+10800000).toISOString().slice(0,7);
-    const last=new Date(Date.UTC(+month.slice(0,4),+month.slice(5),0)).toISOString().slice(0,10);
-    // Count only issued sales. Publication, signing, forms and draft rows are not additional sales.
-    const rows=Cloud.canBrowseArchive()?await ui.reportRows(["contracts"],[],month+"-01",last,ticket,true):[];
-    if(ticket.aborted||ui.listTicket!==ticket||!this.root?.isConnected||ui.currentTab!=="home")return;
-    this.month=month;
-    const isSale=this.saleMatcher();
-    this.items=rows.filter(r=>r.scope==="contracts"&&isSale(r,r.kind));
-    ui.status.textContent="";this.paint();
-  },
-  saleMatcher(){
-    // Identify the buyer on this contract. A missing salesperson only affects
-    // attribution, and a vehicle purchased earlier may have since been sold.
-    const companyName=name=>searchKey(name).replace(/^شركه/,"");
-    const ownNames=new Set(cfg.companies.flatMap(c=>[c.name,c.fullName]).map(companyName).filter(Boolean));
-    return (r,kind=r.contractType)=>{
-      if(r.externalBuyerCompany)return false;
-      const external=kind==="external";
-      if(ownNames.has(companyName(external?r.externalBuyer:r.buyer)))return false;
-      // External deals between two third parties are outside company sales.
-      return external?!!r.externalSellerCompany:["installment","cash","exchange"].includes(kind);
-    };
-  },
-  paint(){
-    if(!this.root||!this.items)return;
-    const el=this.el,rows=this.items.filter(r=>this.inBranch(r));
-    const fmt=new Intl.NumberFormat("en-US",{maximumFractionDigits:2}).format;
-    const sum=list=>list.reduce((n,r)=>n+(r.total||0),0);
-    const groups=key=>{
-      const m=new Map();
-      for(const r of rows){
-        const name=String(r[key]||"").trim()||"غير محدد";
-        const id=key==="seller"&&r.sellerId?r.sellerId:name;
-        const g=m.get(id)||{name,count:0,value:0};
-        g.count++;g.value+=r.total||0;m.set(id,g);
-      }
-      return [...m.values()].sort((a,b)=>b.count-a.count||b.value-a.value||a.name.localeCompare(b.name,"ar"));
-    };
-    const month=new Intl.DateTimeFormat("ar-IQ-u-nu-latn",{month:"long",year:"numeric",timeZone:"Asia/Baghdad"}).format(new Date(this.month+"-01T00:00:00Z"));
-    const title=el("header","bk-dash-title");
-    title.append(el("h1",null,"مبيعات "+month),this.action("أرشيف العقود","archive",()=>this.go("archive","contracts"),"bk-drill"));
-    const totals=el("div","bk-metrics"),sales=sum(rows);
-    const metric=(title,n,unit)=>{
-      const item=el("div","bk-metric"),value=el("strong",null,fmt(n));value.dir="ltr";
-      item.append(el("span",null,title),value,el("small",null,unit));totals.append(item);
-    };
-    metric("قيمة المبيعات",sales,"دينار عراقي");
-    metric("المركبات المبيعة",rows.length,"عقد بيع");
-    metric("متوسط سعر البيع",rows.length?Math.round(sales/rows.length):0,"دينار عراقي");
-    const grid=el("div","bk-analysis");
-    const ranking=(caption,entries,leader=false)=>{
-      const block=el("section","bk-ranking"),heading=el("h2",null,caption);
-      block.append(heading);
-      const list=el("ol"),top=rows.length||1;
-      entries.forEach(({name,count,value},i)=>{
-        if(leader&&this.query&&!searchKey(name).includes(searchKey(this.query)))return;
-        const item=el("li"),rank=el("span","bk-rank",i+1),bar=el("div","bk-progress");
-        bar.style.setProperty("--part",100*count/top+"%");
-        const unit=el("span","bk-sold",fmt(count)+" من "+fmt(rows.length)),money=el("bdi","bk-amount",fmt(value)+" د.ع");
-        money.dir="rtl";
-        item.append(rank,el("strong",null,name),money,bar,unit);list.append(item);
-      });
-      block.append(list.children.length?list:el("p",null,rows.length?"لم يطابق البحث أي بائع":"لا توجد مبيعات خلال هذا الشهر"));
-      return block;
-    };
-    const side=el("div","bk-distribution");
-    side.append(ranking("حسب نوع العقد",groups("title")));
-    if(this.ui.registerBranches("home").length>1)side.append(ranking("حسب الفرع",groups("branch")));
-    grid.append(ranking("فريق المبيعات",groups("seller"),true),side);
-    this.root.replaceChildren(title,totals,grid);
   },
   navButton(title,key,action,on,css){
     const b=this.action(title,key,action,css);b.title=title;

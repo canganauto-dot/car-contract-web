@@ -251,7 +251,9 @@ export async function formsList(db, actor, p, detail = false) {
     } else {
       items.push({
         ...base,
-        ...(p.report===true && r.published ? {report:reportFields(data)} : {}),
+        ...(p.dashboard===true && r.published
+          ? {report:{deposit:data.deposit,cashReceived:data.cashReceived}}
+          : p.report===true && r.published ? {report:reportFields(data)} : {}),
         mine,
         approval_note: r.approval_note,
         removed_at: null,

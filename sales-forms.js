@@ -182,7 +182,7 @@ const SalesForms = {
     if(target===(state.collection||"contracts"))return;
     state.seller=state.seller.filter(id=>id!==this.unassignedSeller);
     if(state.collection==="banks"||target==="banks"){state.company=[];state.delivery="";}
-    state.collection=target;state.kind=[];state.balance="";state.publisher=[];state.oldest=false;
+    delete state.desk;state.collection=target;state.kind=[];state.balance="";state.publisher=[];state.oldest=false;
     state.nomBank=[];state.nomState=[];
     if(target!=="ownership")state.transferApproval="";
   },
@@ -471,7 +471,7 @@ const SalesForms = {
       this.listUpdated=Date.now();
       return AgencyRegister.open(this,this.listTicket,true);
     }
-    if(Cloud.restricted&&tab==="home")tab="forms";
+    if(Cloud.restricted&&tab==="home"&&!BakheetDesk.formsDashboard())tab="forms";
     if(Cloud.hr){tab="forms";this.formTab="published";}
     if(tab==="archive"&&!Cloud.canBrowseArchive())tab=Cloud.restricted?"forms":"drafts";
     this.historyTabs??=[];
@@ -507,7 +507,7 @@ const SalesForms = {
       this.registerLocation={tab,collection};
       const filter=this.filterState(tab),transfers=tab==="archive"&&filter.collection==="ownership";
       if(tab==="home"){
-        if(!quiet){this.header(tab);this.attachReport();this.selected.clear();this.printSelection=null;this.status.textContent="";}
+        if(!quiet){this.header(tab);if(!Cloud.restricted)this.attachReport();else this.clearReport();this.selected.clear();this.printSelection=null;this.status.textContent="";}
         try{await BakheetDesk.open(this,ticket,quiet);}
         catch(error){
           if(this.listTicket!==ticket)return;
@@ -944,7 +944,7 @@ const SalesForms = {
       if(e.key==="Escape"){e.preventDefault();e.stopPropagation();close(true);}
     };
     const commit=(key,focusKey,first="",last="")=>{
-      close();state.shown=25;state.period=key;state.from=first;state.to=last;
+      close();delete state.desk;state.shown=25;state.period=key;state.from=first;state.to=last;
       refresh(".filter-period-select select");
     };
     const choose=(key,focusKey)=>{
@@ -1110,7 +1110,7 @@ const SalesForms = {
   registerBranches(tab,collection=tab==="archive"?this.filterState("archive").collection:null){
     if(Cloud.formsReady&&tab==="archive"&&collection==="banks")return Cloud.bankBranches;
     const names=new Set(Cloud.brands.flatMap(c=>c.branches.map(b=>b.name)));
-    return [...names].filter(name=>!["archive","home"].includes(tab)||Cloud.canBrowseArchive(undefined,name)).sort((a,b)=>a.localeCompare(b,"ar"));
+    return [...names].filter(name=>!["archive","home"].includes(tab)||tab==="home"&&BakheetDesk.formsDashboard()||Cloud.canBrowseArchive(undefined,name)).sort((a,b)=>a.localeCompare(b,"ar"));
   },
   get ownSalesForms(){return Cloud.restricted&&Cloud.company?.department==="sales";},
   filters(state,reload,paint,tab,salesReport,contractArchive){
@@ -1252,6 +1252,7 @@ const SalesForms = {
     const allowed=this.registerBranches(tab);
     if(!salesReport&&(this.managesBranches||allowed.length>1)&&(!Cloud.restricted||tab==="forms")){
       const changeBranch=()=>{
+        delete state.desk;
         state.shown=25;this.selected.clear();this.status.textContent="";
         this.registerView.update([],true);
         this.open(tab,false,true).catch(error=>this.status.textContent=error.message);
@@ -1270,6 +1271,7 @@ const SalesForms = {
       const reloadBranch=clear("selectedBranches")&&controls.has("selectedBranches")&&this.selectedBranches.length;
       dates.close();
       if(clear("query"))state.query=search.value="";
+      if(clear("desk")||clear("period")||clear("selectedBranches"))delete state.desk;
       if(reloadPeriod){state.period=defaultPeriod;state.custom=state.from=state.to="";}
       for(const [k,control] of controls)if(clear(k))control.clear(value);
       state.shown=25;
@@ -1283,6 +1285,7 @@ const SalesForms = {
     let signature;
     const syncFilters=(count,loading,more)=>{
       const active=[];
+      if(state.desk)active.push(["desk","الرئيسية · "+state.desk.title]);
       if(state.period!==defaultPeriod)active.push(["period",dates.label]);
       if(state.query.trim())active.push(["query","بحث · "+state.query.trim()]);
       for(const [key,control] of controls)for(const [value,text] of control.entries())
@@ -1399,7 +1402,7 @@ const SalesForms = {
         paid:balance?.paid,remaining:balance?.remaining,signed:!!(entry.cloudSigned||Archive.signed(entry))};
     };
     const addTransfer=r=>add({...r.transferData,...Object.fromEntries((r.ownership.fields||[]).map(f=>[f.key,f.value])),
-      lastReader:r.ownership.last_scan?.actor,lastRead:r.ownership.last_scan?.at,scope:"ownership",title:r.title||"نقل ملكية",number:r.number,car:r.car,
+      transferId:r.id,scanned:!!r.ownership.last_scan,lastReader:r.ownership.last_scan?.actor,lastRead:r.ownership.last_scan?.at,scope:"ownership",title:r.title||"نقل ملكية",number:r.number,car:r.car,
       buyer:r.buyer,vin:r.vin,company:r.ownership.printCompanyId||r.company,branch:r.branch,
       seller:r.seller,publisher:r.organizer,when:r.when,approved:r.approved,signed:this.registerSigned(r)});
     if(scopes.some(key=>!["forms","agencies"].includes(key))){
@@ -1407,12 +1410,12 @@ const SalesForms = {
         for(const collection of ["contracts","letters","banks"]){
           if(!scopes.includes(collection))continue;
           const docs=await this.collectPages(cursor=>Cloud.documentPage({
-            mode:"archive",collection,size:250,bulk:true,report:!stats,branches,...dates
+            mode:"archive",collection,size:250,bulk:true,report:!stats,dashboard:stats==="dashboard"||undefined,branches,...dates
           },cursor,signal),signal,r=>r.record);
           for(const doc of docs)add(documentRow(Cloud.documentEntry(doc,true)));
         }
         if(scopes.includes("ownership")){
-          const transfers=await this.collectPages(cursor=>this.ownershipPage(cursor,signal,dates,100,branches,true),signal);
+          const transfers=await this.collectPages(cursor=>this.ownershipPage(cursor,signal,dates,100,branches,!stats),signal);
           for(const row of transfers)addTransfer(row);
         }
       }else{
@@ -1445,11 +1448,11 @@ const SalesForms = {
     if(scopes.includes("forms")&&Cloud.formsReady){
       const month=from&&to&&from.slice(0,7)===to.slice(0,7)?from.slice(0,7):undefined;
       const forms=await this.collectPages(async cursor=>{
-        const batch=await Cloud.request("forms_list",{scope:"active",month,report:true,...cursor},true,signal),last=batch.at(-1);
+        const batch=await Cloud.request("forms_list",{scope:"active",month,report:!stats,dashboard:stats==="dashboard"||undefined,...cursor},true,signal),last=batch.at(-1);
         return {rows:batch,next:batch.length===100?{before:last.changed,cursor:last.id}:null};
       },signal);
       for(const r of forms)if(r.published&&!r.removed_at&&!r.history_only)add({
-        ...r.report,paid:r.report?.[r.kind==="cash"?"cashReceived":"deposit"]||r.report?.deposit,scope:"forms",kind:r.kind,title:"استمارة · "+(this.types[r.kind]||""),buyer:r.buyer,vin:r.vin,car:r.car,
+        ...r.report,formId:r.id,paid:r.report?.[r.kind==="cash"?"cashReceived":"deposit"]||r.report?.deposit,scope:"forms",kind:r.kind,title:"استمارة · "+(this.types[r.kind]||""),buyer:r.buyer,vin:r.vin,car:r.car,
         company:r.printCompanyId||r.company,branch:r.branch,seller:r.seller_name??r.author_name,
         publisher:r.organizer_name||r.organizer||r.author_name,when:r.listed_on||r.published,total:amount(r.total),
         approved:!!r.approved,rejected:!!r.rejected_at
@@ -1667,7 +1670,7 @@ const SalesForms = {
     if(ticket===this.listTicket)this.register(tab,display(rows));
   },
   hasRegisterFilter(state){
-    return searchKey(state.query)||this.selectedBranches.length>1||this.registerChoiceKeys.some(key=>state[key]?.length)||
+    return state.desk||searchKey(state.query)||this.selectedBranches.length>1||this.registerChoiceKeys.some(key=>state[key]?.length)||
       state.transferApproval||state.signed||state.balance||state.delivery;
   },
   async pagedArchive(tab,read,ticket){
@@ -1838,7 +1841,7 @@ const SalesForms = {
       const tabs=[["published","الاستمارات المنشورة"],["drafts","مسوداتي"]];
       if(this.managesBranches)tabs.push(["history","سجل التغييرات"]);
       register.append(this.tabs(tabs,this.formTab,key=>{
-        const refetch=!this.listing||key==="history"||this.formTab==="history";this.formTab=key;state.oldest=false;
+        const refetch=!this.listing||key==="history"||this.formTab==="history";this.formTab=key;state.oldest=false;delete state.desk;
         return refetch?this.list():Activity.transition("workspace","جارٍ فتح السجل",()=>this.register(tab,rows));
       },"حالة الاستمارة"));
     }
@@ -1925,7 +1928,9 @@ const SalesForms = {
       this.closeRowMenu?.();
       this.syncDateSort(order,state);
       const period=this.periodValue(state),term=searchKey(state.query);
+      const deskIds=state.desk&&new Set(state.desk.ids);
       const matches=scopedRows.filter(r=>{
+        if(deskIds&&!deskIds.has(forms||ownership?r.id:r.entry.data.recordId))return false;
         if(banks&&state.nomBank.length&&!state.nomBank.includes(r.entry.data.bookValues?.nomBank))return false;
         if(banks&&state.delivery&&(BankTerms.delivered(r.entry.bankUpdate?.status)?"yes":"no")!==state.delivery)return false;
         if(banks&&state.nomState.length&&!state.nomState.includes(r.entry.bankUpdate?.status||BankTerms.statuses[0]))return false;
