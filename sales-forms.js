@@ -164,15 +164,18 @@ const SalesForms = {
     }
   },
   archiveSections:[["contracts","عقود","face"],["ownership","نقل ملكية","transfer"],["letters","كتب","sheets"],["agencies","الوكالات","clipboard"]],
+  setArchiveCollection(target){
+    const state=this.filterState("archive");
+    if(target===(state.collection||"contracts"))return;
+    state.collection=target;state.kind=[];state.balance="";state.publisher=[];state.oldest=false;
+    if(target!=="ownership")state.transferApproval="";
+  },
   async visit(tab,target){
     const state=this.filterState("archive"),changingCollection=target&&target!==(state.collection||"contracts");
     if(tab===this.currentTab&&!changingCollection&&this.listing&&!this.panel.hidden&&!this.active&&$("settingsDrawer").hidden)return;
     if(!await this.allowFormExit())return;
     this.closeSettingsForNavigation();
-    if(changingCollection){
-      state.collection=target;state.kind=[];state.balance="";state.publisher=[];state.oldest=false;
-      if(target!=="ownership")state.transferApproval="";
-    }
+    if(changingCollection)this.setArchiveCollection(target);
     await this.open(tab);
   },
   dropdown(title,choices,className,icon,creation=false){
@@ -382,7 +385,7 @@ const SalesForms = {
   backToRegister(){
     const prior=this.historyTabs?.pop();
     if(!prior)return;
-    if(prior.collection)this.filterState("archive").collection=prior.collection;
+    if(prior.collection)this.setArchiveCollection(prior.collection);
     return this.open(prior.tab,false,false,true);
   },
   beginNavigation(closePicker=true){
@@ -1032,7 +1035,7 @@ const SalesForms = {
       if(e.relatedTarget&&!box.contains(e.relatedTarget)&&menu.matches(":popover-open"))menu.hidePopover();
     };
     update(items);
-    return {box,label,clear,update,entries:()=>selected().map(value=>[value,labels.get(value)||value])};
+    return {box,menu,label,clear,update,entries:()=>selected().map(value=>[value,labels.get(value)||value])};
   },
   selectedBranches:[],
   // The API accepts one branch. Intersect multiple choices with the authorized, paged register.
@@ -1044,6 +1047,7 @@ const SalesForms = {
   get ownSalesForms(){return Cloud.restricted&&Cloud.company?.department==="sales";},
   filters(state,reload,paint,tab,salesReport,showPublisher){
     const ownership=tab==="archive"&&state.collection==="ownership";
+    const letters=tab==="archive"&&state.collection==="letters";
     const tools=this.el("div");tools.className="forms-actions";
     const search=this.el("input");search.type="search";search.placeholder="بحث بالاسم أو الشاصي أو الرقم";search.ariaLabel="بحث";search.value=state.query;search.oninput=()=>{state.query=search.value;paint();};
     const options=this.el("div");options.className="register-filters";options.id="registerFilters";
@@ -1116,7 +1120,25 @@ const SalesForms = {
       for(const value of state[key])if(!values.has(value))values.set(value,value);
       control.update([...values].sort((a,b)=>a[1].localeCompare(b[1],"ar")||a[0].localeCompare(b[0])));
     };
+    selectFilter("company","الشركة",Cloud.brands.map(c=>[c.id,c.name]));
+    const letterType=letters?selectFilter("kind","نوع المستند",[],"كل أنواع الكتب"):null;
+    if(!letters&&!ownership)selectFilter("kind","نوع المستند",[...Object.entries(this.types),...(tab==="drafts"?[["letter","كتاب"]]:[])]);
     const updateFilters=(rows,loading)=>{
+      if(letterType){
+        // Use the template ID across renamed editions and numeric/string legacy IDs.
+        const catalog=new Map(BookModels.types().map(t=>[String(t.id),t.name]));
+        const types=new Map(),names=new Set(),duplicates=new Set();
+        for(const {entry} of rows){
+          const id=String(entry.data.standaloneBook);
+          if(types.has(id))continue;
+          const name=catalog.get(id)||entry.data.bookTitle||"كتاب "+id;
+          if(names.has(name))duplicates.add(name);
+          names.add(name);types.set(id,name);
+        }
+        for(const [id,name] of types)if(duplicates.has(name))types.set(id,name+" ("+id+")");
+        for(const id of state.kind)if(!types.has(id))types.set(id,catalog.get(id)||"كتاب "+id);
+        updateChoices(letterType,types,"kind",loading);
+      }
       if(seller){
         const sellers=new Map();
         for(const r of rows){
@@ -1132,8 +1154,6 @@ const SalesForms = {
         updateChoices(publisher,names,"publisher",loading);
       }
     };
-    selectFilter("company","الشركة",Cloud.brands.map(c=>[c.id,c.name]));
-    if(tab!=="archive"||!["letters","ownership"].includes(state.collection))selectFilter("kind","نوع المستند",[...Object.entries(this.types),...(tab==="drafts"?[["letter","كتاب"]]:[])]);
     if(ownership)segment("transferApproval","الاعتماد",[["yes","معتمد"],["no","غير معتمد"]]);
     if(!this.managesBranches)state.approval=state.approval.filter(v=>v!=="attention");
     if(published)selectFilter("approval","الاعتماد",[
@@ -1141,7 +1161,7 @@ const SalesForms = {
       ...(this.managesBranches?[["attention","تحتاج متابعتي"]]:[]),
     ]);
     else if(tab!=="forms"){
-      if(tab!=="archive"||!["letters","ownership"].includes(state.collection))
+      if(!letters&&!ownership)
         segment("balance","الرصيد",[["paid","واصل كامل"],["due","متبقي"]]);
       if(tab==="archive")segment("signed","النسخة الموقعة",[["yes","مرفوعة"],["no","غير مرفوعة"]]);
     }
@@ -1203,7 +1223,7 @@ const SalesForms = {
         chip.onclick=()=>remove(key,value);tags.append(chip);
       }
     };
-    return {tools,options,summary,updateFilters,syncFilters};
+    return {tools,options,summary,updateFilters,syncFilters,letterMenu:letterType?.menu};
   },
   rowMenu(subject,items){
     const trigger=this.el("button");
@@ -1649,7 +1669,8 @@ const SalesForms = {
     this.displayedRows=rows;
     const forms=tab==="forms",drafts=tab==="drafts",state=this.filterState(tab),reload=()=>this.open(tab);
     const ownership=tab==="archive"&&state.collection==="ownership";
-    const showPrice=tab!=="archive"||!["letters","ownership"].includes(state.collection);
+    const letters=tab==="archive"&&state.collection==="letters";
+    const showPrice=!letters&&!ownership;
     const showPublisher=tab==="archive"&&showPrice;
     if(forms&&Cloud.readOnlyForms)this.formTab="published";
     this.formTab??="published";
@@ -1678,7 +1699,7 @@ const SalesForms = {
     ]);
     let reportRows=[];
     const salesReport=forms&&Cloud.hr?()=>this.exportSalesStatement(reportRows,state):null;
-    const {tools,options,summary,updateFilters,syncFilters}=this.filters(state,reload,()=>{state.shown=25;paint();},tab,salesReport,showPublisher),all=this.el("input");all.type="checkbox";all.ariaLabel=forms?"تحديد كل الاستمارات المعروضة":"تحديد كل المستندات المعروضة";
+    const {tools,options,summary,updateFilters,syncFilters,letterMenu}=this.filters(state,reload,()=>{state.shown=25;paint();},tab,salesReport,showPublisher),all=this.el("input");all.type="checkbox";all.ariaLabel=forms?"تحديد كل الاستمارات المعروضة":"تحديد كل المستندات المعروضة";
     if(!forms||this.formTab!=="history")tools.prepend(all);
     const actions=[],chosen=()=>rows.filter(r=>this.selected.has(r.id));
     const mayOutput=row=>!drafts||Cloud.canEditDocument(row.entry);
@@ -1692,6 +1713,7 @@ const SalesForms = {
     register.append(tools,options,summary,list);this.showContent(view,register);
     const inScope=r=>{
       if(this.selectedBranches.length&&!this.selectedBranches.includes(r.branch))return false;
+      if(tab==="archive"&&!ownership&&((r.kind==="letter")!==letters||DocumentQR.transferBook(r.entry.data)))return false;
       if(!forms||this.formTab==="history")return true;
       return !!r.published===(this.formTab==="published");
     };
@@ -1720,6 +1742,11 @@ const SalesForms = {
         if(feed===source){loadingMore=false;all.disabled=false;}
       }
     };
+    // The first 25 results may omit entire types. Reuse the existing summary
+    // cursor on demand without fetching full documents or expanding the table.
+    letterMenu?.addEventListener("toggle",event=>{
+      if(event.newState==="open")void append(true);
+    });
     const toggleDate=async()=>{
       if(loadingMore||all.disabled)return;
       // Server pages arrive newest first. Fetch the rest before showing the oldest 25.
@@ -1740,12 +1767,11 @@ const SalesForms = {
       this.syncDateSort(order,state);
       const period=this.periodValue(state),term=searchKey(state.query);
       const matches=scopedRows.filter(r=>{
-        if(tab==="archive"&&!ownership&&((r.kind==="letter")!==(state.collection==="letters")||DocumentQR.transferBook(r.entry.data)))return false;
         if(state.seller.length&&!state.seller.includes(salesReport&&r.seller_login||r.seller))return false;
         if(showPublisher&&state.publisher.length&&!state.publisher.includes(r.organizer))return false;
         if(salesReport&&state.formBranch.length&&!state.formBranch.includes(r.branch))return false;
         if(state.company.length&&!state.company.includes(r.printCompanyId||r.entry?.data.printCompanyId||r.ownership?.printCompanyId||r.company))return false;
-        if(state.kind.length&&!state.kind.includes(r.kind))return false;
+        if(state.kind.length&&!state.kind.includes(letters?String(r.entry.data.standaloneBook):r.kind))return false;
         if(forms&&this.formTab==="published"&&state.approval.length){
           const status=r.rejected_at?"rejected":r.approved?"yes":"no";
           const attention=state.approval.includes("attention")&&!r.removed_at&&!r.history_only&&this.canApprove(r)&&(r.rejected_at||!r.approved);
@@ -1764,7 +1790,7 @@ const SalesForms = {
       });
       if(salesReport)reportRows=matches;
       const limited=state.period==="recent"&&!this.hasRegisterFilter(state);
-      if(!limited&&feed?.more&&!loadingMore)void append(true);
+      if(feed?.more&&!loadingMore&&(!limited||letterMenu?.matches(":popover-open")))void append(true);
       const visible=limited?matches.slice(0,state.shown||25):matches;
       syncFilters(visible.length,loadingMore||all.disabled,limited&&(matches.length>visible.length||feed?.more));
       const selectable=visible.filter(row=>!row.history_only),ids=new Set(selectable.map(row=>row.id));

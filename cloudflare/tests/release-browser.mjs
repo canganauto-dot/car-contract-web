@@ -173,6 +173,83 @@ for (const flagged of [true, false]) {
     t => checkTransferScan(t, flagged));
 }
 
+test("كتب filters by one or more document types including those beyond the first page", async t => {
+  const DB=staging(t), password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  const panel=page.locator("#salesWorkspace"), rows=panel.locator(".forms-lists tbody tr");
+  const button=name=>panel.getByRole("button",{name,exact:true});
+  const types=[[4,"تخويل قيادة"],[3,"التنازل"],[184101,"فتح حساب"],[184102,"غلق حساب"],
+    [184103,"تعهد استلام مركبة"],[184104,"تعهد تسليم مركبة"],[184105,"تسوية"],[99001,"كتاب مخصص"]];
+  const pages=[], changed=new Date().toISOString();
+  const letters=Array.from({length:28},(_,i)=>{
+    const [id,name]=types[i===25?7:i===26?0:i===27?1:i%7];
+    return {type:"printed",company:"bakheet",branch:"A",record:"letter-"+i,changed,signed:i===25,
+      data:{buyer:"مستفيد "+i,number:String(i+1),standaloneBook:i===26?"4":id,
+        bookTitle:i===26?"تخويل سابق":name,contractType:"cash"}};
+  });
+  await page.route("**/api/contract-access",async route=>{
+    const p=route.request().postDataJSON();
+    if(p.action!=="document_page"||p.collection!=="letters")return route.fallback();
+    pages.push(p.cursor);
+    const start=letters.findIndex(r=>r.record===p.cursor)+1, end=start+p.size;
+    return route.fulfill({json:{scope:"letters",rows:letters.slice(start,end),more:end<letters.length}});
+  });
+  const visit=async label=>{
+    await button("الأرشيف").click();
+    await panel.locator(".shell-dropdown:popover-open").getByRole("button",{name:label,exact:true}).click();
+    // Both archives use the same filter label. Wait for the requested table.
+    if(label==="كتب")await button("مستفيد 0").waitFor();
+    else await panel.locator(".document-register:not(.vehicle-register)").waitFor({state:"attached"});
+  };
+  await visit("كتب");
+  await button("فلترة").click();
+  const kind=button("نوع المستند"), choices=panel.getByRole("group",{name:"نوع المستند",exact:true});
+  assert.equal(await kind.count(),1);
+  assert.deepEqual(pages,[undefined]);
+  await kind.click();
+  const custom=choices.getByRole("checkbox",{name:"كتاب مخصص"});
+  await custom.waitFor();
+  assert.equal(await choices.getByRole("checkbox").count(),8);
+  assert.deepEqual(pages,[undefined,"letter-24"]);
+  const search=choices.getByRole("searchbox");
+  await search.fill("مخصص");
+  assert.equal(await choices.getByRole("checkbox").count(),1);
+  await search.press("ArrowDown");
+  await page.keyboard.press("Space");
+  assert.equal(await custom.isChecked(),true);
+  assert.equal(await rows.count(),1);
+  assert.match(await rows.innerText(),/مستفيد 25/);
+  await search.fill("");
+  await choices.getByRole("checkbox",{name:"تخويل قيادة"}).check();
+  assert.equal(await rows.count(),6);
+  assert.match(await rows.last().innerText(),/تخويل سابق/);
+  await page.keyboard.press("Escape");
+  await panel.getByRole("radio",{name:"مرفوعة",exact:true}).check();
+  assert.equal(await rows.count(),1);
+  await panel.getByRole("radio",{name:"الكل",exact:true}).check();
+  await button("إزالة نوع المستند · كتاب مخصص").click();
+  assert.equal(await rows.count(),5);
+  await button("مسح الكل").click();
+  assert.equal(await rows.count(),25);
+  await page.setViewportSize({width:390,height:800});
+  await kind.click();
+  await custom.waitFor();
+  assert.ok(await choices.evaluate(el=>el.getBoundingClientRect().left>=0&&el.getBoundingClientRect().right<=innerWidth+1));
+  await custom.check();
+  await page.keyboard.press("Escape");
+  assert.deepEqual(pages,[undefined,"letter-24"]);
+  await page.evaluate(()=>SalesForms.backToRegister());
+  assert.equal(await page.evaluate(()=>SalesForms.filterState("archive").kind.length),0);
+  await visit("كتب");
+  await kind.click();
+  await custom.check();
+  await page.keyboard.press("Escape");
+  await visit("عقود");
+  assert.equal(await page.evaluate(()=>SalesForms.filterState("archive").kind.length),0);
+  assert.deepEqual(errors,[]);
+});
+
 test("archive and forms scroll through the last record above the keyboard, including after show more", async t => {
   const DB=staging(t),password=crypto.randomUUID();
   DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
