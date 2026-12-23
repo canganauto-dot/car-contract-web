@@ -175,6 +175,62 @@ for (const flagged of [true, false]) {
     t => checkTransferScan(t, flagged));
 }
 
+test("contract archive filters unassigned sales across pages without including purchases or third-party deals",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  const panel=page.locator("#salesWorkspace"),rows=panel.locator(".forms-lists tbody tr");
+  const button=name=>panel.getByRole("button",{name,exact:true});
+  const changed=new Date().toISOString();
+  const docs=Array.from({length:33},(_,i)=>({
+    company:"bakheet",branch:"A",record:"doc-"+i,type:"printed",changed,
+    seller:i===0?"بائع أول":i<25?"بائع ثان":i===25?"  ":null,
+    data:{buyer:"زبون "+i,number:String(i+1),contractType:i>=31?"external":"cash",
+      ...(i===30?{externalBuyerCompany:"bakheet"}:i===32?{externalSellerCompany:"bakheet",externalBuyer:"زبون خارجي"}:{})}
+  }));
+  docs[29].data.buyer=await page.evaluate(()=>Cloud.company.name);
+  const pages=[];
+  await page.route("**/api/contract-access",async route=>{
+    const p=route.request().postDataJSON();
+    if(p.action!=="document_page"||p.mode!=="archive")return route.fallback();
+    const start=docs.findIndex(r=>r.record===p.cursor)+1,end=start+p.size;
+    pages.push(start);
+    return route.fulfill({json:{scope:"contracts",rows:docs.slice(start,end),more:end<docs.length}});
+  });
+  await page.evaluate(()=>SalesForms.open("archive"));
+  await rows.nth(24).waitFor();
+  await button("فلترة").click();
+  await button("البائع").click();
+  const choices=panel.getByRole("group",{name:"البائع",exact:true});
+  const missing=choices.getByRole("checkbox",{name:"غير محدد",exact:true});
+  assert.equal(await missing.count(),1);
+  assert.deepEqual(pages,[0]);
+  await missing.check();
+  await rows.nth(4).waitFor();
+  assert.deepEqual(pages,[0,25]);
+  assert.equal(await rows.count(),5);
+  assert.match(await rows.last().innerText(),/زبون خارجي/);
+  assert.equal(await rows.filter({hasText:"غير محدد"}).count(),5);
+  await choices.getByRole("checkbox",{name:"بائع أول",exact:true}).check();
+  assert.equal(await rows.count(),6);
+  await page.keyboard.press("Escape");
+  await button("إزالة البائع · غير محدد").click();
+  assert.equal(await rows.count(),1);
+  await button("مسح الكل").click();
+  assert.equal(await rows.count(),25);
+  await page.setViewportSize({width:390,height:800});
+  await button("البائع").click();
+  await missing.check();
+  await page.keyboard.press("Escape");
+  await button("نوع المستند").click();
+  await panel.getByRole("checkbox",{name:"نقدي",exact:true}).check();
+  assert.equal(await rows.count(),4);
+  await page.keyboard.press("Escape");
+  await page.evaluate(()=>SalesForms.setArchiveCollection("letters"));
+  assert.deepEqual(await page.evaluate(()=>SalesForms.filterState("archive").seller),[]);
+  assert.deepEqual(errors,[]);
+});
+
 test("كتب filters by one or more document types including those beyond the first page", async t => {
   const DB=staging(t), password=crypto.randomUUID();
   DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
