@@ -524,8 +524,17 @@ const ArchiveOutput = {
     const mode = PrintPlan.mode();
     const frame = document.createElement("iframe");
     frame.title = $("viewTitle").textContent;
+    // Firefox can replace the initial about:blank document during image decoding.
+    // Mount the pages only after the print frame has its final document.
+    const ready = new Promise(resolve=>{
+      frame.addEventListener("load",resolve,{once:true});
+      signal?.addEventListener("abort",resolve,{once:true});
+    });
+    frame.srcdoc="<!doctype html><html><head></head><body></body></html>";
     if(notice)notice.after(frame);
     else $("archiveViewBody").replaceChildren(frame);
+    await ready;
+    if(signal?.aborted||!frame.isConnected)return;
     const doc = frame.contentDocument;
     doc.documentElement.lang = "ar";
     doc.documentElement.dir = "rtl";
