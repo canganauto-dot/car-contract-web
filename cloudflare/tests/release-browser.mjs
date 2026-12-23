@@ -1043,6 +1043,37 @@ test("bank handovers print the receipt and attachments per nomination and keep b
   assert.deepEqual(errors,[]);
 });
 
+test("contract entry keeps one editable classification beside the vehicle",async t=>{
+  const {DB,password}=await printWorkspace(t);
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  await page.evaluate(()=>SalesForms.directContract("cash","A"));
+  const car=page.locator('#contractPaper [data-key="car"]');
+  const brand=page.locator('#contractPaper select[data-key="brand"]');
+  await car.fill("Kia Sorento");
+  await car.press("Tab");
+  assert.equal(await brand.getAttribute("aria-label"),"تصنيف السيارة");
+  assert.ok(await brand.isVisible());
+  assert.equal(await brand.inputValue(),"auto");
+  await brand.selectOption("deepal");
+  assert.deepEqual(await page.evaluate(()=>[d.car,d.brand]),["Kia Sorento","deepal"]);
+  await brand.selectOption("auto");
+  assert.equal(await page.evaluate(()=>d.brand),"auto");
+  const issues=await page.evaluate(()=>{
+    const failed=[];
+    for(const contractType of ["cash","installment","exchange","external"])for(const phone of [true,false]){
+      const f={data:{...d,contractType,templateId:""},branch:"A"};
+      const fields=FormPaper.layout(f,{contract:true,editing:true,phone}).flat().filter(s=>s.kind==="field");
+      const car=fields.find(s=>s.key==="car"),brands=fields.filter(s=>s.key==="brand");
+      if(brands.length!==1||brands[0].y!==car.y||brands[0].x+brands[0].w>car.x||brands[0].w<80||
+          fields.some(s=>s.key==="oldBrand")||FormPaper.layout(f,{phone}).flat().some(s=>s.key==="brand"))
+        failed.push({contractType,phone});
+    }
+    return failed;
+  });
+  assert.deepEqual(issues,[]);
+  assert.deepEqual(errors,[]);
+});
+
 test("contract print archives immediately, export replaces and a new number creates a separate record", async t => {
   const {DB,password}=await printWorkspace(t);
   const revisions=()=>new Map(DB.db.prepare("SELECT client_key,current_revision_id FROM app__contracts WHERE current_revision_id IS NOT NULL")

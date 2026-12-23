@@ -143,7 +143,8 @@ const FormPaper = {
       const key=k=>old?"old"+k[0].toUpperCase()+k.slice(1):k,compact=exchange;
       lane(old?"المركبة القديمة":exchange?"المركبة الجديدة":"المركبة",x,y,w);
       const short=1.7;
-      const car=[key("car"),"المركبة","car",phone?3.4:5],color=[key("color"),"اللون","text",compact?5:short],model=[key("model"),"الموديل","number",short];
+      const narrowContract=contract&&!old&&(phone||compact);
+      const car=[key("car"),"المركبة","car",phone?3.4:5],color=[key("color"),"اللون","text",narrowContract?2.4:compact?5:short],model=[key("model"),"الموديل","number",short];
       const long=phone?3.8:compact?5:5+short;
       const plate=[key("plate"),"اللوحة","plate",long],mileage=[key("mileage"),"العداد","number",short],vin=[key("vin"),"الشاصي","vin",long];
       const guarantee=external?["externalKeys","بصمة / مفتاح","text",2]:["warrantyYears","الضمان","number",short];
@@ -151,14 +152,26 @@ const FormPaper = {
       lists[regionKey]=[["",editing?(detected?detected+" · تلقائي":"تلقائي"):(detected||"")],...Object.entries(Plate.labels)];
       const region=[regionKey,old?"منطقة اللوحة القديمة":"منطقة اللوحة","region",phone?1.65:1.5];
       const plateRow=editing?[plate,region,mileage]:[plate,mileage];
-      const lines=compact?[[car,model],plateRow,[color],[vin]]:[[car,color,model],plateRow,[vin,guarantee]];
+      const brand=["brand","تصنيف السيارة","text",compact&&!phone?4:2.9];
+      let lines;
+      if(narrowContract){
+        // Keep the vehicle and its classification together without squeezing the VIN.
+        lines=[[car,brand],plateRow,[color,model,guarantee],[vin]];
+      }else if(compact){
+        lines=[[car,model],plateRow,old?[color]:[color,guarantee],[vin]];
+      }else{
+        lines=[contract?[car,brand,color,model]:[car,color,model],plateRow,[vin,guarantee]];
+      }
       if(external)lines.push([["externalPurchaseDate","تاريخ الشراء","date"],["externalWaiverDate","تاريخ التنازل","date"]]);
-      if(compact&&!old)lines[2].push(guarantee);
       if(contract&&v.noWarranty&&!external)for(const line of lines){const i=line.indexOf(guarantee);if(i>=0)line.splice(i,1);}
       lines.forEach((defs,i)=>grid(defs,x,rowY(i),w));
+      return lines.length;
     };
-    if(exchange){vehicle(true,right,half);if(phone)advance(4);vehicle(false,left,half);}else vehicle(false,left,wide);
-    advance(exchange||external?4:3);
+    if(exchange){
+      const oldRows=vehicle(true,right,half);
+      if(phone)advance(oldRows);
+    }
+    advance(vehicle(false,left,exchange?half:wide));
     if(phone&&capture){sheet.push({kind:"capture",photo:"vin",x:left,y,w:wide,h:32});y+=36;}
     lane("الدفع",left,y,wide);
     const amountWeight=phone?1.35:2;
@@ -195,7 +208,6 @@ const FormPaper = {
       advance(rows.length);
     }
     const terms=[];
-    if(contract&&!external)terms.push(["brand","تصنيف المركبة"]);
     if(contract&&TransferLetter.visibleToIssuer(v)&&(cash||external||exchange)){
       const switchKey=(external?"external":cash?"cash":"exchange")+"TransferLetter";
       if(!TransferLetter.paidInFull(v))terms.push([switchKey,"طباعة نقل الملكية","checkbox"]);
