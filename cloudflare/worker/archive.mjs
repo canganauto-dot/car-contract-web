@@ -9,6 +9,10 @@ const fields =
   "recordId companyId printCompanyId number numberYear numberBranch buyer externalBuyer externalSeller externalBuyerCompany externalSellerCompany bookTitle standaloneBook templateId contractType vin car total organizer cashReceived deposit cashPayments extras exchangeManual plate model color".split(
     " ",
   );
+// Keep only the values used to classify issued sales, review schedules
+// and open the matching register. No scan history or contact details.
+const overviewFields = "printCompanyId number buyer externalBuyer externalBuyerCompany externalSellerCompany contractType vin total cashReceived deposit extras exchangeManual".split(" ");
+const overviewData = data => Object.fromEntries(overviewFields.filter(k=>Object.hasOwn(data,k)).map(k=>[k,data[k]]));
 const summary = (data) => {
   const result = Object.fromEntries(
     fields.filter((k) => Object.hasOwn(data, k)).map((k) => [k, data[k]]),
@@ -261,6 +265,7 @@ export async function documents(db, id, p, linkLimit = 25) {
   // Only issued contracts need the original installment terms. Never expose
   // the report's contact details, notes or identity fields on the dashboard.
   const dashboard = mode==="archive" && p.collection==="contracts" && p.dashboard===true;
+  const overview = mode==="archive" && p.overview===true && (nominations || p.collection==="contracts");
   const args = [branchKeys];
   if (mode === "drafts" || mode === "picker")
     filters.push("w.draft IS NOT NULL");
@@ -328,14 +333,15 @@ export async function documents(db, id, p, linkLimit = 25) {
       `
   SELECT c.kind AS document_kind,c.letter_key,c.voided_at,c.current_revision_id,a.client_key AS record,a.branch_id,a.company_id,a.branch_name AS branch,a.number_year,w.version,
     w.draft_owner,w.modified,${mode === "archive" || mode === "links" ? "NULL" : "w.draft"} AS draft,r.id AS revision,r.finalized_at,CASE WHEN ix.revision_id IS NULL THEN r.custom_fields END AS custom_fields,r.issued_form_id,ix.fields indexed_fields,
-    r.organizer_snapshot,CASE WHEN ix.revision_id IS NOT NULL THEN ix.organizer WHEN typeof(r.company_snapshot)='text' THEN json_extract(r.company_snapshot,'$.fixed.organizer') END AS organizer, CASE WHEN ix.revision_id IS NULL AND typeof(r.company_snapshot)='blob' THEN r.company_snapshot END AS legacy_config,
-    emp.display_name AS author,wrote.display_name AS publisher,
+    ${overview ? "" : `r.organizer_snapshot,CASE WHEN ix.revision_id IS NOT NULL THEN ix.organizer WHEN typeof(r.company_snapshot)='text' THEN json_extract(r.company_snapshot,'$.fixed.organizer') END AS organizer, CASE WHEN ix.revision_id IS NULL AND typeof(r.company_snapshot)='blob' THEN r.company_snapshot END AS legacy_config,
+    emp.display_name AS author,wrote.display_name AS publisher,`}
     ${dashboard ? `fin.source_id,fin.fields,fin.omitted,coalesce(src.sealed,live.data) AS source,` : ""}
-    ${nominations ? `(SELECT json_object('status',n.status,'stamp',n.stamp,'author',n.author,'note',substr(n.note,1,${p.report===true ? 2000 : 140}))
+    ${overview && nominations ? `(SELECT n.status FROM cf_bank_updates n WHERE n.contract_id=c.id ORDER BY n.seq DESC LIMIT 1) AS bank_status,`
+      : nominations ? `(SELECT json_object('status',n.status,'stamp',n.stamp,'author',n.author,'note',substr(n.note,1,${p.report===true ? 2000 : 140}))
       FROM cf_bank_updates n WHERE n.contract_id=c.id ORDER BY n.seq DESC LIMIT 1) AS bank_update,` : ""}
-    CASE WHEN typeof(f.data)='text' THEN json_object('formSellerId',f.data->>'$.formSellerId') ELSE f.data END AS form_data,f.author_label,f.author AS form_author,ms.department AS form_department,
-    ${signed} AS signed,
-    (SELECT group_concat(t.page_id) FROM contract_private__transfer_prints t WHERE t.revision_id=r.id) AS pages
+    ${overview && nominations ? "" : `CASE WHEN typeof(f.data)='text' THEN json_object('formSellerId',f.data->>'$.formSellerId') ELSE f.data END AS form_data,f.author_label,f.author AS form_author,ms.department AS form_department,
+    ${signed} AS signed,`}
+    ${overview && !nominations ? "NULL" : "(SELECT group_concat(t.page_id) FROM contract_private__transfer_prints t WHERE t.revision_id=r.id)"} AS pages
   FROM contract_private__reservations a JOIN contract_private__workspace_records w USING(client_key)
   JOIN app__employees emp ON emp.id=a.assigned_by
   LEFT JOIN app__contracts c ON c.client_key=a.client_key AND c.company_id=a.company_id AND c.branch_id=a.branch_id
@@ -346,10 +352,10 @@ export async function documents(db, id, p, linkLimit = 25) {
   LEFT JOIN contract_private__issued_forms fin ON ix.revision_id IS NULL AND fin.id=r.issued_form_id AND fin.company_id=r.company_id AND fin.branch_id=r.branch_id
   LEFT JOIN contract_private__form_sources src ON src.id=fin.source_id
   LEFT JOIN contract_private__sales_forms live ON live.id=src.live_form` : ""}
-  LEFT JOIN app__employees wrote ON wrote.id=r.finalized_by
-  LEFT JOIN contract_private__repeat_contracts rep ON rep.client_key=a.client_key
+  ${overview ? "" : "LEFT JOIN app__employees wrote ON wrote.id=r.finalized_by"}
+  ${overview && nominations ? "" : `LEFT JOIN contract_private__repeat_contracts rep ON rep.client_key=a.client_key
   LEFT JOIN contract_private__sales_forms f ON f.contract_key=a.client_key OR f.id=rep.form_id
-  LEFT JOIN app__company_memberships ms ON ms.employee_id=f.author AND ms.company_id=f.company_id
+  LEFT JOIN app__company_memberships ms ON ms.employee_id=f.author AND ms.company_id=f.company_id`}
   WHERE a.branch_id IN (${placeholders}) AND c.archive_removed_at IS NULL
     ${filters.map((x) => " AND " + x).join("")}`,
     )
@@ -465,6 +471,12 @@ export async function documents(db, id, p, linkLimit = 25) {
       more = true;
       break;
     }
+    if (overview && nominations) {
+      rows.push({record:row.record,branch:row.branch,changed,type,
+        data:{bookValues:{nomBank:data.bookValues?.nomBank}},
+        bankUpdate:row.bank_status ? {status:row.bank_status} : undefined});
+      continue;
+    }
     const source = await jsonObject(db, row.form_data);
     const sellerId =
       source.formSellerId ||
@@ -477,7 +489,7 @@ export async function documents(db, id, p, linkLimit = 25) {
       Object.assign(data, { formSellerId: sellerId, formSellerName: seller });
     }
     const organizer =
-      printed && ["archive", "links"].includes(mode)
+      !overview && printed && ["archive", "links"].includes(mode)
         ? row.organizer ||
           (row.legacy_config &&
             (await jsonObject(db, row.legacy_config)).fixed?.organizer) ||
@@ -490,23 +502,23 @@ export async function documents(db, id, p, linkLimit = 25) {
       branch: row.branch,
       company: grant.brand,
       changed,
-      version: row.version,
-      revision: printed ? row.revision : null,
+      version: overview ? undefined : row.version,
+      revision: overview ? undefined : printed ? row.revision : null,
       seller:
         (seller || data.formSellerName || (book ? row.author : null)) ?? null,
-      organizer,
-      publisher: mode === "archive" && !book ? row.publisher : null,
+      organizer:overview ? undefined : organizer,
+      publisher:overview ? undefined : mode === "archive" && !book ? row.publisher : null,
       signed: printed && !!row.signed,
-      foreignDraft:
+      foreignDraft:overview ? undefined :
         type === "draft" && mode === "drafts" && row.draft_owner !== id,
-      codes:
+      codes:overview ? undefined :
         mode === "links"
           ? Object.values(data.verificationCodes || {})
               .map((v) => v.id)
               .filter(Boolean)
           : null,
       data: mode === "entry" ? data : {
-        ...summary(data),
+        ...(overview ? overviewData(data) : summary(data)),
         ...(!book && (data.formSellerId||sellerId)?{formSellerId:data.formSellerId||sellerId}:{}),
         ...(dashboard ? {plan: Object.fromEntries(
           ["contractDate","firstDate","intervalMonths","count","payment","phaseEnabled","phaseCount","phasePayment","phaseSecondCount"]
@@ -515,7 +527,7 @@ export async function documents(db, id, p, linkLimit = 25) {
       },
       ...(nominations && row.bank_update ? {bankUpdate:JSON.parse(row.bank_update)} : {}),
     });
-    if (printed && (mode === "archive" || (mode === "entry" && !p.revision)))
+    if (!overview && printed && (mode === "archive" || (mode === "entry" && !p.revision)))
       scans.push({ target: scanTarget(row, data), result: rows.at(-1) });
     if (mode === "entry") break;
   }

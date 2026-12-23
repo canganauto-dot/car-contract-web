@@ -64,24 +64,36 @@ const DeskDashboard={
     return defaults;
   },
   async open(ui,ticket,quiet){
-    if(!quiet||!this.root?.isConnected){
-      this.root=this.el("section","bk-main");
-      this.dashboard=null;
-      this.root.append(Activity.indicator("جارٍ تحميل لوحة المتابعة"));
-      ui.showContent("home",this.root);
-    }
     this.layout??=this.readLayout();
     const period=this.range(ui.restoredPeriod||this.period),forms=this.formsDashboard();
     delete ui.restoredPeriod;
+    if(!quiet||!this.root?.isConnected){
+      this.root=this.el("section","bk-main");
+      this.dashboard=null;
+      this.period=period;
+      this.root.append(...this.dashHeader(forms),Activity.indicator("جارٍ تحميل لوحة المتابعة"));
+      ui.showContent("home",this.root);
+    }
     const current=()=>!ticket.aborted&&ui.listTicket===ticket&&this.root?.isConnected&&ui.currentTab==="home";
     const visible=k=>!this.layout.hidden.includes(k);
     const read=(scope,stats)=>ui.reportRows([scope],[],period.from,period.to,ticket,stats);
-    const data={forms};
     const withTerms=visible("finance")||!forms&&visible("attention");
-    const core=forms||Cloud.canBrowseArchive()
-      ?read(forms?"forms":"contracts",withTerms?"dashboard":true)
-      :Promise.resolve([]);
-    // A failure in a separate register must not look like a zero count.
+    const data={forms,withTerms};
+    // Start all authorized reads together. A delayed transfer list should
+    // never hold up sales or be counted as zero pending transfers.
+    const core=async()=>{
+      const docs=forms||Cloud.canBrowseArchive()
+        ?await read(forms?"forms":"contracts",withTerms?"dashboard":true):[];
+      if(!current())return;
+      const sale=this.saleMatcher(),buyer=this.companyBuyer();
+      data.contracts=docs.filter(r=>r.scope==="contracts");
+      data.purchases=data.contracts.filter(r=>buyer(r,r.kind));
+      data.rows=forms?docs:data.contracts.filter(r=>sale(r,r.kind));
+      this.period=period;
+      this.dashboard=data;
+      ui.status.textContent="";
+      this.paint();
+    };
     const secondary=async scope=>{
       if(forms||!Cloud.canBrowseArchive()||!visible(scope)&&!visible("attention"))return;
       try{data[scope]=await read(scope,true);}
@@ -89,17 +101,9 @@ const DeskDashboard={
         if([401,403].includes(error.status)||ticket.aborted)throw error;
         data[scope]=null;
       }
+      if(current()&&this.dashboard===data)this.paint(scope);
     };
-    const [docs]=await Promise.all([core,secondary("banks"),secondary("ownership")]);
-    if(!current())return;
-    this.period=period;
-    const sale=this.saleMatcher(),buyer=this.companyBuyer();
-    data.contracts=docs.filter(r=>r.scope==="contracts");
-    data.purchases=data.contracts.filter(r=>buyer(r,r.kind));
-    data.rows=forms?docs:data.contracts.filter(r=>sale(r,r.kind));
-    this.dashboard=data;
-    ui.status.textContent="";
-    this.paint();
+    await Promise.all([core(),secondary("banks"),secondary("ownership")]);
   },
   // Only a single earlier purchase and a single sale of the same complete VIN
   // by the same company within this report can establish a gross spread.
@@ -144,7 +148,7 @@ const DeskDashboard={
     return result;
   },
   bankStatus(row){
-    const status=row.bank?.[5]||BankTerms.statuses[0];
+    const status=row.bankStatus||row.bank?.[5]||BankTerms.statuses[0];
     if(BankTerms.delivered(status))return "delivered";
     return status==="ملغاة"?"cancelled":status==="مرفوضة"?"rejected":"active";
   },
@@ -187,7 +191,13 @@ const DeskDashboard={
       const value={order,hidden};
       localStorage.setItem(this.layoutKey(),JSON.stringify(value));
       this.layout=value;dialog.close();
-      return this.ui.open("home");
+      // Reordering changes presentation only. Read again when revealing a
+      // section whose rows or payment terms were omitted from this snapshot.
+      const data=this.dashboard,visible=k=>!hidden.includes(k);
+      if(!data||!data.withTerms&&(visible("finance")||!data.forms&&visible("attention"))||
+        !data.forms&&["banks","ownership"].some(k=>!data[k]&&(visible(k)||visible("attention"))))
+        return this.ui.open("home");
+      this.paint();
     },"dash-primary");
     const move=(key,index,control)=>{
       order.splice(order.indexOf(key),1);order.splice(index,0,key);
@@ -269,20 +279,22 @@ const DeskDashboard={
     }
     return [title,dates];
   },
-  paint(){
+  paint(update){
     if(!this.root||!this.dashboard)return;
     const data=this.dashboard,{forms}=data,el=this.el,labels=this.labels();
     const scope=forms?"forms":"contracts";
     const rows=data.rows.filter(r=>this.inBranch(r)),all=data.contracts.filter(r=>this.inBranch(r));
     const purchases=data.purchases.filter(r=>this.inBranch(r));
     const transfers=data.ownership?.filter(r=>this.inBranch(r)),banks=data.banks?.filter(r=>this.inBranch(r));
-    const fmt=n=>Number.isFinite(n)?n.toLocaleString("en-US"):"—";
+    const number=this.numberFormat??=new Intl.NumberFormat("en-US");
+    const fmt=n=>Number.isFinite(n)?number.format(n):"—";
     const sum=(list,fn=r=>r.total)=>list.reduce((n,r)=>n+fn(r),0);
     const money=value=>fmt(value)+" د.ع";
     const grid=el("div","bk-analysis");
     const panels={},note=text=>el("p","dash-note",text);
     const block=(key,icon,cls="")=>{
       const card=el("section","dash-card "+cls),heading=el("h2");
+
       heading.append(this.icon(icon),el("span",null,labels[key]));card.append(heading);
       return panels[key]=card;
     };
@@ -299,48 +311,58 @@ const DeskDashboard={
       button.ariaLabel=title+" · "+amount.textContent;
       button.append(caption,amount,this.icon("left"));parent.append(button);
     };
-    const unavailable=parent=>parent.append(this.action("تعذّر التحميل · إعادة المحاولة",null,()=>this.ui.open("home"),"dash-retry"));
-    const metrics=panels.metrics=el("div","bk-metrics"),sales=sum(rows);
-    const metric=(title,n,unit)=>{
-      const item=link(title,rows,scope,"bk-metric"),value=el("strong",null,fmt(n));value.dir="ltr";
-      item.ariaLabel=title+" · "+fmt(n)+" "+unit;
-      item.append(el("span",null,title),value,el("small",null,unit));metrics.append(item);
-    };
-    metric(forms?"قيمة الفورمات":"قيمة المبيعات",sales,"دينار عراقي");
-    metric(forms?"عدد الفورمات":"المركبات المبيعة",rows.length,forms?"فورمة منشورة":"عقد بيع");
-    metric(forms?"متوسط القيمة":"متوسط سعر البيع",rows.length?Math.round(sales/rows.length):0,"دينار عراقي");
-    // Reuse the same calculations when a branch or seller search changes.
-    const plans=data.plans??=new Map(data.rows.map(r=>[r,this.moneyPlan(r,forms)]));
-    const finance=block("finance","banks"),valid=rows.filter(r=>plans.get(r).valid);
-    const paid=valid.filter(r=>plans.get(r).paid>0),due=valid.filter(r=>plans.get(r).remaining>0);
-    line(finance,"الواصل المسجّل",paid,money(sum(paid,r=>plans.get(r).paid)));
-    line(finance,"المتبقي من الثمن",due,money(sum(due,r=>plans.get(r).remaining)));
-    if(!forms){
-      const upcoming=rows.filter(r=>plans.get(r).due.length);
-      const payments=upcoming.flatMap(r=>plans.get(r).due);
-      const missing=rows.filter(r=>plans.get(r).unavailable||plans.get(r).invalidPlan).length;
-      line(finance,"أقساط الـ 30 يوماً القادمة",upcoming,missing&&!payments.length?"—":money(sum(payments,p=>p.value)),scope,
-        fmt(payments.length)+" قسطاً مجدولاً"+(missing?" · تعذّر حساب "+missing+" من الجداول":""));
-      line(finance,"مشتريات الشركة",purchases,money(sum(purchases)),scope,"عدد عقود الشراء · "+fmt(purchases.length));
-      const margins=data.margins??=this.matchedSales(data.rows,data.purchases);
-      const matched=rows.filter(r=>margins.has(r));
-      line(finance,"الربح الإجمالي للمبيعات المطابقة",matched,matched.length?money(sum(matched,r=>margins.get(r))):"—",scope,
-        fmt(matched.length)+" من "+fmt(rows.length)+" · شراء سابق بنفس الشاصي والشركة ضمن الفترة");
+    const unavailable=(parent,value)=>parent.append(value===undefined
+      ?Activity.indicator("جارٍ التحميل")
+      :this.action("تعذّر التحميل · إعادة المحاولة",null,()=>this.ui.open("home"),"dash-retry"));
+    if(!update&&!this.layout.hidden.includes("metrics")){
+      const metrics=panels.metrics=el("div","bk-metrics"),sales=sum(rows);
+      const metric=(title,n,unit)=>{
+        const item=link(title,rows,scope,"bk-metric"),value=el("strong",null,fmt(n));value.dir="ltr";
+        item.ariaLabel=title+" · "+fmt(n)+" "+unit;
+        item.append(el("span",null,title),value,el("small",null,unit));metrics.append(item);
+      };
+      metric(forms?"قيمة الفورمات":"قيمة المبيعات",sales,"دينار عراقي");
+      metric(forms?"عدد الفورمات":"المركبات المبيعة",rows.length,forms?"فورمة منشورة":"عقد بيع");
+      metric(forms?"متوسط القيمة":"متوسط سعر البيع",rows.length?Math.round(sales/rows.length):0,"دينار عراقي");
     }
-    finance.append(note((forms?"مبالغ الفورمات المنشورة فقط.":"حسب عقود الفترة. الواصل هو المقدمة أو الواصل النقدي، دون افتراض تحصيل الدفعات المجدولة.")+
-      (valid.length<rows.length?" استُبعد "+(rows.length-valid.length)+" من حساب الواصل والمتبقي لعدم صحة المبالغ.":"")));
-    const attention=block("attention","tasks","dash-attention");
-    if(forms){
-      line(attention,"بانتظار الاعتماد",rows.filter(r=>!r.approved&&!r.rejected));
-      line(attention,"مرفوضة",rows.filter(r=>r.rejected));
-      line(attention,"معتمدة",rows.filter(r=>r.approved&&!r.rejected));
-    }else{
-      line(attention,"مبيعات بدون بائع",rows.filter(r=>!r.seller?.trim()));
-      line(attention,"عقود بدون نسخة موقعة",all.filter(r=>!r.signed));
-      if(transfers)line(attention,"نقل ملكية بانتظار الاعتماد",transfers.filter(r=>r.approved===false),null,"ownership");
-      if(banks)line(attention,"ترشيحات مصرفية جارية",banks.filter(r=>this.bankStatus(r)==="active"),null,"banks");
-      line(attention,"مبيعات تحتاج مراجعة",rows.filter(r=>plans.get(r).review),null,scope,"بيانات ناقصة أو مبالغ أو جدول أقساط غير صالح");
-      if(data.banks===null||data.ownership===null)unavailable(attention);
+    // Reuse the same calculations when a branch or seller search changes.
+    const needsPlans=!this.layout.hidden.includes("finance")||!forms&&!this.layout.hidden.includes("attention");
+    const plans=needsPlans&&(data.plans??=new Map(data.rows.map(r=>[r,this.moneyPlan(r,forms)])));
+    if(!update&&!this.layout.hidden.includes("finance")){
+      const finance=block("finance","banks"),valid=rows.filter(r=>plans.get(r).valid);
+      const paid=valid.filter(r=>plans.get(r).paid>0),due=valid.filter(r=>plans.get(r).remaining>0);
+      line(finance,"الواصل المسجّل",paid,money(sum(paid,r=>plans.get(r).paid)));
+      line(finance,"المتبقي من الثمن",due,money(sum(due,r=>plans.get(r).remaining)));
+      if(!forms){
+        const upcoming=rows.filter(r=>plans.get(r).due.length);
+        const payments=upcoming.flatMap(r=>plans.get(r).due);
+        const missing=rows.filter(r=>plans.get(r).unavailable||plans.get(r).invalidPlan).length;
+        line(finance,"أقساط الـ 30 يوماً القادمة",upcoming,missing&&!payments.length?"—":money(sum(payments,p=>p.value)),scope,
+          fmt(payments.length)+" قسطاً مجدولاً"+(missing?" · تعذّر حساب "+missing+" من الجداول":""));
+        line(finance,"مشتريات الشركة",purchases,money(sum(purchases)),scope,"عدد عقود الشراء · "+fmt(purchases.length));
+        const margins=data.margins??=this.matchedSales(data.rows,data.purchases);
+        const matched=rows.filter(r=>margins.has(r));
+        line(finance,"الربح الإجمالي للمبيعات المطابقة",matched,matched.length?money(sum(matched,r=>margins.get(r))):"—",scope,
+          fmt(matched.length)+" من "+fmt(rows.length)+" · شراء سابق بنفس الشاصي والشركة ضمن الفترة");
+      }
+      finance.append(note((forms?"مبالغ الفورمات المنشورة فقط.":"حسب عقود الفترة. الواصل هو المقدمة أو الواصل النقدي، دون افتراض تحصيل الدفعات المجدولة.")+
+        (valid.length<rows.length?" استُبعد "+(rows.length-valid.length)+" من حساب الواصل والمتبقي لعدم صحة المبالغ.":"")));
+    }
+    if(update!=="sellers"&&!this.layout.hidden.includes("attention")){
+      const attention=block("attention","tasks","dash-attention");
+      if(forms){
+        line(attention,"بانتظار الاعتماد",rows.filter(r=>!r.approved&&!r.rejected));
+        line(attention,"مرفوضة",rows.filter(r=>r.rejected));
+        line(attention,"معتمدة",rows.filter(r=>r.approved&&!r.rejected));
+      }else{
+        line(attention,"مبيعات بدون بائع",rows.filter(r=>!r.seller?.trim()));
+        line(attention,"عقود بدون نسخة موقعة",all.filter(r=>!r.signed));
+        if(transfers)line(attention,"نقل ملكية بانتظار الاعتماد",transfers.filter(r=>r.approved===false),null,"ownership");
+        if(banks)line(attention,"ترشيحات مصرفية جارية",banks.filter(r=>this.bankStatus(r)==="active"),null,"banks");
+        line(attention,"مبيعات تحتاج مراجعة",rows.filter(r=>plans.get(r).review),null,scope,"بيانات ناقصة أو مبالغ أو جدول أقساط غير صالح");
+        if(data.banks===null||data.ownership===null)unavailable(attention,null);
+        else if(!banks||!transfers)attention.append(note("جارٍ تحديث المصارف ونقل الملكية…"));
+      }
     }
     const table=(card,columns)=>{
       const table=el("table","dash-table"),head=table.createTHead().insertRow(),body=table.createTBody();
@@ -360,18 +382,20 @@ const DeskDashboard={
         });
       };
     };
-    if(!forms){
+    if(!forms&&(!update||update==="banks")&&!this.layout.hidden.includes("banks")){
       const bankCard=block("banks","banks");
-      if(!banks)unavailable(bankCard);
+      if(!banks)unavailable(bankCard,data.banks);
       else{
         const add=table(bankCard,["المصرف","الكل","المسلّمة","الجارية","الملغاة","المرفوضة"]);
         const bankRow=(name,items,total)=>add(name,[[items],...["delivered","active","cancelled","rejected"].map(key=>[items.filter(r=>this.bankStatus(r)===key)])],"banks",total);
-        for(const [name,items] of this.groupRows(banks,r=>r.bank?.[0]))bankRow(name,items);
+        for(const [name,items] of this.groupRows(banks,r=>r.bankName||r.bank?.[0]))bankRow(name,items);
         bankRow("الإجمالي",banks,true);
         bankCard.append(note("حسب آخر حالة للترشيحات الصادرة في الفترة. يشمل التسليم معاملات انتظار نقل الملكية والمكتملة."));
       }
+    }
+    if(!forms&&(!update||update==="ownership")&&!this.layout.hidden.includes("ownership")){
       const transfer=block("ownership","qr");
-      if(!transfers)unavailable(transfer);
+      if(!transfers)unavailable(transfer,data.ownership);
       else{
         const scanned=transfers.filter(r=>r.scanned);
         const ratio=transfers.length?Math.round(scanned.length*100/transfers.length):null;
@@ -385,14 +409,27 @@ const DeskDashboard={
         transfer.append(note("تُحسب كل معاملة مطبوعة في الفترة مرة واحدة، حتى مع تكرار المسح."));
       }
     }
-    const branches=block("branches","store");
-    const addBranch=table(branches,["الفرع",forms?"الفورمات":"العقود","القيمة · د.ع","المتوسط · د.ع","الحصة"]);
-    const byBranch=new Map(this.groupRows(rows,r=>r.branch));
-    for(const name of this.ui.registerBranches("home"))if(this.inBranch({branch:name})&&!byBranch.has(name))byBranch.set(name,[]);
-    for(const [name,items] of byBranch){
-      const value=sum(items),count=items.length;
-      addBranch(name,[[items],[items,fmt(value)],[items,count?fmt(Math.round(value/count)):"—"],
-        [items,rows.length?Math.round(100*count/rows.length)+"%":"—"]],scope);
+    if(update&&update!=="sellers"){
+      for(const [key,panel] of Object.entries(panels)){
+        const previous=this.root.querySelector('[data-widget="'+key+'"]');
+        if(!previous)continue;
+        const focused=previous.contains(document.activeElement)&&document.activeElement.title;
+        panel.dataset.widget=key;
+        previous.replaceWith(panel);
+        if(focused)Array.from(panel.querySelectorAll("button")).find(b=>b.title===focused)?.focus({preventScroll:true});
+      }
+      return;
+    }
+    if(!update&&!this.layout.hidden.includes("branches")){
+      const branches=block("branches","store");
+      const addBranch=table(branches,["الفرع",forms?"الفورمات":"العقود","القيمة · د.ع","المتوسط · د.ع","الحصة"]);
+      const byBranch=new Map(this.groupRows(rows,r=>r.branch));
+      for(const name of this.ui.registerBranches("home"))if(this.inBranch({branch:name})&&!byBranch.has(name))byBranch.set(name,[]);
+      for(const [name,items] of byBranch){
+        const value=sum(items),count=items.length;
+        addBranch(name,[[items],[items,fmt(value)],[items,count?fmt(Math.round(value/count)):"—"],
+          [items,rows.length?Math.round(100*count/rows.length)+"%":"—"]],scope);
+      }
     }
     const ranking=(key,field)=>{
       const leader=key==="sellers";
@@ -417,7 +454,18 @@ const DeskDashboard={
       });
       card.append(list.children.length?list:note(rows.length?"لم يطابق البحث أي بائع":"لا توجد نتائج في الفترة المحددة"));
     };
-    ranking("sellers","seller");ranking("types","title");
+    if(!this.layout.hidden.includes("sellers")||this.query)ranking("sellers","seller");
+    if(update==="sellers"){
+      const previous=this.root.querySelector('[data-widget="sellers"]');
+      if(previous&&panels.sellers){
+        panels.sellers.dataset.widget="sellers";
+        previous.replaceWith(panels.sellers);
+        return;
+      }
+      // Starting or clearing a search can temporarily reveal a hidden ranking.
+      return this.paint();
+    }
+    if(!this.layout.hidden.includes("types"))ranking("types","title");
     for(const key of this.layout.order){
       if(this.layout.hidden.includes(key)&&!(key==="sellers"&&this.query))continue;
       const panel=panels[key];

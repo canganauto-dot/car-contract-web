@@ -348,6 +348,8 @@ test("a two-page transfer retains both reads in one archive unit and paginates w
   assert.equal(rows.length, 1);
   assert.equal(rows[0].unit_id, "letter");
   assert.equal(rows[0].last_scan.actor, "وكيل تجريبي");
+  const summary=await run("ownership_list",{overview:true,bulk:true,includeLinks:true});
+  assert.deepEqual(summary.items.map(r=>[r.id,r.scanned]),[[rows[0].id,true]]);
   const one = await run("ownership_scans", { id: "letter" });
   assert.equal(one.more, true);
   assert.equal(one.rows.length, 25);
@@ -424,4 +426,28 @@ test("separate attachment, book and contract codes cannot borrow each other's sc
   );
   await assert.rejects(history(), { status: 403 });
   assert.deepEqual((await run("document_page", { mode: "archive" })).rows, []);
+});
+
+test("dashboard transfer summaries page without links, suppress details and honor access changes",async t=>{
+  const {db,run,make,agent}=await setup(t);
+  const options={overview:true,bulk:true,includeLinks:true};
+  const first=make();
+  await run("qr_read",{id:first});
+  for(let i=0;i<500;i++)make({record:"legacy-"+i});
+  make({branch:"br2",record:"outside"});
+  const page=await run("ownership_list",options);
+  assert.equal(page.items.length,500);
+  assert.ok(!page.links);
+  const last=page.items.at(-1);
+  const next={...options,before:last.issued_at,cursor:last.id,scope:page.scope};
+  const more=await run("ownership_list",next);
+  const all=[...page.items,...more.items];
+  assert.equal(all.length,501);
+  assert.equal(new Set(all.map(r=>r.id)).size,501);
+  assert.equal(all.filter(r=>r.scanned).length,1);
+  assert.equal(all.find(r=>r.id===first).scanned,true);
+  assert.deepEqual(Object.keys(all[0]).sort(),["approved","branch","id","issued_at","scanned"]);
+  await assert.rejects(run("ownership_list",options,agent),{status:403});
+  db.exec("INSERT INTO app__branch_memberships VALUES('test','br2','demo','employee',1)");
+  assert.deepEqual(await run("ownership_list",next),{scopeChanged:true});
 });

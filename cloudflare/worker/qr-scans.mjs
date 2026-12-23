@@ -144,6 +144,24 @@ export async function attachLastScans(db, items) {
   for (const row of results) items[row.idx].result.last_scan ??= summary(row);
 }
 
+// The dashboard only needs existence. Reuse the archive's identity rules
+// and batch bounded parameter lists in a single D1 round trip.
+export async function markScanned(db, items) {
+  if (!items.length) return;
+  const sql = matches + `
+    SELECT DISTINCT q.idx FROM codes q
+    WHERE EXISTS (SELECT 1 FROM app__audit_events a WHERE ${event})`;
+  const queries = [], size = 100;
+  for (let i=0; i<items.length; i+=size) {
+    const targets = items.slice(i,i+size).map(item=>item.target);
+    queries.push(db.prepare(sql).bind(JSON.stringify(targets)));
+  }
+  const pages = await db.batch(queries);
+  pages.forEach(({results},page)=>{
+    for (const {idx} of results) items[page*size+idx].result.scanned = true;
+  });
+}
+
 export async function scanHistory(db, target, before) {
   if (
     before != null &&

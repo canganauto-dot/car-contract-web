@@ -555,7 +555,7 @@ const SalesForms = {
         this.status.replaceChildren(document.createTextNode(error.message),this.button("إعادة المحاولة",()=>this.open(tab)));
       }finally{if(this.listTicket===ticket){this.listing=true;if(FormInbox.openWhenReady){FormInbox.openWhenReady=false;FormInbox.open().catch(e=>this.status.textContent=e.message);}}}
     };
-    return quiet?load():Activity.transition("workspace",label,load);
+    return quiet||tab==="home"?load():Activity.transition("workspace",label,load);
   },
   mountRegister(){
     this.contentView=null;
@@ -765,20 +765,20 @@ const SalesForms = {
     dialog.append(header,this.el("p",[row.buyer,row.number,row.title].filter(Boolean).join(" · ")),list,status);
     this.panel.append(dialog);dialog.showModal();return load();
   },
-  async ownershipBatch(cursor,signal,dates,search,branch=this.registerBranch||"",size,branches=this.selectedBranches,report=false){
+  async ownershipBatch(cursor,signal,dates,search,branch=this.registerBranch||"",size,branches=this.selectedBranches,report=false,overview=false){
     const linked=size!==undefined;
     const result=await Cloud.request("ownership_list",{includePrinted:true,branch,search,from:dates.from,
-      ...(linked?{includeLinks:true,report,bulk:size>25,scope:cursor?.scope,
+      ...(linked?{includeLinks:true,report,overview:overview||undefined,bulk:size>25,scope:cursor?.scope,
         branches:branches.length>1?branches:undefined}:{}),
       before:cursor?.before||dates.until,cursor:cursor?.cursor},true,signal);
     signal?.throwIfAborted();
     // Older Workers and standalone agent views still return just the array.
     const items=Array.isArray(result)?result:result.items;
-    if(result.links?.scopeChanged)throw Object.assign(Error("تغيّرت صلاحيات السجل. حدّث القائمة."),{status:403});
+    if(result.scopeChanged||result.links?.scopeChanged)throw Object.assign(Error("تغيّرت صلاحيات السجل. حدّث القائمة."),{status:403});
     const from=dates.from?Date.parse(dates.from):-Infinity,until=dates.until?Date.parse(dates.until):Infinity;
     const rows=items.filter(item=>{const time=Date.parse(item.issued_at);return time>=from&&time<until;});
     const end=items.at(-1);
-    return {rows,links:result.links,next:items.length===(result.pageSize||25)&&Date.parse(end.issued_at)>=from?{before:end.issued_at,cursor:end.id}:null};
+    return {rows,links:result.links,next:items.length===(result.pageSize||25)&&Date.parse(end.issued_at)>=from?{before:end.issued_at,cursor:end.id,...(overview?{scope:result.scope||result.links?.scope}:{})}:null};
   },
   async ownershipPage(cursor,ticket,dates,size,branches=this.selectedBranches,report=false){
     const {rows:range,next,links:joined}=await this.ownershipBatch(cursor,ticket,dates,undefined,branches.length===1?branches[0]:"",size,branches,report);
@@ -1410,12 +1410,21 @@ const SalesForms = {
         for(const collection of ["contracts","letters","banks"]){
           if(!scopes.includes(collection))continue;
           const docs=await this.collectPages(cursor=>Cloud.documentPage({
-            mode:"archive",collection,size:250,bulk:true,report:!stats,dashboard:stats==="dashboard"||undefined,branches,...dates
+            mode:"archive",collection,size:250,bulk:true,report:!stats,overview:!!stats||undefined,dashboard:stats==="dashboard"||undefined,branches,...dates
           },cursor,signal),signal,r=>r.record);
-          for(const doc of docs)add(documentRow(Cloud.documentEntry(doc,true)));
+          for(const doc of docs){
+            if(stats&&collection==="banks")add({scope:"banks",recordId:doc.record,branch:doc.branch,when:doc.changed,
+              bankName:doc.data.bookValues?.nomBank,bankStatus:doc.bankUpdate?.status});
+            else add(documentRow(Cloud.documentEntry(doc,true)));
+          }
         }
-        if(scopes.includes("ownership")){
-          const transfers=await this.collectPages(cursor=>this.ownershipPage(cursor,signal,dates,100,branches,!stats),signal);
+        if(stats&&scopes.includes("ownership")){
+          const transfers=await this.collectPages(cursor=>this.ownershipBatch(cursor,signal,dates,undefined,
+            branches.length===1?branches[0]:"",500,branches,false,true),signal);
+          for(const r of transfers)add({scope:"ownership",transferId:r.id,branch:r.branch,when:r.issued_at,
+            approved:r.approved,scanned:r.scanned??!!r.last_scan});
+        }else if(scopes.includes("ownership")){
+          const transfers=await this.collectPages(cursor=>this.ownershipPage(cursor,signal,dates,100,branches,true),signal);
           for(const row of transfers)addTransfer(row);
         }
       }else{
@@ -1448,7 +1457,7 @@ const SalesForms = {
     if(scopes.includes("forms")&&Cloud.formsReady){
       const month=from&&to&&from.slice(0,7)===to.slice(0,7)?from.slice(0,7):undefined;
       const forms=await this.collectPages(async cursor=>{
-        const batch=await Cloud.request("forms_list",{scope:"active",month,report:!stats,dashboard:stats==="dashboard"||undefined,...cursor},true,signal),last=batch.at(-1);
+        const batch=await Cloud.request("forms_list",{scope:"active",month,report:!stats,dashboard:stats==="dashboard"||undefined,...(stats?{overview:true,...dates}:{}),...cursor},true,signal),last=batch.at(-1);
         return {rows:batch,next:batch.length===100?{before:last.changed,cursor:last.id}:null};
       },signal);
       for(const r of forms)if(r.published&&!r.removed_at&&!r.history_only)add({

@@ -1,8 +1,8 @@
-import { attachLastScans, scanHistory, scanTarget } from "./qr-scans.mjs";
+import { attachLastScans, markScanned, scanHistory, scanTarget } from "./qr-scans.mjs";
 import { AuthError } from "./auth.mjs";
 import { utcOrder, utcCursor } from "./list-time.mjs";
 import { readWithPolicies } from "./access.mjs";
-import { jsonObject, unpack } from "./data.mjs";
+import { jsonObject, unpack, sha256 } from "./data.mjs";
 import { documents, revisionData } from "./archive.mjs";
 import { mergeFields, savedField } from "./transfer-values.mjs";
 
@@ -28,7 +28,12 @@ const normalize = (s) =>
       /[\s,،٬ـ\u064b-\u065f\u0670\u061c\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g,
       "",
     );
-const toISO = (s) => s.replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00");
+// SQLite CURRENT_TIMESTAMP has no suffix. Keep the cursor in UTC even
+// when the reader runs in Baghdad and many rows share the same second.
+function toISO(s) {
+  const stamp = s.replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00");
+  return /(?:Z|[+-]\d\d:?\d\d)$/i.test(stamp) ? stamp : stamp+"Z";
+}
 const issuedKey = utcOrder("t.issued_at");
 
 async function transferAccess(db, actor, company, agentOnly) {
@@ -57,10 +62,20 @@ async function transferAccess(db, actor, company, agentOnly) {
   return grants;
 }
 
-const pageQuery = `
- SELECT t.* FROM cf_transfer_files t
+const pageQuery = overview => `
+ SELECT ${overview ? "t.id,t.company_id,t.branch_id,t.branch,t.record,t.issued_at,t.approved,t.revision_id,t.page_ids,t.standalone,t.paper_only" : "t.*"} FROM cf_transfer_files t
  WHERE (t.revision_id IS NOT NULL OR t.scan_id IS NOT NULL OR NOT EXISTS (
    SELECT 1 FROM contract_private__reservations s WHERE s.client_key=t.record))
+`;
+// Only standalone letters can use additional printed IDs. Attached pages
+// already have their authoritative ID in the transfer view.
+const overviewQuery = `
+ SELECT t.*,CASE WHEN ix.revision_id IS NULL THEN r.custom_fields END custom_fields,
+  json_extract(ix.fields,'$.verificationCodes') codes,r.issued_form_id
+ FROM visible_page t
+ LEFT JOIN app__revisions r ON t.standalone=1 AND t.paper_only=0 AND r.id=t.revision_id
+   AND r.company_id=t.company_id AND r.branch_id=t.branch_id
+ LEFT JOIN cf_revision_index ix ON ix.revision_id=r.id
 `;
 const detailsQuery = `
  SELECT t.*,CASE WHEN ix.revision_id IS NULL THEN r.custom_fields END custom_fields,ix.fields indexed_fields,r.issued_form_id,q.details,l.fields
@@ -89,10 +104,17 @@ export async function transfers(db, actor, p) {
   const history = p.action === "ownership_scans";
   const open = history || p.action === "ownership_open";
   const linked = p.includeLinks === true && p.action === "ownership_list";
-  const pageSize = linked && p.bulk === true && !p.search ? 100 : 25;
+  const overview = linked && p.overview === true && p.bulk === true && !p.search;
+  const pageSize = overview ? 500 : linked && p.bulk === true && !p.search ? 100 : 25;
+  let scope;
+  if (overview) {
+    if ([...grants.values()].some(g=>!g.archive)) throw new AuthError(403);
+    scope = await sha256(new TextEncoder().encode(JSON.stringify([actor,p.company,[...grants]])));
+    if (p.scope != null && p.scope !== scope) return {scopeChanged:true};
+  }
   if (history && (typeof p.id !== "string" || !p.id)) throw new AuthError(400);
   const values = [JSON.stringify([...grants.keys()])];
-  let sql = pageQuery + " AND t.branch_id IN (SELECT value FROM json_each(?))";
+  let sql = pageQuery(overview) + " AND t.branch_id IN (SELECT value FROM json_each(?))";
   const ordering = open ? "" : ` ORDER BY ${issuedKey} DESC,t.id`;
   if (open) {
     sql += " AND t.company=? AND t.unit_id=?";
@@ -131,14 +153,26 @@ export async function transfers(db, actor, p) {
   // details. Search still needs the entire filtered range to match names.
   const page = !open && !p.search ? "MATERIALIZED" : "NOT MATERIALIZED";
   const rows = await db
-    .prepare(`WITH visible_page AS ${page} (${sql}) ${detailsQuery} ${ordering}`)
-    .bind(...values, +!open)
+    .prepare(`WITH visible_page AS ${page} (${sql}) ${overview ? overviewQuery : detailsQuery} ${ordering}`)
+    .bind(...values, ...(overview ? [] : [+!open]))
     .all();
   const result = [],
     scans = [];
   for (const row of rows.results) {
     const grant = grants.get(row.branch_id);
     if (!grant || grant.company !== row.company_id) continue;
+    if (overview) {
+      const entry = {id:row.id,branch:row.branch,issued_at:toISO(row.issued_at),scanned:false,
+        approved:row.approved == null ? null : !!row.approved};
+      result.push(entry);
+      if (!row.paper_only) {
+        const data = row.codes ? {verificationCodes:JSON.parse(row.codes)}
+          : row.standalone && row.revision_id && (row.custom_fields || row.issued_form_id)
+            ? await revisionData(db,row) : {};
+        scans.push({target:scanTarget(row,data,JSON.parse(row.page_ids)),result:entry});
+      }
+      continue;
+    }
     const data = row.indexed_fields
       ? JSON.parse(row.indexed_fields)
       : row.revision_id
@@ -196,6 +230,10 @@ export async function transfers(db, actor, p) {
     if (result.length === pageSize) break;
   }
   if (open) throw new AuthError(403);
+  if (overview) {
+    await markScanned(db,scans);
+    return {items:result,scope,pageSize};
+  }
   if (linked && result.length) {
     // Use strictly the visible IDs. documents independently checks contract
     // archive permissions and the scope cursor, even for linked transfers.

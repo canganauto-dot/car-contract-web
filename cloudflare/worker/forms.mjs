@@ -126,6 +126,13 @@ export async function formsList(db, actor, p, detail = false) {
     "coalesce(s.published,s.created_at)",
     "s.id",
   );
+  // Cross-month dashboard ranges still use the register's authorized rows.
+  // Filter published dates before paging, including the Baghdad day bounds.
+  if (!detail && p.overview===true && p.from && p.until) {
+    const published=utcOrder("s.published");
+    page.where += ` AND s.published IS NOT NULL AND ${published}>=? AND ${published}<?`;
+    page.args.push(utcCursor(p.from),utcCursor(p.until));
+  }
   // Keep documents, photos and custom fields off the register path. The HR
   // detail endpoint needs the complete data of just the requested form.
   const columns = detail

@@ -928,6 +928,11 @@ test("bank handovers print the receipt and attachments per nomination and keep b
   await choices.first().waitFor();
   assert.equal(await choices.count(),2);
   assert.equal(await page.locator(".bank-phone button").count(),2);
+  const summary=await page.evaluate(async()=>(await Cloud.documentPage({
+    mode:"archive",collection:"banks",overview:true,bulk:true
+  })).rows);
+  assert.equal(summary.length,2);
+  assert.ok(summary.every(r=>r.data.bookValues.nomBank===bank.name&&!r.data.buyerPhone&&!r.data.buyer));
   const bankRows=await page.evaluate(async()=>{
     const rows=await SalesForms.reportRows(["banks"],[],"","",new AbortController().signal);
     return rows.map(r=>[r.buyerPhone,r.bank[0],r.bank[4]]).sort();
@@ -1345,5 +1350,29 @@ test("dashboard bank outcomes, scan counts, date ranges, saved layout and archiv
       return panel.clientWidth>=280&&panel.scrollWidth<=panel.clientWidth+1;
     });
   }
+  assert.deepEqual(errors,[]);
+});
+
+test("dashboard shows sales without waiting for transfers and ignores a late response after navigation",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  await page.evaluate(()=>{
+    const load=SalesForms.reportRows.bind(SalesForms);
+    SalesForms.reportRows=(scopes,...args)=>scopes.includes("ownership")
+      ?new Promise(resolve=>{window.finishTransfers=resolve;})
+      :load(scopes,...args);
+  });
+  const rail=page.locator(".bk-rail");
+  await rail.getByRole("button",{name:"الرئيسية",exact:true}).click();
+  await page.locator(".bk-metrics").waitFor();
+  const widget=page.locator('[data-widget="ownership"]');
+  assert.ok(await widget.locator(".loading-state").isVisible());
+  assert.equal(await widget.locator(".dash-num").count(),0);
+  await page.locator(".bk-drill").click();
+  await page.locator(".forms-register").waitFor();
+  await page.evaluate(()=>window.finishTransfers([]));
+  assert.equal(await page.locator(".bk-main").count(),0);
+  assert.equal(await page.evaluate(()=>SalesForms.currentTab),"archive");
   assert.deepEqual(errors,[]);
 });

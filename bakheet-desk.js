@@ -292,7 +292,7 @@ const BakheetDesk={
     const label=el("label","bk-find");
     this.search=el("input");this.search.type="search";this.search.value=this.query;
     this.search.ariaLabel="البحث عن بائع";this.search.placeholder="بحث باسم البائع";
-    this.search.oninput=()=>{this.query=this.search.value;this.paint();};
+    this.search.oninput=()=>{this.query=this.search.value;this.paint("sellers");};
     const close=()=>{this.controls?.classList.remove("bk-search-open");this.search?.blur();};
     this.search.onkeydown=e=>{if(e.key==="Escape")close();};
     const kbd=el("kbd",null,"Ctrl K");kbd.dir="ltr";
