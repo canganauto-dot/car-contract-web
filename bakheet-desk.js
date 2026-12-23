@@ -333,7 +333,13 @@ const BakheetDesk={
     const rows=Cloud.canBrowseArchive()?await ui.reportRows(["contracts"],[],month+"-01",last,ticket,true):[];
     if(ticket.aborted||ui.listTicket!==ticket||!this.root?.isConnected||ui.currentTab!=="home")return;
     this.month=month;
-    this.items=rows.filter(r=>r.scope==="contracts"&&["installment","cash","exchange"].includes(r.kind));
+    // Legacy purchases can use a sales template without a salesperson.
+    // Apply the same eligibility rule before computing every dashboard metric.
+    const companyName=name=>searchKey(name).replace(/^شركه/,"");
+    const ownNames=new Set(cfg.companies.flatMap(c=>[c.name,c.fullName]).map(companyName).filter(Boolean));
+    this.items=rows.filter(r=>r.scope==="contracts"&&["installment","cash","exchange"].includes(r.kind)
+      &&(r.sellerId||r.seller?.trim())&&!r.externalBuyerCompany
+      &&!ownNames.has(companyName(r.buyer)));
     ui.status.textContent="";this.paint();
   },
   paint(){

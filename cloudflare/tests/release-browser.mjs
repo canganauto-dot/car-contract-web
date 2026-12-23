@@ -277,16 +277,25 @@ test("the monthly dashboard counts issued sales once and keeps search and branch
   const totals=()=>page.locator(".bk-metrics strong").allTextContents();
   assert.deepEqual(await totals(),["0","0","0"],"published forms alone are not issued sales");
   await page.evaluate(async()=>{
-    const now=Date.now();
-    SalesForms.reportRows=async()=>["cash","exchange","installment","external"].map((kind,i)=>({
-      scope:"contracts",kind,title:SalesForms.types[kind],seller:i?"الاختبار الثاني":"الاختبار الأول",
-      total:2000+i*1000,branch:i?"B":"A",when:now
+    const issued=["cash","exchange","installment","external"].map((contractType,i)=>({
+      seller:i?"الاختبار الثاني":"الاختبار الأول",branch:i?"B":"A",
+      data:{contractType,total:String(2000+i*1000),buyer:"شركة زبون"}
     }));
+    issued.push(
+      {seller:null,branch:"A",data:{contractType:"cash",total:"30000000"}},
+      {seller:"  ",branch:"B",data:{contractType:"installment",total:"60000000"}},
+      {seller:"الاختبار الثاني",branch:"B",data:{contractType:"exchange",externalBuyerCompany:Cloud.company.id,total:"20000000"}},
+      {seller:"الاختبار الأول",branch:"A",data:{contractType:"cash",buyer:Cloud.company.name,total:"15000000"}}
+    );
+    const changed=new Date().toISOString();
+    Cloud.documentPage=async()=>({rows:issued.map((r,i)=>({...r,record:"fixture-"+i,type:"printed",changed,company:Cloud.company.id}))});
     await SalesForms.open("home");
   });
   const rows=page.locator(".bk-analysis > .bk-ranking li");
   assert.deepEqual(await totals(),["9,000","3","3,000"]);
   assert.equal(await rows.count(),2);
+  assert.doesNotMatch(await page.locator(".bk-analysis").innerText(),/غير محدد/);
+  assert.deepEqual(await page.locator(".bk-distribution .bk-ranking").first().locator(".bk-sold").allTextContents(),Array(3).fill("1 من 3"));
   await page.locator(".bk-branch select").selectOption("B");
   assert.deepEqual(await totals(),["7,000","2","3,500"]);
   assert.equal(await rows.count(),1);
@@ -301,7 +310,8 @@ test("the monthly dashboard counts issued sales once and keeps search and branch
     await page.setViewportSize({width,height});
     assert.ok(await page.locator(".bk-main").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   }
-  await page.reload();
+  // Firefox can classify a protocol reload as a fresh navigation, skipping tab restoration.
+  await Promise.all([page.waitForEvent("load"),page.evaluate(()=>location.reload())]);
   await page.waitForFunction(()=>typeof SalesForms!=="undefined"&&SalesForms.listing&&!WorkspacePosition.restoring);
   assert.equal(await search.inputValue(),"الأول");
   await page.locator(".bk-drill").click();
