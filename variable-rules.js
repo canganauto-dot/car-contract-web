@@ -47,6 +47,12 @@ const VariableRules = {
     balancingLast:"فرق الرصيد بعد الأقساط",count:"عدد الأقساط",warrantyService:"الصيانة حسب العلامة",deepalService:"صيانة ديبال",changanService:"صيانة شانجان",extras:"مجموع الدفعات الإضافية",
     phaseSecondDate:"بداية المرحلة الثانية",phaseInterval:"فاصل المرحلة الأولى",phaseAmount:"مبلغ المرحلة الأولى",phaseSecondCount:"عدد أقساط المرحلة الثانية",installmentFrequency:"وتيرة الأقساط"},
   validKey(key){return /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key)&&key!=="value"&&!(key in Object.prototype);},
+  // {{value}} in a composite binds to its own per-document field, never to
+  // the formatted output of the composite or the variable that includes it.
+  hasInput(spec){
+    return spec?.source==="input"||spec?.source==="toggle"||
+      (spec?.source==="text"&&!!spec.text?.includes("{{value}}"));
+  },
   rules(config=cfg){
     const catalog=SheetLibrary.catalogLayout(config.design);
     if(catalog.variableRules)return catalog.variableRules;
@@ -232,8 +238,9 @@ const VariableRules = {
         };
         if(typeof raw==="object")throw Error("اختر خانة مفردة بدلاً من مجموعة «"+key+"».");
         if(rule&&!spec&&!Object.hasOwn(base,key))raw="";
-        if(spec?.source==="input")raw=d.bookValues?.[key]??spec.value??"";
+        const input=this.hasInput(spec);
         if(spec?.source==="toggle")raw=d.bookValues?.[key]?spec.on:spec.off;
+        else if(input)raw=d.bookValues?.[key]??spec.value??"";
         if(spec?.source==="company"){
           const id=printedCompany(d);
           raw=d.bookNoCompany?"":spec.values?.[id]??raw;
@@ -293,7 +300,7 @@ const VariableRules = {
           values[VariableWording.transferLine]=phrase("transferDueText");
         const text=runs.map(r=>r.text).join("");
         const item={runs,raw:source==="{{value}}"&&!built&&!group?raw:text,n,formatted:raw};
-        if(["input","toggle","company","vehicle"].includes(spec?.source))item.input=raw;
+        if(input||spec?.source==="company"||spec?.source==="vehicle")item.input=raw;
         const amountKey=key.replace(/Words$/,"");
         if((spec||linked)&&Object.hasOwn(number,amountKey)&&number[amountKey]!=null){
           const differs=expression&&n!==number[amountKey]||!source.includes("{{value}}")&&text!==String(originalValue);

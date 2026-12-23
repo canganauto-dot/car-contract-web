@@ -101,15 +101,23 @@ const serve=require("./server.cjs");
       const result=await page.evaluate(scope=>{
         const catalog=SheetLibrary.catalogLayout();
         const values={source:"native",label:"رقم الهيكل",text:"{{value}} {{marker}}",marks:[{start:10,end:20,bold:true,color:"#aa2434"}]};
-        catalog.variableRules={vin:values,marker:{source:"text",text:"نص تجريبي",scope}};
-        d.vin="TEST0000123456789";App.render();DocumentInk.drain();
+        catalog.variableRules={vin:values,marker:{source:"text",label:"علامة",text:"نص {{value}}",value:"افتراضي",scope}};
+        d.vin="TEST0000123456789";d.bookValues??={};delete d.bookValues.marker;
+        render({persist:false});DocumentInk.drain();
+        if(context().marker!=="نص افتراضي")throw Error("Missing default in "+scope);
+        if(scope.startsWith("book:")){
+          const entry=$("bookInput-marker");
+          if(entry?.value!=="افتراضي")throw Error("Missing nested letter field in "+scope+": "+entry?.value);
+          entry.value="تجريبي";entry.dispatchEvent(new Event("change",{bubbles:true}));
+        }else d.bookValues.marker="تجريبي";
+        App.render();DocumentInk.drain();
         const active=ContractTemplates.scopeKey();
         const output=()=>[...$("pages").querySelectorAll(".paper")].some(el=>el.textContent.includes("نص تجريبي"));
         const found=output(),contains=App.displayPages.some(p=>documentVariables(p).has("vin"));
         const draft=ArchiveOutput.papers({kind:"draft",data:clone(d)},true,true,"simplex");
         const printed=[...draft.children].some(p=>p.textContent.includes("نص تجريبي"));
-        catalog.variableRules.marker.scope="book:99999";App.render();
-        const leaked=output();catalog.variableRules={};App.render();
+        catalog.variableRules.marker.scope="book:99999";render({persist:false});
+        const leaked=output()||!!$("bookInput-marker");catalog.variableRules={};render({persist:false});
         return {active,contains,found,printed,leaked};
       },scope);
       assert.deepEqual(result,{active:scope,contains:true,found:true,printed:true,leaked:false},JSON.stringify(result));

@@ -67,13 +67,13 @@ const FieldStudio = {
       }
     }
     for (const key of this.sorted(Object.keys(fields))) {
-      const f=fields[key], host=$(f.group);
-      if(!this.applies(f) || managed.has(key) || !["input","toggle","native"].includes(f.source))continue;
+      const f=fields[key], host=$(f.group),fillable=VariableRules.hasInput(f);
+      if(!this.applies(f) || managed.has(key) || (!fillable&&f.source!=="native"))continue;
       if(f.source==="native"&&!f.group)continue;
       if(f.source!=="native"&&this.contractDetached(ContractTemplates.scopeKey()).has(key))continue;
       if (!host) continue;
       let label=$(key)?.closest("label");
-      if (!label && ["input","toggle"].includes(f.source)) {
+      if (!label && fillable) {
         label=document.createElement("label");
         const span=document.createElement("span"), input=document.createElement("input");
         input.id=key; input.dataset.field=key; label.dataset.field=key;

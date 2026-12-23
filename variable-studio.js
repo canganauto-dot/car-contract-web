@@ -44,6 +44,10 @@ const VariableStudio={
             <textarea name="text" dir="rtl" rows="4" spellcheck="false" maxlength="6000" aria-label="النص المعروض"></textarea>
             <div class="vs-line vs-insert"><select name="insert" aria-label="اختر متغيراً للإدراج"></select>
               <button type="button" name="add">إدراج</button><small data-place="selection">اللون والعريض للنص كله أو للجزء المحدد</small></div>
+            <small data-place="valueHint" hidden>استخدم <bdi dir="ltr">{{value}}</bdi> لإدخال قيمة هذا المتغير عند ملء العقد أو الكتاب.</small>
+            <label data-place="ownValue" hidden>القيمة الافتراضية لهذا المتغير
+              <textarea name="ownValue" dir="auto" rows="2" maxlength="2000" placeholder="اختياري"></textarea>
+            </label>
           </div>
           <div data-place="fill" class="vs-fill">
             <label>يظهر في<select name="scope"></select></label>
@@ -285,28 +289,29 @@ const VariableStudio={
         const prompt=new Option("اختر متغيراً لإدراجه في النص","",true,true);
         prompt.disabled=true;
         picker.add(prompt);
-      }else if(owner!==summary&&!isPart(current))picker.add(new Option("القيمة الأصلية · value","value"));
+      }
+      if(owner!==summary&&!isPart(current))picker.add(new Option(composite?"قيمة هذا المتغير · value":"القيمة الأصلية · value","value"));
       const local=owner===summary?VariableRules.dependencies(current,null):
         [...new Set([...VariableWording.localFields(current,VariableRules.defaultText(current)),...VariableWording.extraFields(current)])];
       const available=keys().filter(k=>k!==owner&&k!==current&&!local.includes(k)).sort((a,b)=>title(a).localeCompare(title(b),"ar"));
       const nested=document.createElement("optgroup");
       nested.label="نصوص مركّبة محفوظة";
+      if(composite)picker.append(nested);
       for(const id of [...local,...available]){
         const label=VariableWording.isLocal(current,id)?VariableWording.fields[id]:title(id);
         const option=new Option(label+" · "+id,id);
         if(composite&&rules[id]?.source==="text")nested.append(option);
         else picker.add(option);
       }
-      if(nested.childElementCount)picker.firstElementChild.after(nested);
+      if(!nested.childElementCount)nested.remove();
       syncInsert();
     };
     const displaySource=()=>{
-      const type=q("source").value,spec=rules[current]||{},input=["input","toggle"].includes(type);
+      const type=q("source").value,spec=rules[current]||{};
       populateInsert(type);
       const math=type==="formula"||type==="computed"||Object.hasOwn(VariableRules.outputs,current);
       slot("math").hidden=!math;
       slot("fill").hidden=["native","computed"].includes(type)||VariableRules.companyKey(current);
-      for(const name of ["order","hidden","group"])slot(name).hidden=!input;
       slot("rows").replaceChildren();
       const items=type==="company"?cfg.companies:type==="vehicle"?cfg.cars:type==="toggle"?[{id:"on",name:"عند التفعيل"},{id:"off",name:"عند الإلغاء"}]:type==="input"?[{id:"value",name:"القيمة الافتراضية"}]:[];
       slot("literal").hidden=!items.length;
@@ -317,7 +322,7 @@ const VariableStudio={
         input.rows=2;input.dir="auto";
         row.textContent=item.name;input.dataset.value=item.id;input.maxLength=2000;
         const actual=type==="company"?VariableRules.companyText(current,item):item.values?.[current];
-        input.value=["toggle","input"].includes(type)?spec[item.id]??"":spec.values?.[item.id]??actual??"";
+        input.value=type==="input"?q("ownValue").value:type==="toggle"?spec[item.id]??"":spec.values?.[item.id]??actual??"";
         if(type==="company"&&VariableRules.companyKey(current)&&spec.values?.[item.id]==null)input.defaultValue=input.value;
         input.placeholder="قيمة نصية";row.append(input);slot("rows").append(row);
       }
@@ -345,8 +350,10 @@ const VariableStudio={
       const vals=Object.fromEntries([...slot("rows").querySelectorAll("[data-value]")].filter(input=>
         source!=="company"||!VariableRules.companyKey(current)||rules[current]?.values?.[input.dataset.value]!=null||input.defaultValue!==input.value
       ).map(input=>[input.dataset.value,input.value]));
-      if(["input","toggle"].includes(source)){
+      if(q("text").value!==(current==="warrantyService"?"{{value}}":VariableRules.defaultText(current))||source==="text")spec.text=q("text").value;
+      if(VariableRules.hasInput(spec)){
         Object.assign(spec,vals,{group:q("group").value,order:Number(q("order").value),hidden:q("hidden").checked});
+        if(source==="text")spec.value=q("ownValue").value;
       }else if(["company","vehicle"].includes(source))spec.values=vals;
       if(!slot("math").hidden){
         const expr=q("expression").value.trim(),format=q("format").value;
@@ -354,7 +361,6 @@ const VariableStudio={
           spec.expression=expr;spec.format=format;
         }
       }
-      if(q("text").value!==(current==="warrantyService"?"{{value}}":VariableRules.defaultText(current))||source==="text")spec.text=q("text").value;
       if(marks.length)spec.marks=marks;
       return spec;
     };
@@ -387,6 +393,10 @@ const VariableStudio={
     const preview=()=>{
       showImpact();
       const key=activeKey(),spec=specFor(),area=slot("output");
+      const fillable=VariableRules.hasInput(spec);
+      slot("valueHint").hidden=spec.source!=="text"||fillable;
+      slot("ownValue").hidden=spec.source!=="text"||!fillable;
+      for(const name of ["order","hidden","group"])slot(name).hidden=!fillable;
       area.replaceChildren();slot("deps").replaceChildren();
       slot("computed").textContent="";
       q("text").classList.toggle("vs-compact",q("text").value.length<65&&!q("text").value.includes("\n"));
@@ -395,7 +405,6 @@ const VariableStudio={
       if(!VariableRules.validKey(key)||(!current&&(keys().includes(key)||BookModels.settlementPart(key)||VariableWording.isPart(key)||$(key)||key in base)))return fail("اختر رمزاً فريداً يبدأ بحرف إنجليزي ويحتوي على حروف وأرقام وشرطة سفلية فقط.");
       if(!slot("math").hidden&&!q("expression").value.trim())return fail("أدخل معادلة الحساب.");
       if(spec.source==="text"&&!spec.text.trim())return fail("أدخل نص المتغير.");
-      if(spec.source==="text"&&spec.text.includes("{{value}}"))return fail("لا توجد قيمة أصلية للنص المركّب. اختر متغيراً من القائمة بدلاً من {{value}}.");
       if(spec.order!==undefined&&!q("order").checkValidity())return fail("الترتيب من ١ إلى ٩٩٩.");
       if(protectedKeys.has(key)&&spec.text!==undefined)return fail("العدد والفرع محجوزان للنظام. يمكنك تنسيق القيمة الأصلية.");
       if(!q("text").value.trim())return fail("اكتب النص أو أدرج القيمة الأصلية.");
@@ -479,6 +488,7 @@ const VariableStudio={
       q("format").value=spec.format||(key.endsWith("Words")?"words":type==="formula"?"number":"money");
       const editable=this.editableText(key,spec,type);
       original=q("text").value=editable.text;
+      q("ownValue").value=spec.value??"";
       marks=editable.marks;
       q("remove").hidden=!admin||!rules[key];
       q("remove").textContent=native.has(key)||VariableRules.companyKey(key)?"استعادة الأصل":"حذف المتغير";
@@ -522,10 +532,11 @@ const VariableStudio={
     for(const [id,caption] of Object.entries(help))button(slot("functions"),id,()=>insert(q("expression"),id+"()",1)).title=caption;
     dialog.querySelector("fieldset").oninput=e=>{
       if(["color","insert","settlementPart"].includes(e.target.name))return;
+      // Keep the same unsaved default when switching between a field and a composite.
+      if(q("source").value==="input"&&e.target.dataset.value==="value")q("ownValue").value=e.target.value;
       if(e.target===q("source")){
         const before=original;
-        if(q("source").value==="text"&&q("text").value==="{{value}}")original=q("text").value="";
-        else if(q("source").value!=="text"&&!q("text").value)original=q("text").value="{{value}}";
+        if(q("source").value!=="text"&&!q("text").value)original=q("text").value="{{value}}";
         if(q("source").value==="computed"){
           if(!q("expression").value)q("expression").value="value";
           if(original===VariableRules.defaultText(current))original=q("text").value="{{value}}";

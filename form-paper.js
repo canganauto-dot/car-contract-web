@@ -208,7 +208,7 @@ const FormPaper = {
     const used=new Set(sheets.flat().filter(c=>c.key).map(c=>c.key));
     const legacy=cfg.design?.fillAppearance?.[scope]||{};
     const rules=contract?FieldStudio.fields():{};
-    const detached=contract&&(Object.keys(legacy).length||Object.values(rules).some(r=>["input","toggle"].includes(r.source)))
+    const detached=contract&&(Object.keys(legacy).length||Object.values(rules).some(VariableRules.hasInput))
       ? FieldStudio.contractDetached(scope):null;
     for(const [id,spec] of Object.entries(legacy)){
       const key=spec.binding||id;
@@ -218,7 +218,7 @@ const FormPaper = {
     if(contract){
       for(const key of FieldStudio.sorted(Object.keys(rules))){
         const spec=rules[key];
-        if(!["input","toggle"].includes(spec.source)||spec.hidden||detached?.has(key)||!VariableRules.validKey(key)||
+        if(!VariableRules.hasInput(spec)||spec.hidden||detached?.has(key)||!VariableRules.validKey(key)||
           spec.scope&&spec.scope!==scope&&"contract:"+spec.scope!==scope||used.has(key)||terms.some(t=>t[0]==="bookValues."+key))continue;
         terms.push(["bookValues."+key,spec.label,spec.source==="toggle"?"checkbox":"text"]);
       }

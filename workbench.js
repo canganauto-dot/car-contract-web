@@ -615,8 +615,9 @@ const Workbench = {
       if(key==="numberBranch")continue;
       const spec=key==="bankName"&&BookModels.isBank(d)
         ?{label:"المصرف",source:"input",value:values.bankName||BookModels.defaultBank(d)}:FieldStudio.fields()[key];
-      if (!FieldStudio.applies(spec) || spec?.hidden || ["company","vehicle","formula","text"].includes(spec?.source)) continue;
-      const dynamic = !(key in d) && (spec?.source==="input" || spec?.source==="toggle" || !(key in values) || Object.hasOwn(d.bookValues || {},key));
+      const fillable=VariableRules.hasInput(spec);
+      if (!FieldStudio.applies(spec) || spec?.hidden || (spec?.source && spec.source!=="native" && !fillable)) continue;
+      const dynamic = !(key in d) && (fillable || !(key in values) || Object.hasOwn(d.bookValues || {},key));
       if (
         (!(key in d) && !dynamic) ||
         typeof d[key] === "object" ||
