@@ -405,7 +405,8 @@ const ArchiveOutput = {
     const face = action === "face" || action === "downloadFace";
     if(action.startsWith("download"))return ArchiveDownloads.choose(rows,entry=>ArchiveDownloads.source(entry),face?"first":"full");
     this.show(
-      face ? "طباعة وجه العقود المحدّدة" : "طباعة العقود",
+      rows.every(row=>BankDelivery.is(row.data)) ? "طباعة محاضر التسليم" :
+        face ? "طباعة وجه العقود المحدّدة" : "طباعة العقود",
       rows.length === 1 ? rows[0] : null,
     );
     this.face = face;
@@ -632,6 +633,8 @@ const ArchiveOutput = {
     if(Cloud.formsReady)SalesForms.listUpdated=0;
   },
   async verifyDrafts(rows,printing=false) {
+    if(printing)BankDelivery.validateBatch(rows);
+    let nominationCatalog;
     for(const entry of rows)if(entry.kind==="draft" && !Archive.signed(entry)){
       if(printing&&Cloud.enabled&&!Cloud.restricted){
         const stored=Archive.config(entry);
@@ -640,6 +643,12 @@ const ArchiveOutput = {
       if(printing&&!PrintPlan.isBook(entry.data)){
         const errors=calculate(entry.data).errors;
         if(errors.length)throw Error(errors.join("\n"));
+      }
+      if(printing&&BankTerms.is(entry.data)){
+        const errors=BankTerms.errors(entry.data);
+        if(errors.length)throw Error(errors.join("\n"));
+        nominationCatalog??=await BankNominations.load();
+        await BankNominations.verify(entry.data,nominationCatalog);
       }
       if(printing&&Cloud.formsReady&&!PrintPlan.isBook(entry.data))SalesForms.publication(entry.data);
       else{const missing=SalesForms.sellerMessage(entry.data);if(missing)throw Error(missing);}

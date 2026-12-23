@@ -21,15 +21,16 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     const auth=page.locator("#startupThread form");
     await auth.locator("[name=username]").fill("office");await auth.locator("[name=password]").fill("fixture");
     await auth.getByRole("button",{name:"تسجيل الدخول",exact:true}).click();
+    await page.locator("#salesWorkspace.bk-register").waitFor();
     const bar=page.locator("#workspaceHeader"),fields=page.locator("#bookFields");
     const addBook=async title=>{
       if(await page.locator("#salesWorkspace").isHidden())await serve.collection(bar,"كتب");
-      await bar.getByRole("button",{name:"+ كتاب",exact:true}).click();
-      const list=bar.locator(".shell-dropdown:popover-open");
+      const list=page.locator('.bk-template-list[aria-label="إضافة كتاب"]');
+      await list.getByRole("button").first().waitFor();
       const items=await list.getByRole("button").allTextContents();
       assert(items.indexOf("نقل ملكية")<items.indexOf("تخويل قيادة"));
       assert(items.indexOf("استخدام")<items.indexOf("التنازل"));
-      await list.getByRole("button",{name:title,exact:true}).click();
+      await list.getByRole("button",{name:"إضافة كتاب "+title,exact:true}).click();
       await fields.getByRole("heading",{name:title,exact:true}).waitFor();
       assert.equal(await fields.locator("#bookInput-branch").inputValue(),"الدورة");
       assert.deepEqual(await page.evaluate(()=>{
@@ -111,11 +112,11 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     assert((await page.evaluate(()=>App.displayPages[0].nodes.find(n=>n.id.endsWith("-body")).html)).includes("حجز السيارة والتصرف بها"));
     await fields.getByRole("button",{name:"أقساط شهرية",exact:true}).click();
     await page.evaluate(()=>{
-      const date=$("bookInput-contractDate");date.value="2028-01-31";date.dispatchEvent(new Event("change"));
+      const date=$("contractDate");date.value="2028-01-31";date.dispatchEvent(new Event("change"));
     });
     await page.waitForFunction(()=>d.firstDate==="2028-02-29"&&d.manualContractDate);
     await page.evaluate(()=>{
-      const date=$("bookInput-contractDate");date.value="";date.dispatchEvent(new Event("change"));
+      const date=$("contractDate");date.value="";date.dispatchEvent(new Event("change"));
     });
     await page.waitForFunction(()=>d.firstDate===addMonths(today(),1)&&!d.manualContractDate);
     const input=async(label,value)=>{const el=fields.locator(".settlement-controls").getByLabel(label,{exact:true});await el.fill(value);await el.press("Tab");};

@@ -9,7 +9,7 @@ async function check(browser,site,tag){
   const operations=[],errors=[];
   let release;
   const hold=new Promise(resolve=>{release=resolve;});
-  await session.route("**/functions/v1/contract-access",async route=>{
+  await session.route(/\/(?:functions\/v1|api)\/contract-access$/,async route=>{
     const req=route.request();
     if(req.method()==="OPTIONS")return route.fulfill({status:204,headers:{"access-control-allow-origin":new URL(site).origin,"access-control-allow-headers":"content-type"}});
     const p=req.postDataJSON();
@@ -24,10 +24,11 @@ async function check(browser,site,tag){
   const form=page.locator("#startupThread form"),password=form.locator("[name=password]"),submit=form.locator("button[type=submit]");
   try{
     await page.goto(site,{waitUntil:"networkidle"});
-    await page.waitForFunction(()=>[...document.fonts].some(f=>f.family==="BakheetLogin"&&f.status==="loaded"));
-    for(const filename of ["uni-t.webp","uni-t-cabin.webp","bakheet.webp"]){
+    assert(await page.evaluate(async()=> (await document.fonts.load('600 16px "Cairo"', 'تسجيل الدخول')).some(face=>face.status==="loaded")));
+    assert.match(await form.evaluate(f=>getComputedStyle(f).fontFamily),/Cairo/);
+    for(const filename of ["login/uni-t.webp","login/uni-v.webp","desk/bakheet.png","desk/cairo.woff2"]){
       assert(await page.evaluate(name=>performance.getEntriesByType("resource")
-        .some(item=>new URL(item.name).pathname.endsWith("/assets/login/"+name)&&item.decodedBodySize>0),filename),tag+" missing "+filename);
+        .some(item=>new URL(item.name).pathname.endsWith("/assets/"+name)&&item.decodedBodySize>0),filename),tag+" missing "+filename);
     }
     for(const [width,height] of [[1366,800],[1920,1080],[1024,768],[820,1180],[390,844],[360,740],[320,568],[844,390],[390,375]]){
       await page.setViewportSize({width,height});
@@ -50,6 +51,7 @@ async function check(browser,site,tag){
     await form.locator("[data-request]").click();
     await form.locator("input[name=name]").fill("موظف تجريبي");
     await form.locator("input[name=username]").fill("test");
+    await form.locator("input[name=phone]").fill("0770 123 4567");
     await form.getByRole("button",{name:"إرسال للمدير"}).click();
     await form.locator("output[data-state=success]").waitFor();
     assert.equal(await password.getAttribute("type"),"password");

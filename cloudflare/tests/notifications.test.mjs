@@ -2,7 +2,7 @@ import { fixture } from "./db.mjs";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { deviceAction, drain, pushKey } from "../worker/notifications.mjs";
+import { deviceAction, drain, pushKey, notifyAccountRequest } from "../worker/notifications.mjs";
 async function setup(t) {
   const DB = fixture(),
     db = DB.db;
@@ -228,4 +228,28 @@ test("a push interrupted by loss of the connection and then marked read is not d
   );
   await drain(env, fail);
   assert.equal(attempts, 1);
+});
+
+test("an employee change goes only to devices of active reviewers while pending", async t=>{
+  const {env,subscription,db}=await setup(t);
+  db.exec(`
+    INSERT INTO app__employees VALUES('manager',1,'Admin'),('unrelated',1,'Other');
+    INSERT INTO app__company_memberships VALUES('manager','co',1,'administrator','contracts'),
+      ('unrelated','other',1,'administrator','contracts');
+    INSERT INTO cf_account_changes(employee,company,kind,handle,created) VALUES('user','co','username','newlogin',1);
+  `);
+  for(const id of ["manager","user","unrelated"])
+    await deviceAction(env,id,{...subscription,endpoint:subscription.endpoint+"-"+id});
+  const seen=[];
+  const http=async (url,opts)=>{
+    seen.push([url,new Headers(opts.headers).get("content-encoding")]);
+    return new Response(null,{status:201});
+  };
+  await notifyAccountRequest(env,1,http);
+  assert.deepEqual(seen,[[subscription.endpoint+"-manager","aes128gcm"]]);
+  db.exec("UPDATE app__company_memberships SET active=0 WHERE employee_id='manager'");
+  await notifyAccountRequest(env,1,http);
+  db.exec("UPDATE app__company_memberships SET active=1 WHERE employee_id='manager';UPDATE cf_account_changes SET state='rejected'");
+  await notifyAccountRequest(env,1,http);
+  assert.equal(seen.length,1);
 });

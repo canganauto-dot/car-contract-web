@@ -51,6 +51,9 @@ const WorkspacePosition={
       (!ui.panel||ui.panel.hidden)&&!ui.settingsReturn&&!Services.home);
     const p={tab:design?.tab||ui.settingsReturn||ui.currentTab,filters:ui.filtersByTab,formTab:ui.formTab,
       branch:ui.selectedBranches,scroll:ui.registerScroller?.scrollTop,collection:Workbench.archiveKind};
+    if(p.tab==="home"&&Cloud.formsReady){
+      p.desk={query:BakheetDesk.query,explicit:true};
+    }
     if(editing)p.doc=this.document(design?.data||d);
     if(design||editing){
       p.page=App.page;p.zoom=$("zoom").value;p.canvas=$("canvas").scrollTop;
@@ -85,11 +88,11 @@ const WorkspacePosition={
     // Single values come from tabs opened before the multi-select controls.
     const choices=value=>[...new Set((Array.isArray(value)?value:[value])
       .filter(item=>typeof item==="string"&&item.length&&item.length<=512))];
-    ui.selectedBranches=choices(p.branch).filter(name=>Cloud.brands.some(c=>c.branches.some(b=>b.name===name)));
+    ui.selectedBranches=choices(p.branch).filter(name=>Cloud.brands.some(c=>c.branches.some(b=>b.name===name))||p.filters?.archive?.collection==="banks"&&Cloud.bankBranches.includes(name));
     for(const tab of ["archive","forms","drafts"]){
       const from=p.filters?.[tab];if(!from)continue;
       const state=ui.filterState(tab);
-      for(const k of ["query","collection","period","from","to","transferApproval","balance","signed"])
+      for(const k of ["query","collection","period","from","to","transferApproval","balance","signed","delivery"])
         if(typeof from[k]==="string")state[k]=from[k].slice(0,512);
       for(const key of ui.registerChoiceKeys)state[key]=choices(from[key]);
       if(state.period==="custom"){
@@ -188,13 +191,19 @@ const WorkspacePosition={
   async restore(){
     const p=this.saved;if(!p)return;
     this.saved=null;this.restoring=true;
-    const ui=SalesForms,hosted=Cloud.formsReady,tab=Cloud.restricted?"forms":(["archive","drafts","forms"].includes(p.tab)?p.tab:"archive");
+    if(p.tab==="home"&&!p.desk?.explicit&&!p.doc&&!p.form&&!p.design&&p.settings===undefined)p.tab="archive";
+    const ui=SalesForms,hosted=Cloud.formsReady,tab=Cloud.restricted?"forms":(["home","archive","drafts","forms"].includes(p.tab)?p.tab:"archive");
     try{
       if(hosted&&!Cloud.agent){this.register(p);await ui.open(tab);}
-      if(!hosted&&["contracts","books"].includes(p.collection)){Workbench.archiveKind=p.collection;Archive.refresh();Workbench.labels();}
+      if(tab==="home"&&p.desk&&BakheetDesk.root?.isConnected){
+        const view=p.desk;
+        BakheetDesk.query=BakheetDesk.search.value=String(view.query||"").slice(0,250);
+        BakheetDesk.paint();
+      }
+      if(!hosted&&["contracts","books","banks"].includes(p.collection)){Workbench.archiveKind=p.collection;Archive.refresh();Workbench.labels();}
       if(hosted&&!Cloud.agent&&p.form){
         await this.form(p.form);
-        if(ui.active&&["archive","drafts","forms"].includes(p.form.returnTab))ui.formReturn=p.form.returnTab;
+        if(ui.active&&["home","archive","drafts","forms"].includes(p.form.returnTab))ui.formReturn=p.form.returnTab;
       }
       if(!Cloud.restricted){
         const library=(p.doc||p.archive)&&hosted&&tab==="forms"&&!Cloud.documentPages?await Cloud.archive():Services.library;

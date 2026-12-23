@@ -79,7 +79,7 @@ async function displayAlert(info){
   if(id&&displayedIds.has(id))return;
   if(id){if(displayedIds.size>=256)displayedIds.delete(displayedIds.values().next().value);displayedIds.add(id);}
   try{
-  let body={test:"تم التحقق من وصول إشعارات منظومة العقود إلى هذا الجهاز",published:"تم نشر فورمة",updated:"تم تعديل الفورمة",approved:"تم اعتماد استمارة",rejected:"رُفضت استمارة"}[info.kind]||"لديك تحديث في سجل الاستمارات";
+  let body={account:"طلب تعديل حساب موظف بانتظار المراجعة",test:"تم التحقق من وصول إشعارات منظومة العقود إلى هذا الجهاز",published:"تم نشر فورمة",updated:"تم تعديل الفورمة",approved:"تم اعتماد استمارة",rejected:"رُفضت استمارة"}[info.kind]||"لديك تحديث في سجل الاستمارات";
   const d=info.details;if(d){
     if(d.publisher)body+=" · "+d.publisher;
     if(d.branch)body+=" · "+d.branch;

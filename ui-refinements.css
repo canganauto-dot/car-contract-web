@@ -11,7 +11,7 @@
 /* UI islands explicitly exclude the document canvas. No rem/root-font or zoom changes. */
 @media screen {
   :root {
-    --ui-font: 18px;
+    --ui-font: 14px;
     --ui-gap: 2px;
     --ui-radius: 8px;
     --work-width: 292px;
@@ -53,11 +53,12 @@
       a,
       div
     ):not(.paper, .paper *, .sales-paper, .sales-paper *) {
-    font-family: var(--app-ui-font-family, "Alyamama", serif) !important;
-    font-weight: 400 !important;
+    font-family: var(--bk-font, Tahoma, sans-serif) !important;
   }
   .app-ui {
     font-size: var(--ui-font);
+    line-height: var(--bk-leading, 1.5);
+    font-weight: 400;
     color: var(--ui-ink);
   }
   .app-ui
@@ -291,7 +292,6 @@
     background: var(--ui-surface);
   }
   #fillPanel {
-    --app-ui-font-family: "Alyamama", Tahoma, "Segoe UI", Arial, sans-serif;
     --fill-field-bg: #f8fafc;
     --fill-field-ink: #111;
     overflow: auto;
@@ -652,17 +652,11 @@
   font-family: "Alyamama", serif !important;
 }
 @media screen {
-  .app-ui {
-    font-size: 17px;
-  }
-  #fillPanel {
-    font-size: var(--ui-font);
-  }
   #fillPanel #cards :is(input, select, textarea),
   #fillPanel #bookFields :is(input, select, textarea) {
     background: var(--fill-field-bg) !important;
     color: var(--fill-field-ink) !important;
-    font-size: calc(var(--ui-font) + 4px) !important;
+    font-size: calc(var(--ui-font) + 2px) !important;
   }
   #appMenu,
   #cashSplitLabel {
@@ -1006,8 +1000,8 @@
 
 @media screen {
   #fillPanel :is(input, select, textarea) {font-weight:700!important}
-  #toolbar, #workbench, #homeScreen, #settingsDrawer, dialog {font-family:"Alyamama",serif;font-size:17px}
-  #toolbar :is(button,input,select), #workbench :is(button,input,select) {font-family:inherit!important;font-size:17px}
+  #toolbar, #workbench, #homeScreen, #settingsDrawer, dialog {font-family:var(--bk-font);font-size:14px;line-height:var(--bk-leading)}
+  #toolbar :is(button,input,select), #workbench :is(button,input,select) {font-family:inherit!important;font-size:14px}
 }
 
 @media screen {
@@ -1080,13 +1074,13 @@
   #pageRail .page-item button {
     display:grid;grid-template-columns:minmax(0,1fr);place-items:center;
     width:100%;min-width:0;max-width:100%;height:auto;box-sizing:border-box;
-    margin:0;padding:4px 2px;gap:3px;
+    margin:0;padding:4px 2px;gap:3px;font-size:13px!important;line-height:1.45;
   }
   #pageRail .page-thumb {
     box-sizing:border-box;width:min(100%,44px);height:auto;aspect-ratio:210/297;
     margin:0;min-width:0;justify-self:center;
   }
-  #pageRail .page-item small {min-width:0;max-width:100%;overflow-wrap:anywhere;text-align:center}
+  #pageRail .page-item small {font-size:12px!important;line-height:1.45;font-weight:600;min-width:0;max-width:100%;overflow-wrap:anywhere;text-align:center}
   #pageRail .page-item > input {inset:6px auto auto 50%;margin:0;transform:translateX(5px)}
   @media (max-width:850px) {
     #pageRail .page-item {flex:0 0 58px}
@@ -1242,4 +1236,4 @@
 }
 
 
-body, body :where(button, input, select, textarea, dialog) { font-family: "Alyamama", serif; }
+body, body :where(button, input, select, textarea, dialog) { font-family: var(--bk-font, "Alyamama", serif); }

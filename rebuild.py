@@ -15,7 +15,7 @@ if CLOUDFLARE_API:
     CLOUD_META = '<meta name="contract-cloud" content="https://bakheet-contracts.pages.dev/api/contract-access">'
 SCRIPTS = [
     'offline-edition.js', 'offline-transfer.js', 'pages-templates.js', 'shared-defaults.js', 'branch-numbers.js', 'contract-templates.js', 'sheet-library.js', 'document-qr.js', 'entry-dates.js', 'web-resources.js', 'smart-tables.js', 'workbench.js', 'excel-export.js',
-    'letters.js', 'appearance-originals.js', 'box-appearance.js',
+    'bank-terms.js', 'bank-nominations.js', 'letters.js', 'appearance-originals.js', 'box-appearance.js',
     'editor-enhancements.js', 'directory-source.js', 'unified-directory.js',
     'company-sheet-data.js', 'camera-view.js', 'document-scan.js', 'contract-files.js', 'print-plan.js', 'company-sheets.js',
     'app-state.js', 'archive-cleanup.js', 'legacy-templates.js', 'contract-core.js', 'bill-layout.js',
@@ -123,6 +123,7 @@ def build(output):
         fragments['<!--SCRIPTS-->'] = (
             f'<template id="hostedWorkspace">{styles}\n{workspace}</template>\n'
             '<script defer data-hosted-entry data-auth="assets/js/hosted-auth.js" '
+            'data-account="assets/js/agent-account.js" data-account-style="assets/css/agent-account.css" '
             'data-reader="reader/capture.js" data-reader-style="reader/reader.css" src="assets/js/hosted-entry.js"></script>')
     if os.environ.get('CONTRACT_STAFF_API') == '1':
         shell = shell.replace('<head>', '<head>\n    <meta name="contract-staff-api" content="enabled">')
@@ -138,11 +139,15 @@ def build(output):
     theme_styles = ['interface-colors.css', 'table-editor.css', 'theme.css', 'form-paper.css']
     if hosted:
         theme_styles.extend(['sales-forms.css', 'workspace-header.css', 'reader/reader.css'])
-    theme_styles.extend(['camera.css', 'variable-studio.css', 'agency.css'])
+    theme_styles.extend(['camera.css', 'variable-studio.css', 'agency.css', 'bank-nominations.css',
+                         'desk-font.css', 'bakheet-desk.css', 'employee-account.css'])
     files = {
         'index.html': shell.encode('utf-8'),
         'assets/css/theme.css': '\n'.join(read(name) for name in theme_styles).encode('utf-8'),
     }
+    for item in (SOURCE / 'assets' / 'desk').iterdir():
+        if item.suffix in ('.webp', '.woff2', '.png') or item.name == 'LICENSE.txt':
+            files['assets/desk/' + item.name] = item.read_bytes()
     font = base64.b64encode((SOURCE / 'vendor' / 'Alyamama.ttf').read_bytes()).decode('ascii')
     rules = ('/*' + read('vendor/Alyamama-OFL.txt') + '*/\n'
              '@font-face{font-family:"Alyamama";font-style:normal;font-weight:300 900;'
@@ -156,6 +161,8 @@ def build(output):
     }).encode('utf-8')
     for name in ['contract-math.js'] + SCRIPTS:
         files['assets/js/' + name] = read(name).encode('utf-8')
+    files['assets/js/sales-forms.js'] = (read('desk-icons.js') + '\n' + read('bakheet-desk.js') + '\n' + read('employee-account.js') +
+                                       '\n' + read('sales-forms.js')).encode('utf-8')
     schema = read('supabase/functions/contract-access/variable-schema.js').replace('export function validVariableRules', 'function validVariableRules', 1)
     files['assets/js/variable-rules.js'] = schema.encode('utf-8') + b'\n' + files['assets/js/variable-rules.js']
     palette_script = read('interface-theme.js') + '\n'
@@ -168,13 +175,17 @@ def build(output):
         files['assets/js/'+name] = b'\n;\n'.join(files['assets/js/'+part] for part in members)
     if hosted:
         # Keep sign-in assets separate from the printable document and offline pack.
-        login_css = read('login.css')
-        for name in ('Alyamama.woff2', 'bakheet.webp', 'uni-t.webp', 'uni-t-cabin.webp'):
+        login_css = read('desk-font.css') + '\n' + read('login.css')
+        for avatar in (SOURCE / 'assets' / 'avatars').glob('*.webp'):
+            files['assets/avatars/' + avatar.name] = avatar.read_bytes()
+        for name in ('uni-t.webp','uni-v.webp','uni-v-track.webp','uni-v-small.webp','uni-t-small.webp'):
             asset = SOURCE / 'assets' / 'login' / name
             content = asset.read_bytes()
             files['assets/login/' + asset.name] = content
             login_css = login_css.replace('../login/' + asset.name, '../login/' + asset.name + '?v=' + hashlib.sha256(content).hexdigest()[:12])
         files['assets/css/login.css'] = login_css.encode('utf-8')
+        files['assets/js/agent-account.js'] = (read('desk-icons.js') + '\n' + read('employee-account.js')).encode('utf-8')
+        files['assets/css/agent-account.css'] = read('employee-account.css').encode('utf-8')
         files['assets/js/hosted-entry.js'] = files['assets/js/hosted-auth.js'] + b'\n;\n' + read('hosted-entry.js').encode('utf-8')
         seed_digest = hashlib.sha256(files['assets/js/seed.js'])
         shell = shell.replace('</head>', '<meta name="contract-seed-build" content="' +
@@ -203,9 +214,11 @@ def build(output):
             files['_headers'] = text_bytes('cloudflare/pages-headers.txt')
             files['_worker.js'] = text_bytes('cloudflare/gateway.mjs')
             files['_routes.json'] = b'{"version":1,"include":["/api/contract-access"],"exclude":[]}'
-        files['offline-send.html'] = text_bytes('offline-send.html')
+        send_font = read('desk-font.css').replace('../desk/', 'assets/desk/')
+        files['offline-send.html'] = read('offline-send.html').replace('<style>', '<style>\n' + send_font, 1).encode('utf-8')
         files['reader/decoder.js'] = b'/*' + text_bytes('vendor/jsQR-LICENSE') + b'*/\n' + text_bytes('vendor/jsQR.js')
-        files['reader/reader.css'] = (read('interface-colors.css') + '\n' + read('reader/reader.css')).encode('utf-8')
+        reader_font = read('desk-font.css').replace('../desk/', '../assets/desk/')
+        files['reader/reader.css'] = '\n'.join((read('interface-colors.css'), reader_font, read('reader/reader.css'))).encode('utf-8')
         files['reader/manifest.webmanifest'] = text_bytes('reader/manifest.webmanifest')
         logos = {c['id']: c.get('imageValues', {}).get('headerLogo', assets['logos'].get(c['id'], ''))
                  for c in seed['config']['companies']}

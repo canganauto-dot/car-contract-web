@@ -50,8 +50,7 @@ const {chromium,devices}=require("playwright"),serve=require("./server.cjs");
     ];
     const expected=new Map();
     for(const [type,title,party,received] of scenarios){
-      await btn(sales,"+ فورمة").click();
-      await btn(sales.locator(".shell-dropdown:popover-open"),title).click();
+      await serve.newForm(sales,type);
       if(!expected.size)await sales.locator(".form-mode-toggle").tap();
       const quick=sales.locator(".simple-form");
       await quick.waitFor();

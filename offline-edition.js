@@ -140,6 +140,9 @@ const OfflineEdition = {
       config.provinceAgents=clone(cfg.provinceAgents||[]);
     }
     if(permissions.offlineCatalog)this.restrict(config,permissions);
+    if((permissions.offlineCatalog?.includes("book:"+BankTerms.id)??BookModels.types(config).some(t=>t.id===BankTerms.id)))
+      config.bankCatalog=await BankNominations.load();
+    else delete config.bankCatalog;
     config.formBrandPriority=Cloud.formsReady?await Cloud.request("form_brand_preference"):SalesForms.preferredBrand();
     config.plateCompanyRouting=Plate.routingEnabled;
     const {minimum,maximum}=AgencyChoice.policy();
@@ -169,7 +172,7 @@ const OfflineEdition = {
       style.textContent = await (await this.resource(link.getAttribute("href"))).text();
       link.replaceWith(style);
     }));
-    for(const link of page.querySelectorAll('link[rel="manifest"],link[rel="apple-touch-icon"],script[data-hosted-entry]'))link.remove();
+    for(const link of page.querySelectorAll('link[rel="manifest"],link[rel="icon"],link[rel="apple-touch-icon"],script[data-hosted-entry]'))link.remove();
     const scripts = [...page.querySelectorAll("script[src]")];
     const contents = await Promise.all(scripts.map(async script => {
       const path = script.getAttribute("src");
@@ -185,7 +188,7 @@ const OfflineEdition = {
     const manifest = await (await this.resource(".web-build.json")).json();
     const notices = page.createElement("template");
     notices.id = "third-party-notices";
-    const licenses = manifest.files.filter(path=>path.startsWith("assets/vendor/") && path.includes("-LICENSE"));
+    const licenses = manifest.files.filter(path=>path==="assets/desk/LICENSE.txt"||path.startsWith("assets/vendor/") && path.includes("-LICENSE"));
     for(const [path,license] of await Promise.all(licenses.map(async path=>[path,await (await this.resource(path)).text()]))){
       const pre=page.createElement("pre");
       pre.textContent=path.split("/").pop()+"\n"+license;
@@ -193,7 +196,7 @@ const OfflineEdition = {
     }
     page.body.append(notices);
     const resources = new Map();
-    const paths = manifest.files.filter(path => path.startsWith("assets/media/") ||
+    const paths = manifest.files.filter(path => path.startsWith("assets/media/") || /^assets\/desk\/.*\.(png|webp|woff2)$/.test(path) ||
       /^assets\/vendor\/.*\.(js|mjs|wasm)$/.test(path));
     await Promise.all(paths.map(async path=>{
       const response = await this.resource(path);
@@ -208,7 +211,11 @@ const OfflineEdition = {
       });
       resources.set(path,encoded);
     }));
-    const urls = Object.fromEntries(resources);
+    // Inline the interface font in the exported stylesheet. Only images need runtime lookup.
+    for(const style of page.querySelectorAll("style")){
+      if(style.textContent.includes("../desk/"))style.textContent=style.textContent.replace(/\.\.\/desk\/[a-z0-9-]+\.woff2/g,src=>resources.get(src.replace("../","assets/"))||src);
+    }
+    const urls = Object.fromEntries([...resources].filter(([name])=>!name.endsWith(".woff2")));
     if(!urls["assets/vendor/canvaskit.wasm"]?.startsWith("data:application/wasm;base64,") ||
        !urls["assets/vendor/canvaskit.js"] || !contents.some(code=>code.startsWith('const ContractSeed={"offline":true,')))
       throw Error("ملفات المحرّك أو القوالب غير مكتملة. حدّث الصفحة ثم نزّل النسخة مجدداً.");

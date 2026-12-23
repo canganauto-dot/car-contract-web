@@ -1,6 +1,6 @@
 import { AuthError } from "./auth.mjs";
 import { utcOrder, utcCursor } from "./list-time.mjs";
-import { documents } from "./archive.mjs";
+import { documents, reportFields } from "./archive.mjs";
 import { jsonObject, unpack } from "./data.mjs";
 import { branchPolicy, readWithPolicies, readWithBranch } from "./access.mjs";
 
@@ -251,6 +251,7 @@ export async function formsList(db, actor, p, detail = false) {
     } else {
       items.push({
         ...base,
+        ...(p.report===true && r.published ? {report:reportFields(data)} : {}),
         mine,
         approval_note: r.approval_note,
         removed_at: null,

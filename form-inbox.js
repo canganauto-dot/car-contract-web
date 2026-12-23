@@ -24,10 +24,10 @@ const FormInbox={
     const btn=ui.tool("الإشعارات","bell",()=>this.open());btn.classList.add("inbox-toggle");btn.setAttribute("aria-expanded","false");btn.setAttribute("aria-controls","accountInbox");
     const badge=ui.el("span");badge.dataset.alertCount="";btn.append(badge);badge.textContent=this.badgeText();return btn;
   },
-  badgeText(){const n=this.rows?.[0]?.unread_count??(this.rows||[]).filter(r=>!r.seen).length;return n?" "+n:"";},
+  badgeText(){const n=this.rows?.[0]?.unread_count??(this.rows||[]).filter(r=>!r.seen).length;const count=n+(this.accounts||[]).filter(q=>!q.seen).length;return count?" "+count:"";},
   updateBadge(){for(const badge of document.querySelectorAll("[data-alert-count]"))badge.textContent=this.badgeText();},
   clear(){
-    this.close();this.rows=undefined;this.more=false;this.lastAlert=undefined;this.readThrough=0;this.delivered?.clear();
+    this.close();this.rows=undefined;this.accounts=[];this.more=false;this.lastAlert=undefined;this.readThrough=0;this.delivered?.clear();
     this.epoch=(this.epoch||0)+1;this.pendingRefresh=null;this.seeing=null;this.updateBadge();
   },
   refresh(){
@@ -39,8 +39,12 @@ const FormInbox={
     return this.pendingRefresh;
   },
   async readInbox(){
-    const owner=Cloud.account.userId,epoch=this.epoch,rows=await Cloud.request("alerts");
+    const owner=Cloud.account.userId,epoch=this.epoch;
+    const manager=Cloud.account.companies.some(c=>c.role==="administrator");
+    const data=await Cloud.request("alerts",manager?{accounts:true}:{});
     if(Cloud.account?.userId!==owner||epoch!==this.epoch)return;
+    const rows=Array.isArray(data)?data:data.items;
+    this.accounts=manager?data.accounts||[]:[];
     const previous=this.lastAlert;
     const floor=Number(rows.at(-1)?.id),old=this.rows||[];
     const overlap=old.some(r=>Number(r.id)>=floor);
@@ -138,7 +142,7 @@ const FormInbox={
     if(this.dismiss){this.close();return;}
     const ui=this.ui;if(!ui)return;if(WorkspaceShell.menuNode)WorkspaceShell.menuNode.open=false;
     const bell=document.querySelector(".inbox-toggle"),box=ui.el("section");box.id="accountInbox";box.className="inbox-list";box.dir="rtl";
-    box.setAttribute("aria-label","تحديثات الاستمارات");box.setAttribute("popover","manual");
+    box.setAttribute("aria-label","الإشعارات");box.setAttribute("popover","manual");
     const tools=ui.el("nav"),list=ui.el("div"),status=ui.el("output");status.setAttribute("role","status");
     const action=(title,fn)=>ui.button(title,async()=>{try{await fn();}catch(e){status.textContent=e.message;}});
     const on=action("تفعيل إشعارات الجهاز",async()=>{status.textContent="جارٍ التحقق من وصول الإشعار إلى هذا الجهاز…";await this.confirmDevice();syncTools();status.textContent="وصل إشعار التفعيل إلى هذا الجهاز.";});
@@ -161,10 +165,10 @@ const FormInbox={
     let limit=10;
     const clock=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Baghdad",hour:"2-digit",minute:"2-digit"});
     const day=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Baghdad"});
-    const glyph={published:"M12 5v14M5 12h14",approved:"M4 12l5 5L20 6",updated:"M4 20l1-5L16 4l4 4L9 19zM14 6l4 4",rejected:"M6 6l12 12M6 18L18 6"};
+    const glyph={account:"M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0",published:"M12 5v14M5 12h14",approved:"M4 12l5 5L20 6",updated:"M4 20l1-5L16 4l4 4L9 19zM14 6l4 4",rejected:"M6 6l12 12M6 18L18 6"};
     const card=r=>{const d=r.details||{};
-        const first=this.names[r.kind]||"تحديث استمارة";
-        const item=r.form_id?action("",async()=>{
+        const first=r.request?EmployeeAccount.title(r.request):this.names[r.kind]||"تحديث استمارة";
+        const item=r.request?action("",()=>{dismiss();EmployeeAccount.review(r.request);}):r.form_id?action("",async()=>{
           const navigation=ui.navigationRequest;
           await ui.flush();if(navigation!==ui.navigationRequest||!await ui.allowFormExit()||navigation!==ui.navigationRequest)return;
           dismiss();ui.closeSettingsForNavigation();if(ui.panel.hidden)await ui.open("forms");await ui.view({id:r.form_id,company:r.company});}):ui.el("article");
@@ -197,7 +201,8 @@ const FormInbox={
     const cards=new Map();
     const draw=()=>{
       if(!box.isConnected||!this.rows)return;
-      const shown=this.rows.slice(0,limit),ids=new Set(shown.map(r=>r.id));
+      const pending=(this.accounts||[]).map(q=>({id:"account-"+q.id,kind:"account",created_at:q.created,request:q,details:{publisher:q.name}}));
+      const shown=pending.concat(this.rows).slice(0,limit),ids=new Set(shown.map(r=>r.id));
       for(const [id,c] of cards)if(!ids.has(id)){c.node.remove();cards.delete(id);}
       if(!shown.length){list.replaceChildren(empty);}else{
         if(!cards.size)list.replaceChildren();
@@ -207,9 +212,18 @@ const FormInbox={
           if(c.node!==list.children[i])list.insertBefore(c.node,list.children[i]||null);
         });
       }
-      more.hidden=this.rows.length<=limit&&!this.more;
+      more.hidden=pending.length+this.rows.length<=limit&&!this.more;
     };
     const mark=async()=>{
+      const pending=this.accounts||[];
+      if(pending.some(q=>!q.seen)&&!this.markingAccounts){
+        this.markingAccounts=true;
+        try{
+          await Cloud.request("account_seen",{through:pending[0].id});
+          for(const q of pending)q.seen=true;
+          this.updateBadge();
+        }finally{this.markingAccounts=false;}
+      }
       const through=this.rows?.[0]?.id;
       if(!through||!this.badgeText()||this.seeing)return;
       const epoch=this.epoch;this.seeing=through;

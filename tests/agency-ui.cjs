@@ -4,7 +4,7 @@ module.exports=async(page,insert)=>{
   const out=process.env.AGENCY_SAMPLES;
   if(out)fs.mkdirSync(out,{recursive:true});
   const button=(name,root=page)=>root.getByRole("button",{name,exact:true});
-  await button("الأدوات والإعدادات").click();
+  await button("الإعدادات",page.locator(".bk-rail")).click();
   await page.getByText("الوكالات وطلب الإصدار",{exact:true}).click();
   const form=page.locator(".agency-settings"),input=k=>form.locator('[name="'+k+'"]');
   await input("minimum").fill("٥٢٥");await input("maximum").fill("400000");
@@ -33,9 +33,7 @@ module.exports=async(page,insert)=>{
   for(const i of [0,1,5])await seed(i);
   await page.locator("#settingsDrawer").waitFor({state:"hidden"});
   await page.locator(".register-search input:visible").first().waitFor();
-  await page.locator(".shell-archive-trigger:visible").first().click();
-
-  await button("الوكالات",page.locator(".shell-dropdown:popover-open")).click();
+  await button("الوكالات",page.locator(".bk-rail")).click();
   const grid=page.locator(".agency-register");
   const preview=page.locator(".agency-preview");
   const create=async(count,name)=>{
@@ -51,7 +49,7 @@ module.exports=async(page,insert)=>{
     assert.deepEqual(await frame.locator("th").allTextContents(),["ت","الاسم","الفرع","الشركة","اللوحة","رقم الشاصي","الملاحظات"]);
     assert(await frame.locator("tbody tr").evaluateAll(rows=>rows.every(({cells})=>
       cells.length===7&&cells[4].querySelector("bdi")&&cells[5].querySelector("bdi[dir=ltr]")&&
-      /^\d\d/.test(cells[4].textContent)&&/^TEST\w{13}$/.test(cells[5].textContent))));
+      /^\d\d/.test(cells[4].textContent.replace(/[\u2066-\u2069]/g,""))&&/^TEST\w{13}$/.test(cells[5].textContent))));
     assert.equal(await frame.locator("tbody tr").first().locator("td bdi").last().evaluate(n=>getComputedStyle(n).fontFamily===getComputedStyle(n.closest("tr")).fontFamily),true);
     assert(!/\bimad\b/.test(await frame.locator("tbody").innerText()));
     assert(!await frame.getByText("مثال غير واصل").count());
@@ -101,7 +99,7 @@ module.exports=async(page,insert)=>{
   assert.equal(lists,0,"editing one agency must not refetch the register");
   await page.mouse.move(0,0);
   if(out)await grid.screenshot({path:path.join(out,"agency-archive.png")});
-  const search=grid.getByRole("searchbox");await search.fill("0000030");
+  const search=page.locator(".register-search input");await search.fill("0000030");
   assert.equal(await grid.locator(".agency-item").count(),1);
   await search.fill("خالد");
   assert.equal(await grid.locator(".agency-item").count(),1);

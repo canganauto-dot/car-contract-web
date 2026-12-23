@@ -1,4 +1,5 @@
 import { validVariableRules } from "../../supabase/functions/contract-access/variable-schema.js";
+import { employeePhone } from "./employee-contact.mjs";
 import { AuthError } from "./auth.mjs";
 import { stillAdmin, username } from "./accounts.mjs";
 import { branchPolicy } from "./access.mjs";
@@ -181,7 +182,7 @@ export async function requestAccess(db, p) {
     uuid(),
     root,
     handle,
-    text({ name }),
+    text({ name, phone:employeePhone(p.phone,true) }),
     timestampUTC(),
     handle,
     root,
@@ -384,6 +385,7 @@ export async function review(db, id, p) {
           subject: row.subject,
           kind: row.kind,
           name: payload.name ?? row.display_name,
+          ...(row.kind==="access"?{phone:payload.phone||""}:{}),
           created: row.created_at.replace(" ", "T").replace(/\+00$/, "+00:00"),
           pages: payload.layout?.pages?.length ?? 0,
         };

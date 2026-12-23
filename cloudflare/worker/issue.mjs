@@ -1,4 +1,5 @@
 import { checkRepeat } from "./repeat.mjs";
+import { checkNomination } from "./banks.mjs";
 import {
   activeContractData,
   projection,
@@ -507,6 +508,7 @@ async function perform(db, id, p) {
       };
     }
   }
+  await checkNomination(db, g, data, old, jobs, id, r.number_year);
   jobs.push(
     expect(
       db,

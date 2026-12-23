@@ -1,11 +1,4 @@
 /* The sign-in surface is independent of workspace zoom and print fonts. */
-@font-face{
-  font-family:BakheetLogin;
-  src:url("../login/Alyamama.woff2") format("woff2");
-  font-weight:300 900;
-  font-display:swap;
-  size-adjust:80%;
-}
 html[data-starting] body > #startupThread.cloud-signin{
   --ink:#161c30;
   --muted:#555c6b;
@@ -13,9 +6,6 @@ html[data-starting] body > #startupThread.cloud-signin{
   --crimson:#a51d3a;
   --panel-radius:22px;
   --edge:max(var(--gutter),50vw - 96svh);
-  --inner-width:calc(100vw - var(--edge) * 2);
-  --photo-width:min(var(--inner-width) * .55,var(--inner-width) - 415px);
-  --car-height:max(50svh,var(--photo-width) * .5623);
   box-sizing:border-box;
   width:100%;height:100%;height:100dvh;
   color-scheme:light;
@@ -38,45 +28,43 @@ html[data-starting] body > #startupThread.cloud-signin{
   width:100%;justify-self:stretch;
 }
 #startupThread.cloud-signin::before{
-  height:66%;align-self:start;border-radius:var(--panel-radius) var(--panel-radius) 0 0;
+  height:56%;align-self:start;border-radius:var(--panel-radius) var(--panel-radius) 0 0;
   background:
-    linear-gradient(180deg,#0d1220 0%,#0d122000 28%,transparent 76%,#080b17ab),
-    radial-gradient(ellipse 28% 43% at 100% 0%,#0d1220 14%,#0d1220f0 53%,transparent),
-    url("../login/uni-t.webp") #0d1220;
-  background-size:100% var(--car-height),100% var(--car-height),auto var(--car-height);
-  background-position:center bottom,center bottom,20% bottom;background-repeat:no-repeat;
+    linear-gradient(155deg,#091222b8,transparent 40%),
+    linear-gradient(180deg,#10182833,transparent 46%,#08131e40),
+    url("../login/uni-v.webp") center 58% / cover no-repeat,#0d1220;
 }
 #startupThread.cloud-signin::after{
-  height:43%;align-self:end;border-radius:0 0 var(--panel-radius) var(--panel-radius);
-  clip-path:polygon(0 0,100% 19%,100% 100%,0 100%);
+  height:50%;align-self:end;border-radius:0 0 var(--panel-radius) var(--panel-radius);
+  clip-path:polygon(0 12%,100% 0,100% 100%,0 100%);
   background:
-    linear-gradient(to top right,transparent calc(50% - 1.5px),#ffb4b3b0 50%,transparent 51%) top left / 100% 19% no-repeat,
-    radial-gradient(ellipse 25% 36% at 100% 0%,#101526 53%,transparent 100%),
-    linear-gradient(180deg,#080d1cef,#121a300a 42%,#080c1bb3),
-    url("../login/uni-t-cabin.webp") 24% 72% / cover no-repeat,#0c1221;
+    linear-gradient(to bottom right,transparent calc(50% - 2px),#fff6db 50%,transparent 51%) top left / 100% 12% no-repeat,
+    radial-gradient(ellipse 34% 65% at 100% 0%,#141928 35%,transparent),
+    linear-gradient(180deg,#10192866,transparent 53%,#080b17a6),
+    url("../login/uni-t.webp") center 56% / cover no-repeat,#0c1221;
 }
 #startupThread.cloud-signin form::before{
   content:"";position:absolute;grid-area:art;align-self:start;justify-self:center;
   pointer-events:none;z-index:1;top:clamp(30px,5.5vh,72px);left:5%;
-  width:clamp(132px,13vw,200px);aspect-ratio:3.2;
-  background:url("../login/bakheet.webp") center / contain no-repeat;
+  width:clamp(154px,15vw,226px);aspect-ratio:5.2;
+  background:url("../desk/bakheet.png") 50% 14% / cover no-repeat;
   filter:brightness(0) invert(1) drop-shadow(0 2px 9px #06091bcc);
 }
 #startupThread.cloud-signin form{
   grid-area:form;display:flex;flex-direction:column;
   background:none;color:var(--ink);box-shadow:none;
   width:min(390px,calc(100% - 68px));min-width:0;
-  padding:30px 0;margin:auto;gap:19px;
-  font:550 19px/1.45 BakheetLogin,"Segoe UI",Arial,sans-serif;
+  padding:30px 0;margin:auto;gap:16px;
+  font:550 15px/1.5 var(--bk-font);
   border:none;border-radius:0;text-align:start;
 }
 #startupThread.cloud-signin form h1{
-  color:var(--ink);font:760 clamp(32px,3.2vw,43px)/1.32 BakheetLogin,"Segoe UI",Arial,sans-serif;
+  color:var(--ink);font:750 clamp(27px,2.75vw,36px)/1.45 var(--bk-font);
   margin:0 0 12px;padding:0;border:0;letter-spacing:0;
 }
 #startupThread.cloud-signin form p{margin:0;line-height:1.6;color:var(--muted)}
 #startupThread.cloud-signin .login-system{
-  display:flex;align-items:center;gap:11px;font-size:19px;font-weight:650;color:var(--crimson);margin-bottom:-11px;
+  display:flex;align-items:center;gap:11px;font-size:15px;font-weight:650;color:var(--crimson);margin-bottom:-11px;
 }
 #startupThread.cloud-signin .login-system::before{
   content:"";width:31px;height:2px;background:var(--crimson);flex:none;
@@ -93,7 +81,7 @@ html[data-starting] body > #startupThread.cloud-signin{
   position:absolute;right:16px;pointer-events:none;
 }
 #startupThread.cloud-signin form input:not([type=checkbox]){
-  font:500 19px/1.4 BakheetLogin,"Segoe UI",Arial,sans-serif;
+  font:500 16px/1.5 var(--bk-font);
   color:#172037;background:#fff;border:1px solid #c9ced9;
   height:53px;min-width:0;padding:4px 14px;border-radius:11px;
   box-shadow:0 1px 3px #17203706;text-align:start;
@@ -109,7 +97,7 @@ html[data-starting] body > #startupThread.cloud-signin{
 #startupThread.cloud-signin .login-field>span:focus-within{color:#953147}
 #startupThread.cloud-signin form.staff-login .login-remember{
   display:flex;align-items:center;gap:9px;align-self:flex-start;
-  min-height:32px;font-size:17px;font-weight:500;
+  min-height:32px;font-size:14px;font-weight:500;
   margin-top:-6px;color:#414b60;cursor:pointer;user-select:none;
 }
 #startupThread.cloud-signin form input[type=checkbox]{height:18px;width:18px;margin:0;accent-color:var(--crimson);cursor:pointer}
@@ -117,12 +105,12 @@ html[data-starting] body > #startupThread.cloud-signin{
   position:relative;display:flex;justify-content:center;align-items:center;gap:11px;
   color:white;background:linear-gradient(110deg,#831530,#a91b3b 52%,#c52241);
   min-height:53px;border-radius:11px;
-  font:650 20px/1.35 BakheetLogin,"Segoe UI",Arial,sans-serif;
+  font:700 16px/1.45 var(--bk-font);
   transition:background-color .16s,box-shadow .16s,filter .16s;
   box-shadow:0 5px 12px #85001826;
 }
 #startupThread.cloud-signin form button[type=button]{
-  background:transparent;box-shadow:none;color:#343d57;font-size:18px;
+  background:transparent;box-shadow:none;color:#343d57;font-size:15px;
 }
 #startupThread.cloud-signin form button:focus-visible{outline:3px solid #a1223e;outline-offset:3px}
 #startupThread.cloud-signin form button:disabled{cursor:wait;opacity:.74}
@@ -139,7 +127,7 @@ html[data-starting] body > #startupThread.cloud-signin{
 #startupThread.cloud-signin form button[aria-busy=true] svg{display:none}
 #startupThread.cloud-signin form button .wait-dots{font-size:12px}
 #startupThread.cloud-signin form output:not(:empty){
-  color:#932e24;background:#fff1ed;padding:9px 13px;border-radius:8px;font-size:17px;
+  color:#932e24;background:#fff1ed;padding:9px 13px;border-radius:8px;font-size:14px;
 }
 #startupThread.cloud-signin form output[data-state=success]:not(:empty),
 #startupThread.cloud-signin form[data-pending] output:not(:empty){
@@ -158,42 +146,42 @@ html[data-starting] body > #startupThread.cloud-signin{
     padding:0 0 max(18px,env(safe-area-inset-bottom));
   }
   #startupThread.cloud-signin::before{
-    width:72%;height:100%;justify-self:end;
-    --car-height:max(75%,40.5vw);background-position:center bottom,center bottom,8% bottom;
+    width:62%;height:100%;justify-self:end;
+    background:linear-gradient(145deg,#08172ba8,transparent 53%),url("../login/uni-v-track.webp") 44% center / cover no-repeat,#101928;
   }
   #startupThread.cloud-signin::after{
-    width:41%;height:100%;justify-self:start;clip-path:polygon(32% 0,100% 0,100% 100%,0 100%);
+    width:48%;height:100%;justify-self:start;clip-path:polygon(21% 0,100% 0,100% 100%,0 100%);
     background:
-      linear-gradient(to bottom right,transparent 49%,#ffb4b3bb 50%,transparent calc(50% + 1.5px)) top left / 32% 100% no-repeat,
-      linear-gradient(180deg,#080d1cb8,#121a300a 42%,#080c1bb3),
-      url("../login/uni-t-cabin.webp") 13% center / cover no-repeat,#0c1221;
+      linear-gradient(to bottom right,transparent 48%,#fff6db 50%,transparent calc(50% + 1px)) top left / 21% 100% no-repeat,
+      linear-gradient(180deg,#080d1c6b,transparent 42%,#080c1b88),
+      url("../login/uni-t.webp") 28% center / cover no-repeat,#0c1221;
   }
   #startupThread.cloud-signin form::before{
-    width:clamp(99px,26vw,145px);top:max(16px,env(safe-area-inset-top));left:6%;
+    width:clamp(112px,30vw,165px);top:max(16px,env(safe-area-inset-top));left:6%;
   }
   #startupThread.cloud-signin form{margin-top:0;width:min(390px,100% - 48px);padding:26px 0 0;gap:15px}
   #startupThread.cloud-signin form h1{margin-bottom:2px}
-  #startupThread.cloud-signin .login-system{font-size:17px;margin-bottom:-10px}
+  #startupThread.cloud-signin .login-system{font-size:14px;margin-bottom:-10px}
   #startupThread.cloud-signin form input:not([type=checkbox]){height:50px}
 }
 @media (max-width:790px) and (min-height:785px){
-  #startupThread.cloud-signin form{gap:20px;padding-top:34px}
-  #startupThread.cloud-signin form h1{font-size:36px;margin-bottom:4px}
+  #startupThread.cloud-signin form{gap:16px;padding-top:34px}
+  #startupThread.cloud-signin form h1{font-size:30px;margin-bottom:4px}
 }
 @media (min-width:600px) and (max-aspect-ratio:4/5){
   html[data-starting] body > #startupThread.cloud-signin{
     grid-template-rows:min(44svh,65vw) auto;
   }
   #startupThread.cloud-signin form::before{top:4svh}
-  #startupThread.cloud-signin form{width:min(430px,100% - 70px);gap:20px;padding-top:clamp(32px,5svh,68px)}
-  #startupThread.cloud-signin form h1{font-size:40px}
+  #startupThread.cloud-signin form{width:min(430px,100% - 70px);gap:16px;padding-top:clamp(32px,5svh,68px)}
+  #startupThread.cloud-signin form h1{font-size:34px}
 }
 @media (max-height:560px) and (max-width:790px), (max-height:349px){
   html[data-starting] body > #startupThread.cloud-signin{grid-template-columns:100%;grid-template-rows:auto;grid-template-areas:"form";padding:12px 0;align-content:start}
   #startupThread.cloud-signin::before,#startupThread.cloud-signin::after,#startupThread.cloud-signin form::before{display:none}
 }
 @media (max-height:560px){
-  #startupThread.cloud-signin form::before{width:104px;top:14px}
+  #startupThread.cloud-signin form::before{width:124px;top:14px}
   #startupThread.cloud-signin form{padding:0;gap:10px;width:min(390px,100% - 44px)}
   #startupThread.cloud-signin .login-system{display:none}
   #startupThread.cloud-signin form h1{font-size:28px;margin-bottom:0}

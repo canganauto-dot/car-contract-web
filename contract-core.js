@@ -1236,6 +1236,11 @@ async function prepareDocumentOutput(issueOnly){
       if (d.car && d.brand === "auto" && !detectBrand(d.car)) blockers.push("حدد تصنيف السيارة قبل الطباعة");
     }
     if (blockers.length) return Feedback.notice([reminder, blockers.join("\n")].filter(Boolean).join("\n\n"));
+    if(BankTerms.is(selected)){
+      try{await BankNominations.verify(selected);}
+      catch(error){if(current())await Feedback.notice(error.message);return;}
+      if(!current())return;
+    }
     const old = $("pagePreview").value;
     $("pagePreview").value = "all";
     applyPageVisibility();

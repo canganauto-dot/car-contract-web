@@ -7,7 +7,7 @@ const VariableRules = {
   company:{company:"fullName",shortCompany:"name",manager:"manager",address:"address",phone:"phone",transferAddressee:"transferAddressee"},
   scheduleKey(key){return /^schedule(?:Page|(?:Value|Date|Label|Check)\d+)$/.test(key);},
   systemKey(key){
-    return this.scheduleKey(key)||VariableWording.isPart(key)||VariableWording.options(key).length>0||
+    return this.scheduleKey(key)||Object.hasOwn(BankNominations.titles,key)||VariableWording.isPart(key)||VariableWording.options(key).length>0||
       Object.hasOwn(this.clauses,key)||Object.hasOwn(BookModels.settlementFields,key)||/^(?:cash(?:PaymentDeadline|Status|(?:Value|Date|Words)\d+)|external(?:WaiverPerson|(?:Buyer|Seller)Name))$/.test(key);
   },
   outputs:{remaining:"total - deposit - extras",last:"IF(count, IF(POS(remaining) * (1 - POS(balancingLast)), IF(payment, payment, phaseAmount), balancingLast), 0)",

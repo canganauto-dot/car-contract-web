@@ -39,6 +39,8 @@ const FormPaper = {
       brand:[["auto","تلقائي"],["changan","شانجان"],["deepal","ديبال"]],exchangePayer:[["0","الطرف الأول"],["1","الطرف الثاني"]]};
     if(contract)lists.companyId=Array.from($("companySelect").options,o=>[o.value,o.text]);
     if(contract)lists.contractType=Array.from($("archiveContractType").options).filter(o=>!o.disabled&&!o.hidden).map(o=>[o.value,o.text]);
+    if(editing&&!contract&&Cloud.formsReady)lists.contractType=lists.contractType.filter(([id])=>
+      id===v.contractType||(!SheetLibrary.retired("contract:"+id)&&!SheetLibrary.pending("contract:"+id)));
     if(seed.offlineCatalog)lists.contractType=lists.contractType.filter(([id])=>{
       const template=ContractTemplates.find(id);
       return Cloud.canCreateDocument({...v,contractType:template?.baseType||id,templateId:template?.id});
@@ -458,7 +460,9 @@ const FormPaper = {
     page.className="simple-form paper-editable";page.dir="rtl";
     const meta=el("div"),brand=el("span",SalesForms.formBrands.find(b=>b.id===printedCompany(v))?.name);
     meta.className="simple-meta";brand.className="simple-brand";
-    meta.append(el("strong",SalesForms.types[v.contractType]),brand,el("span",f.branch));page.append(meta);
+    const type=fields.get("contractType");
+    if(type)visible.push({...type,mount:meta});
+    meta.append(brand,el("span",f.branch));page.append(meta);
     let group;
     const section=(title,icon)=>{
       group=el("section");

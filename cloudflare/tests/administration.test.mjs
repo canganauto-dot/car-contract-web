@@ -13,6 +13,7 @@ import { branchPolicy, canIssue } from "../worker/access.mjs";
 const p = {
   company: "bakheet",
   username: "sample.account",
+  phone:"٠٧٧٠ ١٢٣ ٤٥٦٧",
   name: "موظف تجريبي",
 };
 const base = {
@@ -52,6 +53,7 @@ test("staff requests require an administrator and deactivation invalidates activ
     company: p.company,
     action: "pending",
   });
+  assert.equal(request.phone,"07701234567");
   const input = {
     ...p,
     requestId: request.id,

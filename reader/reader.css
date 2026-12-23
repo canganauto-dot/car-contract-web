@@ -1,7 +1,7 @@
 /* Everything below is confined to the barcode reader. */
-.qr-standalone{margin:0;background:var(--ui-canvas,#dce0e5);color:var(--ui-ink,#1d232a);font:18px/1.45 Alyamama,system-ui,sans-serif}
+.qr-standalone{margin:0;background:var(--ui-canvas,#dce0e5);color:var(--ui-ink,#1d232a);font:15px/1.45 var(--bk-font)}
 .qr-standalone>main{height:100vh;height:100dvh}
-.qr-view{position:relative;min-width:0;min-height:0;overflow:hidden;isolation:isolate;background:var(--ui-canvas,#edf2f5);color:var(--ui-ink,#192d3b);font-family:Alyamama,system-ui,sans-serif}
+.qr-view{position:relative;min-width:0;min-height:0;overflow:hidden;isolation:isolate;background:var(--ui-canvas,#edf2f5);color:var(--ui-ink,#192d3b);font-family:var(--bk-font)}
 .qr-view *, .qr-view{box-sizing:border-box}
 .qr-view [hidden]{display:none!important}
 .qr-view .qr-camera{position:absolute;inset:0;margin:0;padding:0;border:0;overflow:hidden}
@@ -20,7 +20,7 @@
 }
 .qr-view #issuer{display:grid;place-items:center;margin:0 auto;width:fit-content;max-width:100%;font-weight:700}
 .qr-view #issuer img{display:block;max-width:100%;width:clamp(124px,36vw,180px);height:64px;object-fit:contain;border-radius:5px;background:#fff;padding:5px 9px}
-.qr-view :is(#verdict,.transfer-verdict){margin:.22em 0 .34em;text-align:center;font-size:1.42em;line-height:1.25;font-family:Alyamama,system-ui,sans-serif!important;font-weight:700!important}
+.qr-view :is(#verdict,.transfer-verdict){margin:.22em 0 .34em;text-align:center;font-size:1.42em;line-height:1.25;font-family:var(--bk-font)!important;font-weight:700!important}
 .qr-view [data-state=approved] :is(#verdict,.transfer-verdict),.qr-view [data-state=rejected] :is(#verdict,.transfer-verdict){font-size:clamp(46px,10vw,68px);font-weight:900!important}
 .qr-view [data-state=approved] :is(#verdict,.transfer-verdict){color:var(--ui-positive,#155737)}
 .qr-view [data-state=rejected] :is(#verdict,.transfer-verdict),.qr-view [data-field=note] :is(dt,dd){color:var(--ui-danger,#942d43)}
@@ -37,8 +37,8 @@
 .qr-view .qr-result nav button:hover{text-decoration:underline;text-underline-offset:.16em}
 
 body.agent-scan{height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr)}
-body.agent-scan> :not(.agent-scan-header,main:last-child){display:none!important}
-body.agent-scan>main:last-child{height:auto;min-height:0}
+body.agent-scan> :not(.agent-scan-header,main,dialog.employee-account){display:none!important}
+body.agent-scan>main{height:auto;min-height:0}
 .agent-scan-header{
   display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;
   padding:6px max(12px,env(safe-area-inset-right));background:var(--ui-surface);color:var(--ui-ink);
@@ -49,4 +49,5 @@ body.agent-scan>main:last-child{height:auto;min-height:0}
   background:var(--ui-button);color:inherit;font:inherit;font-size:.86em;text-decoration:none;cursor:pointer;
 }
 .agent-scan-header :is(a,button):focus-visible{outline:2px solid var(--ui-focus);outline-offset:2px}
+.agent-scan-header .agent-profile {display:block;max-width:min(32vw,190px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 5px;background:transparent;font-weight:700}
 .agent-scan-header output:empty{display:none}

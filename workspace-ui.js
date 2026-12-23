@@ -269,9 +269,13 @@ class WorkspaceUI {
     position();
     window.visualViewport?.addEventListener("resize",position,{signal});
     window.visualViewport?.addEventListener("scroll",position,{signal});
+    // Focusing a field on mobile can scroll its parent while the keyboard opens.
+    // Keep the picker attached until the field actually leaves the viewport.
+    let frame;
     window.addEventListener("scroll",e=>{
-      if(!list.contains(e.target))this.closeChoices(input);
-    },{capture:true,signal});
+      if(list.contains(e.target)||frame)return;
+      frame=requestAnimationFrame(()=>{frame=null;if(!signal.aborted)position();});
+    },{capture:true,passive:true,signal});
   }
 
   addRemovePayment(field, index, cash) {

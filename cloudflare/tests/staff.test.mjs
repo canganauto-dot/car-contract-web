@@ -116,7 +116,8 @@ test("administrator rename must confirm password and supply the right version", 
   const p = {
     company: "bakheet",
     name: "مدير تجريبي",
-    username: "admintest",
+    username: "example",
+    phone:"07701234567",
     version: 1,
     current: password,
   };
@@ -124,7 +125,11 @@ test("administrator rename must confirm password and supply the right version", 
     renameSelf(db, "user", { ...p, current: "wrong" }, "test"),
     { status: 401 },
   );
+  await assert.rejects(renameSelf(db,"user",{...p,username:"admintest"},"test"),{status:400});
   await renameSelf(db, "user", p, "test");
+  const me=(await members(db,"user",p)).find(m=>m.id==="user");
+  assert.equal(me.phone,p.phone);
+  assert.equal(me.name,p.name);
   await assert.rejects(renameSelf(db, "user", p, "test"), { status: 409 });
   assert.equal(
     (await members(db, "user", p)).find((m) => m.id === "user").username,

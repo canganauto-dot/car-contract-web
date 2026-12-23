@@ -1,0 +1,142 @@
+// Account settings live outside every document, including the offline data export.
+const EmployeeAccount={
+  cars:{"uni-t":"UNI-T","uni-v":"UNI-V","uni-k":"UNI-K","cs75-plus":"CS75 Plus","eado-plus":"EADO Plus","cs35-plus":"CS35 Plus"},
+  tones:{original:"الأصلي",silver:"فضي",ocean:"أزرق",forest:"أخضر",ruby:"أحمر",gold:"ذهبي"},
+  picture(data){
+    const slot=DeskControls.el("span","person-picture");
+    slot.setAttribute("aria-hidden","true");
+    if(!Object.hasOwn(this.cars,data?.avatar)){
+      slot.textContent=Cloud.account.name.trim().split(/\s+/).slice(0,2).map(w=>w[0]).join("");
+      return slot;
+    }
+    const img=document.createElement("img");
+    img.alt="";img.decoding="async";img.draggable=false;
+    img.src="assets/avatars/"+data.avatar+".webp";
+    slot.dataset.car=data.avatar;
+    slot.dataset.tone=Object.hasOwn(this.tones,data.tone)?data.tone:"original";
+    slot.append(img);return slot;
+  },
+  title(q){return q.kind==="password"?"تغيير كلمة المرور":"تغيير اسم المستخدم";},
+  review(q,after){
+    const decide=accept=>Cloud.call("account_review",{requestId:q.id,accept});
+    ReviewDialog.open({title:this.title(q),subject:q.name+" · "+q.username+(q.handle?" ← "+q.handle:""),
+      choices:[{name:"الموافقة على الطلب",apply:()=>decide(true)},{name:"رفض الطلب",apply:()=>decide(false)}],
+      after:async()=>{
+        FormInbox.accounts=FormInbox.accounts?.filter(row=>row.id!==q.id);
+        FormInbox.updateBadge();FormInbox.redraw?.();
+        await after?.();
+      }});
+  },
+  async open(){
+    if(!Cloud.account||document.querySelector(".employee-account[open]"))return;
+    const el=DeskControls.el,owner=Cloud.account.userId,dlg=el("dialog","employee-account");
+    const action=(name,key,run,cls,only)=>DeskControls.action(name,key,run,cls,only);
+    const close=action("إغلاق","close",()=>dlg.close(),"person-close",true);
+    const head=el("header"),heading=el("h2",null,"حسابي"),body=el("div","person-content"),msg=el("output");
+    dlg.dir="rtl";dlg.ariaLabel="حسابي";msg.setAttribute("role","status");
+    head.append(heading,close);dlg.append(head,body,msg);
+    const stop=new AbortController();
+    dlg.onclose=()=>{stop.abort();dlg.remove();};
+    const live=()=>dlg.open&&Cloud.account?.userId===owner;
+    document.body.append(dlg);dlg.showModal();
+    let info,offset=0,busy=false;
+    dlg.oncancel=e=>{if(busy)e.preventDefault();};
+    const save=async(name,data,success)=>{
+      if(busy)return;
+      busy=true;msg.textContent="جارٍ الحفظ…";body.inert=close.disabled=true;
+      try{
+        const result=await Cloud.call(name,data);
+        if(!live())return;
+        Object.assign(info,result);offset=result.clock-Date.now();
+        if(name==="account_avatar"){
+          Object.assign(Cloud.account,{avatar:result.avatar,tone:result.tone,avatarAt:result.avatarAt});
+          document.querySelectorAll(".bk-profile .person-picture").forEach(p=>p.replaceWith(this.picture(info)));
+        }
+        home();msg.textContent=success;
+      }catch(error){msg.textContent=error.message;}
+      finally{body.inert=close.disabled=busy=false;}
+    };
+    const back=()=>action("رجوع","right",home,"person-back");
+    const logout=()=>action("تسجيل الخروج","enter",()=>{dlg.close();return Cloud.logout();},"person-row person-exit");
+    const date=n=>new Intl.DateTimeFormat("ar-IQ-u-nu-latn",{timeZone:"Asia/Baghdad",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}).format(new Date(n));
+    const home=()=>{
+      msg.textContent="";heading.textContent="حسابي";
+      const bio=el("div","person-bio"),identity=el("div"),now=Date.now()+offset;
+      identity.append(el("strong",null,Cloud.account.name),el("bdi",null,info.username));
+      if(info.phone){const phone=el("bdi",null,info.phone);phone.dir="ltr";identity.append(phone);}
+      bio.append(this.picture(info),identity);body.replaceChildren(bio);
+      const avatar=action("تغيير الصورة","car",gallery,"person-row");
+      avatar.disabled=info.nextAvatar>now;body.append(avatar);
+      if(avatar.disabled)body.append(el("small",null,"يتاح التغيير في "+date(info.nextAvatar)));
+      for(const key of ["username","password"]){
+        const btn=action(this.title({kind:key}),key==="username"?"user":"lock",()=>change(key),"person-row");
+        btn.disabled=info.state==="pending"||info.nextRequest>now;body.append(btn);
+      }
+      const statuses={pending:"قيد المراجعة",rejected:"مرفوض",accepted:"مقبول",superseded:"أُلغي بعد تحديث الحساب"};
+      if(info.state){
+        const state=el("small","person-state","طلب "+this.title(info)+" "+statuses[info.state]+(info.handle?" · "+info.handle:""));
+        if(info.state!=="pending"&&info.nextRequest>now)state.append(el("span",null,"يمكنك تقديم طلب جديد في "+date(info.nextRequest)));
+        body.append(state);
+      }
+      body.append(logout());
+    };
+    const gallery=()=>{
+      heading.textContent="صورة الحساب";msg.textContent="";
+      const next={avatar:info.avatar||"uni-t",tone:info.tone||"original"};
+      const preview=el("div","person-preview"),cars=el("div","person-cars"),colors=el("div","person-tones");
+      const submit=action("حفظ الصورة",null,()=>save("account_avatar",next,"حُفظت صورة الحساب."),"person-primary");
+      const sync=()=>{
+        preview.replaceChildren(this.picture(next));
+        for(const b of cars.children)b.setAttribute("aria-pressed",String(b.value===next.avatar));
+        for(const b of colors.children)b.setAttribute("aria-pressed",String(b.value===next.tone));
+        submit.disabled=next.avatar===info.avatar&&next.tone===info.tone;
+      };
+      for(const [key,label] of Object.entries(this.cars)){
+        const b=action(label,null,()=>{next.avatar=key;sync();});
+        b.value=key;b.prepend(this.picture({avatar:key}));cars.append(b);
+      }
+      for(const [key,label] of Object.entries(this.tones)){
+        const b=action(label,null,()=>{next.tone=key;sync();},"person-color",true);
+        b.value=b.dataset.tone=key;colors.append(b);
+      }
+      const footer=el("footer");footer.append(back(),submit);
+      body.replaceChildren(preview,cars,colors,el("small",null,"يمكن تغيير الصورة أو لونها مرة كل سبعة أيام."),footer);sync();
+    };
+    const change=kind=>{
+      const password=kind==="password";
+      heading.textContent=this.title({kind});msg.textContent="";
+      const form=el("form");form.method="post";
+      const field=(label,type,autocomplete)=>{
+        const wrap=el("label",null,label),input=el("input");input.required=true;input.type=type;
+        input.dir="ltr";input.autocomplete=autocomplete;input.maxLength=type==="text"?40:72;
+        wrap.append(input);form.append(wrap);return input;
+      };
+      const current=field("كلمة المرور الحالية","password","current-password");
+      const next=field(password?"كلمة المرور الجديدة":"اسم المستخدم الجديد",password?"password":"text",password?"new-password":"username");
+      next.minLength=password?8:3;
+      const confirm=password?field("تأكيد كلمة المرور الجديدة","password","new-password"):null;
+      form.append(el("small",null,password?"ثمانية محارف على الأقل، تتضمن حروفاً وأرقاماً.":"استخدم حروفاً إنجليزية وأرقاماً، ويمكن إضافة نقطة أو شرطة أو شرطة سفلية."));
+      form.append(el("p",null,"يُسمح بطلب واحد كل سبعة أيام. تبقى بياناتك الحالية سارية حتى موافقة المدير، ثم تسجّل الدخول بالبيانات الجديدة."));
+      const footer=el("footer"),submit=el("button","person-primary","إرسال الطلب");
+      submit.type="submit";footer.append(back(),submit);form.append(footer);
+      form.onsubmit=async e=>{
+        e.preventDefault();
+        if(confirm&&confirm.value!==next.value){msg.textContent="كلمتا المرور غير متطابقتين.";confirm.focus();return;}
+        await save("account_request",{kind,current:current.value,[kind]:next.value},"أُرسل الطلب إلى الإدارة.");
+      };
+      body.replaceChildren(form);current.focus();
+    };
+    const loadInfo=async()=>{
+      msg.textContent="";body.replaceChildren(Activity.indicator("جارٍ تحميل الحساب"));
+      try{
+        info=await Cloud.request("account_info",{},true,stop.signal);
+        if(!live())return;
+        offset=info.clock-Date.now();home();
+      }catch(e){
+        if(!live())return;
+        body.replaceChildren(action("إعادة المحاولة",null,loadInfo,"person-row"),logout());msg.textContent=e.message;
+      }
+    };
+    await loadInfo();
+  }
+};

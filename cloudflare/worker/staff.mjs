@@ -1,3 +1,4 @@
+import { savePhone } from "./employee-contact.mjs";
 import bcrypt from "bcryptjs";
 import { AuthError, checkLimit } from "./auth.mjs";
 import { atomic, expect } from "./transaction.mjs";
@@ -33,7 +34,7 @@ export async function members(db, id, p) {
   const scope = await admin(db, id, p.company);
   const { results } = await db
     .prepare(
-      `SELECT m.employee_id AS id,e.display_name AS name,h.username,m.department,m.role,m.version,m.active AND e.active AS active,
+      `SELECT m.employee_id AS id,e.display_name AS name,h.username,ep.phone,m.department,m.role,m.version,m.active AND e.active AS active,
   (SELECT json_group_array(co.code) FROM app__company_memberships peer JOIN app__companies co ON co.id=peer.company_id AND co.active=1
    JOIN app__company_memberships me ON me.company_id=co.id AND me.role='administrator' AND me.active=1 AND me.employee_id=?
    WHERE peer.employee_id=e.id AND peer.active=1) AS companies,
@@ -46,7 +47,7 @@ export async function members(db, id, p) {
   (SELECT b.id FROM app__branches b JOIN app__branches base ON base.code=b.code AND base.active=1
     JOIN contract_private__form_branch_defaults f ON f.branch_id=base.id WHERE f.workspace=? AND f.employee=e.id AND b.company_id=m.company_id AND b.active=1) AS preferred,
   (SELECT b.id FROM app__branches b WHERE b.company_id=m.company_id AND b.active=1 AND b.code='الدورة') AS main
- FROM app__company_memberships m JOIN app__employees e ON e.id=m.employee_id JOIN contract_private__handles h ON h.employee=e.id
+ FROM app__company_memberships m JOIN app__employees e ON e.id=m.employee_id JOIN contract_private__handles h ON h.employee=e.id LEFT JOIN cf_employee_profiles ep ON ep.employee=e.id
  WHERE m.company_id=? ORDER BY e.id`,
     )
     .bind(id, scope.workspace, scope.workspace, scope.id)
@@ -80,6 +81,7 @@ export async function members(db, id, p) {
       id: r.id,
       name: r.name,
       username: r.username,
+      phone: r.phone||"",
       email: r.username,
       role,
       active,
@@ -198,7 +200,7 @@ export async function schedule(db, id, p) {
   ]);
   return { count: targets.length, dueAt };
 }
-async function confirm(db, id, current, address) {
+export async function confirm(db, id, current, address) {
   const row = await db
     .prepare(
       `SELECT u.encrypted_password AS pw,h.username,e.display_name AS name FROM auth__users u JOIN contract_private__handles h ON h.employee=u.id
@@ -213,36 +215,23 @@ async function confirm(db, id, current, address) {
   return row;
 }
 export async function changePassword(db, id, p, address) {
-  const self = p.action === "password";
-  const target = self ? id : p.target;
-  if (!target || (!self && target === id)) throw new AuthError(403);
-  const scope = self
-    ? await db
-        .prepare(
-          "SELECT m.company_id AS id FROM app__company_memberships m JOIN app__companies c ON c.id=m.company_id AND c.active=1 WHERE m.employee_id=? AND m.active=1 AND m.department!='agent' ORDER BY m.company_id LIMIT 1",
-        )
-        .bind(id)
-        .first()
-    : await allManaged(db, id, p.company, target);
-  if (!scope) throw new AuthError(403);
+  const target = p.target;
+  if(p.action!=="reset" || !target || target===id)throw new AuthError(403);
+  const scope=await allManaged(db,id,p.company,target);
   if (
     typeof p.password !== "string" ||
     [...p.password].length < 8 ||
     new TextEncoder().encode(p.password).length > 72
   )
     throw new AuthError(400);
-  const previous = self
-    ? await confirm(db, id, p.current, address)
-    : await db
+  const previous = await db
         .prepare(
           "SELECT encrypted_password AS pw FROM auth__users WHERE id=? AND deleted_at IS NULL",
         )
         .bind(target)
         .first();
   if (!previous?.pw) throw new AuthError(403);
-  const guard = self
-    ? []
-    : [
+  const guard = [
         matchAdmin(db, id, p.company),
         expect(db, "NOT EXISTS(" + belongs + ")", target, id),
       ];
@@ -260,7 +249,7 @@ export async function changePassword(db, id, p, address) {
       .prepare(
         "INSERT INTO app__audit_events(company_id,actor_id,action,entity_type,entity_id,occurred_at,detail) VALUES(?,?,?,'employees',?,?,'{}')",
       )
-      .bind(scope.id, id, self ? "password" : "reset", target, now),
+      .bind(scope.id, id, "reset", target, now),
   ]);
   return true;
 }
@@ -278,7 +267,9 @@ export async function renameSelf(db, id, p, address) {
   )
     throw new AuthError(400);
   const before = await confirm(db, id, p.current, address);
+  if(handle!==before.username)throw Object.assign(new AuthError(400),{message:"أرسل طلب تغيير اسم المستخدم من حسابي."});
   await atomic(db, [
+    ...(Object.hasOwn(p,"phone")?[savePhone(db,id,p.phone)]:[]),
     matchAdmin(db, id, p.company),
     expect(db, "NOT EXISTS(" + belongs + ")", id, id),
     expect(

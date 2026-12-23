@@ -1,17 +1,30 @@
 import { attachLastScans, scanTarget } from "./qr-scans.mjs";
+import BankTerms from "../../bank-terms.js";
 import { AuthError } from "./auth.mjs";
 import { utcOrder, utcCursor } from "./list-time.mjs";
-import { readWithPolicies } from "./access.mjs";
+import { bankReaders, readWithPolicies } from "./access.mjs";
 import { jsonObject, sha256 } from "./data.mjs";
 
 const fields =
   "recordId companyId printCompanyId number numberYear numberBranch buyer externalBuyer externalSeller externalBuyerCompany externalSellerCompany bookTitle standaloneBook templateId contractType vin car total organizer cashReceived deposit cashPayments extras exchangeManual plate model color".split(
     " ",
   );
-const summary = (data) =>
-  Object.fromEntries(
+const summary = (data) => {
+  const result = Object.fromEntries(
     fields.filter((k) => Object.hasOwn(data, k)).map((k) => [k, data[k]]),
   );
+  if (BankTerms.is(data)) result.buyerPhone = data.buyerPhone ?? "";
+  if (BankTerms.is(data)) result.bookValues = Object.fromEntries(
+    ["nomBankId","nomBank","nomBranch","nomPrice","nomMargin"].map(k=>[k,data.bookValues?.[k]])
+  );
+  return result;
+};
+
+// Keep reports explicit. Never return inline photos, verification tokens or page layouts.
+export const reportFields=data=>Object.fromEntries(
+  "contractDate buyerPhone buyerAddress district street house buyerId guarantor guarantorPhone formFees deposit cashReceived notes warrantyYears count payment firstDate mileage model color plate oldCar oldVin oldModel oldPlate oldColor".split(" ")
+    .filter(key=>Object.hasOwn(data,key)).map(key=>[key,data[key]])
+);
 
 export function indexFields(data) {
   const result = summary(data);
@@ -75,6 +88,10 @@ async function scopesFor(db, id, p) {
   const grants = new Map();
   for (const r of results) {
     const policies = await policy(r.code);
+    if(p.mode==="entry" || (p.mode==="archive" && p.collection==="banks")){
+      for (const [key,value] of await bankReaders(db,policies))
+        if(value.bankOnly) grants.set(key,{...value,brand:r.code});
+    }
     for (const [key, value] of policies)
       if (
         value.contracts ||
@@ -96,7 +113,7 @@ export async function readDocument(db, id, p) {
   const grants = await scopesFor(db, id, { company: p.company, mode: "entry" });
   const row = await db
     .prepare(
-      `SELECT r.id,r.company_id,r.branch_id,r.contract_id,r.revision_no,r.company_snapshot,r.print_layout_digest,r.finalized_at,r.custom_fields,r.issued_form_id,c.kind,c.current_revision_id,l.settings,${signed} AS signed
+      `SELECT r.id,r.company_id,r.branch_id,r.contract_id,r.revision_no,r.company_snapshot,r.print_layout_digest,r.finalized_at,r.custom_fields,r.issued_form_id,c.kind,c.letter_key,c.voided_at,c.current_revision_id,l.settings,${signed} AS signed
  FROM app__contracts c JOIN app__revisions r ON c.id=r.contract_id AND c.company_id=r.company_id AND c.branch_id=r.branch_id
  LEFT JOIN contract_private__print_layouts l ON l.company_id=r.company_id AND l.digest=r.print_layout_digest
  WHERE c.client_key=? AND r.id=? AND c.archive_removed_at IS NULL AND r.state='finalized'`,
@@ -105,7 +122,7 @@ export async function readDocument(db, id, p) {
     .first();
   const grant = grants.get(row?.branch_id);
   if (
-    !grant?.archive ||
+    !(grant?.archive || (grant?.bankOnly && row.kind==="letter" && row.letter_key==="184106" && !row.voided_at && row.id===row.current_revision_id)) ||
     grant.brand !== p.company ||
     grant.company !== row.company_id
   )
@@ -121,7 +138,7 @@ export async function readDocument(db, id, p) {
       `SELECT id,company_id,branch_id,custom_fields,issued_form_id,finalized_at,${signed} AS signed
   FROM app__revisions r WHERE contract_id=? AND company_id=? AND branch_id=? AND state='finalized' AND revision_no<? ORDER BY revision_no DESC`,
     )
-    .bind(row.contract_id, row.company_id, row.branch_id, row.revision_no);
+    .bind(row.contract_id, row.company_id, row.branch_id, grant.bankOnly ? 0 : row.revision_no);
   const linksQuery =
     row.kind !== "letter" && row.current_revision_id === row.id
       ? db
@@ -134,7 +151,7 @@ export async function readDocument(db, id, p) {
           .bind(grant.code, p.record, p.record)
       : null;
   const timelineQuery =
-    p.includeTimeline === true
+    p.includeTimeline === true && !grant.bankOnly
       ? db
           .prepare(
             `WITH rev AS (
@@ -173,6 +190,7 @@ export async function readDocument(db, id, p) {
     revisionData(db, row),
     db.batch(reads),
   ]);
+  if(grant.bankOnly&&!BankTerms.is(fields))throw new AuthError(403);
   const { results } = sets[0];
   const history = [];
   for (const r of results)
@@ -228,12 +246,14 @@ export async function documents(db, id, p, linkLimit = 25) {
   const branches = [...grants.keys()].filter(
     (key) =>
       mode !== "archive" ||
-      (grants.get(key).contracts && grants.get(key).archive),
+      grants.get(key).bankOnly || (grants.get(key).contracts && grants.get(key).archive),
   );
   if (!branches.length) return { rows: [], scope, more: false };
   const placeholders = "SELECT value FROM json_each(?)";
   const filters = [];
   const branchKeys = JSON.stringify(branches);
+  const nominations = mode === "archive" && p.collection === "banks";
+  const report = (mode==="archive" || mode==="links") && p.report===true;
   const args = [branchKeys];
   if (mode === "drafts" || mode === "picker")
     filters.push("w.draft IS NOT NULL");
@@ -241,7 +261,7 @@ export async function documents(db, id, p, linkLimit = 25) {
     // Select the page before joining files, sales and staff. Imported UTC
     // timestamps have variable fractional precision, including microseconds.
     const key = utcOrder("r.finalized_at");
-    const letters = p.collection === "letters";
+    const letters = p.collection === "letters" || nominations;
     const conditions = [
       `c.branch_id IN (${placeholders})`,
       "c.archive_removed_at IS NULL",
@@ -249,6 +269,8 @@ export async function documents(db, id, p, linkLimit = 25) {
       letters ? "c.kind='letter'" : "c.kind<>'letter'",
     ];
     args.push(branchKeys);
+    if (nominations) conditions.push("c.letter_key='184106' AND c.voided_at IS NULL");
+    else if (letters) conditions.push("c.letter_key IS NOT '184106'");
     if (p.branch) {
       conditions.push("a.branch_name=?");
       args.push(p.branch);
@@ -273,7 +295,7 @@ export async function documents(db, id, p, linkLimit = 25) {
     // Some legacy letters use a different letter_key. The snapshot and
     // transfer pages below determine visibility before limiting that list.
     const limit =
-      !letters && (!p.before || (p.cursor && p.cursorKind === "printed"));
+      (!letters || nominations) && (!p.before || (p.cursor && p.cursorKind === "printed"));
     filters.push(`a.client_key IN (SELECT c.client_key FROM app__contracts c
       JOIN app__revisions r ON r.id=c.current_revision_id AND r.contract_id=c.id AND r.company_id=c.company_id AND r.branch_id=c.branch_id
       JOIN contract_private__reservations a ON a.client_key=c.client_key AND a.branch_id=c.branch_id AND a.company_id=c.company_id
@@ -297,10 +319,12 @@ export async function documents(db, id, p, linkLimit = 25) {
   const { results } = await db
     .prepare(
       `
-  SELECT a.client_key AS record,a.branch_id,a.company_id,a.branch_name AS branch,a.number_year,w.version,
+  SELECT c.kind AS document_kind,c.letter_key,c.voided_at,c.current_revision_id,a.client_key AS record,a.branch_id,a.company_id,a.branch_name AS branch,a.number_year,w.version,
     w.draft_owner,w.modified,${mode === "archive" || mode === "links" ? "NULL" : "w.draft"} AS draft,r.id AS revision,r.finalized_at,CASE WHEN ix.revision_id IS NULL THEN r.custom_fields END AS custom_fields,r.issued_form_id,ix.fields indexed_fields,
     r.organizer_snapshot,CASE WHEN ix.revision_id IS NOT NULL THEN ix.organizer WHEN typeof(r.company_snapshot)='text' THEN json_extract(r.company_snapshot,'$.fixed.organizer') END AS organizer, CASE WHEN ix.revision_id IS NULL AND typeof(r.company_snapshot)='blob' THEN r.company_snapshot END AS legacy_config,
     emp.display_name AS author,wrote.display_name AS publisher,
+    ${nominations ? `(SELECT json_object('status',n.status,'stamp',n.stamp,'author',n.author,'note',substr(n.note,1,${p.report===true ? 2000 : 140}))
+      FROM cf_bank_updates n WHERE n.contract_id=c.id ORDER BY n.seq DESC LIMIT 1) AS bank_update,` : ""}
     CASE WHEN typeof(f.data)='text' THEN json_object('formSellerId',f.data->>'$.formSellerId') ELSE f.data END AS form_data,f.author_label,f.author AS form_author,ms.department AS form_department,
     ${signed} AS signed,
     (SELECT group_concat(t.page_id) FROM contract_private__transfer_prints t WHERE t.revision_id=r.id) AS pages
@@ -309,7 +333,7 @@ export async function documents(db, id, p, linkLimit = 25) {
   LEFT JOIN app__contracts c ON c.client_key=a.client_key AND c.company_id=a.company_id AND c.branch_id=a.branch_id
   LEFT JOIN app__revisions r ON r.contract_id=c.id AND r.company_id=a.company_id AND r.branch_id=a.branch_id AND r.state='finalized'
      AND r.id=coalesce(?,c.current_revision_id)
-  LEFT JOIN cf_revision_index ix ON ix.revision_id=r.id AND ?=1
+  LEFT JOIN cf_revision_index ix ON ix.revision_id=r.id AND ?=1${nominations ? " AND json_type(ix.fields,'$.buyerPhone') IS NOT NULL" : ""}
   LEFT JOIN app__employees wrote ON wrote.id=r.finalized_by
   LEFT JOIN contract_private__repeat_contracts rep ON rep.client_key=a.client_key
   LEFT JOIN contract_private__sales_forms f ON f.contract_key=a.client_key OR f.id=rep.form_id
@@ -319,7 +343,7 @@ export async function documents(db, id, p, linkLimit = 25) {
     )
     .bind(
       mode === "entry" ? (p.revision ?? null) : null,
-      +(mode !== "entry"),
+      +(mode !== "entry" && !report),
       ...args,
     )
     .all();
@@ -329,9 +353,11 @@ export async function documents(db, id, p, linkLimit = 25) {
     (!p.until || Date.parse(when) < Date.parse(p.until));
   for (const row of results) {
     const grant = grants.get(row.branch_id);
-    if (!grant?.contracts || grant.company !== row.company_id) continue;
+    if (!(grant?.contracts||grant?.bankOnly) || grant.company !== row.company_id) continue;
+    if (grant.bankOnly && (row.document_kind!=="letter" || row.letter_key!=="184106" ||
+        row.voided_at || row.revision!==row.current_revision_id)) continue;
     if (
-      row.draft &&
+      !grant.bankOnly && row.draft &&
       ["entry", "picker", "drafts"].includes(mode) &&
       (mode !== "entry" || !p.kind || p.kind === "draft") &&
       (row.draft_owner === id || (mode === "drafts" && grant.manager)) &&
@@ -345,7 +371,7 @@ export async function documents(db, id, p, linkLimit = 25) {
       });
     if (
       row.revision &&
-      grant.archive &&
+      (grant.archive||grant.bankOnly) &&
       ["entry", "archive", "links"].includes(mode) &&
       (mode !== "entry" || !p.kind || p.kind === "printed") &&
       dateAllowed(row.finalized_at)
@@ -411,11 +437,13 @@ export async function documents(db, id, p, linkLimit = 25) {
         : await revisionData(db, row)
       : await jsonObject(db, row.draft);
     // Older drafts may omit the year or inherit it from the source document.
+    if (grant.bankOnly && !BankTerms.is(data)) continue;
     if (!printed) data.numberYear = row.number_year;
     const book = !["", "false"].includes(String(data.standaloneBook ?? ""));
     if (
       mode === "archive" &&
-      (book !== (p.collection === "letters") ||
+      (book !== (p.collection === "letters" || nominations) ||
+        BankTerms.is(data) !== nominations ||
         (book && row.pages?.split(",").includes(String(data.standaloneBook))))
     )
       continue;
@@ -463,7 +491,12 @@ export async function documents(db, id, p, linkLimit = 25) {
               .map((v) => v.id)
               .filter(Boolean)
           : null,
-      data: mode === "entry" ? data : summary(data),
+      data: mode === "entry" ? data : {
+        ...summary(data),
+        ...(!book && (data.formSellerId||sellerId)?{formSellerId:data.formSellerId||sellerId}:{}),
+        ...(report?reportFields(data):{}),
+      },
+      ...(nominations && row.bank_update ? {bankUpdate:JSON.parse(row.bank_update)} : {}),
     });
     if (printed && (mode === "archive" || (mode === "entry" && !p.revision)))
       scans.push({ target: scanTarget(row, data), result: rows.at(-1) });
@@ -496,7 +529,7 @@ export async function documents(db, id, p, linkLimit = 25) {
 
 // Compatibility path for clients that still use the old record cursor.
 export async function listRecords(db, id, p) {
-  const grants = await scopesFor(db, id, { company: p.company, mode: "entry" });
+  const grants = await scopesFor(db, id, { company: p.company, mode: "legacy" });
   const scopes = [...grants.keys()];
   if (!scopes.length) return [];
   const permitted = [...grants]

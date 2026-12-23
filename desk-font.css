@@ -1,0 +1,19 @@
+/* Self-hosted, variable weight. Paper and print keep their own font metrics. */
+@font-face {
+  font-family: "Cairo";
+  font-style: normal;
+  font-weight: 200 1000;
+  font-display: swap;
+  /* Keep Cairo's tall default line box from scrolling inside single-line controls.
+     Preserve the Arabic baseline while fitting the UI's 1.4em line height. */
+  ascent-override: 106%;
+  descent-override: 34%;
+  line-gap-override: 0%;
+  src: url("../desk/cairo.woff2") format("woff2");
+}
+@media screen {
+  :root {
+    --bk-font: "Cairo", Tahoma, "Segoe UI", sans-serif;
+    --bk-leading: 1.5;
+  }
+}

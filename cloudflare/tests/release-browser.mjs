@@ -8,6 +8,8 @@ import { chromium, firefox } from "playwright";
 import bcrypt from "bcryptjs";
 import gateway from "../gateway.mjs";
 import { operation } from "../worker/operations.mjs";
+import { issue } from "../worker/issue.mjs";
+import { bankOperation } from "../worker/banks.mjs";
 import { upload } from "../worker/upload.mjs";
 import { PDFDocument } from "pdf-lib";
 import { dailyLimitResponse } from "../worker/diagnostics.mjs";
@@ -196,8 +198,9 @@ test("كتب filters by one or more document types including those beyond the fi
     return route.fulfill({json:{scope:"letters",rows:letters.slice(start,end),more:end<letters.length}});
   });
   const visit=async label=>{
-    await button("الأرشيف").click();
-    await panel.locator(".shell-dropdown:popover-open").getByRole("button",{name:label,exact:true}).click();
+    const rail=page.locator(".bk-rail");
+    if(!await rail.getByRole("button",{name:"ال"+label,exact:true}).isVisible())await page.locator(".bk-bottom").getByRole("button",{name:"الأرشيف",exact:true}).click();
+    await rail.getByRole("button",{name:"ال"+label,exact:true}).click();
     // Both archives use the same filter label. Wait for the requested table.
     if(label==="كتب")await button("مستفيد 0").waitFor();
     else await panel.locator(".document-register:not(.vehicle-register)").waitFor({state:"attached"});
@@ -247,6 +250,95 @@ test("كتب filters by one or more document types including those beyond the fi
   await page.keyboard.press("Escape");
   await visit("عقود");
   assert.equal(await page.evaluate(()=>SalesForms.filterState("archive").kind.length),0);
+  assert.deepEqual(errors,[]);
+});
+
+test("the monthly dashboard counts issued sales once and keeps search and branch filters across device sizes", async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  DB.db.exec("INSERT INTO app__branch_memberships VALUES('test','br2','demo','employee',1)");
+  for(const [i,branch,name,model] of [[0,"br","الاختبار الأول","شانجان UNI-T"],[1,"br2","الاختبار الثاني","شانجان CS95 Plus"]]){
+    DB.db.prepare("INSERT INTO contract_private__sales_forms(id,company_id,branch_id,author,data,version,changed,created_at,published,editor_origin) VALUES(?,'test',?,'demo',?,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,0)")
+      .run(crypto.randomUUID(),branch,JSON.stringify({contractType:"cash",buyer:name,car:model,vin:"TEST-VIN-"+i}));
+  }
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  const rail=page.locator(".bk-rail");
+  assert.equal(await page.evaluate(()=>SalesForms.currentTab),"archive");
+  await page.locator("#workspaceHeader .register-search input").waitFor();
+  assert.equal(await page.locator(".bk-main").count(),0);
+  assert.deepEqual(await rail.locator(".bk-nested button").allTextContents(),["العقود","نقل الملكية","الكتب","المصارف","الوكالات"]);
+  await rail.locator(".bk-template").first().waitFor();
+  assert.deepEqual(await rail.locator(".bk-template-list").first().locator(".bk-template").allTextContents(),["كاش","أقساط","استبدال","خارجي","ترشيح"]);
+  await rail.getByRole("button",{name:"الرئيسية",exact:true}).click();
+  await page.evaluate(async()=>document.fonts.ready);
+  assert.equal(await page.locator(".bk-new,.bk-plus,.shell-create-group,#bkNewMenu,.bk-add-form").count(),0);
+  assert.ok(await rail.getByRole("button",{name:"فورمة جديدة",exact:true}).isVisible());
+  await page.locator(".bk-metrics").waitFor();
+  const totals=()=>page.locator(".bk-metrics strong").allTextContents();
+  assert.deepEqual(await totals(),["0","0","0"],"published forms alone are not issued sales");
+  await page.evaluate(async()=>{
+    const now=Date.now();
+    SalesForms.reportRows=async()=>["cash","exchange","installment","external"].map((kind,i)=>({
+      scope:"contracts",kind,title:SalesForms.types[kind],seller:i?"الاختبار الثاني":"الاختبار الأول",
+      total:2000+i*1000,branch:i?"B":"A",when:now
+    }));
+    await SalesForms.open("home");
+  });
+  const rows=page.locator(".bk-analysis > .bk-ranking li");
+  assert.deepEqual(await totals(),["9,000","3","3,000"]);
+  assert.equal(await rows.count(),2);
+  await page.locator(".bk-branch select").selectOption("B");
+  assert.deepEqual(await totals(),["7,000","2","3,500"]);
+  assert.equal(await rows.count(),1);
+  assert.match(await rows.first().innerText(),/الثاني/);
+  await page.locator(".bk-branch select").selectOption("");
+  await page.keyboard.press("Control+k");
+  const search=page.locator(".bk-find input");
+  assert.ok(await search.evaluate(el=>document.activeElement===el));
+  await search.fill("الأول");
+  assert.equal(await rows.count(),1);
+  for(const [width,height] of [[390,780],[568,320],[1366,768]]){
+    await page.setViewportSize({width,height});
+    assert.ok(await page.locator(".bk-main").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  }
+  await page.reload();
+  await page.waitForFunction(()=>typeof SalesForms!=="undefined"&&SalesForms.listing&&!WorkspacePosition.restoring);
+  assert.equal(await search.inputValue(),"الأول");
+  await page.locator(".bk-drill").click();
+  await page.locator("#workspaceHeader .register-search input").waitFor();
+  assert.equal(await page.locator("dialog.bk-sheet[open]").count(),0);
+  await page.locator(".bk-rail").getByRole("button",{name:"المظهر الداكن"}).click();
+  assert.equal(await page.locator("html").getAttribute("data-theme"),"dark");
+  await page.setViewportSize({width:390,height:780});
+  await page.locator(".bk-bottom").getByRole("button",{name:"الفورمات"}).click();
+  await page.locator(".forms-register").waitFor();
+  await page.locator(".bk-bottom").getByRole("button",{name:"فورمة جديدة",exact:true}).waitFor();
+  await page.setViewportSize({width:1440,height:900});
+  const inline=rail.locator(".bk-create-list");
+  await inline.waitFor();
+  const books=inline.locator(".bk-books .bk-templates");
+  await books.locator(".bk-template").first().waitFor();
+  // The visible catalogue depends on the employee. Use a long list for both viewport sizes.
+  const shown=()=>books.evaluate(list=>{
+    while(list.children.length<20)list.append(list.firstElementChild.cloneNode(true));
+    return list.clientHeight/list.firstElementChild.getBoundingClientRect().height;
+  });
+  const tall=await shown();
+  assert.ok(tall>=5,"The book list should fill the space below contracts and banks");
+  await page.setViewportSize({width:1366,height:768});
+  const short=await shown();
+  assert.ok(short>=5&&short<tall,`Expected the book list to grow between 768px and 900px, got ${short} and ${tall}`);
+  assert.ok(await books.evaluate(list=>{
+    const menu=list.closest(".bk-links");
+    list.scrollTop=list.scrollHeight;
+    return list.scrollTop>0&&menu.scrollTop===0&&list.lastElementChild.getBoundingClientRect().bottom<=list.getBoundingClientRect().bottom+1;
+  }),"Only the books scroll, up to the last option");
+  await page.setViewportSize({width:1440,height:900});
+  assert.equal(await page.locator("#bkNewMenu:popover-open").count(),0);
+  assert.ok(await inline.evaluate(group=>{
+    const children=[...group.querySelectorAll("button.bk-template:not([hidden])")];
+    return children.length>0&&children.every(el=>el.getBoundingClientRect().left>=group.getBoundingClientRect().left-1);
+  }));
   assert.deepEqual(errors,[]);
 });
 
@@ -310,8 +402,9 @@ test("Excel report filters select exact sellers across pages and share one snaps
   DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
   const {page,errors}=await signIn(t,DB,"demofixture",password);
   const panel=page.locator("#salesWorkspace");
-  await panel.locator(".register-more-tools summary").click();
-  await panel.getByRole("button",{name:"تصدير كشف",exact:true}).click();
+  await page.locator(".bk-rail").getByRole("button",{name:"العقود",exact:true}).click();
+  await panel.locator(".workspace-menu summary").click();
+  await panel.getByRole("button",{name:"سحب كشف",exact:true}).click();
   const picker=page.locator("dialog.report-picker");
   const button=name=>picker.getByRole("button",{name,exact:true});
   const check=name=>picker.getByRole("checkbox",{name,exact:true}).check();
@@ -350,14 +443,20 @@ test("Excel report filters select exact sellers across pages and share one snaps
   await button("البائع").click();
   assert.equal(await picker.getByRole("checkbox",{checked:true}).count(),2);
   await page.keyboard.press("Escape");
+  await button("أعمدة الكشف").click();
+  await check("الزبون");
+  await check("الشاصي");
+  await page.keyboard.press("Escape");
   const saved=page.waitForEvent("download");
   await button("تنزيل Excel").click();
   const workbook=await readFile(await (await saved).path());
   for(const i of [0,25])assert.ok(workbook.includes(Buffer.from("مستفيد "+i+" تجريبي")));
   assert.ok(!workbook.includes(Buffer.from("مستفيد 1 تجريبي")));
+  assert.ok(workbook.includes(Buffer.from("VIN25")));
+  assert.ok(!workbook.includes(Buffer.from("كاتب العقد")));
   assert.deepEqual(pages,["contracts","contracts"]);
-  await panel.locator(".register-more-tools summary").click();
-  await panel.getByRole("button",{name:"تصدير كشف",exact:true}).click();
+  await panel.locator(".workspace-menu summary").click();
+  await panel.getByRole("button",{name:"سحب كشف",exact:true}).click();
   await button("السجل").click();
   await check("الاستمارات المنشورة");
   await page.keyboard.press("Escape");
@@ -393,8 +492,7 @@ async function checkTransferScan(t, flagged) {
   const {page, errors, calls} = await signIn(t, DB, "demofixture", password);
   const panel = page.locator("#salesWorkspace");
   const openAt = calls.length;
-  await panel.getByRole("button", {name:"الأرشيف",exact:true}).click();
-  await panel.locator(".shell-dropdown:popover-open").getByRole("button",{name:"نقل ملكية",exact:true}).click();
+  await page.locator(".bk-rail").getByText("نقل الملكية",{exact:true}).click();
   await panel.getByRole("button",{name:"زبون تجريبي",exact:true}).waitFor();
   const row = panel.getByRole("row").filter({hasText:"زبون تجريبي"});
   assert.equal(await row.locator(".form-state").innerText(),"معتمد");
@@ -511,6 +609,56 @@ async function signIn(t, DB, username, password) {
   return {page, ready, errors, calls,objects};
 }
 
+test("employee changes avatar and requests a new username from the account panel for admin review", async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.exec(`
+    INSERT INTO auth__users(id,is_sso_user,is_anonymous) VALUES('manager',0,0);
+    INSERT INTO app__employees VALUES('manager','مدير تجريبي',1,CURRENT_TIMESTAMP);
+    INSERT INTO contract_private__handles VALUES('manager','profileadmin');
+    INSERT INTO app__company_memberships VALUES('test','manager','administrator',1,1,'contracts');
+  `);
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id IN ('demo','manager')").run(bcrypt.hashSync(password,4));
+  const admin=await signIn(t,DB,"profileadmin",password);
+  await admin.page.locator(".bk-rail").getByRole("button",{name:"الإعدادات",exact:true}).click();
+  const settings=admin.page.locator("#settingsDrawer");
+  await settings.locator("summary:visible").filter({hasText:"المستخدمون والصلاحيات"}).click();
+  const row=settings.locator(".staff-table tr").filter({hasText:"demofixture"});
+  await row.getByRole("button",{name:"تعديل",exact:true}).click();
+  const editor=admin.page.locator(".staff-dialog[open]");
+  await editor.locator('[name="phone"]').fill("٠٧٧٠ ١٢٣ ٤٥٦٧");
+  await editor.getByRole("button",{name:"حفظ",exact:true}).click();
+  await row.getByText("07701234567",{exact:true}).waitFor();
+  await admin.page.locator("#closeSettings").click();
+  const staff=await signIn(t,DB,"demofixture",password);
+  const {page}=staff;
+  await page.locator(".bk-profile").click();
+  const dlg=page.locator("dialog.employee-account");
+  const btn=name=>dlg.getByRole("button",{name,exact:true});
+  await dlg.getByText("07701234567",{exact:true}).waitFor();
+  await btn("تغيير الصورة").click();
+  await btn("EADO Plus").click();
+  await btn("أزرق").click();
+  await btn("حفظ الصورة").click();
+  await dlg.locator(".person-bio [data-tone=ocean] img").waitFor();
+  assert.ok(await btn("تغيير الصورة").isDisabled());
+  await btn("تغيير اسم المستخدم").click();
+  await dlg.locator("[autocomplete=current-password]").fill(password);
+  await dlg.locator("[autocomplete=username]").fill("demoupdated");
+  await btn("إرسال الطلب").click();
+  await dlg.locator(".person-state").waitFor();
+  assert.ok(await btn("تغيير كلمة المرور").isDisabled());
+  assert.equal(DB.db.prepare("SELECT username FROM contract_private__handles WHERE employee='demo'").get().username,"demofixture");
+  await btn("إغلاق").click();
+  await admin.page.evaluate(()=>FormInbox.refresh());
+  await admin.page.locator(".inbox-toggle").click();
+  await admin.page.locator("#accountInbox [data-event=account]").click();
+  await admin.page.locator(".review-dialog button[type=submit]").click();
+  await admin.page.locator(".review-dialog[open]").waitFor({state:"hidden"});
+  assert.equal(DB.db.prepare("SELECT username FROM contract_private__handles WHERE employee='demo'").get().username,"demoupdated");
+  assert.equal(DB.db.prepare("SELECT count(*) AS n FROM cf_sessions WHERE employee='demo'").get().n,0);
+  assert.deepEqual([...staff.errors,...admin.errors],[]);
+});
+
 test("brand and vehicle pictures sync across accounts and stay pinned to their print edition", async t => {
   const DB=staging(t), password=crypto.randomUUID();
   const build=JSON.parse(await readFile(resolve(root,"assets/template-sync.json"),"utf8")).build;
@@ -615,15 +763,14 @@ test("agency requests can be cancelled or deleted as a whole from a filtered reg
       if(number===3)await send("save",{id:rows[1].id,branch:"B",version:2,completed:true,memo:"تمت المتابعة"});
     }
   });
-  await page.locator(".shell-archive-trigger:visible").first().click();
-  await page.locator(".shell-dropdown:popover-open").getByRole("button",{name:"الوكالات",exact:true}).click();
+  await page.locator(".bk-rail").getByText("الوكالات",{exact:true}).click();
   const register=page.locator(".agency-register");
   const remove=register.getByRole("button",{name:/حذف الطلب رقم 3/});
   await remove.waitFor();
   assert.equal(await register.locator(".agency-delete").count(),2);
   assert.equal(await register.getByRole("button",{name:/حذف الطلب رقم 1/}).count(),0);
   await page.setViewportSize({width:375,height:765});
-  await register.locator(".agency-bar select").first().selectOption("A");
+  await page.locator(".bk-lookup select").selectOption("A");
   await remove.click();
   const prompt=page.getByRole("dialog",{name:/حذف الطلب رقم 3/});
   assert.match(await prompt.innerText(),/2 وكالة · (A، B|B، A)/);
@@ -635,7 +782,7 @@ test("agency requests can be cancelled or deleted as a whole from a filtered reg
   await register.getByText("بانتظار الطلب",{exact:true}).waitFor();
   assert.equal(calls.filter(c=>c==="agency_delete").length,1);
   assert.equal(await register.locator(".agency-delete").count(),1);
-  await register.locator(".agency-bar select").first().selectOption("");
+  await page.locator(".bk-lookup select").selectOption("");
   await register.getByText("منجزة دون طلب",{exact:true}).waitFor();
   assert.equal(await register.locator(".agency-item").count(),4);
   await register.getByRole("button",{name:/حذف الطلب رقم 2/}).click();
@@ -670,6 +817,105 @@ async function printWorkspace(t){
   DB.db.prepare("INSERT INTO contract_private__print_editions VALUES('test',?,X'01')").run(build+":0");
   return {DB,password};
 }
+
+test("bank handovers print the receipt and attachments per nomination and keep both branch histories",async t=>{
+  const {DB,password}=await printWorkspace(t);
+  DB.db.exec(`
+    UPDATE app__companies SET name='لؤلؤة البخيت' WHERE id='test';
+    UPDATE app__company_memberships SET role='administrator' WHERE employee_id='demo';
+    INSERT INTO app__companies(id,code,name,legal_name,active,created_at,shared_brand,brand_profile,plate_company_routing)
+      VALUES('second','imad','عماد الأرض','عماد الأرض',1,CURRENT_TIMESTAMP,1,'{}',1);
+    INSERT INTO app__branches(id,company_id,code,name,active)
+      SELECT 's-'||id,'second',code,name,active FROM app__branches WHERE company_id='test';
+    INSERT INTO app__company_memberships VALUES('second','demo','administrator',1,1,'contracts');
+  `);
+  const bank={id:"demo-bank",name:"مصرف النهرين",prices:[{car:"شانجان UNI-T",year:"",price:28000000}],
+    branches:[{branch:"A",name:"A"},{branch:"B",name:"B"}]};
+  const company="bakheet",nominees=new Map(),now=new Date();
+  await bankOperation(DB,"demo",{action:"bank_catalog_save",company,version:0,banks:[bank]});
+  for(const [i,branch] of ["A","B"].entries()){
+    const record=crypto.randomUUID(),number=String(11+i);
+    DB.db.prepare("INSERT INTO contract_private__reservations VALUES(?,'test',?,'demo',?,?,0,?,0,?)")
+      .run(record,i?"br2":"br",branch,+number,number,now.getFullYear());
+    const data={recordId:record,companyId:company,printCompanyId:i?"imad":"bakheet",number,numberBranch:branch,
+      contractDate:now.toISOString().slice(0,10),contractType:"installment",buyer:"ترشيح تجريبي "+i,car:"شانجان UNI-T",
+      buyerPhone:"0770000000"+i,model:"2026",vin:"LS5A2DK7X7B03765"+i,total:"28000000",standaloneBook:"184106",bookTitle:"ترشيح مصرفي",
+      bookValues:{nomBankId:bank.id,nomBank:bank.name,nomBranch:branch,nomPrice:"28000000",nomMargin:"2000000"}};
+    await issue(DB,"demo",{action:"issue",record,company,version:0,data,config:{design:{}},printRequest:crypto.randomUUID()});
+    nominees.set(record,data);
+  }
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  await page.locator(".bk-rail").getByRole("button",{name:"المصارف",exact:true}).click();
+  const choices=page.locator(".register-index input");
+  await choices.first().waitFor();
+  assert.equal(await choices.count(),2);
+  assert.equal(await page.locator(".bank-phone button").count(),2);
+  const bankRows=await page.evaluate(async()=>{
+    const rows=await SalesForms.reportRows(["banks"],[],"","",new AbortController().signal);
+    return rows.map(r=>[r.buyerPhone,r.bank[0],r.bank[4]]).sort();
+  });
+  assert.deepEqual(bankRows,[["07700000000",bank.name,26000000],["07700000001",bank.name,26000000]]);
+  await page.locator(".bank-register .row-more").first().click();
+  await page.locator("#registerRowActions").getByRole("button",{name:"تسليم",exact:true}).waitFor();
+  await page.keyboard.press("Escape");
+  await choices.first().check();
+  await page.locator(".bank-deliver").click();
+  await page.locator("#bookCompany").selectOption("bakheet");
+  await page.waitForFunction(()=>printedCompany(d)==="bakheet"&&App.displayPages.length===5);
+  await page.locator("#bookCompany").selectOption("imad");
+  await page.waitForFunction(()=>document.querySelector('#pages [data-page="918410700"]')?.transferValues?.shortCompany==="عماد الأرض");
+  const preview=await page.evaluate(()=>{
+    const papers=[...document.querySelectorAll("#pages .paper")];
+    return {
+      brands:papers.slice(0,2).map(p=>p.transferValues.shortCompany),
+      distinctLetterheads:papers[0].querySelector("img").src!==papers[1].querySelector("img").src,
+      controls:document.querySelectorAll("#workspaceHeader .preview-controls").length,
+      extraBar:document.querySelectorAll(".preview-controls:not(#workspaceHeader *)").length,
+    };
+  });
+  assert.deepEqual(preview.brands,["لؤلؤة البخيت","عماد الأرض"]);
+  assert.ok(preview.distinctLetterheads);
+  assert.equal(preview.controls,1);
+  assert.equal(preview.extraBar,0);
+  assert.equal(await page.locator("#workspaceHeader .workspace-navigation").isVisible(),false);
+  await page.locator("#workspaceHeader .shell-back").click();
+  await choices.first().waitFor();
+  await choices.first().check();
+  await choices.last().check();
+  await page.evaluate(()=>{
+    Feedback.ask=async()=>true;
+    ArchiveOutput.printFile=()=>{window.handoversReady=true;};
+  });
+  await page.locator(".bank-deliver").click();
+  await page.waitForFunction(()=>window.handoversReady);
+  const result=await page.evaluate(async()=>{
+    const jobs=ArchiveOutput.printJobs.slice(),data=jobs.map(job=>job.draft.data);
+    const papers=ArchiveOutput.printFrame.contentDocument.querySelectorAll(".paper[data-page]");
+    const pages=Array.from(papers,p=>Number(p.dataset.page)).filter(Boolean);
+    await ArchiveOutput.confirmJobs(jobs);
+    const printed=await Promise.all(data.map(async item=>{
+      const stored=await Cloud.getDocument(item.recordId,"printed");
+      const history=await BankNominations.events({data:{recordId:item.bookValues.nomRecord,companyId:item.companyId}});
+      return {data:stored.data,note:history.updates[0].note};
+    }));
+    return {pages,printed};
+  });
+  const packet=[184107,918410700,918410701,918410702,918410703];
+  assert.deepEqual(result.pages,packet.concat(packet));
+  assert.equal(result.printed.length,2);
+  for(const {data,note} of result.printed){
+    const source=nominees.get(data.bookValues.nomRecord);
+    assert.equal(data.numberBranch,source.numberBranch);
+    assert.equal(data.vin,source.vin);
+    assert.equal(data.printCompanyId||data.companyId,source.printCompanyId);
+    assert.equal(data.standaloneBook,"184107");
+    assert.notEqual(data.recordId,source.recordId);
+    assert.ok(note.includes("صدر محضر تسليم بالعدد "+data.number+" "));
+    nominees.delete(source.recordId);
+  }
+  assert.equal(nominees.size,0);
+  assert.deepEqual(errors,[]);
+});
 
 test("contract print archives immediately, export replaces and a new number creates a separate record", async t => {
   const {DB,password}=await printWorkspace(t);
@@ -730,8 +976,7 @@ test("editing archived transfer data preserves its printed code, while a separat
   const {DB,password}=await printWorkspace(t);
   const {page,errors,calls,objects}=await signIn(t,DB,"demofixture",password);
   const bar=page.locator("#workspaceHeader");
-  await bar.getByRole("button",{name:"+ كتاب",exact:true}).click();
-  await bar.locator(".shell-dropdown:popover-open").getByRole("button",{name:"نقل ملكية",exact:true}).click();
+  await page.locator(".bk-rail").getByRole("button",{name:"إضافة كتاب نقل ملكية",exact:true}).click();
   const fill=async (buyer,vin)=>{
     for(const [key,value] of [["buyer",buyer],["vin",vin]]){
       const field=page.locator("#bookInput-"+key);
@@ -777,8 +1022,8 @@ test("editing archived transfer data preserves its printed code, while a separat
     return [values.buyer,values.vin];
   },id);
   assert.deepEqual(await scan(initial.id),["المشتري الأول","TEST0001"]);
-  await bar.getByRole("button",{name:"الأرشيف",exact:true}).click();
-  await bar.locator(".shell-dropdown:popover-open").getByRole("button",{name:"نقل ملكية",exact:true}).click();
+  await bar.locator(".shell-back").click();
+  await page.locator(".bk-rail").getByRole("button",{name:"نقل الملكية",exact:true}).click();
   const list=page.locator("#salesWorkspace");
   await list.getByRole("button",{name:/سجل مسح الباركود/}).waitFor();
   const row=list.getByRole("row").filter({hasText:"المشتري الأول"});
@@ -861,7 +1106,9 @@ test("editing archived transfer data preserves its printed code, while a separat
   await page.waitForFunction(old=>d.rewriteRevision&&d.rewriteRevision!==old,replacement.revision);
   const third=await state();
   assert.deepEqual(await scan(initial.id),["المشتري الثالث","TEST0003"]);
+  await bar.locator(".workspace-menu summary").click();
   await page.locator("#bookType").selectOption("12001");
+  await page.keyboard.press("Escape");
   await page.waitForFunction(()=>d.standaloneBook==="12001");
   await fill("المشتري الرابع","TEST0004");
   await choose("طباعة واستبدال");

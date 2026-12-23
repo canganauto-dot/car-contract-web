@@ -3,6 +3,7 @@
 const BookEntry = {
   get sections(){return [
     ["document","بيانات الكتاب",["companyId","branch","number","contractDate","contractTime","bookTitle","transferAddressee","bankName"]],
+    ...(BankTerms.is(d)?[["bank","المصرف والتمويل",BankNominations.entryKeys]]:[]),
     ["parties","الأطراف",["externalSeller","externalBuyer","buyer","buyerPhone","buyerId","buyerIdDate","buyerIdFrom","buyerAddress","district","street","house",...dataDefs.guarantorInputs.map(([key])=>key)]],
     ["oldVehicle","المركبة القديمة",dataDefs.oldVehicleInputs.map(([key])=>key)],
     ["vehicle","المركبة",["car","model","color","plate","mileage","vin","brand","externalKeys","warrantyYears"]],
@@ -16,9 +17,15 @@ const BookEntry = {
     const usage=page?.id===12002||page?.sourcePage===12002;
     const driving=page?.id===4||page?.sourcePage===4;
     const captions={contractDate:"تاريخ الكتاب",contractTime:"وقت الكتاب",car:"نوع المركبة",
+      ...(BankTerms.is(d)?{buyer:"اسم الزبون",notes:"ملاحظة مطبوعة"}:{}),
       ...(BookModels.isSettlement(d)?{total:"المبلغ المتبقي"}:{}),
       ...(driving?{buyer:"المخوّل بالقيادة"}:usage?{buyer:"اسم المستخدم",field_5e73409a8a:"تاريخ انتهاء الاستخدام"}:{}),...roles};
     const groups=this.sections.map(([id,title,keys])=>({id,title,keys,fields:[]}));
+    const bank=groups.find(g=>g.id==="bank");
+    if(bank)for(const key of bank.keys){
+      this.nativeKeys.add(key);
+      bank.fields.push({key,label:BankNominations.titles[key],wide:key==="nomFinance"});
+    }
     const fallback={buyerInputs:"parties",guarantorInputs:"parties",carInputs:"vehicle",oldVehicleInputs:"oldVehicle",
         noteInputs:"vehicle",paymentInputs:"payment",installmentInputs:"payment",financialNotes:"notes"};
     for(const field of fields){
@@ -40,12 +47,18 @@ const BookEntry = {
       const all=groups.flatMap(g=>g.fields.map(f=>({...f,group:g.id})));
       for(const g of groups)g.fields=[];
       for(const f of all){
-        const r=saved.get(f.key);if(r?.hidden)continue;const g=groups.find(x=>x.id===r?.group)||groups.find(x=>x.id===f.group);
-        g.fields.push({...f,label:r?.label||f.label,wide:r?.wide===true});
+        const r=saved.get(f.key);
+        if(r?.hidden&&!this.required(f.key))continue;
+        const target=f.group==="bank"||r?.group==="bank"?f.group:r?.group;
+        const g=groups.find(x=>x.id===target)||groups.find(x=>x.id===f.group);
+        g.fields.push({...f,label:r?.label||f.label,wide:r?.wide??f.wide});
       }
       for(const g of groups)g.fields.sort((a,b)=>(saved.get(a.key)?.i??Infinity)-(saved.get(b.key)?.i??Infinity));
     }
     return groups.filter(g=>g.id==="document"||g.fields.length);
+  },
+  required(key){
+    return ["branch","number","companyId","contractDate","nomBank","nomBranch","nomMargin"].includes(key);
   },
   layout(){
     const layout=this.draft||cfg.design?.documentLayouts?.[ContractTemplates.scopeKey()]?.bookFieldsLayout;
@@ -62,7 +75,7 @@ const BookEntry = {
     const scope=ContractTemplates.scopeKey(),rows=this.groups.flatMap(g=>g.fields.map(f=>({key:f.key,label:f.label,group:g.id,wide:!!f.wide})));
     const existing=this.layout()?.rows||[];
     for(const row of rows)row.extra=existing.find(x=>x.key===row.key)?.extra||!(this.nativeKeys?.has(row.key));
-    rows.push(...existing.filter(x=>x.hidden).map(x=>({...x})));
+    rows.push(...existing.filter(x=>x.hidden&&!this.required(x.key)).map(x=>({...x})));
     this.draft={version:2,rows};
     const dlg=document.createElement("dialog");dlg.className="template-dialog book-order-editor";dlg.dir="rtl";
     const heading=document.createElement("h3");heading.textContent="ترتيب خانات الكتاب";
@@ -73,7 +86,7 @@ const BookEntry = {
     let selected=rows[0]?.key;
     const redraw=()=>{Workbench.bookSchema=null;Workbench.form();decorate();};
     const move=(source,group,target)=>{
-      const i=rows.findIndex(r=>r.key===source);if(i<0||source===target)return;
+      const i=rows.findIndex(r=>r.key===source);if(i<0||source===target||(rows[i].group==="bank")!==(group==="bank"))return;
       const [r]=rows.splice(i,1);r.group=group;selected=r.key;
       const next=rows.findIndex(r=>r.key===target);rows.splice(next<0?rows.length:next,0,r);draw();redraw();
     };
@@ -81,6 +94,7 @@ const BookEntry = {
       for(const label of host.querySelectorAll("label")){
         const key=label.querySelector("select,input,textarea")?.id;
         label.dataset.bookKey=key==="bookCompany"?"companyId":key?.replace(/^bookInput-/,"")||"";
+        if(!rows.some(r=>r.key===label.dataset.bookKey)){delete label.dataset.bookKey;continue;}
         label.draggable=true;label.classList.toggle("book-selected",label.dataset.bookKey===selected);
         for(const input of label.querySelectorAll("input,select,textarea"))input.inert=true;
       }
@@ -99,14 +113,17 @@ const BookEntry = {
       const line=document.createElement("div"),name=document.createElement("input"),to=document.createElement("select");
       line.dataset.key=r.key;name.value=r.label;name.ariaLabel="عنوان الخانة";
       name.onchange=()=>{r.label=name.value.trim()||r.label;pick.selectedOptions[0].textContent=r.label;redraw();};
-      for(const [id,title] of this.sections)to.add(new Option(title,id));to.value=r.group;to.ariaLabel="القسم";
+      for(const [id,title] of this.sections)if((id==="bank")===(r.group==="bank"))to.add(new Option(title,id));
+      to.value=r.group;to.ariaLabel="القسم";
       to.onchange=()=>move(r.key,to.value);
       const visible=document.createElement("input");visible.type="checkbox";visible.checked=!r.hidden;visible.ariaLabel="إظهار الخانة";
       visible.onchange=()=>{r.hidden=!visible.checked;draw();redraw();};
       const wide=document.createElement("button");wide.type="button";wide.textContent=r.wide?"سطر كامل":"نصف سطر";wide.title="تغيير عرض الخانة";
       wide.onclick=()=>{r.wide=!r.wide;draw();redraw();};
       const field=(title,control)=>{const label=document.createElement("label");label.append(title,control);line.append(label);};
-      field("العنوان",name);field("القسم",to);field("إظهار الخانة",visible);
+      field("العنوان",name);
+      if(to.length>1)field("القسم",to);
+      if(!this.required(r.key))field("إظهار الخانة",visible);
       const actions=document.createElement("footer");actions.append(wide);
       const members=rows.filter(x=>x.group===r.group),index=members.indexOf(r);
       for(const [symbol,step] of [["↑",-1],["↓",1]]){
@@ -117,7 +134,7 @@ const BookEntry = {
       if(r.extra&&!linked){
         const remove=document.createElement("button");remove.type="button";remove.textContent="حذف الخانة";
         remove.onclick=()=>{rows.splice(rows.indexOf(r),1);selected=rows[0]?.key;draw();redraw();};actions.append(remove);
-      }else if(!["branch","number","companyId","contractDate"].includes(r.key)){
+      }else if(!this.required(r.key)){
         const toggle=document.createElement("button");toggle.type="button";
         toggle.textContent=r.hidden?"إعادة إلى الملء":"إزالة من الملء";
         toggle.title="يبقى المتغيّر في تصميم الورقة";
@@ -199,13 +216,13 @@ const Workbench = {
     });
     print.onclick=()=>{
       if(this.switching||Services.home||d.standaloneBook)return;
-      menu.hidePopover();
+      if(menu.matches(":popover-open"))menu.hidePopover();
       Activity.run(()=>SalesForms.printEditorForm(),trigger).catch(error=>Feedback.error(error));
     };
     publish.onclick=()=>{
       if(this.switching||Services.home||d.standaloneBook||publish.disabled)return;
       if(!SalesForms.editorPublication?.state){SalesForms.editorPublicationOptions();return;}
-      menu.hidePopover();
+      if(menu.matches(":popover-open"))menu.hidePopover();
       const source=d;
       SalesForms.publishEditorForm().catch(error=>ContractFiles.outputError(error,source,"form_publish"));
     };
@@ -234,8 +251,13 @@ const Workbench = {
       if(e.target.closest("button")&&menu.matches(":popover-open"))menu.hidePopover();
     },true);
     menu.append(ContractFiles.downloadButton(),rail);
+    if(Cloud.formsReady){
+      rail.querySelector("#workNew").insertAdjacentHTML("afterbegin",Archive.icon("face"));
+      rail.querySelector("#workLetter").insertAdjacentHTML("afterbegin",Archive.icon("clipboard"));
+    }
     const item=(id,label,run)=>{
       const b=document.createElement("button");b.type="button";b.id=id;b.textContent=label;
+      if(Cloud.formsReady)b.insertAdjacentHTML("afterbegin",Archive.icon(({copyDocument:"sheets",issueDocument:"archiveBox",issueTransferQr:"scan"})[id]));
       b.onclick=()=>run().catch(error=>Feedback.error(error));menu.append(b);return b;
     };
     item("copyDocument","إنشاء نسخة من المستند",()=>Services.createContract(undefined,true));
@@ -272,6 +294,8 @@ const Workbench = {
     dlg.onclose=()=>dlg.remove();document.body.append(dlg);dlg.showModal();
   },
   initLocalArchive(){
+    const brand=$("homeScreen").querySelector(".contracts-mark");
+    if(brand)brand.replaceChildren(BakheetDesk.logo());
     const refresh = Archive.refresh.bind(Archive);
     Archive.refresh = () => {
       refresh();
@@ -281,6 +305,7 @@ const Workbench = {
     tabs.id = "archiveKinds";
     tabs.innerHTML =
       '<button data-kind="contracts">أرشيف العقود</button><button data-kind="books">أرشيف الكتب</button>';
+    if(BookModels.types().some(t=>t.id===BankTerms.id))tabs.insertAdjacentHTML("beforeend",'<button data-kind="banks">المصارف</button>');
     $("archiveSearch").closest("div").before(tabs);
     for (const b of tabs.querySelectorAll("[data-kind]"))
       b.onclick = () => {
@@ -288,7 +313,6 @@ const Workbench = {
         Archive.selected.clear();
         Archive.refresh();
       };
-    tabs.append(SalesForms.reportMenu());
   },
   lockForm(locked){
     if(!locked){this.switching=false;this.switchingCurrent=null;}
@@ -302,7 +326,7 @@ const Workbench = {
       ["draftArchive", "المعلقة"],
     ]) {
       const h = $(id).parentElement.querySelector("h2");
-      const heading = (this.archiveKind === "books" ? "الكتب " : "العقود ") + label + " ";
+      const heading = (this.archiveKind === "banks" ? "الترشيحات " : this.archiveKind === "books" ? "الكتب " : "العقود ") + label + " ";
       for (const n of h.childNodes)
         if (n.nodeType === 3 && n.textContent !== heading) n.textContent = heading;
     }
@@ -464,7 +488,7 @@ const Workbench = {
   },
   bookChoices(branch){
     return BookModels.available().filter(t=>Cloud.canCreateDocument({companyId:d.companyId,numberBranch:branch,standaloneBook:t.id})).map(t=>[t.name,()=>
-      SalesForms.launchDocument("جارٍ إعداد الكتاب",active=>this.start(t.id,active,branch)),false,SheetLibrary.bookColor(t.id)]);
+      SalesForms.launchDocument("جارٍ إعداد الكتاب",active=>this.start(t.id,active,branch)),false,SheetLibrary.bookColor(t.id),null,t.id]);
   },
   pages(pages, scene) {
     for (const page of pages) {
@@ -609,6 +633,7 @@ const Workbench = {
     }
     const fields = [];
     for (const key of FieldStudio.sorted(keys)) {
+      if(BankTerms.is(d)&&Object.hasOwn(BankNominations.titles,key))continue;
       if(BookModels.settlementPart(key)||VariableWording.isPart(key))continue;
       if(SmartTables.variableLabel(key,pages))continue;
       if(key==="branch"){fields.push({key,label:"الفرع"});continue;}
@@ -627,8 +652,10 @@ const Workbench = {
         continue;
       fields.push({ key, spec, dynamic, label:FieldStudio.label(key,spec?.label||labels[key]) });
     }
-    const groups=BookEntry.groups=BookEntry.arrange([{key:"companyId",label:"الشركة"},...fields],page);
+    const inputs=Cloud.formsReady&&App.mode==="fill"?fields.filter(f=>!["number","contractDate","contractTime"].includes(f.key)):fields;
+    const groups=BookEntry.groups=BookEntry.arrange([{key:"companyId",label:"الشركة"},...inputs],page);
     const schema = JSON.stringify([scope, d.bookTitle,
+      BankTerms.is(d)?[d.recordId,d.numberBranch,Cloud.account&&Cloud.accessScope()]:null,
       BookModels.isSettlement(d)?[d.recordId,BookModels.mode(d),d.extraSlotsShown,d.contractDate]:null,cfg.companies.map(c => [c.id,c.name]),
       groups.map(g=>[g.id,g.fields.map(({key,label,spec,dynamic,wide})=>[key,label,spec?.source,dynamic,wide])])]);
     const fieldValue = ({key,spec,dynamic}) => key==="branch"?values.branch:key==="total"&&BookModels.isSettlement(d) ? (amount(d.total)>0?money(amount(d.total)):"") : (key==="number" && d.numberUnconfirmed ? d.numberRequest :
@@ -643,13 +670,14 @@ const Workbench = {
         else if (input.value !== String(fieldValue(field))) input.value = fieldValue(field);
       }
       this.updateSettlement(values);
+      if(BankTerms.is(d))BankNominations.sync();
       return;
     }
     this.bookPanel=panel; this.bookSchema=schema;
     panel.replaceChildren();
     const company = document.createElement("select");
     company.id="bookCompany";
-    if(!BookModels.isBank(d))company.add(new Option("بدون شركة", "none"));
+    if(!BookModels.isBank(d)&&!BankDelivery.is(d))company.add(new Option("بدون شركة", "none"));
     for (const c of cfg.companies)if(!BookModels.isBank(d)||c.id==="bakheet")company.add(new Option(c.name,c.id));
     company.disabled=BookModels.isBank(d);
     if(!BookModels.isBank(d)&&fields.some(field=>["plate","oldPlate"].includes(field.key))){
@@ -671,25 +699,28 @@ const Workbench = {
     companyCaption.className="book-row-title";companyCaption.textContent="الشركة";companyLabel.append(companyCaption,company);panel.append(title);
     for(const group of groups){
       const grid=BookEntry.section(panel,group);
+      if(group.id==="bank"){BankNominations.mount(grid,group.fields);continue;}
 
       for (const field of group.fields) {
         const {key,spec,dynamic} = field;
         if(key==="companyId"){companyCaption.textContent=field.label;companyLabel.classList.toggle("book-wide",!!field.wide);grid.append(companyLabel);continue;}
-        const l = document.createElement("label");l.classList.toggle("book-wide",!!field.wide);
+        const l = document.createElement("label");
+        l.classList.toggle("book-wide",field.wide??(BankTerms.is(d)&&["buyerAddress","buyerIdFrom","vin"].includes(key)));
         const caption=document.createElement("span");caption.className="book-row-title";caption.textContent=field.label;l.append(caption);
         const input = document.createElement(
           (key==="bookBody"||group.id==="notes")&&spec?.source!=="toggle" ? "textarea" : "input",
         );
         input.id = "bookInput-" + key;
         input.value = fieldValue(field);
-        if(key==="branch"){
+        if(key==="branch"||BankDelivery.is(d)&&["nomNumber","nomBank","nomBranch"].includes(key)){
           input.readOnly=true;input.tabIndex=-1;
-          input.title="اختير الفرع عند إنشاء الكتاب وحُجز العدد ضمن تسلسله";
+          input.title=key==="branch"?"اختير الفرع عند إنشاء الكتاب وحُجز العدد ضمن تسلسله":"من الترشيح المصرفي";
           l.append(input);grid.append(l);continue;
         }
         if (/Date$/.test(key)) input.type = "date";
         if(key==="plate"||key==="oldPlate")Plate.bind(input);
-        if(key==="car"||key==="oldCar")Workspace.bindCar(input);
+        if(key==="car"&&BankTerms.is(d))Workspace.bindChoices(input,query=>BankNominations.cars(query));
+        else if(key==="car"||key==="oldCar")Workspace.bindCar(input);
         if(key==="buyerAddress"||key==="guarantorAddress")input.oninput=()=>{
           if(copyPartyAddress(key,d,input,k=>$("bookInput-"+k)))updateInputPreview();
         };
@@ -701,6 +732,7 @@ const Workbench = {
             $("contractDate").onchange();
             return;
           }
+          const modelBefore=d.model;
           if (spec?.source === "toggle") (d.bookValues ||= {})[key]=input.checked;
           else if (dynamic) (d.bookValues ||= {})[key] = input.value;
           else d[key] = input.value;
@@ -708,6 +740,7 @@ const Workbench = {
             const year=VehicleYear.apply(d,key),target=$("bookInput-"+(key==="vin"?"model":"oldModel"));
             if(year!==null&&target)target.value=year;
           }
+          if(BankTerms.is(d)&&(key==="car"||modelBefore!==d.model))BankNominations.vehicleChanged();
           if(["plate","model","oldPlate","oldModel","vin","oldVin"].includes(key))this.routeBook();
           updateInputPreview();
         };

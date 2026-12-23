@@ -53,7 +53,7 @@
   box-shadow: 0 12px 36px #12283b45;
   background: #fff;
   color: #203448;
-  font: 13px "Alyamama", sans-serif;
+  font: 13px var(--bk-font);
   direction: rtl;
 }
 #boxColorPalette[hidden],

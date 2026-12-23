@@ -181,7 +181,7 @@ export async function permissions(db, actor, p) {
     Object.entries(rules).some(
       ([k, v]) =>
         typeof v !== "boolean" ||
-        !/^(archive|contracts|books|contract:(cash|installment|exchange|external|template-[A-Za-z0-9_-]{1,110})|book:[0-9]{1,16})$/.test(
+        !/^(archive|bankAll|contracts|books|contract:(cash|installment|exchange|external|template-[A-Za-z0-9_-]{1,110})|book:[0-9]{1,16})$/.test(
           k,
         ),
     )

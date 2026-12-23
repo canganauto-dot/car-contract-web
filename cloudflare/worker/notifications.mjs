@@ -1,5 +1,6 @@
 import { buildPushPayload } from "@block65/webcrypto-web-push";
 import { AuthError } from "./auth.mjs";
+import { requestDevices } from "./employee-profile.mjs";
 import { alerts } from "./forms.mjs";
 import { timestampUTC } from "./workspace.mjs";
 
@@ -82,6 +83,11 @@ async function send(env, device, body, http) {
     : [404, 410].includes(response.status)
       ? "gone"
       : "retry";
+}
+export async function notifyAccountRequest(env,request,http=fetch){
+  if(!enabled(env))return;
+  const {results}=await requestDevices(env.DB,request);
+  await Promise.allSettled(results.map(device=>send(env,device,{kind:"account",id:"account-"+request},http)));
 }
 export async function deviceAction(env, id, p, http = fetch) {
   const db = env.DB;

@@ -31,7 +31,7 @@ const gate=()=>{let open;const wait=new Promise(resolve=>{open=resolve;});return
           return send(200,{revision:require("node:crypto").randomUUID(),layoutShared:true});
         }
         if(p.action==="layouts")await layouts.wait;
-        const answers={login:{account,access_token:"fixture",refresh_token:"fixture",expires_at:Date.now()/1000+3600},
+        const answers={account_info:{username:"agent",clock:Date.now()},login:{account,access_token:"fixture",refresh_token:"fixture",expires_at:Date.now()/1000+3600},
           session:account,layouts:{revision:"1",layouts:{}},layout_revision:"1",agent_directory:[],form_sellers:[],alerts:[],
           document_page:{rows:[],more:false,scope:"test"},forms_list:[],draft:{version:1},number:{number:"1"},diagnostic_report:true,
           qr_read:{approved:true,fields:[{key:"buyer",label:"المشتري",value:"عميل الفحص"}]}};
@@ -164,7 +164,7 @@ const gate=()=>{let open;const wait=new Promise(resolve=>{open=resolve;});return
       await agent.waitForFunction(()=>window.captureRequested);
       assert.equal(await agent.locator(".qr-pick").isVisible(),true);
       assert.equal(await agent.getByRole("link",{name:"الأرشيف",exact:true}).getAttribute("href"),"?agent-archive=1");
-      assert(!requests.some(p=>/\/(?:assets\/(?!js\/hosted-entry)|seed\.js$|workspace\.js$)/.test(p)),requests.join(", "));
+      assert(!requests.some(p=>/\/(?:assets\/(?!js\/hosted-entry|desk\/cairo\.woff2|login\/uni-[vt]-small\.webp)|seed\.js$|workspace\.js$)/.test(p)),requests.join(", "));
       assert.deepEqual(calls.slice(start),["login"]);
       const id="7268d5c9-83a2-4f86-b551-997981474510",qr=QRCode(0,"M");qr.addData(id);qr.make();
       const image=Buffer.from(qr.createDataURL(8).split(",")[1],"base64");
@@ -188,6 +188,12 @@ const gate=()=>{let open;const wait=new Promise(resolve=>{open=resolve;});return
       assert.deepEqual(scans[1],scans[0],"retry after a failed request");
       assert.deepEqual(scans[2],scans[0],"restoring a page repeats the original request");
       assert.notEqual(scans[3].scanId,scans[0].scanId,"a deliberate second scan of the same image is a new read");
+      await agent.locator(".agent-profile").click();
+      await agent.locator(".employee-account .person-bio").waitFor();
+      await agent.locator(".employee-account .person-close").click();
+      assert.ok(await approved.isVisible());
+      assert.equal(calls.at(-1),"account_info");
+      assert(!requests.some(p=>/\/(seed|workspace|sales-forms)\.js$/.test(p)));
       console.log("PASS agent image scans survive slow connections, retries and page restores without loading workspace assets or archive data");
     }finally{await agentContext.close();}
 

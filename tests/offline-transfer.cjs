@@ -66,6 +66,12 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
    })})),/لا يمكن حفظ الكتاب/);
    const [download]=await Promise.all([site.waitForEvent("download"),site.evaluate(()=>OfflineEdition.download())]);const file=path.join(temp,"contracts.html");await download.saveAs(file);
    const off=await local(ctx,file);await edit(off,"book","كتاب تجريبي");
+   assert(await off.evaluate(async()=>{
+     const [font]=await document.fonts.load('600 16px "Cairo"',"المركبة");
+     const vehicle=BakheetDesk.vehicle("شانجان UNI-T",true),logo=BakheetDesk.logo();
+     await Promise.all([vehicle.decode(),logo.decode()]);
+     return font?.status==="loaded"&&[vehicle,logo].every(img=>img.src.startsWith("data:")&&img.naturalWidth>0);
+   }),"offline edition embeds its workspace font, logo and car photos");
    const rollover=await off.evaluate(async()=>{
      const original=today;
      try{
@@ -112,6 +118,7 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
    const forged=await guest.newPage();await forged.goto(server.url+"index.html?offline-upload=00000000-0000-4000-8000-000000000001");
    await forged.getByRole("heading",{name:"تعذّر رفع المستند"}).waitFor();assert.equal(writes.size,4);
    console.log("PASS unsolicited upload link creates no record");
+   await guest.close();
    // Previously downloaded HTML opens the same site through its embedded upload control.
    await off.evaluate(site=>{
      const frame=document.createElement("iframe");frame.id="oldEdition";frame.src=site+"offline-send.html";
@@ -125,6 +132,7 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
    const [legacy]=await Promise.all([ctx.waitForEvent("page"),off.frameLocator("#oldEdition").getByRole("button",{name:"رفع الكتاب القديم"}).click()]);
    await legacy.getByRole("heading",{name:"هل توافق على رفع الملف إلى الموقع؟"}).waitFor();
    await approve(legacy);await success(legacy);assert.equal(writes.size,4);
+   await legacy.close();
    console.log("PASS previously downloaded offline edition confirms the same JSON import");
    // An employee reopens a converted draft and loses connectivity while printing.
    // Exercise the actual download buttons and the generated standalone HTML.
@@ -163,7 +171,7 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
        const [file]=await Promise.all([editor.waitForEvent("download",{timeout:4000}),parent.getByRole("button",{name:"تنزيل JSON",exact:true}).click({timeout:3500})]);
        return JSON.parse(await fs.readFile(await file.path(),"utf8"));
      };
-     await editor.locator("#documentActionsToggle").click();
+     await editor.locator("#workspaceHeader .workspace-menu > summary").click();
      const fromMenu=await downloadFrom(editor.locator("#documentActions"));
      assert.equal(fromMenu.data.buyer,"آخر تعديل قبل الطباعة");
      await editor.evaluate(()=>{Services.beforePrint();Services.afterPrint();});
@@ -186,7 +194,7 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
      await recovery.setOffline(true);
      await editor.evaluate(()=>Services.printPending);
      await customer.fill("آخر تعديل دون اتصال");
-     await editor.locator("#documentActionsToggle").click();
+     await editor.locator("#workspaceHeader .workspace-menu > summary").click();
      const copy=await downloadFrom(editor.locator("#documentActions"));
      assert.equal(copy.data.buyer,"آخر تعديل دون اتصال");
      const chooser=offline.waitForEvent("filechooser");

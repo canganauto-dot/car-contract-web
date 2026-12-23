@@ -5,6 +5,8 @@ const BookModels = {
     {id:184103,name:"تعهد استلام مركبة"},
     {id:184104,name:"تعهد تسليم مركبة"},
     {id:184105,name:"تسوية"},
+    {id:184106,name:"ترشيح مصرفي"},
+    {id:184107,name:"محضر تسليم مصرفي"},
   ],
   types(config=cfg){
     const books=[{id:0,name:"نقل ملكية"},{id:4,name:"تخويل قيادة"},{id:3,name:"التنازل"},...(config.letterTemplates||[])];
@@ -27,7 +29,7 @@ const BookModels = {
   },
   available(config=cfg,currentId=""){
     const transfer=Cloud.canTransfer(d.companyId),bank=config.companies.some(c=>c.id==="bakheet");
-    return this.types(config).filter(t=>(transfer||!this.transfer(t,config))&&(!this.model(t.id)?.bank||bank)&&
+    return this.types(config).filter(t=>(t.id!==BankDelivery.id||String(t.id)===currentId)&&(transfer||!this.transfer(t,config))&&(!this.model(t.id)?.bank||bank)&&
       (String(t.id)===currentId||!SheetLibrary.retired("book:"+t.id,config.design)&&!SheetLibrary.pending("book:"+t.id,config.design)))
       .sort((a,b)=>this.priority(a,config)-this.priority(b,config)||a.name.localeCompare(b.name,"ar"));
   },
@@ -102,6 +104,7 @@ const BookModels = {
     return {text:text+fields.settleNote,fields,rows,errors:[...new Set(errors)]};
   },
   values(data){
+    if(BankTerms.is(data)||BankDelivery.is(data))return BankNominations.values(data);
     if(this.isBank(data))return {bankName:String(data.bookValues?.bankName||"").trim()||this.defaultBank(data)};
     if(!this.isSettlement(data))return {};
     const repayment=this.repayment(data,false);
@@ -111,6 +114,8 @@ const BookModels = {
     };
   },
   errors(data){
+    if(BankTerms.is(data))return BankTerms.errors(data);
+    if(BankDelivery.is(data))return BankDelivery.errors(data);
     if(this.isBank(data)){
       if(data.bookNoCompany||printedCompany(data)!=="bakheet")return ["هذا الكتاب مخصّص لشركة لؤلؤة البخيت."];
     }
@@ -177,6 +182,8 @@ const BookModels = {
     });
   },
   page(id,template){
+    if(id===BankTerms.id)return BankNominations.page(false);
+    if(id===BankDelivery.id)return BankDelivery.page();
     const {name,bank}=template,settle=id===184105,opening=id===184101,receive=id===184103;
     const text=(key,...args)=>this.text("book-"+id+"-"+key,...args);
     const nodes=[
@@ -246,6 +253,9 @@ const Letters = {
     const id = Number(book);
     if (id < 12000) return pages.filter((p) => p.id === id);
     let page = scene.pages.find((p) => p.id === id);
+    if(id===BankDelivery.id&&!page)BankDelivery.attachments(scene);
+    if(id===BankTerms.id&&!page&&!scene.pages.some(p=>p.id===BankTerms.preliminary))
+      scene.pages.push(BankNominations.page(true));
     if(!page&&BookModels.model(id)){page=BookModels.page(id,BookModels.model(id));scene.pages.push(page);}
     if (!page) {
       const template = cfg.letterTemplates?.find((t) => t.id === id);

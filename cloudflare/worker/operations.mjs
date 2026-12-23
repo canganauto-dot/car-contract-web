@@ -1,3 +1,4 @@
+import { accountInfo, pendingAccounts, markAccounts, decideChange, requestChange, saveAvatar } from "./employee-profile.mjs";
 import { editStaff } from "./accounts.mjs";
 import { move } from "./move.mjs";
 import { review, requestAccess, saveBrand } from "./review.mjs";
@@ -30,6 +31,7 @@ import { agencies } from "./agencies.mjs";
 import { checkEditor, saveDraft } from "./workspace.mjs";
 import { reserve } from "./numbers.mjs";
 import { documents, readDocument, listRecords } from "./archive.mjs";
+import { bankOperation } from "./banks.mjs";
 import {
   diagnostics,
   sellers,
@@ -86,7 +88,11 @@ export async function operation(env, p, bearer, address) {
   if (p.action === "layout_revision" || p.action === "paper_fields")
     return layoutInfo(db, user.id, p);
   if (p.action === "agent_directory") return directory(db, user.id, p);
+  if (p.action === "account_info") return accountInfo(db,user.id);
+  if (p.action === "account_pending") return pendingAccounts(db,user.id);
   if (p.action === "members") return members(db, user.id, p);
+  if (p.action === "bank_catalog" || p.action === "bank_history")
+    return bankOperation(db, user.id, p);
   if (p.action === "agency_list" || p.action === "agency_preview")
     return agencies(db, user.id, p);
   if (p.action === "list") return listRecords(db, user.id, p);
@@ -97,6 +103,8 @@ export async function operation(env, p, bearer, address) {
   if (p.action === "pending" || p.action === "inspect")
     return review(db, user.id, p);
   if (env.WRITE_MODE === "enabled") {
+    if (p.action === "bank_catalog_save" || p.action === "bank_append")
+      return bankOperation(db, user.id, p);
     if (p.action === "move_contract") return move(db, user.id, p);
     if (p.action === "create" || p.action === "update")
       return editStaff(db, user.id, p);
@@ -141,7 +149,12 @@ export async function operation(env, p, bearer, address) {
     if (p.action === "province_create") return createBranch(db, user.id, p);
     if (p.action === "writing_branch") return writingBranch(db, user.id, p);
     if (p.action === "schedule_passwords") return schedule(db, user.id, p);
-    if (p.action === "password" || p.action === "reset")
+    if (p.action === "account_seen") return markAccounts(db,user.id,p.through);
+    if (p.action === "account_review") return decideChange(db,user.id,p);
+    if (p.action === "account_avatar") return saveAvatar(db,user.id,p);
+    if (p.action === "account_request") return requestChange(db,user.id,p,address);
+    if (p.action === "password") throw Object.assign(new AuthError(400),{message:"أرسل طلب التغيير من حسابي."});
+    if (p.action === "reset")
       return changePassword(db, user.id, p, address);
     if (p.action === "rename_self") return renameSelf(db, user.id, p, address);
     if (
@@ -174,6 +187,10 @@ export async function operation(env, p, bearer, address) {
   if (p.action === "forms_list") return formsList(db, user.id, p);
   if (p.action === "form_read") return formDetail(db, user.id, p);
   if (p.action === "form_photo") return formPhoto(db, user.id, p);
+  if (p.action === "alerts" && p.accounts===true && p.beforeId==null) {
+    const [items,accounts]=await Promise.all([alerts(db,user.id,p),pendingAccounts(db,user.id)]);
+    return {items,accounts};
+  }
   if (p.action === "alerts") return alerts(db, user.id, p);
   if (p.action === "qr_read") {
     const scan = env.WRITE_MODE === "enabled" ? scanRequest(p.scanId) : null;

@@ -48,6 +48,21 @@ export async function branchPolicy(db, actor, brand) {
   return decodeGrants(db, results);
 }
 
+// This projection is read-only. Never widen branch membership, writing or the main archive.
+export async function bankReaders(db, policies) {
+  const readers=new Map([...policies].filter(([,g])=>g.contracts && g.archive));
+  const all=[...readers.values()].find(g=>g.admin ||
+    (g.overrides.bankAll ?? g.defaults.bankAll ?? (g.department==="management" || g.code==="الدورة" || g.name==="الدورة")));
+  if(!all || all.admin)return readers;
+  const {results}=await db.prepare("SELECT id,code,name FROM app__branches WHERE active=1 AND company_id=?")
+    .bind(all.company).all();
+  for(const {id,code,name} of results){
+    // Preserve an explicit archive denial on an assigned branch.
+    if(!policies.has(id))readers.set(id,{company:all.company,branch:id,name,code,bankOnly:true});
+  }
+  return readers;
+}
+
 // Run independent reads in one D1 transaction. The caller still selects which
 // companies are in scope. Never share a policy between actors or requests.
 export async function readWithPolicies(db, actor, reads, brand) {

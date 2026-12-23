@@ -3,7 +3,7 @@ const FieldStudio = {
     if(VariableWording.isPart(key))return VariableWording.parts[key][0];
     this.baseLabels??=Object.fromEntries([...Object.values(dataDefs).flat(),...fixedDefs].map(([k,title])=>[k,title]));
     const named=[preferred,scene?.variableLabels?.[key],VariableRules.rules(config)[key]?.label,config.variableLabels?.[key],
-      config.companyFields?.find(f=>f.key===key)?.label,config.formulas?.find(f=>f.key===key)?.label,this.baseLabels[key],this.titles[key],VariableRules.titles[key]];
+      config.companyFields?.find(f=>f.key===key)?.label,config.formulas?.find(f=>f.key===key)?.label,this.baseLabels[key],this.titles[key],VariableRules.titles[key],BankNominations.titles[key]];
     const title=named.find(value=>typeof value==="string"&&value.trim()&&value.trim().toLowerCase()!==String(key).toLowerCase());
     if(title)return title;
     const tableLabel=SmartTables.variableLabel(key);if(tableLabel)return tableLabel;

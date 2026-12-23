@@ -42,9 +42,9 @@
         z-index:2147483647; background:#17222d; color:#9abed9; pointer-events:none;
       }
       html[data-starting] body > #startupThread.cloud-signin{box-sizing:border-box;pointer-events:auto;overflow:auto;padding:18px;background:#f9f9fc;color:#161c30}
-      #startupThread.cloud-signin form{box-sizing:border-box;width:min(390px,100%);display:grid;gap:18px;text-align:right;font:17px/1.45 "Segoe UI",Arial,sans-serif}
+      #startupThread.cloud-signin form{box-sizing:border-box;width:min(390px,100%);display:grid;gap:18px;text-align:right;font:15px/1.5 var(--bk-font,"Segoe UI",Arial,sans-serif)}
       #startupThread.cloud-signin label,#startupThread.cloud-signin .login-field{display:grid;gap:7px;font:inherit}
-      #startupThread.cloud-signin h1{font:700 34px/1.35 "Segoe UI",Arial,sans-serif;margin:0 0 10px}
+      #startupThread.cloud-signin h1{font:700 29px/1.45 var(--bk-font,"Segoe UI",Arial,sans-serif);margin:0 0 10px}
       #startupThread.cloud-signin input:not([type=checkbox]){box-sizing:border-box;width:100%;min-width:0;height:52px;padding:4px 12px;background:white;color:#172037;border:1px solid #c9ced9;border-radius:11px;font:inherit}
       #startupThread.cloud-signin button{position:static;transform:none;padding:10px;background:#a91b3b;color:white;border:0;border-radius:11px;font:inherit;cursor:pointer}
       #startupThread.cloud-signin button[type=button]{background:transparent;color:#343d57}
@@ -63,6 +63,15 @@
       }
       #startupThread{place-items:center}
       html[data-starting] body > #startupThread{display:grid!important}
+      html[data-starting]:has(meta[name="contract-cloud"]) body > #startupThread:not(.cloud-signin):has(>.wait-dots){
+        --splash:min(84vw,410px,92svh);
+        grid-template-columns:var(--splash);grid-template-rows:repeat(2,calc(.335 * var(--splash))) auto;
+        place-content:center;background:radial-gradient(ellipse at center,#223446,#101a26 70%);color:#e4eff7;
+        &::before,&::after{content:"";grid-column:1;width:100%;height:110%}
+        &::before{grid-row:1;align-self:start;border-radius:20px 20px 0 0;background:#18202c url("assets/login/uni-v-small.webp") center 57% / cover no-repeat}
+        &::after{grid-row:2;align-self:end;border-radius:0 0 20px 20px;clip-path:polygon(0 18%,100% 0,100% 100%,0 100%);background:linear-gradient(to bottom right,transparent 48%,#f2e5d9 50%,transparent calc(50% + 1px)) top left / 100% 18% no-repeat,radial-gradient(ellipse 30% 54% at 100% 0%,#141928 37%,transparent),linear-gradient(180deg,#0d162677,transparent 62%),url("assets/login/uni-t-small.webp") center 53% / cover no-repeat}
+        & .wait-dots{grid-row:3;margin-top:clamp(15px,4svh,28px);font-size:21px;gap:9px}
+      }
       #startupThread button{pointer-events:auto}
       .wait-dots{display:inline-flex;align-items:center;justify-content:center;gap:.25em;color:inherit}
       .wait-dots i{display:block;width:.45em;height:.45em;background:currentColor;border-radius:50%;animation:dot-pulse 1s ease-in-out infinite alternate}

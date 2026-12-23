@@ -33,12 +33,27 @@
     try{saved=JSON.parse(localStorage.getItem("contract-ui-v1"));}catch{}
     const system=matchMedia("(prefers-color-scheme: dark)");
     InterfaceTheme.apply(InterfaceTheme.resolve(saved?.theme,system.matches?"pure-black":"silver"));
-    const header=document.createElement("header"),stage=document.createElement("main"),title=document.createElement("strong"),links=document.createElement("nav");
-    header.className="agent-scan-header";title.textContent="قارئ الباركود";
+    const header=document.createElement("header"),stage=document.createElement("main"),links=document.createElement("nav");
+    header.className="agent-scan-header";
     const archive=document.createElement("a"),logout=document.createElement("button"),status=document.createElement("output");
     archive.href="?agent-archive=1";archive.textContent="الأرشيف";logout.type="button";logout.textContent="تسجيل الخروج";
     logout.onclick=()=>Cloud.logout().catch(error=>{status.textContent=error.message;});
-    links.append(archive,logout);header.append(title,links,status);
+    const profile=document.createElement("button");
+    profile.type="button";profile.className="agent-profile";profile.title="حسابي";
+    profile.textContent=Cloud.account.name||"حسابي";
+    let script,style;
+    profile.onclick=async()=>{
+      profile.disabled=true;status.textContent="";
+      try{
+        script??=load(entry.dataset.account,"script").catch(e=>{script=null;throw e;});
+        style??=load(entry.dataset.accountStyle,"link").catch(e=>{style=null;throw e;});
+        await Promise.all([script,style]);
+        await EmployeeAccount.open();
+      }catch{status.textContent="تعذّر تحميل الحساب. أعد المحاولة.";}
+      finally{profile.disabled=false;}
+    };
+    links.append(archive,logout);header.append(profile,links,status);
+    header.setAttribute("aria-label","قارئ الباركود");
     document.body.classList.add("qr-standalone","agent-scan");
     document.body.append(header,stage);
     document.documentElement.removeAttribute("data-starting");document.body.inert=false;

@@ -255,8 +255,8 @@ const { chromium, firefox } = require("playwright");
       await page.keyboard.press("Escape");
       console.log("PASS compact notifications and show more");
       await page
-        .locator("#workspaceHeader")
-        .getByRole("button", { name: "الأدوات والإعدادات" })
+        .locator(".bk-rail")
+        .getByRole("button", { name: "الإعدادات", exact: true })
         .click();
       await page.locator("#settingsDrawer").waitFor({ state: "visible" });
       await page

@@ -125,10 +125,44 @@ module.exports = async function serve(root, { sampleFaces = false, staticHost = 
 };
 
 module.exports.collection = async (scope, type) => {
+  const page=scope.page?.()||scope;
+  const back=page.locator("#workspaceHeader:is(.bk-document-bar,.bk-form-bar) .shell-back");
+  if(await back.isVisible()){
+    await back.click();
+    await page.locator("#salesWorkspace.bk-register").waitFor();
+  }
+  if(await page.locator("#salesWorkspace.bk-register").isVisible()){
+    const side=page.locator(".bk-rail");
+    if(!await side.isVisible())await page.locator(".bk-bottom").getByText("المزيد",{exact:true}).click();
+    const name=({"عقود":"العقود","كتب":"الكتب","نقل ملكية":"نقل الملكية"})[type]||type;
+    const link=side.getByRole("button",{name,exact:true});
+    if(!await link.isVisible())await side.getByRole("button",{name:"الأرشيف",exact:true}).click();
+    await link.click();
+    return;
+  }
   await scope.getByRole("button", {name:"الأرشيف",exact:true}).click();
   await scope.locator(".shell-dropdown:popover-open").getByRole("button",{name:type,exact:true}).click();
 };
 module.exports.drafts = async scope => {
   await scope.locator(".workspace-menu summary").click();
   await scope.locator(".workspace-menu").getByRole("button",{name:"المسودات",exact:true}).click();
+};
+
+// New documents are chosen directly from the rail. Phones expose the same rail in a drawer.
+module.exports.rail=async page=>{
+  const side=page.locator(".bk-rail");
+  await page.locator("#salesWorkspace.bk-register").waitFor();
+  if(await page.locator(".bk-bottom").isVisible()&&!await page.locator("body.bk-drawer").count())
+    await page.locator(".bk-bottom").getByRole("button",{name:"المزيد",exact:true}).click();
+  else if(await page.locator("body.bk-mini").count())await side.locator(".bk-collapse").click();
+  return side;
+};
+module.exports.newForm=async(page,type="installment")=>{
+  const shortcut=page.locator(".bk-bottom").getByRole("button",{name:"فورمة جديدة",exact:true});
+  await page.locator("#salesWorkspace.bk-register").waitFor();
+  if(await shortcut.isVisible())await shortcut.click();
+  else await (await module.exports.rail(page)).locator(".bk-write-form").click();
+  const field=page.locator('form-paper-viewer select[data-key="contractType"]');
+  await field.waitFor({state:"attached"});
+  if(await field.inputValue()!==type)await field.selectOption(type);
 };

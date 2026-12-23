@@ -189,7 +189,7 @@ const Cloud = {
     const body=JSON.stringify({...data,company:data.company || this.company?.id,action});
     if(token&&["list","forms_list","document_page","ownership_list","alerts"].includes(action))return this.sharedList(body,token,signal,action);
     const changes=/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|repeat_create|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|confirm_archive_print|update|move_contract|qr_change|logout)$/.test(action);
-    if(changes||action==="alerts_seen")this.pendingLists.clear();
+    if(changes||action==="alerts_seen"||action==="bank_append")this.pendingLists.clear();
     let result;
     try{result=await this.send(body,token,authenticated,signal,action);}
     catch(error){
@@ -202,7 +202,7 @@ const Cloud = {
       result=await this.send(body,token,authenticated,signal,action);
     }
     if(action==="alerts_seen")this.pendingLists.clear();
-    if(changes){
+    if(changes||action==="bank_append"){
       this.pendingLists.clear();
       if(typeof SalesForms!=="undefined")SalesForms.registerCache?.clear();
       if(typeof Workbench!=="undefined")Workbench.draftCache=null;
@@ -247,7 +247,7 @@ const Cloud = {
       const send=()=>fetch(this.endpoint,{method:"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},
         credentials:"same-origin",redirect:"error",signal:this.readTimeout(signal,timeout),body});
       // These actions can reject a password in an otherwise valid session.
-      const sessionRequest=authenticated&&!["password","rename_self","reset","logout"].includes(action);
+      const sessionRequest=authenticated&&!["password","account_request","rename_self","reset","logout"].includes(action);
       const response=sessionRequest?await this.withSession(token,signal,send):await send();
       let result;
       try{result=await response.json();}catch(error){
@@ -344,6 +344,10 @@ const Cloud = {
     const keys=book?["book:"+data.standaloneBook,"books"]:[...(data.templateId?["contract:"+data.templateId]:[]),base,"contracts"];
     return this.ruleAllowed(access,keys);
   },
+  get bankBranches(){
+    return [...new Set(this.brands.flatMap(c=>c.bankBranches??
+      c.branches.filter(b=>this.canBrowseArchive(c.id,b.name)).map(b=>b.name)))].sort((a,b)=>a.localeCompare(b,"ar"));
+  },
   canBrowseArchive(company,branch){
     if(!this.formsReady||this.agent)return true;
     return this.account.companies.some(member=>(!company||member.id===company)&&
@@ -389,6 +393,7 @@ const Cloud = {
     sessionStorage.removeItem("contract-auth");if(this.remember)localStorage.removeItem("contract-auth");this.tokens=null;},
   clearRegisterAccess(){
     if(typeof FormInbox==="undefined")return;
+    if(typeof BakheetDesk!=="undefined")BakheetDesk.clearScope();
     FormInbox.clear();
     Workbench.draftCache=null;
     Workbench.draftDialog?.close();
@@ -608,7 +613,7 @@ const Cloud = {
       setVisible(false);
       password.value="";
       inform("");
-      const apply=document.createElement("form");apply.innerHTML='<h1>طلب حساب موظف</h1><label>الاسم الكامل<input name="name" required maxlength="120"></label><label>اسم المستخدم<input name="username" dir="ltr" required maxlength="40"></label><input type="hidden" name="company" value="bakheet"><button>إرسال للمدير</button><button type="button">العودة للدخول</button><output role="status"></output>';
+      const apply=document.createElement("form");apply.innerHTML='<h1>طلب حساب موظف</h1><label>الاسم الكامل<input name="name" required maxlength="120"></label><label>اسم المستخدم<input name="username" dir="ltr" required maxlength="40" autocomplete="username"></label><label>رقم الهاتف<input name="phone" type="tel" dir="ltr" autocomplete="tel" inputmode="tel" required maxlength="24" placeholder="07xx xxx xxxx"></label><input type="hidden" name="company" value="bakheet"><button>إرسال للمدير</button><button type="button">العودة للدخول</button><output role="status"></output>';
       apply.method="post";
       const back=apply.querySelector('[type="button"]');
       back.onclick=()=>{host.replaceChildren(form);request.focus();};
@@ -692,7 +697,7 @@ const Cloud = {
   accessScope(){
     const companies=this.account.companies.map(c=>[c.id,c.role,c.department,c.sharedBrand,c.canTransfer,
       Object.entries(c.branchRoles||{}).sort(([a],[b])=>a.localeCompare(b)),c.branches.map(b=>b.id).sort(),
-      this.writingBranches(c).map(b=>b.id).sort(),c.defaultFormBranch,c.documentAccess]);
+      this.writingBranches(c).map(b=>b.id).sort(),c.defaultFormBranch,c.documentAccess,c.bankBranches]);
     return JSON.stringify([this.account.userId,this.company.id,companies.sort(([a],[b])=>a.localeCompare(b))]);
   },
   storageKey(){
@@ -751,6 +756,7 @@ const Cloud = {
   },
   documentEntry(row,summary){
     return {
+      bankUpdate:row.bankUpdate,
       summary,foreignDraft:!!row.foreignDraft,kind:row.type,id:row.type+":"+row.record,cloudVersion:row.version,cloudRevision:row.revision,
       cloudSigned:row.signed,last_scan:row.last_scan,seller:row.seller,publisher:row.publisher,organizer:row.organizer,updatedAt:Date.parse(row.changed),qrIds:row.codes,
       data:{...row.data,recordId:row.record,companyId:row.company,numberBranch:row.branch}

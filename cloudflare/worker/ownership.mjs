@@ -207,6 +207,7 @@ export async function transfers(db, actor, p) {
         {
           company: p.company,
           mode: "links",
+          report: p.report === true,
           scope: p.scope,
           records,
           size: pageSize,

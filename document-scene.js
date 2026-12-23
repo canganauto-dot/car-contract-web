@@ -72,7 +72,10 @@ class DocumentSceneRenderer {
       VariableRules.dependencies(key,spec).some(id=>VariableRules.scheduleKey(id)));
     const phase=design?this.phasePreview??balance.phase:balance.phase&&balance.earlyCount>0&&balance.earlyPayment>0;
     let externalPage;
+    const documentData=d;
+    try{
     for (const page of displayPages) {
+      d=documentData;
       if(!archived||d.verificationCodes?.[page.id])DocumentQR.ensure(page);
       if((!archived||cfg.issuedBranchOnLetters)&&page.id>=0&&
         (String(page.id)===String(d.standaloneBook)||[0,3,4].includes(page.sourcePage??page.id)||
@@ -87,6 +90,12 @@ class DocumentSceneRenderer {
       if(!archived && page.id===1 && !d.standaloneBook && d.contractType==="exchange")Exchange.numberClauses(page);
       if (!include(page.tableParent ?? page.id)) continue;
       ctx = baseCtx;
+      // Lock the letterhead AND the company's text only for the minutes sheet.
+      // All other sheets keep the selected brand, including on archive reprints.
+      if(BankDelivery.fixed(page)){
+        d={...documentData,bookNoCompany:false,printCompanyId:"bakheet"};
+        ctx=context(balance,false,[page],design);
+      }
       if(page.sourceScope==="contract:external"&&!External.active()){
         externalPage??=context(balance,false,displayPages,design,"page");
         ctx={...externalPage,...letterValues};
@@ -178,7 +187,7 @@ class DocumentSceneRenderer {
       if(checked)paper.variableCheck=VariableRules.checkPage(ctx,checked);
       papers.append(paper);
     }
-    ctx = baseCtx;
+    }finally{d=documentData;ctx=baseCtx;}
     Services.formulaErrors=VariableRules.report(papers.children).errors;
     return { papers, displayPages };
   }

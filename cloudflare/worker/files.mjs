@@ -1,5 +1,5 @@
 import { actor, AuthError } from "./auth.mjs";
-import { branchPolicy } from "./access.mjs";
+import { bankReaders, branchPolicy } from "./access.mjs";
 import { sha256 } from "./data.mjs";
 
 const transferSql = `
@@ -61,12 +61,20 @@ async function resolve(db, user, p) {
     p.fallbackGenerated === true
   )
     row = await file("generated_pdf");
-  const grant = scopes.get(row?.branch_id);
+  let grant = scopes.get(row?.branch_id);
+  if (!transfer && row && !grant) {
+    const bank = (await bankReaders(db,scopes)).get(row.branch_id);
+    if (bank?.bankOnly && await db.prepare(
+      `SELECT 1 FROM app__contracts WHERE client_key=? AND company_id=? AND branch_id=?
+       AND kind='letter' AND letter_key='184106' AND voided_at IS NULL
+       AND current_revision_id=? AND archive_removed_at IS NULL`
+    ).bind(p.record,row.company_id,row.branch_id,row.revision_id).first()) grant=bank;
+  }
   if (
     !row ||
     !grant ||
     grant.company !== row.company_id ||
-    !(transfer ? grant.transfer : grant.archive)
+    !(transfer ? grant.transfer : grant.archive || grant.bankOnly)
   )
     throw new AuthError(403);
   return row;

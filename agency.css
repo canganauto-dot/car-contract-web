@@ -57,7 +57,7 @@ body :is(#salesWorkspace,#contractPaper) select[data-key="agencyChoice"][data-re
 .agency-dialog[open]{
  background:var(--ui-surface,#fff);color:var(--ui-ink,#172a41);padding:18px;border:0;border-radius:14px;
  box-shadow:0 20px 60px #0004;width:min(550px,95vw);max-height:94dvh;overflow:auto;
- font:18px/1.4 Alyamama,sans-serif;margin:auto;box-sizing:border-box;display:flex;flex-direction:column;gap:10px
+ font:15px/1.4 var(--bk-font);margin:auto;box-sizing:border-box;display:flex;flex-direction:column;gap:10px
 }
 .agency-dialog::backdrop{background:#06132288}
 .agency-dialog *{box-sizing:border-box}

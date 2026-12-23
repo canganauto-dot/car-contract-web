@@ -3,7 +3,7 @@
     width:min(1080px,96vw); height:min(805px,93dvh); max-height:96dvh; max-width:98vw;
     padding:0; margin:auto; background:var(--ui-surface); color:var(--ui-ink); border:1px solid var(--ui-divider);
     box-shadow:var(--ui-shadow); border-radius:16px; text-align:right; overflow:hidden;
-    font:normal 16px/1.45 Alyamama,Arial,sans-serif;
+    font:normal 16px/1.45 var(--bk-font);
   }
   #variableStudio[open] {display:grid;grid-template-rows:auto minmax(0,1fr) auto}
   #variableStudio::backdrop {background:#091322aa;backdrop-filter:blur(4px)}
@@ -68,7 +68,7 @@
   #variableStudio textarea {resize:vertical;min-height:60px}
   #variableStudio [name=text] {font-size:18px;line-height:1.55;height:139px;padding:9px 12px}
   #variableStudio [name=text].vs-compact {height:62px}
-  #variableStudio [data-place=computed]:not(:empty) {font:bold 17px/1.4 Alyamama,Arial,sans-serif;max-width:55%;overflow-wrap:anywhere;color:var(--ui-positive)}
+  #variableStudio [data-place=computed]:not(:empty) {font:bold 17px/1.4 var(--bk-font);max-width:55%;overflow-wrap:anywhere;color:var(--ui-positive)}
   #variableStudio [name=bold] {font:18px Georgia;min-width:35px}
   #variableStudio [name=bold][aria-pressed=true] {background:var(--ui-accent);color:var(--ui-accent-ink)}
   #variableStudio [data-place=palette] {gap:5px}

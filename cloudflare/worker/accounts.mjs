@@ -1,3 +1,4 @@
+import { savePhone } from "./employee-contact.mjs";
 import bcrypt from "bcryptjs";
 import { AuthError } from "./auth.mjs";
 import { admin, allManaged } from "./staff.mjs";
@@ -268,6 +269,10 @@ export async function editStaff(db, id, p) {
         ),
       ),
     );
+  if (Object.hasOwn(p, "phone")) jobs.push(savePhone(db,target,p.phone,!!p.requestId));
+  else if (create && p.requestId) jobs.push(stmt(db,
+    `INSERT INTO cf_employee_profiles(employee,phone)
+     SELECT ?,json_extract(payload,'$.phone') FROM contract_private__approvals WHERE id=? AND kind='access'`,target,p.requestId));
   if (Object.hasOwn(p, "canTransfer")) {
     if (typeof p.canTransfer !== "boolean") invalid();
     jobs.push(

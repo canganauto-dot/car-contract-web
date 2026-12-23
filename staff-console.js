@@ -341,17 +341,7 @@ const StaffConsole = {
         staffField("معاينة الدور", role),
       );
     } else head.append(this.logoutButton());
-    if(Cloud.enabled){
-      const change=staffElement("button","تغيير كلمة مروري");change.type="button";head.append(change);
-      change.onclick=()=>{
-        const dlg=document.createElement("dialog"),form=document.createElement("form");
-        const current=document.createElement("input"),next=document.createElement("input");current.type=next.type="password";current.autocomplete="current-password";next.autocomplete="new-password";current.required=next.required=true;next.minLength=8;next.maxLength=128;
-        const save=staffElement("button","حفظ"),close=staffElement("button","إلغاء"),status=staffElement("output");close.type="button";close.onclick=()=>dlg.close();
-        form.append(staffField("كلمة المرور الحالية",current),staffField("كلمة المرور الجديدة",next),save,close,status);
-        form.onsubmit=async event=>{event.preventDefault();save.disabled=true;try{await Cloud.call("password",{current:current.value,password:next.value});dlg.close();this.notice.textContent="تم تغيير كلمة المرور.";}catch(e){status.textContent=e.message;}finally{save.disabled=false;}};
-        dlg.append(form);document.body.append(dlg);dlg.onclose=()=>dlg.remove();dlg.showModal();current.focus();
-      };
-    }
+    if(Cloud.enabled)head.append(staffButton("حسابي",()=>EmployeeAccount.open()));
     this.body.replaceChildren(head);
     if (!c) {
       head.append(staffElement("p", "لا توجد عضوية شركة نشطة لهذا الحساب."));
@@ -438,23 +428,29 @@ const StaffConsole = {
   },
   async approvals(c){
     const section=staffElement("section"),list=staffElement("ul");section.className="staff-directory";
-    section.append(staffElement("h3","طلبات الدخول واعتماد التصاميم"),list);this.body.append(section);
+    section.append(staffElement("h3","طلبات الحسابات والتصاميم"),list);this.body.append(section);
     try{
-      const rows=await Cloud.call("pending",{company:c.id});
+      const [rows,accounts]=await Promise.all([Cloud.call("pending",{company:c.id}),Cloud.call("account_pending",{company:c.id})]);
+      for(const q of accounts||[]){
+        const row=staffElement("li");
+        row.append(staffElement("b",EmployeeAccount.title(q)),staffElement("span",q.name+" · "+q.username+(q.handle?" ← "+q.handle:"")),
+          staffButton("مراجعة الطلب",()=>EmployeeAccount.review(q,()=>this.refresh())));
+        list.append(row);
+      }
       for(const q of rows){
         const row=staffElement("li");
-        row.append(staffElement("b",q.kind==="access"?"طلب دخول":"تعديل تصميم"),staffElement("span",q.name+" · "+q.subject+(q.kind==="design"?" · "+q.pages+" صفحة":"")));
+        row.append(staffElement("b",q.kind==="access"?"طلب دخول":"تعديل تصميم"),staffElement("span",q.name+" · "+q.subject+(q.phone?" · "+q.phone:"")+(q.kind==="design"?" · "+q.pages+" صفحة":"")));
         const decision=action=>Cloud.call(action,{company:c.id,requestId:q.id});
         if(q.kind==="design")row.append(staffButton("تنزيل التصميم للمراجعة",async()=>{try{download("design.json",JSON.stringify(await Cloud.call("inspect",{company:c.id,requestId:q.id}),null,2),"application/json");}catch(error){this.notice.textContent=error.message;}}));
         row.append(staffButton("مراجعة الطلب",()=>ReviewDialog.open({
-          title:q.kind==="access"?"مراجعة طلب الدخول":"مراجعة التصميم",subject:q.name+" · "+q.subject,
+          title:q.kind==="access"?"مراجعة طلب الدخول":"مراجعة التصميم",subject:q.name+" · "+q.subject+(q.phone?" · "+q.phone:""),
           choices:[{name:q.kind==="access"?"تحديد صلاحيات الموظف":"اعتماد التصميم",apply:()=>q.kind==="access"?this.edit(c,null,q):decision("approve_design")},
                    {name:"رفض الطلب",apply:()=>decision("reject")}],
           after:()=>this.body.isConnected&&this.refresh()
         })));
         list.append(row);
       }
-      if(!rows.length)list.append(staffElement("li","لا توجد طلبات بانتظار الموافقة."));
+      if(!rows.length&&!accounts?.length)list.append(staffElement("li","لا توجد طلبات بانتظار الموافقة."));
     }catch(error){list.textContent=error.message;}
   },
   directory(c, rows) {
@@ -504,7 +500,7 @@ const StaffConsole = {
       const branch=member.role==="administrator"?"كل الفروع":c.branches.filter(b=>member.branchIds.includes(b.id)).map(b=>b.name).join("، ")||"—";
       const dept=member.role==="employee"?departments[member.department||"contracts"]:"";
       const role=[staffRoles[member.role],dept].filter(Boolean).join(" · ");
-      return {member,name:member.name,role,branch,status:member.active?"نشط":"موقوف",search:searchKey([member.name,member.email,role,branch].join("\u001f"))};
+      return {member,name:member.name,role,branch,status:member.active?"نشط":"موقوف",search:searchKey([member.name,member.email,member.phone,role,branch].join("\u001f"))};
     });
     const draw=()=>{
       Object.assign(state,{query:query.value,role:role.value,department:department.value,branch:branch.value,status:status.value});
@@ -524,6 +520,7 @@ const StaffConsole = {
         const m=item.member,row=tbody.insertRow(),identity=staffElement("div");
         const account=staffElement("small",m.email);account.dir="auto";
         identity.className="staff-identity";identity.append(staffElement("strong",m.name),account);
+        if(m.phone){const phone=staffElement("small",m.phone);phone.dir="ltr";identity.append(phone);}
         row.insertCell().append(identity);
         const roleCell=row.insertCell(),branchCell=row.insertCell();roleCell.textContent=item.role;branchCell.textContent=item.branch;
         if(Cloud.formsReady&&(m.role!=="employee"||["contracts","sales"].includes(m.department))){
@@ -597,7 +594,9 @@ const StaffConsole = {
       const changes=edits(),profile=member?{defaults:entry.defaults,overrides:changes}:{defaults:changes};
       for(const [key,control] of controls){
         const {base,category=""}=control.dataset;
-        const allowed=Cloud.ruleAllowed(profile,[key,base,category]);
+        const allowed=key==="bankAll"?
+          (profile.overrides?.bankAll??profile.defaults?.bankAll??(member?.department==="management"||branch.selectedOptions[0]?.text==="الدورة")):
+          Cloud.ruleAllowed(profile,[key,base,category]);
         if(control.type==="checkbox")control.checked=allowed;
         control.classList.toggle("is-allowed",allowed);
         control.nextElementSibling.textContent=allowed?"متاح":"محجوب";
@@ -629,6 +628,7 @@ const StaffConsole = {
       controls=new Map();
       options.replaceChildren();
       row(options,"archive","عرض الأرشيف");
+      row(options,"bankAll","عرض معاملات المصارف لجميع الفروع");
       const catalog=SheetLibrary.sources();
       for(const [type,label] of [["contracts","إنشاء العقود"],["books","إصدار الكتب"]]){
         const group=staffElement("details"),summary=staffElement("summary",label),prefix=type==="books"?"book:":"contract:";
@@ -689,8 +689,11 @@ const StaffConsole = {
     email.dir = "ltr";
     name.value = member?.name || request?.name || "";
     email.value = member?.email || request?.subject || "";
+    const phone=staffElement("input");phone.type="tel";phone.autocomplete="off";phone.dir="ltr";phone.name="phone";
+    phone.maxLength=24;phone.value=member?.phone||request?.phone||"";phone.required=Cloud.enabled&&!member;
+    const phoneField=staffField("رقم الهاتف",phone);
     const pass=staffElement("input");
-    if(Cloud.enabled){email.type="text";email.readOnly=!!request;
+    if(Cloud.enabled){email.type="text";email.readOnly=!!request||self;
       pass.type="password";pass.autocomplete="new-password";pass.minLength=8;pass.maxLength=128;pass.required=!member;}
     const role = staffSelect(
       "الدور",
@@ -817,7 +820,7 @@ const StaffConsole = {
       ),
       nameCaption,
       staffField(Cloud.enabled ? "اسم المستخدم" : "البريد الإلكتروني", email),
-      ...(Cloud.enabled ? [staffField(member?"كلمة مرور جديدة (اختياري)":"كلمة المرور",pass)] : []),
+      ...(Cloud.enabled ? [phoneField,staffField(member?"كلمة مرور جديدة (اختياري)":"كلمة المرور",pass)] : []),
       staffField("الدور", role),
       ...(Cloud.formsReady ? [staffField("القسم",department),...(c.sharedBrand?[]:[scopes])] : []),
       staffField("حالة العضوية", status),
@@ -827,14 +830,14 @@ const StaffConsole = {
       msg,
       actions,
     );
-    const identityChanged=()=>name.value.trim()!==name.defaultValue.trim()||email.value.trim()!==email.defaultValue.trim();
+    const identityChanged=()=>phone.value.trim()!==phone.defaultValue.trim()||name.value.trim()!==name.defaultValue.trim()||email.value.trim()!==email.defaultValue.trim();
     if(self){
-      name.defaultValue=name.value;email.defaultValue=email.value;
+      name.defaultValue=name.value;email.defaultValue=email.value;phone.defaultValue=phone.value;
       pass.minLength=1;pass.autocomplete="current-password";
       const confirm=staffField("كلمة المرور الحالية",pass);
       const syncPassword=()=>{pass.required=identityChanged();confirm.hidden=!pass.required;pass.disabled=confirm.hidden;};
-      name.addEventListener("input",syncPassword);email.addEventListener("input",syncPassword);syncPassword();
-      form.replaceChildren(staffElement("h3","تعديل بيانات حسابي"),nameCaption,staffField("اسم المستخدم",email),defaultBranchField,confirm,msg,actions);
+      phone.addEventListener("input",syncPassword);name.addEventListener("input",syncPassword);email.addEventListener("input",syncPassword);syncPassword();
+      form.replaceChildren(staffElement("h3","تعديل بيانات حسابي"),nameCaption,staffField("اسم المستخدم",email),phoneField,defaultBranchField,confirm,msg,actions);
     }
     form.onsubmit = async (e) => {
       e.preventDefault();
@@ -872,7 +875,7 @@ const StaffConsole = {
       save.disabled = cancel.disabled = true;
       try {
         if(self){
-          if(!branchOnly)await Cloud.call("rename_self",{company:c.id,name:name.value.trim(),username:email.value.trim(),version:member.version,current:pass.value});
+          if(!branchOnly)await Cloud.call("rename_self",{company:c.id,name:name.value.trim(),username:email.value.trim(),phone:phone.value.trim(),version:member.version,current:pass.value});
           if(defaultBranch.value&&defaultBranch.value!==member.defaultFormBranch){
             try{
               await Cloud.call("writing_branch",{company:c.id,defaultFormBranch:defaultBranch.value,expected:member.defaultFormBranch||null});
@@ -888,7 +891,7 @@ const StaffConsole = {
         await this.api.save(c, member, {
           name: name.value.trim(),
           email: email.value.trim(),
-          ...(Cloud.enabled ? {password:pass.value,requestId:request?.id,department:role.value==="employee"?department.value:"contracts",companies:choices.filter(x=>x.checked).map(x=>x.value)} : {}),
+          ...(Cloud.enabled ? {phone:phone.value.trim(),password:pass.value,requestId:request?.id,department:role.value==="employee"?department.value:"contracts",companies:choices.filter(x=>x.checked).map(x=>x.value)} : {}),
           role: role.value,
           branchIds,
           branchRoles,

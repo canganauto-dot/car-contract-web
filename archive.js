@@ -264,7 +264,8 @@ const Archive = {
   refresh() {
     if(Cloud.formsReady)return;
     const entries = Services.library.entries.filter(
-      (e) => PrintPlan.isBook(e.data) === (Workbench.archiveKind === "books"),
+      (e) => BankTerms.is(e.data) ? Workbench.archiveKind === "banks"
+        : Workbench.archiveKind !== "banks" && PrintPlan.isBook(e.data) === (Workbench.archiveKind === "books"),
     );
     const form = $("archiveFilters"),
       select = form.elements.company,
@@ -400,6 +401,7 @@ const Archive = {
     const type=PrintPlan.isBook(data)?data.bookTitle||cfg.letterTemplates?.find(t=>String(t.id)===String(data.standaloneBook))?.name||"كتاب":
       (data.templateId&&ContractTemplates.find(data.templateId,cfg.design)?.name)||this.types[this.type(entry)];
     open.after(this.numberAndType(data.number,type));
+    if(printed&&BankTerms.is(data))open.parentElement.append(BankNominations.followButton(entry));
     row.querySelector("time").textContent = entry.updatedAt ? SalesForms.time(entry.updatedAt) :
       [dateLabel(data.contractDate),data.contractTime].filter(Boolean).join(" ");
     row.insertCell().textContent = data.formSellerName || entry.seller || (PrintPlan.isBook(data) && (data.organizer || entry.config?.fixed?.organizer)) || "—";

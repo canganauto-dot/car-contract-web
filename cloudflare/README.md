@@ -65,6 +65,12 @@ worker/runtime.sql creates service-local session, rate limit, transaction and up
 
 The original endpoint accepts passwords up to 128 characters. New credentials in this port are limited to 72 UTF-8 bytes to avoid silent truncation by bcrypt. Existing accounts keep their sign-in verifier. Longer new passwords are rejected at creation or rotation. Users who rely on an active session must plan for a fresh sign-in. The Web Push job has no public retry endpoint. Schedule and test it against consenting test devices separately.
 
+## Employee account updates
+
+Apply the additive definitions in `worker/runtime.sql` to the target D1 database before updating the Worker, then publish the frontend. Sign-in and employee management now read `cf_employee_profiles`. The request inbox uses `cf_account_changes` and its invalidation triggers. Existing employees can sign in without a phone number. New account requests require one.
+
+Use separate test accounts for the requester and reviewer. Check that a refusal keeps the old credentials, approval invalidates existing sessions, and an administrator cannot review their own request. Changing the avatar has its own seven-day limit. Username and password requests share a second seven-day limit, including declined requests.
+
 ## Archive reads and signed pages
 
 Apply `worker/read-indexes.sql` after the core tables exist. Its five indexes are safe to apply again.

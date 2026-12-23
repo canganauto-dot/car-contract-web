@@ -1,6 +1,6 @@
 import { startDiagnostic, dailyLimitResponse } from "./diagnostics.mjs";
 import { expireTrash } from "./trash.mjs";
-import { drain } from "./notifications.mjs";
+import { drain, notifyAccountRequest } from "./notifications.mjs";
 import { upload } from "./upload.mjs";
 import { NumberError } from "./numbers.mjs";
 import { Conflict } from "./management.mjs";
@@ -27,6 +27,8 @@ export default class ContractCore extends WorkerEntrypoint {
     const headers = { "Cache-Control": "private, no-store" };
     try {
       const data = await operation(this.env, input, bearer, clientAddress);
+      if (input.action==="account_request" && data?.id)
+        this.ctx.waitUntil(notifyAccountRequest(this.env,data.id).catch(()=>console.warn("Account push delivery failed")));
       if (data instanceof Response) return finish(data);
       if (data == null)
         return finish(

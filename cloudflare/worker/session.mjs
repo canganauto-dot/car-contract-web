@@ -1,14 +1,15 @@
-import { readWithPolicies } from "./access.mjs";
+import { bankReaders, readWithPolicies } from "./access.mjs";
 import { jsonObject } from "./data.mjs";
 import { AuthError } from "./auth.mjs";
 
 const membershipSQL = `
- SELECT e.display_name, h.username, c.code, c.name, c.brand_profile, c.shared_brand, c.id,
+ SELECT e.display_name, h.username, ep.phone,ep.avatar,ep.tone,ep.avatar_at, c.code, c.name, c.brand_profile, c.shared_brand, c.id,
         m.department,m.role,m.version, pref.code AS preferred_branch,
         coalesce(lh.revision,'0') AS layout_revision,
         master.form_priority_id AS priority_id,master.plate_company_routing AS routing,
         a.minimum,a.maximum,a.version AS policy_version,a.title,a.wording
  FROM app__employees e JOIN contract_private__handles h ON h.employee=e.id
+ LEFT JOIN cf_employee_profiles ep ON ep.employee=e.id
  JOIN app__company_memberships m ON m.employee_id=e.id AND m.active=1
  JOIN app__companies c ON c.id=m.company_id AND c.active=1
  JOIN app__companies master ON master.id=CASE WHEN c.shared_brand=1
@@ -39,7 +40,8 @@ export async function profile(db, actorId) {
     .map((r) => r.code);
   const companies = [];
   for (const row of rows) {
-    const branches = [...(await branchesFor(row.code)).values()].filter(
+    const rights = await branchesFor(row.code);
+    const branches = [...rights.values()].filter(
       (b) => b.member,
     );
     branches.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
@@ -80,6 +82,7 @@ export async function profile(db, actorId) {
       canTransfer:
         admin || ["contracts", "management"].includes(row.department),
       companies: manageable,
+      bankBranches: [...(await bankReaders(db,rights)).values()].map(b=>b.name).sort(),
       branches: branches.map((b) => ({ id: b.branch, name: b.name })),
       branchIds: assigned.map((b) => b.branch),
       branchRoles: Object.fromEntries(assigned.map((b) => [b.branch, b.role])),
@@ -103,6 +106,7 @@ export async function profile(db, actorId) {
     userId: actorId,
     name: first.display_name,
     username: first.username,
+    phone:first.phone||"",avatar:first.avatar,tone:first.tone,avatarAt:first.avatar_at,
     companies,
     formBrandPriority: first.shared_brand
       ? (priority?.code ?? null)

@@ -131,29 +131,14 @@ async function run(browser, directory, paged, size, verify){
       metrics.searchBytes=trace.slice(index).reduce((sum,row)=>sum+row.bytes,0);
     }
     if(verify&&paged){
-      const bar=page.locator("#workspaceHeader"),scope=bar.getByRole("navigation",{name:"مساحة العمل"});
-      await scope.getByRole("button",{name:"الأرشيف",exact:true}).click();
-      const archive=scope.locator(".shell-dropdown:popover-open");
-      assert.deepEqual(await archive.getByRole("button").allTextContents(),["عقود","نقل ملكية","كتب","الوكالات"]);
-      assert.equal(await archive.getByRole("button",{name:"عقود",exact:true}).getAttribute("aria-current"),"true");
-      await page.keyboard.press("Escape");
-      assert.deepEqual(await scope.locator(":scope > button").allTextContents(),["الأرشيف","الفورمات"]);
-      assert.deepEqual(await bar.locator(".shell-commands .shell-create").allTextContents(),["+ عقد","+ فورمة","+ كتاب"]);
-      const addBook=bar.getByRole("button",{name:"+ كتاب",exact:true});
-      await addBook.click();
-      await addBook.click();
-      assert.equal(await bar.locator(".shell-dropdown:popover-open").count(),0);
-      await addBook.focus();await page.keyboard.press("ArrowDown");
-      const searchBooks=bar.getByRole("searchbox",{name:"بحث في الخيارات"});
-      await searchBooks.waitFor();
-      assert(await searchBooks.evaluate(el=>el===document.activeElement));
-      await searchBooks.fill("تـخويلقياده");
-      const matches=bar.locator(".shell-dropdown:popover-open").getByRole("button");
-      assert.deepEqual(await matches.allTextContents(),["تخويل قيادة"]);
-      await page.keyboard.press("ArrowDown");
-      assert(await matches.evaluate(el=>el===document.activeElement));
-      await page.keyboard.press("Escape");
-      assert(await addBook.evaluate(el=>el===document.activeElement));
+      const bar=page.locator("#workspaceHeader"),rail=page.locator(".bk-rail"),archive=rail.locator(".bk-nested");
+      assert.deepEqual(await archive.getByRole("button").allTextContents(),["العقود","نقل الملكية","الكتب","المصارف","الوكالات"]);
+      assert.equal(await archive.getByRole("button",{name:"العقود",exact:true}).getAttribute("aria-current"),"page");
+      assert.equal(await bar.locator(".workspace-navigation").isVisible(),false);
+      await rail.locator(".bk-collapse").click();
+      assert.equal(await bar.locator(".bk-new,.shell-create-group").count(),0);
+      await rail.locator(".bk-collapse").click();
+      await rail.locator(".bk-books").getByRole("button",{name:"إضافة كتاب تخويل قيادة",exact:true}).waitFor();
       await page.keyboard.press("/");
       assert(await register.getByRole("searchbox",{name:"بحث",exact:true}).evaluate(el=>el===document.activeElement));
       await page.keyboard.press("Tab");
@@ -166,10 +151,10 @@ async function run(browser, directory, paged, size, verify){
         await page.setViewportSize({width,height:800});
         await page.evaluate(s=>UIPreferences.set("scale",s),scale);
         const faults=await bar.evaluate(b=>{
-          const panel=b.getBoundingClientRect(),tabs=b.querySelector(".workspace-navigation").getBoundingClientRect();
+          const panel=b.getBoundingClientRect(),tabs=b.querySelector(".bk-lookup").getBoundingClientRect();
           const tools=b.querySelector(".shell-utilities").getBoundingClientRect();
-          const issues=tabs.right<=tools.right?["navigation is not on the right"]:[];
-          const controls=[...b.querySelectorAll("button,select,summary")].filter(el=>el.checkVisibility()&&el.offsetWidth);
+          const issues=tabs.right<=tools.right?["search and filters are not on the right"]:[];
+          const controls=[...b.querySelectorAll("button,select,summary,input[type=search]")].filter(el=>el.checkVisibility()&&el.offsetWidth);
           for(const [index,button] of controls.entries()){
             const r=button.getBoundingClientRect(),name=button.ariaLabel||button.textContent.trim();
             if(r.left<panel.left-1||r.right>panel.right+1)issues.push("outside: "+name);
@@ -183,7 +168,7 @@ async function run(browser, directory, paged, size, verify){
         });
         if(width===390&&scale===100)assert((await bar.boundingBox()).height<=100,"two compact rows on phones");
         assert.deepEqual(faults,[],"header at "+width+"px, "+scale+"%: "+faults.join(", "));
-        const filterIssues=await register.locator(".forms-register").evaluate(panel=>{
+        const filterIssues=await register.evaluate(panel=>{
           const size=getComputedStyle(panel.querySelector(".register-search input")).fontSize;
           const controls=panel.querySelectorAll(".filter-period-select span,.register-filters :is(input,select,button,fieldset label span)");
           return [...controls].filter(el=>!el.closest("[hidden]")&&el.checkVisibility()&&(getComputedStyle(el).fontSize!==size||el.scrollWidth>el.clientWidth+1||!el.clientHeight))
@@ -210,7 +195,8 @@ async function run(browser, directory, paged, size, verify){
       const rangeChoice=register.getByLabel("تاريخ السجل");
       await rangeChoice.selectOption("current");
       await register.getByRole("button",{name:buyer(size-1),exact:true}).waitFor();
-      await rangeChoice.selectOption("recent");
+      assert.equal(await rangeChoice.locator("option[value=recent]").count(),0);
+      await register.locator(".filter-tags button").filter({hasText:"الشهر الحالي"}).click();
       await page.waitForFunction(()=>document.querySelectorAll("#salesWorkspace .forms-lists tbody tr").length===25);
       assert.equal(trace[0].p.mode,"archive");
       const dateOrder=register.locator("thead .date-order");
@@ -261,7 +247,7 @@ async function run(browser, directory, paged, size, verify){
       assert.equal(await register.locator("tbody tr").count(),3);
       const beforeDates=trace.length;
       await selection.selectOption("range");
-      assert(await selection.isHidden(),"date shortcuts replace the compact picker when expanded");
+      assert(await selection.isVisible(),"The same date menu stays available with the filters expanded");
       const start=register.getByRole("group",{name:"من تاريخ",exact:true});
       const end=register.getByRole("group",{name:"إلى تاريخ",exact:true});
       const fillDate=(group,iso)=>group.getByPlaceholder("dd").fill(iso.split("-").reverse().join("/"));
@@ -301,7 +287,7 @@ async function run(browser, directory, paged, size, verify){
       let release;
       deferMore=new Promise(resolve=>{release=resolve;});
       const requested=page.waitForRequest(req=>req.method()==="POST"&&req.postDataJSON()?.cursor);
-      await register.locator('[data-period="current"]').click();
+      await selection.selectOption("current");
       await requested;
       await register.getByRole("button",{name:buyer(0),exact:true}).waitFor();
       assert(await register.getByLabel("تحديد جميع نتائج الأرشيف").isDisabled());
@@ -367,20 +353,20 @@ async function run(browser, directory, paged, size, verify){
       await chips.filter({hasText:"غير معتمد"}).click();
       assert.equal(await register.locator("tbody tr").count(),27);
       await filters.click();
-      await register.locator('[data-period="range"]').click();
+      await selection.selectOption("range");
       await fillDate(start,"2028-02-29");await page.keyboard.press("Escape");
       assert(await rangeForm.isHidden());
       assert.equal(ownershipRequests.length,2,"cancel discards pending dates");
-      await register.locator('[data-period="week"]').click();
-      await register.locator('[data-period="week"][aria-pressed="true"]').waitFor();
+      await selection.selectOption("week");
+      await register.locator(".filter-tags button").filter({hasText:"آخر 7 أيام"}).waitFor();
       const bounds=await page.evaluate(()=>SalesForms.registerDates(SalesForms.filterState("archive")));
       assert.equal(Date.parse(bounds.until)-Date.parse(bounds.from),7*86400000);
       assert(bounds.from.endsWith("T00:00:00+03:00"));
       const clearAll=register.getByRole("button",{name:"مسح الكل",exact:true});
-      assert(await clearAll.evaluate(b=>b.previousElementSibling?.dataset.period==="range"&&b.offsetHeight>=48));
+      assert(await clearAll.evaluate(b=>b.closest(".filter-fields")&&b.offsetHeight>=32));
       await clearAll.click();
       await clearAll.waitFor({state:"hidden"});
-      await register.locator('[data-period="recent"][aria-pressed="true"]').waitFor();
+      await page.waitForFunction(()=>document.querySelector('.filter-period-select select')?.value==="default");
       assert.equal(await chips.count(),0);
       assert.equal(await register.locator("tbody tr").count(),25);
       console.log("PASS immediate approval filtering, keyboard navigation, remove, cancel, Baghdad week and clear all");

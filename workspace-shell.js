@@ -6,7 +6,7 @@ const WorkspaceShell={
     const dialog=document.createElement("dialog"),stage=document.createElement("main");
     dialog.className="reader-window";dialog.dir="rtl";dialog.ariaLabel="قارئ الباركود";
     const marker=document.createComment("workspace header"),opener=document.activeElement;
-    const oldBack=header.querySelector(".shell-back"),oldTitle=header.querySelector("h1");
+    const oldBack=header.querySelector(".shell-back"),oldTitle=header.querySelector(".shell-identity h1");
     const back=document.createElement("button"),title=document.createElement("h1");
     back.type="button";back.className="shell-back";back.autofocus=true;
     Archive.labelButton(back,"back","العودة للعقود");title.textContent="قارئ الباركود";
@@ -123,17 +123,27 @@ const WorkspaceShell={
     const list=document.createElement("div");box.append(toggle,list);
     const item=(name,icon,fn)=>{const b=document.createElement("button");b.type="button";b.innerHTML=Archive.icon(icon);const label=document.createElement("span");label.textContent=name;b.append(label);b.onclick=()=>{box.open=false;Promise.resolve().then(fn).catch(e=>Feedback.error(e));};list.append(b);return b;};
     if(!Cloud.restricted){
+      const preferences=item("الأدوات والإعدادات","settings",()=>SalesForms.settings(SalesForms.panel.hidden?null:SalesForms.currentTab));
+      preferences.hidden=true;
       const save=item("حفظ بيانات المستند","download",()=>$("exportShortcut").click());
       const load=item("استيراد ملف JSON","upload",()=>$("loadContract").click());
       const update=()=>{
-        save.hidden=Services.home||!!(Cloud.formsReady&&SalesForms.panel&&!SalesForms.panel.hidden)||!$("settingsDrawer").hidden;
+        const writing=!!box.querySelector("#documentActions");
+        preferences.hidden=!box.closest(".bk-form-bar,.bk-document-bar");
+        save.hidden=writing||Services.home||!!(Cloud.formsReady&&SalesForms.panel&&!SalesForms.panel.hidden)||!$("settingsDrawer").hidden;
+        if(box.open&&writing&&!$("paperActionDock").hidden)SalesForms.editorPublicationOptions();
         load.hidden=false;
       };
+      box.addEventListener("click",e=>{
+        if(e.target.closest("#documentActions button,#printForm,#publishEditorForm")&&!e.target.closest(".form-zoom-actions"))box.open=false;
+      });
       box.addEventListener("toggle",update);
       toggle.addEventListener("keydown",update);
 
     }
     if(Cloud.formsReady&&!Cloud.restricted)item("المسودات","edit",()=>SalesForms.visit("drafts"));
+    if(!Cloud.formsReady&&!seed.offline&&!Cloud.restricted)
+      item("سحب كشف","download",()=>SalesForms.exportArchive()).id="exportExcel";
     if(Cloud.enabled&&(Cloud.company?.department==="contracts"||SalesForms.managesBranches))
       item("المحذوفات","trash",()=>this.trash());
     if(Cloud.enabled&&(Cloud.company?.role==="administrator"||Cloud.company?.role==="branch_manager"||Object.values(Cloud.company?.branchRoles||{}).includes("branch_manager")))item("سجل الأخطاء","history",()=>Diagnostics.show());
@@ -148,6 +158,7 @@ const WorkspaceShell={
     document.addEventListener("pointerdown",e=>{if(box.open&&!box.contains(e.target))box.open=false;});
     box.onkeydown=e=>{
       if(e.key==="Escape"){box.open=false;toggle.focus();return;}
+      if(e.target.closest("input,select,textarea,[contenteditable]"))return;
       if(!["ArrowDown","ArrowUp","Home","End"].includes(e.key))return;
       e.preventDefault();
       if(!box.open)box.open=true;
@@ -177,6 +188,7 @@ const WorkspaceShell={
     this.options=new Map();
     const add=(g,key,title,nodes,fn)=>this.options.set(key,section(g,key,title,nodes,fn));
     add(general,"vehicle","المركبات والأسعار",[$("vehicleSettings")],()=>Images.vehiclePanel());
+    if(BankNominations.canManage())add(general,"bankPrices","المصارف والتسعيرات",[BankNominations.settingsButton()]);
     add(general,"company","الشركات",[$("companySettings")],()=>Services.companyPanel());
     if(!Cloud.formsReady||SalesForms.managesBranches){
       const branches=section(general,"device","الفروع",[]);

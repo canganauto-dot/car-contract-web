@@ -95,18 +95,33 @@ function measure(checks) {
     assert.equal(ids.length,16);
     for(const saved of ["pure-black","rose","silver","black-gold"])assert(ids.includes(saved));
     const setTheme=key=>app.evaluate(id=>UIPreferences.set("theme",id),key);
+    await serve.collection(app,"عقود");
     await app.locator(".document-register .register-upload").first().waitFor();
+    const assertCairo=async(page,selectors)=>{
+      await page.evaluate(async()=>document.fonts.ready);
+      for(const selector of selectors){
+        const font=await page.locator(selector).first().evaluate(node=>getComputedStyle(node).fontFamily.split(",")[0].replace(/["']/g,""));
+        assert.equal(font,"Cairo",selector);
+      }
+      assert(await page.evaluate(async()=> (await document.fonts.load('600 16px "Cairo"',"المركبة")).some(f=>f.status==="loaded")));
+    };
+    await assertCairo(app,[".bk-rail .bk-template","#workspaceHeader .register-search input",".document-register .forms-name"]);
+    assert(await app.locator(".bk-rail .bk-logo").evaluate(async logo=>{
+      await logo.decode();
+      const css=getComputedStyle(logo);
+      return css.objectFit==="cover"&&logo.clientWidth>110&&logo.clientWidth/logo.clientHeight>5;
+    }),"The sidebar must show only the Arabic band of the enlarged wordmark");
     const archiveChecks=[
-      ["#workspaceHeader .shell-create.sales-primary"],["#workspaceHeader .shell-create:not(.sales-primary)"],
-      ["#workspaceHeader h1"],["#workspaceHeader .workspace-navigation button[aria-current=true]"],
+      ["#workspaceHeader .filter-period-select"],["#bkShell .bk-template"],
+      ["#workspaceHeader .bk-title"],["#bkShell .bk-links button[aria-current=page]"],
       ["#workspaceHeader .workspace-menu summary"],["#salesWorkspace .register-search input"],
       ["#workspaceHeader .workspace-menu summary","backgroundColor","#workspaceHeader"],
-      ["#salesWorkspace button[aria-controls=registerFilters]","backgroundColor","#salesWorkspace .forms-actions"],
+      ["#salesWorkspace button[aria-controls=registerFilters]","backgroundColor","#workspaceHeader"],
       [".document-register .row-more","backgroundColor",".forms-register"],
       [".document-register .register-upload","backgroundColor",".forms-register"],
       [".document-register [data-signed=false] svg","stroke"],
       [".document-register [data-signed=true] svg","stroke"],
-      ["#salesWorkspace .register-search input","borderTopColor","#salesWorkspace .forms-actions"]
+      ["#salesWorkspace .register-search input","borderTopColor","#workspaceHeader"]
     ];
     const output=process.env.THEME_SCREENSHOTS;
     if(output)fs.mkdirSync(output,{recursive:true});
@@ -117,25 +132,25 @@ function measure(checks) {
         await app.screenshot({path:path.join(output,"archive-"+key+".png")});
       }
     }
-    const menu=".shell-create-group .shell-dropdown:popover-open button:nth-child(2)";
-    for(const name of ["+ عقد","+ فورمة","+ كتاب"]){
-      await app.getByRole("button",{name,exact:true}).click();
+    await app.setViewportSize({width:1280,height:820});
+    for(const menu of [".bk-rail .bk-template-list:not(.bk-books) button:nth-child(2)",".bk-write-form",".bk-books button:nth-child(2)"]){
       const item=app.locator(menu);
+      await app.mouse.move(10,5);
       const fill=()=>item.evaluate(el=>getComputedStyle(el).backgroundColor);
       const resting=await fill();
       await item.hover();
-      assert.notEqual(await fill(),resting,name+" hover");
+      assert.notEqual(await fill(),resting,menu+" hover");
       for(const key of ids){
         await setTheme(key);
-        verify(key,await app.evaluate(measure,[[menu],[menu,"backgroundColor",".shell-dropdown:popover-open"]]));
+        verify(key,await app.evaluate(measure,[[menu],[menu,"backgroundColor",".bk-rail"]]));
       }
-      await app.keyboard.press("Escape");
     }
-    await app.getByRole("button",{name:"الأدوات والإعدادات"}).click();
+    await app.locator(".bk-rail").getByRole("button",{name:"الإعدادات",exact:true}).click();
     const drawer=app.locator("#settingsDrawer");
     await drawer.getByText("الفروع",{exact:true}).click();
     await drawer.getByText("صلاحيات الفرع",{exact:true}).click();
     await drawer.locator(".document-permission-options summary").first().waitFor();
+    await assertCairo(app,["#settingsDrawer .settings-option>summary",".document-permission-options summary"]);
     for(const key of ids){
       await setTheme(key);
       verify(key,await app.evaluate(measure,[
@@ -157,10 +172,11 @@ function measure(checks) {
     assert.equal(await publicPage.locator("html").getAttribute("data-palette"),"silver");
     const image=await app.evaluate(id=>DocumentQR.picture({id,appOnly:true}).split(",")[1],id);
     await app.locator("#workspaceHeader .workspace-menu summary").click();
-    await app.getByRole("button",{name:"ماسح الباركود"}).click();
+    await app.locator("#workspaceHeader").getByRole("button",{name:"ماسح الباركود"}).click();
     const reader=app.locator(".reader-window[open]");
     await reader.locator("#qrImage").setInputFiles({name:"fixture.png",mimeType:"image/png",buffer:Buffer.from(image,"base64")});
     await reader.getByRole("heading",{name:"معتمد",exact:true}).waitFor();
+    for(const site of [app,publicPage])await assertCairo(site,["#verdict","#details [data-field=buyer] dd"]);
     const detailsChecks=[["#verdict"],["#details [data-field=buyer] dt"],["#details [data-field=buyer] dd"],
       ["#details [data-field=vin] dd"],["#details [data-field=note] dt"],["#details [data-field=note] dd"]];
     for(const key of ids){

@@ -131,6 +131,7 @@ const serve = require("./server.cjs");
             case "layout_revision":data="0";break;
             case "paper_fields":data={};break;
             case "password_status":data={passwordClock:Date.now()};break;
+            case "account_pending":data=[];break;
             case "diagnostic_report":data=true;break;
             default:throw Error("Unexpected operation "+p.action);
           }
@@ -150,20 +151,20 @@ const serve = require("./server.cjs");
       });
       return page;
     };
-    const choices=async(page,trigger)=>{
-      await btn(page,trigger).click();
-      const menu=page.locator(".shell-dropdown:popover-open");
-      await menu.locator("button").first().waitFor();
-      const names=await menu.locator("button").allTextContents();
-      await page.keyboard.press("Escape");
+    const choices=async(page,category)=>{
+      const side=await serve.rail(page);
+      const links=side.locator(category==="books"?".bk-books .bk-template":".bk-template-list:not(.bk-books) .bk-template");
+      await links.first().waitFor();
+      const names=await links.allTextContents();
+      if(await page.locator("body.bk-drawer").count())await side.locator(".bk-phone-only").click();
       return names;
     };
     const check=async(page,allowContract,allowBook,archiveVisible=true)=>{
-      const contracts=await choices(page,"+ عقد"),books=await choices(page,"+ كتاب");
+      const contracts=await choices(page,"contracts"),books=await choices(page,"books");
       assert.equal(contracts.includes("استبدال"),allowContract,JSON.stringify(contracts));
       assert.equal(books.includes("تخويل قيادة"),allowBook,JSON.stringify(books));
       assert(contracts.includes("كاش")&&books.includes("التنازل"));
-      assert.equal(await btn(page,"الأرشيف").isVisible(),archiveVisible);
+      assert.equal(!!await page.locator(".bk-rail .bk-archive").count(),archiveVisible);
       if(!pages){
         const offline=await page.evaluate(()=>{
           const {offlineDocumentAccess}=OfflineEdition.permissions(),company=Cloud.company.id;
@@ -184,15 +185,11 @@ const serve = require("./server.cjs");
       await owner.getByRole("group",{name:"سجل الفرع"}).getByRole("checkbox",{name:other.name,exact:true}).check();
       await owner.keyboard.press("Escape");
       await owner.waitForFunction(b=>SalesForms.listing&&SalesForms.registerBranch===b,other.name);
-      const picker=owner.locator(".shell-dropdown:popover-open");
-      const branch=label(picker,"فرع الكتابة");
-      for(const title of ["+ عقد","+ فورمة","+ كتاب"]){
-        await btn(owner,title).click();
-        await branch.waitFor();assert.equal(await branch.inputValue(),main.name);
-        if(title!=="+ كتاب")await owner.keyboard.press("Escape");
-      }
+      const picker=await serve.rail(owner);
+      const branch=label(picker,"فرع الإنشاء");
+      await branch.waitFor();assert.equal(await branch.inputValue(),main.name);
       await branch.selectOption(other.name);
-      await btn(picker,"تخويل قيادة").click();
+      await btn(picker,"إضافة كتاب تخويل قيادة").click();
       const field=owner.locator("#bookInput-branch");
       await field.waitFor();
       assert.equal(await field.inputValue(),other.name);
@@ -202,18 +199,16 @@ const serve = require("./server.cjs");
       assert.equal(await run("select branch_name value from contract_private.reservations where client_key=$1",[reserved[3]]),other.name);
       await btn(owner.locator("#workspaceHeader"),"رجوع").click();
       await owner.waitForFunction(()=>SalesForms.listing);
-      await btn(owner,"+ عقد").click();
-      await btn(picker,"كاش").click();
+      await branch.selectOption(main.name);
+      await btn(picker,"إضافة عقد كاش").click();
       await owner.waitForFunction(()=>!Services.home&&!d.standaloneBook&&d.contractType==="cash"&&d.number);
       assert.deepEqual(await owner.evaluate(()=>[d.numberBranch,d.number]),[main.name,String(+peerNumber.number+1)]);
       await btn(owner.locator("#workspaceHeader"),"رجوع").click();
       await owner.waitForFunction(()=>SalesForms.listing);
-      await btn(one,"+ كتاب").click();
-      await btn(one.locator(".shell-dropdown:popover-open"),"تخويل قيادة").waitFor();
-      assert.equal(await label(one,"فرع الكتابة").count(),0);
-      await one.keyboard.press("Escape");
+      await btn(await serve.rail(one),"إضافة كتاب تخويل قيادة").waitFor();
+      assert.equal(await label(one,"فرع الإنشاء").count(),0);
       console.log("PASS branch choice before reservation, Dora default independent of archive and fixed single branch");
-      await btn(owner,"الأدوات والإعدادات").click();
+      await btn(owner.locator(".bk-rail"),"الإعدادات").click();
       const staffSettings=owner.locator("#settingsDrawer");
       await staffSettings.locator("summary:visible").filter({hasText:"المستخدمون والصلاحيات"}).click();
       const me=staffSettings.locator("tbody tr").filter({has:owner.getByText("admin",{exact:true})});
@@ -247,18 +242,15 @@ const serve = require("./server.cjs");
       await bothArchives();
       const employee=await login(multi,true);
       const checkMenus=async(writable,expected)=>{
-        for(const name of ["+ عقد","+ كتاب","+ فورمة"]){
-          await btn(employee,name).click();
-          const menu=employee.locator(".shell-dropdown:popover-open");
-          await menu.locator("button").first().waitFor();
-          const choice=label(menu,"فرع الكتابة");
-          if(writable.length===1)assert.equal(await choice.count(),0);
-          else {
-            assert.equal(await choice.inputValue(),expected);
-            assert.deepEqual(new Set(await choice.locator("option").allTextContents()),new Set(writable));
-          }
-          await employee.keyboard.press("Escape");
+        const menu=await serve.rail(employee);
+        await menu.locator(".bk-template").first().waitFor();
+        const choice=label(menu,"فرع الإنشاء");
+        if(writable.length===1)assert.equal(await choice.count(),0);
+        else {
+          assert.equal(await choice.inputValue(),expected);
+          assert.deepEqual(new Set(await choice.locator("option").allTextContents()),new Set(writable));
         }
+        if(await employee.locator("body.bk-drawer").count())await menu.locator(".bk-phone-only").click();
         const grants=await employee.evaluate(()=>{
           const {offlineDocumentAccess}=OfflineEdition.permissions();
           return Cloud.brands.map(c=>[Cloud.documentBranch(c.id),Object.keys(offlineDocumentAccess[c.id])]);
@@ -312,12 +304,8 @@ const serve = require("./server.cjs");
       await owner.locator("#closeSettings").click();
       await owner.reload();
       await owner.waitForFunction(()=>typeof startReady!=="undefined"&&startReady&&SalesForms.listing);
-      for(const title of ["+ فورمة","+ كتاب","+ عقد"]){
-        await btn(owner,title).click();
-        await branch.waitFor();assert.equal(await branch.inputValue(),other.name);
-        if(title!=="+ عقد")await owner.keyboard.press("Escape");
-      }
-      await btn(picker,"كاش").click();
+      await branch.waitFor();assert.equal(await branch.inputValue(),other.name);
+      await btn(picker,"إضافة عقد كاش").click();
       await owner.waitForFunction(()=>!Services.home&&!d.standaloneBook&&d.contractType==="cash"&&d.number);
       assert.deepEqual(await owner.evaluate(()=>[d.numberBranch,d.number]),[other.name,String(+reserved[2]+1)]);
       await btn(owner.locator("#workspaceHeader"),"رجوع").click();
@@ -327,7 +315,7 @@ const serve = require("./server.cjs");
     await check(one,true,true);await check(two,true,true);await check(third,true,true);
     await archive(first,main,true);await archive(peer,main,true);await archive(outside,other,true);
     console.log("PASS initial choices, distinct branch archives and desktop/phone sessions");
-    await btn(owner,"الأدوات والإعدادات").click();
+    await btn(owner.locator(".bk-rail"),"الإعدادات").click();
     const settings=owner.locator("#settingsDrawer");
     await settings.getByText("الفروع",{exact:true}).click();
     await settings.getByText("صلاحيات الفرع",{exact:true}).click();
@@ -340,6 +328,7 @@ const serve = require("./server.cjs");
     const saved=await policy(admin,"document_permissions_get",{branch:main.id});
     assert.deepEqual(saved.rules,{"contract:exchange":false,"book:4":false});
     const refresh=async page=>{
+      if(!await btn(page,"تحديث").isVisible())await page.locator(".register-filter-toggle").click();
       const ready=page.waitForResponse(r=>r.request().method()==="POST"&&r.request().postDataJSON()?.action==="document_page");
       await btn(page,"تحديث").click();await ready;
       await page.waitForFunction(()=>SalesForms.listing);
@@ -408,7 +397,7 @@ const serve = require("./server.cjs");
     await individual({"تخويل قيادة":"allow","استبدال":"allow"});
     await refresh(one);await refresh(two);
     await check(one,true,true,false);await check(two,false,false,false);
-    assert(!(await choices(one,"+ كتاب")).includes("نقل ملكية"));
+    assert(!(await choices(one,"books")).includes("نقل ملكية"));
     const sanitized=await one.evaluate(branch=>{
       const data={...fresh(),companyId:"bakheet",numberBranch:branch,contractType:"cash",total:"100",cashReceived:"100",
         cashTransferLetter:true,verificationCodes:{"0":{id:"unused"},"4":{id:"retained"}},pendingQr:[{id:"unused"},{id:"retained"}]};

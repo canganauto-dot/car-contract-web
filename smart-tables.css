@@ -62,7 +62,7 @@ body.has-workbench {
   display: none;
   font-size: 18px;
   margin-inline-start: auto;
-  font-family: "Alyamama", serif;
+  font-family: var(--bk-font);
 }
 .home-mode #toolbarBrand {
   display: block;

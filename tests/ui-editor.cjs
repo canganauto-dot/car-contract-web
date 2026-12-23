@@ -54,7 +54,7 @@ fs.mkdirSync(output, { recursive: true });
       const tiles = panel.locator(".theme-tile");
       assert.deepEqual(await tiles.allTextContents(), [
         "أسود", "فضي", "وردي", "أسود وذهبي", "أبيض", "كحلي", "أخضر ملكي", "برقوقي",
-        "أزرق خزفي", "رملي", "غرافيت", "بترولي", "نحاسي", "زيتوني", "عاجي", "عنابي",
+        "البخيت الفاتح", "رملي", "البخيت الداكن", "بترولي", "نحاسي", "زيتوني", "عاجي", "عنابي",
       ]);
       assert.equal(await panel.locator('input[type="range"]').count(), 1);
       const colors = [], tabs = [];
@@ -78,14 +78,15 @@ fs.mkdirSync(output, { recursive: true });
             "#pageRail .page-item.active button"];
           return selections.map(selector => {
             const element = document.querySelector(selector);
-            const {backgroundColor} = getComputedStyle(element);
+            const {backgroundColor,backgroundImage} = getComputedStyle(element);
             const {color} = getComputedStyle(element.matches(".page-item button") ? element.querySelector("small") : element);
             const foreground = luminance(color), background = luminance(backgroundColor);
-            return {selector, backgroundColor, ratio:(Math.max(foreground, background) + .05) /
+            return {selector, backgroundColor, backgroundImage, ratio:(Math.max(foreground, background) + .05) /
               (Math.min(foreground, background) + .05)};
           });
         });
-        colors.push(contrast[0].backgroundColor);
+        // White and Bakheet light share a base. The actual panel gradient must differ.
+        colors.push(contrast[0].backgroundColor + contrast[0].backgroundImage);
         assert.equal(contrast.find(result => result.selector === "#buyer").backgroundColor, "rgb(248, 250, 252)");
         tabs.push(await page.locator('#buyer').evaluate(el => getComputedStyle(
           el.closest('label').querySelector('.entry-tab-fill')).fill));
