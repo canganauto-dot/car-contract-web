@@ -333,13 +333,17 @@ const BakheetDesk={
     const rows=Cloud.canBrowseArchive()?await ui.reportRows(["contracts"],[],month+"-01",last,ticket,true):[];
     if(ticket.aborted||ui.listTicket!==ticket||!this.root?.isConnected||ui.currentTab!=="home")return;
     this.month=month;
-    // Legacy purchases can use a sales template without a salesperson.
-    // Apply the same eligibility rule before computing every dashboard metric.
+    // Identify the buyer on this contract. A missing salesperson only affects
+    // attribution, and a vehicle purchased earlier may have since been sold.
     const companyName=name=>searchKey(name).replace(/^شركه/,"");
     const ownNames=new Set(cfg.companies.flatMap(c=>[c.name,c.fullName]).map(companyName).filter(Boolean));
-    this.items=rows.filter(r=>r.scope==="contracts"&&["installment","cash","exchange"].includes(r.kind)
-      &&(r.sellerId||r.seller?.trim())&&!r.externalBuyerCompany
-      &&!ownNames.has(companyName(r.buyer)));
+    this.items=rows.filter(r=>{
+      if(r.scope!=="contracts"||r.externalBuyerCompany)return false;
+      const external=r.kind==="external";
+      if(ownNames.has(companyName(external?r.externalBuyer:r.buyer)))return false;
+      // External deals between two third parties are outside company sales.
+      return external?!!r.externalSellerCompany:["installment","cash","exchange"].includes(r.kind);
+    });
     ui.status.textContent="";this.paint();
   },
   paint(){

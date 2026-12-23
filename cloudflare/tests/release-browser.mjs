@@ -282,8 +282,11 @@ test("the monthly dashboard counts issued sales once and keeps search and branch
       data:{contractType,total:String(2000+i*1000),buyer:"شركة زبون"}
     }));
     issued.push(
-      {seller:null,branch:"A",data:{contractType:"cash",total:"30000000"}},
-      {seller:"  ",branch:"B",data:{contractType:"installment",total:"60000000"}},
+      {seller:null,branch:"A",data:{contractType:"cash",buyer:"مشتري فرد",total:"3000",vin:"RESOLD"}},
+      {seller:null,branch:"A",data:{contractType:"external",externalSellerCompany:Cloud.company.id,externalBuyer:"مشتري خارجي",total:"2000"}},
+      {seller:"  ",branch:"A",data:{contractType:"installment",buyer:"زبون آخر",total:"1000"}},
+      {seller:null,branch:"A",data:{contractType:"external",externalBuyerCompany:Cloud.company.id,vin:"RESOLD",total:"30000000"}},
+      {seller:null,branch:"B",data:{contractType:"installment",buyer:"شركة "+Cloud.company.name,total:"60000000"}},
       {seller:"الاختبار الثاني",branch:"B",data:{contractType:"exchange",externalBuyerCompany:Cloud.company.id,total:"20000000"}},
       {seller:"الاختبار الأول",branch:"A",data:{contractType:"cash",buyer:Cloud.company.name,total:"15000000"}}
     );
@@ -292,10 +295,12 @@ test("the monthly dashboard counts issued sales once and keeps search and branch
     await SalesForms.open("home");
   });
   const rows=page.locator(".bk-analysis > .bk-ranking li");
-  assert.deepEqual(await totals(),["9,000","3","3,000"]);
-  assert.equal(await rows.count(),2);
-  assert.doesNotMatch(await page.locator(".bk-analysis").innerText(),/غير محدد/);
-  assert.deepEqual(await page.locator(".bk-distribution .bk-ranking").first().locator(".bk-sold").allTextContents(),Array(3).fill("1 من 3"));
+  assert.deepEqual(await totals(),["15,000","6","2,500"]);
+  assert.equal(await rows.count(),3);
+  const unassigned=rows.filter({hasText:"غير محدد"});
+  assert.equal(await unassigned.locator(".bk-sold").textContent(),"3 من 6");
+  assert.match(await unassigned.locator(".bk-amount").textContent(),/^6,000 /);
+  assert.deepEqual(await page.locator(".bk-distribution .bk-ranking").first().locator(".bk-sold").allTextContents(),["2 من 6","2 من 6","1 من 6","1 من 6"]);
   await page.locator(".bk-branch select").selectOption("B");
   assert.deepEqual(await totals(),["7,000","2","3,500"]);
   assert.equal(await rows.count(),1);
