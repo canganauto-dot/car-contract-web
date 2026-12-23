@@ -14,31 +14,60 @@
   .bk-icon {width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
   body.agent-scan .employee-account{--bk-font:"Cairo","Segoe UI",Arial,sans-serif}
   .person-picture {
-    --paint: transparent;
     position:relative;display:inline-grid;place-items:center;flex:none;
     width:38px;aspect-ratio:1;overflow:hidden;isolation:isolate;border-radius:50%;
     color:#1d3a71;font-weight:700;
     background:linear-gradient(140deg,#d8e6ff,#dce3f6 54%,#b3c9ea);
   }
-  .person-picture:has(img) {background:linear-gradient(145deg,#dbe4ef,#8093a6 52%,#213445)}
-  .person-picture img {position:absolute;inset:0;width:100%;height:100%;max-width:none;object-fit:cover;object-position:14% center;transform:scale(1.43);transform-origin:23% 46%}
-  .person-picture img:is([src$="uni-t.webp"],[src$="uni-v.webp"]) {object-position:42% 55%;transform:scale(1.18)}
-  :is(.person-picture,.person-color)[data-tone="silver"] {--paint:#999fa5}
-  :is(.person-picture,.person-color)[data-tone="ruby"] {--paint:#cf243e}
-  :is(.person-picture,.person-color)[data-tone="ocean"] {--paint:#2267d5}
-  :is(.person-picture,.person-color)[data-tone="forest"] {--paint:#047565}
-  :is(.person-picture,.person-color)[data-tone="gold"] {--paint:#cb923c}
-  /* Keep the window glass, surroundings and wheels out of the colour swatch. */
-  .person-picture[data-car=uni-t] {--bodywork:polygon(0 21%,31% 21%,44% 29%,72% 35%,91% 20%,100% 23%,100% 50%,90% 74%,77% 74%,73% 58%,51% 58%,52% 64%,71% 64%,77% 75%,40% 75%,29% 53%,0 53%)}
-  .person-picture[data-car=uni-v] {--bodywork:polygon(0 63%,12% 56%,28% 53%,72% 53%,82% 39%,76% 56%,100% 52%,100% 75%,73% 84%,72% 72%,68% 66%,61% 64%,56% 67%,52% 74%,51% 88%,44% 88%,42% 73%,6% 73%,6% 69%,24% 69%,46% 68%,52% 61%,26% 65%,5% 68%,0 68%)}
-  .person-picture[data-car=uni-k] {--bodywork:polygon(0 39%,43% 33%,100% 34%,100% 65%,64% 65%,67% 76%,100% 76%,100% 80%,56% 81%,53% 67%,45% 57%,36% 52%,23% 52%,12% 55%,3% 63%,0 60%)}
-  .person-picture[data-car=cs75-plus] {--bodywork:polygon(0 39%,50% 32%,53% 34%,53% 41%,100% 40%,100% 78%,53% 81%,49% 63%,40% 53%,28% 49%,16% 51%,4% 58%,0 64%)}
-  .person-picture[data-car=eado-plus] {--bodywork:polygon(0 61%,12% 56%,48% 51%,51% 55%,100% 53%,100% 84%,45% 87%,42% 74%,35% 68%,25% 65%,17% 67%,10% 73%,9% 87%,0 85%)}
-  .person-picture[data-car=cs35-plus] {--bodywork:polygon(0 48%,22% 42%,63% 38%,76% 39%,100% 39%,100% 74%,65% 77%,60% 63%,51% 56%,41% 54%,31% 55%,21% 63%,15% 58%,16% 49%,0 50%)}
-  .person-picture[data-car]:not([data-tone=original])::before,
-  .person-picture[data-car]:not([data-tone=original])::after {content:"";position:absolute;inset:0;clip-path:var(--bodywork);background:var(--paint);z-index:1;pointer-events:none}
-  .person-picture::before {opacity:.22}
-  .person-picture::after {mix-blend-mode:color}
+  /* The paint belongs to the studio backdrop. No layers above the vehicle. */
+  [data-tone=original]:is(.person-picture,.person-color){--studio:#e4ded3}
+  [data-tone=silver]:is(.person-picture,.person-color){--studio:#8496ab}
+  [data-tone=ocean]:is(.person-picture,.person-color){--studio:#3373d3}
+  [data-tone=forest]:is(.person-picture,.person-color){--studio:#198774}
+  [data-tone=ruby]:is(.person-picture,.person-color){--studio:#c32e48}
+  [data-tone=gold]:is(.person-picture,.person-color){--studio:#dc9630}
+  .person-picture[data-car],button.person-color::before {
+    background:radial-gradient(ellipse 105% 95% at 32% 10%,#ffffff68,transparent 70%),
+               linear-gradient(170deg,transparent 55%,#0002),var(--studio);
+  }
+  /* Place the actual car, independent of the transparent padding in each source. */
+  .person-picture[data-car]{--length:.86;--nose:-7%;--base:-83%}
+  .person-picture[data-car=uni-t]{--sill:72.8%;--wheel:7.6% 14.9%;--front:23.15%;--rear:78.2%;--axis:68.3%}
+  .person-picture[data-car=uni-v]{--sill:74.9%;--wheel:7.3% 14.3%;--front:22.7%;--rear:75.75%;--axis:68.6%}
+  .person-picture[data-car=cs35-plus]{--length:.844;--nose:-8%;--base:-83.5%}
+  .person-picture[data-car=cs75-plus]{--length:.917;--nose:-4.6%;--base:-82.7%}
+  .person-picture[data-car=uni-k]{--length:.9;--nose:-4.8%;--base:-82.7%}
+  .person-picture[data-car=alsvin]{--length:.853;--nose:-8.23%;--base:-82.8%}
+  .person-picture[data-car=cs95]{--length:.938;--nose:-2.26%}
+  .person-picture[data-car=uni-s]{--length:.825;--nose:-9.8%;--base:-81.4%}
+  .person-picture[data-car=eado-plus]{--length:.858;--nose:-6%;--base:-79.3%;
+    --sill:69.5%;--wheel:6.5% 15%;--front:20.7%;--rear:72.9%;--axis:64.1%}
+  .person-picture[data-car=deepal-s05]{--length:.684;--nose:-12.52%;--base:-100%;
+    --sill:83%;--wheel:5.92% 23.8%;--front:24.8%;--rear:69.1%;--axis:76%}
+  .person-picture[data-car=deepal-s07]{--length:.69;--nose:-12.52%;--base:-100%;
+    --sill:84%;--wheel:5.96% 24%;--front:24.6%;--rear:68.8%;--axis:76%}
+  .person-picture[data-car=deepal-g318]{--length:.82;--nose:-3.79%;--base:-98%;
+    --sill:83%;--wheel:7.15% 19.25%;--front:17.1%;--rear:66.75%;--axis:79.1%}
+  .person-picture[data-car=avatr-06]{--length:.484;--nose:-43.4%;--base:-74.4%;
+    --sill:65.8%;--wheel:3.92% 11.4%;--front:51.1%;--rear:82.9%;--axis:63%}
+  .person-picture[data-car=avatr-07]{--length:.483;--nose:-43.53%;--base:-74.2%;
+    --sill:63.9%;--wheel:4.17% 12%;--front:51.7%;--rear:82.7%;--axis:62%}
+  .person-picture[data-car=avatr-11]{--length:.488;--nose:-43.12%;--base:-77.3%;
+    --sill:69.5%;--wheel:4.41% 12.8%;--front:51.25%;--rear:82.7%;--axis:64.5%}
+  .person-picture[data-car=avatr-12]{--length:.503;--nose:-41.58%;--base:-73.5%;
+    --sill:66.3%;--wheel:4.1% 11.9%;--front:49.9%;--rear:81.7%;--axis:61.6%}
+  .person-picture img {
+    display:block;position:absolute;left:6%;top:76%;width:calc(139% / var(--length));max-width:none;height:auto;pointer-events:none;
+    transform:translate(var(--nose),var(--base));
+  }
+  /* Exclude studio floors below the sill, keeping both tyres on the backdrop. */
+  .person-picture:is([data-car=uni-t],[data-car=uni-v],[data-car=eado-plus],[data-car^=avatr-],[data-car^=deepal-]) img{
+    --cutout:linear-gradient(to bottom,#000 var(--sill),transparent calc(var(--sill) + .4%)),
+      radial-gradient(ellipse var(--wheel) at var(--front) var(--axis),#000 98%,transparent 100%),
+      radial-gradient(ellipse var(--wheel) at var(--rear) var(--axis),#000 98%,transparent 100%);
+    -webkit-mask-image:var(--cutout);mask-image:var(--cutout);
+    -webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;
+  }
   dialog.employee-account {
     box-sizing:border-box;width:min(402px,100vw - 24px);max-height:calc(100dvh - 34px);overflow:auto;
     overscroll-behavior:contain;padding:18px 22px 22px;
@@ -62,16 +91,32 @@
     & .person-row {justify-content:flex-start;background:var(--bk-dim);min-height:46px;padding-inline:14px}
     & .person-close {min-height:34px;background:var(--bk-dim)}
     & .person-exit {background:transparent;color:var(--ui-danger,#c32b41);margin-top:5px}
-    & .person-preview {display:grid;place-items:center;margin-block:16px}
-    & .person-preview .person-picture {width:106px}
-    & .person-cars {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-    & .person-cars button {flex-direction:column;gap:3px;background:var(--bk-dim);font-size:12px;white-space:nowrap}
-    & .person-cars .person-picture {width:46px}
-    & .person-tones {display:flex;justify-content:space-evenly;gap:4px;padding:14px 0 7px}
-    & button.person-color {min-height:0;max-width:36px;flex:1;aspect-ratio:1;padding:4px;border-radius:50%}
-    & .person-color::before {content:"";width:100%;height:100%;background:var(--paint,conic-gradient(#256e62,#bd8a54,#d23535,#6088a2,#256e62));border-radius:50%}
-    & .person-tones button[aria-pressed=true] {background:transparent!important;box-shadow:inset 0 0 0 2px var(--bk-ink)!important}
-    & button[aria-pressed=true] {box-shadow:inset 0 0 0 2px var(--bk-accent);background:var(--bk-sel);color:var(--bk-accent)}
+    & .person-preview {display:grid;place-items:center;margin:10px 0}
+    & .person-preview .person-picture {width:clamp(78px,14svh,120px);box-shadow:0 3px 9px #0c183120}
+    & .person-brands,& .person-cars {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+    & .person-brands {background:var(--bk-dim);border-radius:12px;padding:3px;gap:3px;margin-bottom:6px}
+    & .person-brands button {padding:3px;min-height:36px;font-size:14px;color:var(--bk-muted)}
+    & .person-brands button[aria-pressed=true] {background:var(--bk-bg);box-shadow:0 1px 4px #15234323;color:var(--bk-ink);font-weight:750}
+    & .person-cars {height:clamp(188px,29svh,237px);grid-auto-rows:minmax(0,1fr)}
+    & .person-cars:has(>button:nth-child(4):last-child) {grid-template-columns:repeat(2,minmax(0,1fr))}
+    & .person-cars button {flex-direction:column;gap:1px;background:linear-gradient(#b7cada2e,transparent 80%),var(--bk-dim);font-size:12px;white-space:nowrap;padding:4px;min-height:0}
+    & .person-cars .person-picture {width:100%;max-width:clamp(64px,10.5svh,86px);aspect-ratio:2/1;background:none;border-radius:0}
+    & .person-cars:has(>button:nth-child(4):last-child) .person-picture {max-width:clamp(100px,15svh,126px)}
+    & .person-cars:has(>button:nth-child(3):last-child) {
+      grid-template-columns:1fr;
+      & button {flex-direction:row;justify-content:space-evenly;gap:6px;font-size:15px;font-weight:700}
+      & .bk-label {width:4em;text-align:center}
+      & .person-picture {max-width:clamp(96px,15svh,131px)}
+    }
+    & .person-cars .person-picture img {width:calc(88% / var(--length));top:86%}
+    & .person-cars button[aria-pressed=true] {box-shadow:inset 0 0 0 2px var(--bk-accent);background:var(--bk-sel);color:var(--bk-accent)}
+    & .person-palette {display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px;margin:12px 0 0}
+    & .person-palette strong {font-size:13px;font-weight:650}
+    & .person-palette span {font-size:13px;color:var(--bk-muted)}
+    & .person-tones {display:flex;grid-column:1/-1;justify-content:space-between;gap:3px}
+    & button.person-color {min-height:0;max-width:40px;flex:1;aspect-ratio:1;padding:5px;border-radius:50%}
+    & .person-color::before {content:"";width:100%;height:100%;border-radius:50%;box-shadow:inset 0 0 0 1px #1112}
+    & .person-tones button[aria-pressed=true] {background:transparent;box-shadow:inset 0 0 0 2px var(--bk-ink)}
     & button.person-primary {background:var(--bk-fill);color:var(--bk-on);padding-inline:22px}
     & footer {margin-top:14px}
     & form {margin:0;display:grid;gap:12px;padding-top:14px}

@@ -1,7 +1,7 @@
 // Account settings live outside every document, including the offline data export.
 const EmployeeAccount={
-  cars:{"uni-t":"UNI-T","uni-v":"UNI-V","uni-k":"UNI-K","cs75-plus":"CS75 Plus","eado-plus":"EADO Plus","cs35-plus":"CS35 Plus"},
-  tones:{original:"الأصلي",silver:"فضي",ocean:"أزرق",forest:"أخضر",ruby:"أحمر",gold:"ذهبي"},
+  cars:AvatarModels,
+  tones:{original:"لؤلؤي",silver:"فضي",ocean:"أزرق",forest:"أخضر",ruby:"أحمر",gold:"ذهبي"},
   picture(data){
     const slot=DeskControls.el("span","person-picture");
     slot.setAttribute("aria-hidden","true");
@@ -11,7 +11,7 @@ const EmployeeAccount={
     }
     const img=document.createElement("img");
     img.alt="";img.decoding="async";img.draggable=false;
-    img.src="assets/avatars/"+data.avatar+".webp";
+    img.src=this.cars[data.avatar][2];
     slot.dataset.car=data.avatar;
     slot.dataset.tone=Object.hasOwn(this.tones,data.tone)?data.tone:"original";
     slot.append(img);return slot;
@@ -82,25 +82,53 @@ const EmployeeAccount={
     };
     const gallery=()=>{
       heading.textContent="صورة الحساب";msg.textContent="";
-      const next={avatar:info.avatar||"uni-t",tone:info.tone||"original"};
+      const next={avatar:Object.hasOwn(this.cars,info.avatar)?info.avatar:"uni-t",tone:Object.hasOwn(this.tones,info.tone)?info.tone:"original"};
       const preview=el("div","person-preview"),cars=el("div","person-cars"),colors=el("div","person-tones");
+      const brands=el("div","person-brands"),choices=new Map();
+      brands.setAttribute("role","group");brands.ariaLabel="العلامة التجارية";
+      preview.setAttribute("role","img");
+      cars.setAttribute("role","group");cars.ariaLabel="السيارة";
+      const palette=el("div","person-palette"),paletteTitle=el("strong",null,"لون الخلفية"),tone=el("span");
+      colors.setAttribute("role","group");colors.ariaLabel=paletteTitle.textContent;
+      palette.append(paletteTitle,tone,colors);
       const submit=action("حفظ الصورة",null,()=>save("account_avatar",next,"حُفظت صورة الحساب."),"person-primary");
       const sync=()=>{
-        preview.replaceChildren(this.picture(next));
+        if(preview.firstElementChild?.dataset.car!==next.avatar)preview.replaceChildren(this.picture(next));
+        else preview.firstElementChild.dataset.tone=next.tone;
+        tone.textContent=this.tones[next.tone];
+        const [brand,model]=this.cars[next.avatar];
+        preview.ariaLabel=brand+" "+model+"، لون الخلفية "+tone.textContent;
+        choices.set(brand,next.avatar);
+        for(const b of brands.children)b.setAttribute("aria-pressed",String(b.value===brand));
         for(const b of cars.children)b.setAttribute("aria-pressed",String(b.value===next.avatar));
         for(const b of colors.children)b.setAttribute("aria-pressed",String(b.value===next.tone));
         submit.disabled=next.avatar===info.avatar&&next.tone===info.tone;
       };
-      for(const [key,label] of Object.entries(this.cars)){
-        const b=action(label,null,()=>{next.avatar=key;sync();});
-        b.value=key;b.prepend(this.picture({avatar:key}));cars.append(b);
+      const showBrand=brand=>{
+        if(cars.dataset.brand===brand)return;
+        cars.dataset.brand=brand;
+        cars.replaceChildren();
+        for(const [key,[make,label]] of Object.entries(this.cars)){
+          if(make!==brand)continue;
+          const b=action(label,null,()=>{next.avatar=key;sync();});
+          b.value=key;b.prepend(this.picture({avatar:key}));cars.append(b);
+        }
+        next.avatar=choices.get(brand)||cars.firstElementChild.value;
+        sync();
+      };
+      for(const brand of new Set(Object.values(this.cars).map(([make])=>make))){
+        const b=action(brand,null,()=>showBrand(brand));
+        b.value=brand;brands.append(b);
       }
       for(const [key,label] of Object.entries(this.tones)){
         const b=action(label,null,()=>{next.tone=key;sync();},"person-color",true);
         b.value=b.dataset.tone=key;colors.append(b);
       }
       const footer=el("footer");footer.append(back(),submit);
-      body.replaceChildren(preview,cars,colors,el("small",null,"يمكن تغيير الصورة أو لونها مرة كل سبعة أيام."),footer);sync();
+      body.replaceChildren(preview,brands,cars,palette,el("small",null,"يمكن تغيير الصورة أو خلفيتها مرة كل سبعة أيام."),footer);
+      const brand=this.cars[next.avatar][0];
+      choices.set(brand,next.avatar);
+      showBrand(brand);
     };
     const change=kind=>{
       const password=kind==="password";

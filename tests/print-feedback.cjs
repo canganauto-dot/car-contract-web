@@ -15,10 +15,24 @@ const serve = require("./server.cjs");
     const held=new Promise(resolve=>{release=resolve;});
     await page.route("**/assets/js/**", async route=>{await held;await route.abort();});
     await page.goto(server.url,{waitUntil:"commit"});
-    const startup = page.locator("#startupThread .wait-dots");
+    const startup = page.locator("#startupThread .boot-mark");
     await startup.waitFor({state:"visible"});
+    assert.equal(await startup.locator("img,image").count(),0);
+    for(const reducedMotion of ["no-preference","reduce"]){
+      await page.emulateMedia({reducedMotion});
+      const first=startup.locator("path").first();
+      const playing=await first.evaluate(async el=>{
+        const [animation]=el.getAnimations();
+        if(!animation)return false;
+        await animation.ready;
+        const before=animation.currentTime;
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        return animation.playState==="running"&&animation.currentTime>before;
+      });
+      assert(playing,"startup stopped with "+reducedMotion);
+    }
     await page.emulateMedia({media:"print"});
-    assert(await startup.isHidden(), "startup dots appeared in print");
+    assert(await startup.isHidden(), "startup logo appeared in print");
     release();
     await page.waitForLoadState();
     await page.emulateMedia({media:"screen"});
