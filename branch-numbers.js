@@ -67,7 +67,6 @@ const BranchNumbers = {
         data.numberYear=this.year(data);
         if(!label)label=(await allocateNumber(data))+"-F";
         if(!/^(?:[^/\\]{1,40}-)?[0-9]{1,9}-F$/.test(label))throw Error("عدد النسخة غير المتصلة غير صالح.");
-        if(this.taken(data,label))throw Error("العدد مستخدم في مستند محلي آخر.");
         data.number=label;data.offlineNumber=true;reserveNumber(label,data);
       }else data.number=await this.send(data,"edit",label);
       if(data.numberRequest===value){data.numberRequest="";data.numberUnconfirmed=false;}
@@ -79,7 +78,7 @@ const BranchNumbers = {
     await this.queue.catch(()=>{});
     if(data.repeatFormId&&!Cloud.enabled)throw Error("افتح مسودة العقد المرتبط في الموقع للتحقق من اعتمادها قبل الإصدار.");
     if(forPrint && Cloud.enabled && !PrintPlan.isBook(data)){
-      let label=normalizeDigits(String(data.numberRequest || data.number || "").trim());
+      let label=normalizeDigits(String(data.numberUnconfirmed?data.numberRequest:(data.numberRequest||data.number||"")).trim());
       if(data.offlineNumber && label && !label.endsWith("-F"))label+="-F";
       data.number=await this.send(data,"print_number",label);
       data.numberRequest="";data.numberUnconfirmed=false;
@@ -134,14 +133,32 @@ const BranchNumbers = {
       await notice("حُجز لهذا المستند المستورد العدد "+data.number+" لأن عدده السابق مستخدم.");
     }
   },
+  sync(input) {
+    const locked=!d.recordId || !!d.rewriteRevision || App.mode==="design";
+    const value=d.numberUnconfirmed?d.numberRequest:d.number;
+    for(const field of input?[input]:document.querySelectorAll("[data-document-number]")){
+      if(field.readOnly!==locked)field.readOnly=locked;
+      if(field!==document.activeElement&&field.value!==value)field.value=value||"";
+      if(!d.numberUnconfirmed)field.removeAttribute("aria-invalid");
+    }
+  },
   bind(input=$("contractNumber")) {
+    input.dataset.documentNumber="";
     input.dir="ltr";
+    input.maxLength=50;
     input.title="عدد الفرع · اكتب عدداً لتغييره، أو امسحه لحجز التالي";
-    input.oninput=()=>{d.numberRequest=input.value;d.numberUnconfirmed=input.value!==d.number;};
+    this.sync(input);
+    input.onfocus=()=>{if(!input.readOnly)input.select();};
+    input.oninput=()=>{
+      d.numberUnconfirmed=input.value!==d.number;
+      d.numberRequest=d.numberUnconfirmed?input.value:"";
+      this.sync();
+    };
     input.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();input.blur();}};
     input.onchange=()=>{
       const data=d, value=input.value;
-      if(!data.recordId || value===data.number){data.numberRequest="";data.numberUnconfirmed=false;return;}
+      if(input.readOnly||!data.recordId||data.rewriteRevision)return;
+      if(value===data.number){data.numberRequest="";data.numberUnconfirmed=false;this.sync();return;}
       this.edit(data,value).then(()=>input.removeAttribute("aria-invalid")).catch(error=>{if(data===d){input.setAttribute("aria-invalid","true");saveDraft();Feedback.error(error);}});
     };
   },

@@ -1,7 +1,7 @@
 import { branchPolicy, canIssue } from "./access.mjs";
 import { AuthError } from "./auth.mjs";
 import { Conflict } from "./management.mjs";
-import { planClaim } from "./numbers.mjs";
+import { numberRange, planClaim } from "./numbers.mjs";
 import { atomic, expect } from "./transaction.mjs";
 import { revisionData } from "./archive.mjs";
 import { jsonObject, sha256 } from "./data.mjs";
@@ -130,7 +130,7 @@ export async function repeat(db, id, p) {
   FROM contract_private__reservations a JOIN contract_private__workspace_records w USING(client_key) JOIN app__companies co ON co.id=a.company_id
   LEFT JOIN contract_private__repeat_contracts l USING(client_key) LEFT JOIN app__contracts c USING(client_key)
   LEFT JOIN app__revisions r ON r.id=c.current_revision_id AND r.state='finalized'
-  WHERE (a.client_key=? OR l.form_id=?) AND c.archive_removed_at IS NULL AND c.voided_at IS NULL ORDER BY a.ordinal`,
+  WHERE (a.client_key=? OR l.form_id=?) AND c.archive_removed_at IS NULL AND c.voided_at IS NULL ORDER BY a.ordinal % ${numberRange},a.ordinal`,
       form.contract_key,
       form.id,
     ).all()

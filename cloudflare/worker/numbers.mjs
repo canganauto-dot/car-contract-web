@@ -53,9 +53,13 @@ const existing = `
  LEFT JOIN app__contracts c ON c.client_key=r.client_key
  LEFT JOIN contract_private__workspace_records w ON w.client_key=r.client_key
  WHERE r.client_key=?`;
+// Labels have at most nine numeric digits. The low nine digits of a reservation
+// identify the number to skip. Higher digits distinguish explicit manual repeats
+// under the existing unique branch/year/ordinal constraint. Never print the slot.
+export const numberRange = 1_000_000_000;
 const available = `
- WITH used AS (
-  SELECT ordinal FROM contract_private__reservations WHERE branch_name=? AND offline=? AND number_year=?
+ WITH used AS MATERIALIZED (
+  SELECT ordinal % ${numberRange} AS ordinal FROM contract_private__reservations WHERE branch_name=? AND offline=? AND number_year=?
  ), start AS (
   SELECT coalesce((SELECT following FROM contract_private__branch_serials WHERE branch_name=? AND offline=? AND number_year=?),1) AS n
  ), possible AS (
@@ -74,6 +78,8 @@ export async function reserve(db, actor, p) {
   const offline = p.offline === true ? 1 : 0;
   const mode = p.mode;
   const wanted = p.label ?? "";
+  const manualEdit = !!wanted && (mode === "edit" ||
+    (mode === "print_number" && p.editRequested === true));
   let automatic = !wanted;
   for (let attempt = 0; attempt < 6; attempt++) {
     const scope = [...(await branchPolicy(db, actor, p.company)).values()].find(
@@ -126,7 +132,7 @@ export async function reserve(db, actor, p) {
         throw new NumberError();
     } else if (mode === "verify") throw new NumberError();
     const year = row?.number_year ?? yearAt(new Date());
-    const ordinal = automatic
+    let ordinal = automatic
       ? (
           await db
             .prepare(available)
@@ -134,6 +140,16 @@ export async function reserve(db, actor, p) {
             .first()
         ).candidate
       : manual(wanted, offline);
+    if (manualEdit && attempt > 0) {
+      // Retry only after a collision. The unique index arbitrates racing edits,
+      // even when several staff choose the same number at the same time.
+      const { last } = await db.prepare(
+        `SELECT max(ordinal) AS last FROM contract_private__reservations
+         WHERE branch_name=? AND offline=? AND number_year=? AND ordinal % ${numberRange}=?`,
+      ).bind(scope.name,offline,year,ordinal).first();
+      if (last != null) ordinal = last + numberRange;
+      if (!Number.isSafeInteger(ordinal)) throw new NumberError();
+    }
     const label = automatic ? format(p.prefix ?? "", ordinal, offline) : wanted;
     const update = row
       ? db
@@ -177,6 +193,7 @@ export async function reserve(db, actor, p) {
       );
     const [written] = await db.batch(batch);
     if (written.results[0]) return result(written.results[0]);
+    if (manualEdit) continue;
     if (mode === "print_number") automatic = true;
     else if (!automatic) throw new NumberError();
   }

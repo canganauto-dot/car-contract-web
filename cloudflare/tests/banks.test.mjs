@@ -40,6 +40,22 @@ test("delivery uses its own book number, validates its source and appends one no
  assert.equal((await read("banks")).rows.length,1);
  assert.equal((await read("letters")).rows[0].record,"delivery");
 });
+test("a manually repeated nomination number matches only its own record and revision",async t=>{
+ const {db,print,save,op,read}=init(t);
+ await save();
+ const first=await print();
+ db.db.exec(`INSERT INTO contract_private__reservations VALUES
+   ('second-nomination','test','br','demo','A',1000000002,0,'2',0,2026),
+   ('delivery','test','br','demo','A',3,0,'3',0,2026)`);
+ const second=await print({...data,recordId:"second-nomination"},{record:"second-nomination"});
+ const send=nomRevision=>print({...data,number:"3",recordId:"delivery",standaloneBook:"184107",vin:"VIN-2",
+   bookValues:{...data.bookValues,nomRecord:"second-nomination",nomNumber:"2",nomRevision}},{record:"delivery"});
+ await assert.rejects(send(first.revision),{status:400});
+ await send(second.revision);
+ assert.equal((await op("bank_history")).updates.length,0);
+ assert.equal((await op("bank_history","demo",{record:"second-nomination"})).updates.length,1);
+ assert.deepEqual((await read("banks")).rows.map(row=>row.data.number),["2","2"]);
+});
 test("bank-specific quote, year, separators and invalid margin",()=>{
  const [bank]=BankTerms.normalize(banks);
  assert.equal(BankTerms.quote(bank,"سياره","٢٠٢٥").price,21000000);

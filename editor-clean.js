@@ -322,10 +322,8 @@ class ContractEditor extends DocumentSceneRenderer {
     ContractFiles.paintTransferQrAction();
     Workspace.markMissing(balance);
     Workspace.paymentRows();
-    if(document.activeElement!==$("contractNumber"))$("contractNumber").value=d.numberUnconfirmed?d.numberRequest:d.number;
+    BranchNumbers.sync();
     $("contractNumber").placeholder=d.recordId && !d.number?"بانتظار الحجز":"تلقائي";
-    $("contractNumber").toggleAttribute("readonly",!d.recordId || this.mode==="design");
-    if(!d.numberUnconfirmed)$("contractNumber").removeAttribute("aria-invalid");
     $("validation").textContent = [...(d.standaloneBook ? [] : balance.errors), ...Services.formulaErrors].join(
       "\n",
     );

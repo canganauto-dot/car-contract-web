@@ -1,7 +1,7 @@
 import test from "node:test";
 import { fixture } from "./db.mjs";
 import assert from "node:assert/strict";
-import { reserve, yearAt } from "../worker/numbers.mjs";
+import { planClaim, reserve, yearAt } from "../worker/numbers.mjs";
 function setup(t) {
   const db = fixture();
   t.after(() => db.db.close());
@@ -63,6 +63,28 @@ test("conflicting requests, correct edit and refused stale edit", async (t) => {
   );
   await assert.rejects(number("deleted", { mode: "verify" }), { status: 409 });
 });
+test("manual numbers repeat independently while both automatic paths skip reserved numbers", async t=>{
+  const {db,number}=setup(t);
+  for(const [i,id] of ["one","two","three"].entries())
+    assert.equal((await number(id)).number,String(i+1));
+  const edit=(id,expected,label)=>number(id,{mode:"edit",expected,label});
+  const results=await Promise.all([edit("one","1","5"),edit("two","2","5"),edit("three","3","5")]);
+  assert.deepEqual(results.map(r=>r.number),["5","5","5"]);
+  assert.equal((await edit("one","5","7")).number,"7");
+  assert.equal((await number("four")).number,"4");
+  const plan=await planClaim(db,"user",{name:"A",branch:"a",company:"co",writing:true,contracts:true},"form");
+  assert.equal(plan.number,"6");
+  await db.batch(plan.statements);
+  assert.equal((await number("next")).number,"8");
+  assert.equal((await number("two",{mode:"verify",label:"5"})).number,"5");
+  assert.equal((await number("three",{mode:"print_number",expected:"5",label:"7",editRequested:true})).number,"7");
+  assert.equal((await edit("two","5","")).number,"9");
+  db.db.exec("UPDATE contract_private__reservations SET issued=1 WHERE client_key='one'");
+  await assert.rejects(edit("one","7","8"),{status:409});
+  assert.equal((await number("one")).number,"7");
+  assert.equal((await number("other",{branch:"B"})).number,"1");
+});
+
 test("blocked templates, different branch, other staff and repeated deals", async (t) => {
   const { db, number } = setup(t);
   await assert.rejects(number("rec", { document: { standaloneBook: 4 } }), {

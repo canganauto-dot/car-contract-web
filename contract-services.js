@@ -504,7 +504,10 @@ class ContractServices {
   flush() {
     flushInputPreview();
     clearTimeout(this.timer);
-    const next=(this.flushQueue||Promise.resolve()).catch(()=>{}).then(()=>this.flushPending());
+    // Leaving the form can blur the number and start a reservation just before
+    // autosave. Wait for that edit before taking the draft snapshot.
+    const next=(this.flushQueue||Promise.resolve()).catch(()=>{})
+      .then(()=>BranchNumbers.queue.catch(()=>{})).then(()=>this.flushPending());
     this.flushQueue=next;
     return next;
   }

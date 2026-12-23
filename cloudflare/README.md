@@ -102,6 +102,12 @@ For an existing D1 database, save the current `cf_transfer_register` definition 
 
 The bootstrap uses `IF NOT EXISTS`, so replaying it leaves an existing view unchanged. Replace only this view in one D1 batch containing `DROP VIEW cf_transfer_register`, its complete `CREATE VIEW` statement from `worker/archive.sql`, and `SELECT count(*) FROM cf_transfer_files`. Keep the drop and creation together so a failure rolls back both. No table updates, QR reissue or index rebuild are needed. Deploy the matching Worker and verify the archive and scan history. For rollback, restore the saved view definition in the same way and revert the Worker.
 
+## Document numbers
+
+New contracts and letters reserve a number automatically. Editing «العدد» on an unissued draft can deliberately repeat another document's printed number. Clearing the field requests the next automatic number. Issued documents keep their numbers.
+
+Use the record key and revision to identify a document. Read its printed number from the reservation label or the issued snapshot. The legacy unique `app__contracts.display_number` column is null for a second issue with the same branch, year and label. The reservation ordinal is an internal key. Its low nine decimal digits are the sequence number. The automatic allocator skips that number while any copy is reserved in the same branch, year and online or offline sequence. Keep this behavior in any rollback that handles repeated numbers.
+
 ## Production deployment
 
 Production Pages builds set CONTRACT_HOSTED=1. Cloudflare sets CF_PAGES=1. For a direct production upload build with CONTRACT_CLOUDFLARE_API=1 as well. Keep wrangler.json at the root. Only production has the BAKHEET service binding. Preview environments must not be given the production service.

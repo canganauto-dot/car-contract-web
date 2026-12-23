@@ -30,7 +30,8 @@ export async function checkNomination(db, grant, data, old, jobs, actor, numberY
     }
     // Record the print once in the same transaction. Physical handover is confirmed separately.
     const source=await db.prepare(`SELECT id FROM app__contracts WHERE client_key=? AND company_id=?
-      AND branch_id=? AND display_number=? AND current_revision_id=? AND ${active}`)
+      AND branch_id=? AND coalesce(display_number,(SELECT label FROM contract_private__reservations
+        WHERE client_key=app__contracts.client_key))=? AND current_revision_id=? AND ${active}`)
       .bind(v.nomRecord,grant.company,grant.branch,v.nomNumber,v.nomRevision).first();
     if(!source)reject("تغيّر الترشيح أو لم يعد متاحاً في هذا الفرع. افتح الترشيحات مجدداً.");
     jobs.push(

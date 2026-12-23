@@ -547,7 +547,7 @@ const Workbench = {
     if(replacing&&!caption){
       caption=document.createElement("span");caption.className="rewrite-caption";caption.textContent="استبدال";shortcut.append(caption);
     }else if(!replacing&&caption)caption.remove();
-    $("contractNumber").readOnly=replacing;
+    BranchNumbers.sync();
     if($("issueDocument"))$("issueDocument").hidden=replacing;
     if(Cloud.formsReady&&SalesForms.bar?.parentElement===$("toolbar")){
       const heading=SalesForms.bar.querySelector("h1");if(heading)heading.textContent=d.standaloneBook?"تعبئة كتاب":"تعبئة عقد";
@@ -652,7 +652,7 @@ const Workbench = {
         continue;
       fields.push({ key, spec, dynamic, label:FieldStudio.label(key,spec?.label||labels[key]) });
     }
-    const inputs=Cloud.formsReady&&App.mode==="fill"?fields.filter(f=>!["number","contractDate","contractTime"].includes(f.key)):fields;
+    const inputs=Cloud.formsReady&&App.mode==="fill"?fields.filter(f=>!["contractDate","contractTime"].includes(f.key)):fields;
     const groups=BookEntry.groups=BookEntry.arrange([{key:"companyId",label:"الشركة"},...inputs],page);
     const schema = JSON.stringify([scope, d.bookTitle,
       BankTerms.is(d)?[d.recordId,d.numberBranch,Cloud.account&&Cloud.accessScope()]:null,

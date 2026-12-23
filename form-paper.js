@@ -108,10 +108,14 @@ const FormPaper = {
     if(seller)lists.formSellerId.push([seller,sellerName]);
     const sellerKey=documentEditor&&!Cloud.enabled?"formSellerName":"formSellerId";
     const meta=[["companyId","الشركة",null,4],["contractType","نوع العقد",null,3],["branch","الفرع",null,3]];
+    if(contract&&editing)meta.push(["number","العدد","text",3]);
     if(editing)meta.push([sellerKey,"البائع",null,5]);
     const split=editing?2:1;
-    if(phone){grid(meta.slice(0,split),left,y,wide);y+=rowHeight;}
-    grid(phone?meta.slice(split):meta,left,y,wide,phone?rowHeight:30);y+=(phone?rowHeight:30)+sectionGap;
+    if(phone){
+      grid(meta.splice(0,split),left,y,wide);y+=rowHeight;
+      if(contract&&editing){grid(meta.splice(0,2),left,y,wide);y+=rowHeight;}
+    }
+    grid(meta,left,y,wide,phone?rowHeight:30);y+=(phone?rowHeight:30)+sectionGap;
     const party=(role,title,x,externalParty=false)=>{
       lane(title,x,y,half);
       const k=externalParty?"external"+role:role.toLowerCase();
@@ -623,7 +627,9 @@ const FormPaper = {
         }
         const address=s.key==="buyerAddress"||s.key==="guarantorAddress";
         const copyAddress=()=>copyPartyAddress(s.key,f.data,input,key=>viewer.querySelector('[data-key="'+key+'"]'),!!adapter);
-        if(adapter){
+        if(adapter&&s.key==="number"){
+          BranchNumbers.bind(input);
+        }else if(adapter){
           input.onchange=()=>adapter.commit(s,input);
           if(address)input.oninput=()=>{
             if(input.value.trim()!=="=")return;
@@ -1020,7 +1026,7 @@ const ContractPaper={
     }
     for(const el of this.host.querySelectorAll("[data-key]")){
       const k=el.dataset.key;
-      if(el===document.activeElement||el.type==="checkbox"||el.dataset.datePart||["contractType","companyId","branch","formSellerId"].includes(k))continue;
+      if(el===document.activeElement||el.type==="checkbox"||el.dataset.datePart||["contractType","companyId","branch","formSellerId","number"].includes(k))continue;
       const value=SalesForms.value(d,k)??(k.startsWith("bookValues.")?FieldStudio.fields()[k.slice(11)]?.value:"")??"";
       if(k==="plate"||k==="oldPlate"){Plate.setInput(el,value);continue;}
       const next=Object.hasOwn(el.dataset,"groupedNumber")?FormPaper.formattedNumber(value):String(value);

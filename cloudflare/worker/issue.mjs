@@ -1,4 +1,5 @@
 import { checkRepeat } from "./repeat.mjs";
+import { numberRange } from "./numbers.mjs";
 import { checkNomination } from "./banks.mjs";
 import {
   activeContractData,
@@ -625,12 +626,16 @@ async function perform(db, id, p) {
   if (!duplicate) {
     const doc = r.doc ?? uuid();
     const templateId = await template(db, g.company, id, kind, jobs);
+    // The legacy display column is unique per branch/year. A repeated label
+    // lives on its own reservation and revision, never on the original record.
     if (!r.doc)
       jobs.push(
         stmt(
           db,
           `INSERT INTO app__contracts(id,company_id,branch_id,kind,letter_key,created_by,created_at,client_key,number_year,number_seq,display_number)
-     VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+     VALUES(?,?,?,?,?,?,?,?,?,?,CASE WHEN EXISTS(
+       SELECT 1 FROM app__contracts WHERE branch_id=? AND number_year=? AND display_number=?
+     ) THEN NULL ELSE ? END)`,
           doc,
           g.company,
           g.branch,
@@ -640,7 +645,10 @@ async function perform(db, id, p) {
           now,
           p.record,
           r.number_year,
-          r.ordinal,
+          r.ordinal % numberRange,
+          g.branch,
+          r.number_year,
+          r.label,
           r.label,
         ),
       );

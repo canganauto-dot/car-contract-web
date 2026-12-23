@@ -1043,6 +1043,51 @@ test("bank handovers print the receipt and attachments per nomination and keep b
   assert.deepEqual(errors,[]);
 });
 
+test("staff can edit the reserved number on a new contract and its saved draft",async t=>{
+  const {DB,password}=await printWorkspace(t);
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  await page.evaluate(()=>SalesForms.directContract("cash","A"));
+  const header=page.locator("#contractNumber");
+  const paper=page.locator('#contractPaper [data-key="number"]');
+  const record=await page.evaluate(()=>d.recordId);
+  const edit=async (input,value,expected)=>{
+    assert.ok(await input.isEditable());
+    await input.click();
+    await input.pressSequentially(value);
+    assert.equal(await input.inputValue(),value);
+    assert.equal(await header.inputValue(),value);
+    assert.equal(await paper.inputValue(),value);
+    await input.press("Tab");
+    await page.evaluate(()=>Services.flush());
+    assert.equal(await header.inputValue(),expected);
+    assert.equal(await paper.inputValue(),expected);
+    assert.equal(await page.evaluate(()=>d.number),expected);
+    assert.equal(DB.db.prepare("SELECT label FROM contract_private__reservations WHERE client_key=?").get(record).label,expected);
+  };
+  await edit(paper,"7741","7741");
+  await page.evaluate(async()=>Services.openEntry(await Cloud.getDocument(d.recordId,"draft")));
+  assert.equal(await paper.inputValue(),"7741");
+  await edit(header,"٧٧٤٢","7742");
+  await paper.fill("");
+  await paper.press("Enter");
+  await page.evaluate(()=>Services.flush());
+  const automatic=await page.evaluate(()=>d.number);
+  assert.ok(automatic&&Number(automatic)<7741);
+  assert.equal(await header.inputValue(),automatic);
+  assert.equal(await paper.inputValue(),automatic);
+  await page.route("**/api/contract-access",async route=>{
+    const body=route.request().postDataJSON();
+    if(body.action==="number"&&body.mode==="edit")await new Promise(resolve=>setTimeout(resolve,250));
+    await route.fallback();
+  });
+  await paper.fill("8812");
+  await page.locator("#workspaceHeader .shell-back").click();
+  await page.locator("#salesWorkspace").waitFor({state:"visible"});
+  const saved=await page.evaluate(async id=>(await Cloud.getDocument(id,"draft")).data.number,record);
+  assert.equal(saved,"8812");
+  assert.deepEqual(errors,[]);
+});
+
 test("contract entry keeps one editable classification beside the vehicle",async t=>{
   const {DB,password}=await printWorkspace(t);
   const {page,errors}=await signIn(t,DB,"demofixture",password);
@@ -1109,6 +1154,8 @@ test("contract print archives immediately, export replaces and a new number crea
     return page.evaluate(()=>({record:d.recordId,number:d.number,revision:d.rewriteRevision,prints:window.printCount}));
   };
   const first=await issue();
+  assert.equal(await page.locator("#contractNumber").isEditable(),false);
+  assert.equal(await page.locator('#contractPaper [data-key="number"]').isEditable(),false);
   assert.equal(first.prints,1);
   assert.equal(calls.filter(k=>k==="issue").length,1);
   assert.equal(DB.db.prepare("SELECT count(*) n FROM contract_private__sales_forms WHERE published IS NOT NULL").get().n,1);
@@ -1134,6 +1181,11 @@ test("editing archived transfer data preserves its printed code, while a separat
   const {page,errors,calls,objects}=await signIn(t,DB,"demofixture",password);
   const bar=page.locator("#workspaceHeader");
   await page.locator(".bk-rail").getByRole("button",{name:"إضافة كتاب نقل ملكية",exact:true}).click();
+  const number=page.locator("#bookInput-number");
+  await number.fill("8065");
+  await number.press("Enter");
+  await page.waitForFunction(()=>d.number==="8065"&&!d.numberUnconfirmed);
+  assert.equal(await page.locator("#contractNumber").inputValue(),"8065");
   const fill=async (buyer,vin)=>{
     for(const [key,value] of [["buyer",buyer],["vin",vin]]){
       const field=page.locator("#bookInput-"+key);
@@ -1283,6 +1335,21 @@ test("editing archived transfer data preserves its printed code, while a separat
   assert.deepEqual(await scan(copy.id),["المشتري الخامس","TEST0005"]);
   assert.deepEqual(await scan(initial.id),["المشتري الرابع","TEST0004"]);
   assert.equal(DB.db.prepare("SELECT count(*) AS n FROM public__ownership_qr").get().n,2);
+  await bar.locator(".shell-back").click();
+  await page.locator(".bk-rail").getByRole("button",{name:"إضافة كتاب نقل ملكية",exact:true}).click();
+  await number.fill(initial.number);
+  await number.press("Enter");
+  await page.waitForFunction(n=>d.number===n&&!d.numberUnconfirmed,initial.number);
+  await fill("مستند بعدد مكرر","TEST0006");
+  await print.click();
+  const repeated=await finish();
+  assert.equal(repeated.number,initial.number);
+  assert.notEqual(repeated.record,initial.record);
+  assert.notEqual(repeated.id,initial.id);
+  assert.equal(repeated.printed,repeated.id);
+  assert.deepEqual(await scan(repeated.id),["مستند بعدد مكرر","TEST0006"]);
+  assert.deepEqual(await scan(initial.id),["المشتري الرابع","TEST0004"]);
+  assert.equal(DB.db.prepare("SELECT count(*) AS n FROM public__ownership_qr").get().n,3);
   assert.deepEqual(errors,[]);
 });
 

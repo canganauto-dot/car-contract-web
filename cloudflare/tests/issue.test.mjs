@@ -79,6 +79,24 @@ test("replayed print preserves a single form, receipt, schedule, transfer, and a
     { status: 409 },
   );
 });
+test("two cash contracts can print the same manual label without replacing either archive record",async t=>{
+  const db=setup(t);
+  const first=await issue(db,"demo",p);
+  db.db.exec("INSERT INTO contract_private__reservations VALUES('second','test','br','demo','A',3,0,'3',0,2026)");
+  const record="second";
+  const edited=await reserve(db,"demo",{company:p.company,branch:"A",record,mode:"edit",expected:"3",label:"2"});
+  assert.equal(edited.number,"2");
+  const other={...p,record,printRequest:crypto.randomUUID(),data:{...p.data,recordId:record,buyer:"مشتري آخر",vin:"BB2"}};
+  const second=await issue(db,"demo",other);
+  assert.notEqual(first.revision,second.revision);
+  const archive=await documents(db,"demo",{mode:"archive",collection:"contracts",company:p.company});
+  for(const doc of [p,other]){
+    const {data}=archive.rows.find(row=>row.record===doc.record);
+    assert.equal(data.number,"2");
+    assert.equal(data.buyer,doc.data.buyer);
+    assert.equal(data.vin,doc.data.vin);
+  }
+});
 test("replacing a printed copy preserves prior data and the old signed-file source", async (t) => {
   const db = setup(t);
   const first = await issue(db, "demo", p);
