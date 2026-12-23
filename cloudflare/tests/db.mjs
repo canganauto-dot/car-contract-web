@@ -34,6 +34,7 @@ export function staging(t) {
   t.after(() => db.close());
   for (const name of [
     "schema.sql",
+    "../worker/app-push.sql",
     "../worker/runtime.sql",
     "../worker/archive.sql",
     "../worker/read-indexes.sql",

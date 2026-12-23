@@ -138,4 +138,5 @@ export async function decideChange(db,id,p){
 export const requestDevices=(db,request)=>stmt(db,`SELECT d.endpoint,d.auth_key,d.p256dh
  FROM cf_account_changes r JOIN contract_private__form_devices d ON d.recipient IN (
  ${reviewers("r.company","r.employee")})
+ JOIN cf_app_push app ON app.endpoint=d.endpoint
  WHERE r.id=? AND r.state='pending'`,request).all();

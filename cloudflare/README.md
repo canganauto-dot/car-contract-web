@@ -108,6 +108,10 @@ New contracts and letters reserve a number automatically. Editing «العدد»
 
 Use the record key and revision to identify a document. Read its printed number from the reservation label or the issued snapshot. The legacy unique `app__contracts.display_number` column is null for a second issue with the same branch, year and label. The reservation ordinal is an internal key. Its low nine decimal digits are the sequence number. The automatic allocator skips that number while any copy is reserved in the same branch, year and online or offline sequence. Keep this behavior in any rollback that handles repeated numbers.
 
+## Installed app notifications
+
+Apply `worker/app-push.sql` before deploying the notification Worker. Existing subscriptions have no app or browser indicator. Opening the installed app with notifications enabled registers its current endpoint in `cf_app_push`. Browser tabs retain the account inbox but do not register for pushes or display device alerts. The installed app can show a local alert if the provider failed to create a subscription.
+
 ## Production deployment
 
 Production Pages builds set CONTRACT_HOSTED=1. Cloudflare sets CF_PAGES=1. For a direct production upload build with CONTRACT_CLOUDFLARE_API=1 as well. Keep wrangler.json at the root. Only production has the BAKHEET service binding. Preview environments must not be given the production service.

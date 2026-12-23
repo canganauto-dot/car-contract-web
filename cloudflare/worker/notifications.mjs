@@ -109,6 +109,7 @@ export async function deviceAction(env, id, p, http = fetch) {
       .run();
     return true;
   }
+  if (p.installedApp !== true) throw new AuthError(400);
   if (p.action === "push_subscribe") {
     if (
       typeof p.auth !== "string" ||
@@ -117,22 +118,26 @@ export async function deviceAction(env, id, p, http = fetch) {
       !/^[A-Za-z0-9_-]{87}$/.test(p.p256dh)
     )
       throw new AuthError(400);
-    const saved = await db
-      .prepare(
+    const [saved] = await db.batch([
+      db.prepare(
         `INSERT INTO contract_private__form_devices(endpoint,recipient,auth_key,p256dh)
     VALUES(?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET auth_key=excluded.auth_key,p256dh=excluded.p256dh
     WHERE recipient=excluded.recipient RETURNING recipient`,
       )
-      .bind(endpoint, id, p.auth, p.p256dh)
-      .first();
-    if (!saved) throw new AuthError(403);
+      .bind(endpoint, id, p.auth, p.p256dh),
+      db.prepare(`INSERT OR IGNORE INTO cf_app_push(endpoint)
+        SELECT endpoint FROM contract_private__form_devices WHERE endpoint=? AND recipient=?`)
+        .bind(endpoint,id),
+    ]);
+    if (!saved.results.length) throw new AuthError(403);
     return true;
   }
   if (p.action !== "push_test" || !enabled(env)) throw new AuthError(403);
   const device = await db
     .prepare(
       `UPDATE contract_private__form_devices SET tested_at=?
-   WHERE endpoint=? AND recipient=? AND (tested_at IS NULL OR tested_at<?) RETURNING endpoint,auth_key,p256dh`,
+   WHERE endpoint=? AND recipient=? AND endpoint IN (SELECT endpoint FROM cf_app_push)
+   AND (tested_at IS NULL OR tested_at<?) RETURNING endpoint,auth_key,p256dh`,
     )
     .bind(timestampUTC(), endpoint, id, timestampUTC(Date.now() - 30000))
     .first();
@@ -162,7 +167,8 @@ export async function drain(env, http = fetch) {
       .prepare(
         `UPDATE contract_private__form_push_queue SET lease=?,retry_after=? WHERE (endpoint,alert_id) IN (
     SELECT q.endpoint,q.alert_id FROM contract_private__form_push_queue q JOIN contract_private__form_alerts a ON a.id=q.alert_id AND a.seen=0
-    JOIN contract_private__form_devices d ON d.endpoint=q.endpoint AND d.recipient=a.recipient WHERE q.retry_after<=strftime('%Y-%m-%d %H:%M:%f000+00','now')
+    JOIN contract_private__form_devices d ON d.endpoint=q.endpoint AND d.recipient=a.recipient
+    JOIN cf_app_push app ON app.endpoint=d.endpoint WHERE q.retry_after<=strftime('%Y-%m-%d %H:%M:%f000+00','now')
     ORDER BY q.retry_after,q.alert_id LIMIT 3) RETURNING endpoint,alert_id`,
       )
       .bind(lease, timestampUTC(Date.now() + 90000)),
@@ -174,6 +180,7 @@ export async function drain(env, http = fetch) {
         `SELECT d.endpoint,d.recipient,d.auth_key,d.p256dh,c.code FROM contract_private__form_push_queue q
     JOIN contract_private__form_alerts n ON n.id=q.alert_id AND n.seen=0 JOIN app__companies c ON c.id=n.company_id AND c.active=1
     JOIN contract_private__form_devices d ON d.endpoint=q.endpoint AND d.recipient=n.recipient
+    JOIN cf_app_push app ON app.endpoint=d.endpoint
     WHERE q.endpoint=? AND q.alert_id=? AND q.lease=?`,
       )
       .bind(...args)
