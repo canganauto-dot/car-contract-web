@@ -274,8 +274,8 @@ const serve = require("./server.cjs");
       await page.locator("#printShortcut").click();
       const options=page.locator("#archiveRewriteActions");
       await options.waitFor();
-      assert.deepEqual((await options.getByRole("button").allTextContents()).slice(0,3),
-        ["طباعة فقط","طباعة واستبدال","طباعة بعدد جديد"]);
+      assert.deepEqual(await options.getByRole("button").allTextContents(),
+        ["طباعة واستبدال","طباعة بعدد جديد","تصدير فقط","تصدير JSON","طباعة فقط","رجوع"]);
       await options.getByRole("button",{name:label,exact:true}).click();
     };
     const exported=page.waitForEvent("download");await choose("تصدير JSON");await exported;

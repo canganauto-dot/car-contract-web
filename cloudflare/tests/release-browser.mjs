@@ -1400,7 +1400,9 @@ test("contract print archives immediately, export replaces and a new number crea
     },{once:true});
   });
   await page.locator("#printShortcut").click();
-  await page.locator("#archiveRewriteActions").getByRole("button",{name:"طباعة فقط",exact:true}).click();
+  const choices=page.locator("#archiveRewriteActions");
+  assert.deepEqual((await choices.getByRole("button").allTextContents()).slice(-2),["طباعة فقط","رجوع"]);
+  await choices.getByRole("button",{name:"طباعة فقط",exact:true}).click();
   await page.waitForFunction(()=>window.printCount===2||!!document.querySelector("#feedbackDialog[open]"));
   assert.deepEqual(await page.locator("#feedbackDialog[open]").allTextContents(),[]);
   assert.deepEqual(await page.evaluate(()=>[...new Set(window.printOnlyPages)]),["4"]);

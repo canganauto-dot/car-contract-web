@@ -278,14 +278,14 @@ const Workbench = {
     title.textContent="تعديل المستند المؤرشف · "+source.number;
     dlg.setAttribute("aria-labelledby",title.id);dlg.append(title);
     const note=document.createElement("p");
-    note.textContent="«طباعة فقط» تطبع الصفحات المحددة دون تغيير الأرشيف أو نشر الفورمة. «طباعة واستبدال» تحفظ التغييرات حتى عند إلغاء الطباعة. «تصدير فقط» يحدّث المستند دون طباعة.";
+    note.textContent="«طباعة واستبدال» تحفظ التغييرات حتى عند إلغاء الطباعة. «تصدير فقط» يحدّث المستند دون طباعة. «طباعة فقط» تطبع الصفحات المحددة دون تغيير الأرشيف أو نشر الفورمة.";
     dlg.append(note);
     for(const [label,run] of [
-      ["طباعة فقط",()=>prepareDocumentOutput(false,true)],
       ["طباعة واستبدال",()=>prepareDocumentOutput(false)],
       ["طباعة بعدد جديد",()=>Archive.printAsNew()],
       ["تصدير فقط",()=>prepareDocumentOutput(true)],
       ["تصدير JSON",()=>ContractFiles.save(source)],
+      ["طباعة فقط",()=>prepareDocumentOutput(false,true)],
       ["رجوع",null]
     ]){
       const button=document.createElement("button");button.type="button";button.textContent=label;
