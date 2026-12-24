@@ -42,6 +42,7 @@ const ArchiveOutput = {
       const stored=Archive.config(entry);
       cfg=this.printConfig(stored);
       d = normalizeData(entry.data, {archived:entry.kind!=="draft"});
+      if(entry.kind==="printed")PrintPlan.restoreContractPages(d);
       TransferLetter.archivedData=entry.kind==="printed"?d:null;
       if(printing&&entry.kind==="draft"){
         const errors=PrintPlan.isBook(d)?BookModels.errors(d):calculate(d).errors;
@@ -108,7 +109,11 @@ const ArchiveOutput = {
     this.previewRequest?.abort();this.previewRequest=null;
     this.viewerActions(true);
     $("archiveVersion").hidden=true;
-    const toggle=$("viewContractPages");toggle.hidden=true;toggle.disabled=false;toggle.onclick=null;
+    for(const toggle of [$("viewContractPages"),$("viewRebuilt")]){
+      toggle.hidden=true;toggle.disabled=false;toggle.onclick=null;
+    }
+    $("viewPrint").title=$("viewPrint").ariaLabel="طباعة";
+    $("viewPrint").querySelector("span").hidden=true;
     const history=$("viewHistory");
     history.hidden=true;
     history.onclick=null;
@@ -170,14 +175,20 @@ const ArchiveOutput = {
       const file=remote?remote.file:signed?await this.build([entry],false):null;
       if(!current())return;
       const contract=entry.kind==="printed"&&!entry.data.standaloneBook&&entry.data.standaloneBook!==0;
-      const toggle=$("viewContractPages");
-      let form=contract&&!file,view;
+      const toggle=$("viewContractPages"),rebuilt=$("viewRebuilt");
+      let form=false,generated=contract&&!file,view;
       const paint=async()=>{
         view?.abort();view=new AbortController();
-        const suffix=form&&file?" · الفورمة المؤرشفة":!form&&signed?" · النسخة الموقّعة":"";
+        const suffix=form?" · الفورمة المؤرشفة":generated?" · العقد الكامل":signed?" · النسخة الموقّعة":"";
         $("viewTitle").textContent=title+suffix+(entry.history?.length?" · معاد نشره":"");
         toggle.ariaLabel=toggle.title=toggle.querySelector("span").textContent=form?(signed?"عرض النسخة الموقّعة":"عرض العقد"):"عرض الفورمة";
-        if(file&&!form)await this.displayPDF(file,view.signal);
+        rebuilt.ariaLabel=rebuilt.title=rebuilt.querySelector("span").textContent=generated?"عرض النسخة الموقّعة":"عرض العقد الكامل";
+        this.file=generated?null:file;
+        // Render from a separate reference. Never remove or replace a signed scan.
+        this.rows=[generated?{...entry,regenerated:true,snapshot:entry.snapshot&&{...entry.snapshot,pdf:null}}:entry];
+        $("viewPrint").title=$("viewPrint").ariaLabel=generated?"طباعة فقط":"طباعة";
+        $("viewPrint").querySelector("span").hidden=!generated;
+        if(file&&!form&&!generated)await this.displayPDF(file,view.signal);
         else{
           if(form)await WebResources.loadDocumentFont();
           const pages=form?this.formPages(entry):await this.readyPapers(entry,false);
@@ -190,14 +201,21 @@ const ArchiveOutput = {
       await paint();
       if(!current())return;
       toggle.hidden=!contract;
-      if(contract)toggle.onclick=async()=>{
+      rebuilt.hidden=!contract||!file;
+      const switchView=async showForm=>{
         if(!current()||toggle.disabled)return;
-        toggle.disabled=true;
-        try{form=!form;await paint();}
-        catch(error){if(current())Feedback.error(error);}
-        finally{if(current())toggle.disabled=false;}
+        toggle.disabled=rebuilt.disabled=true;
+        this.viewerActions(false);
+        try{
+          if(showForm){form=!form;generated=!file;}
+          else{generated=!generated;form=false;}
+          await paint();
+        }catch(error){if(current())Feedback.error(error);}
+        finally{if(current()){toggle.disabled=rebuilt.disabled=false;this.viewerActions(true);}}
       };
-      this.rows=[entry];this.viewerActions(true);
+      if(contract)toggle.onclick=()=>switchView(true);
+      if(!rebuilt.hidden)rebuilt.onclick=()=>switchView(false);
+      this.viewerActions(true);
       $("viewCopy").hidden=!!signed||entry!==parent;
       $("viewEdit").hidden=entry!==parent || !Cloud.canEditDocument(entry)||Cloud.formsReady&&entry.kind==="printed";
       $("viewSigned").hidden=entry.kind!=="printed"||entry!==parent||Cloud.restricted;
@@ -546,7 +564,7 @@ const ArchiveOutput = {
     const jobs=[];
     for (const entry of rows) {
       if(signal?.aborted)return;
-      const canArchive=Cloud.formsReady&&!Cloud.restricted&&!entry.transferPacket&&!entry.id?.startsWith("revision:");
+      const canArchive=!entry.regenerated&&Cloud.formsReady&&!Cloud.restricted&&!entry.transferPacket&&!entry.id?.startsWith("revision:");
       if(canArchive&&entry.kind==="printed"&&!PrintPlan.isBook(entry.data)&&entry.cloudRevision)
         jobs.push({archive:{company:entry.data.companyId,record:entry.data.recordId,revision:entry.cloudRevision}});
       if (mode === "duplex" && doc.body.children.length % 2) {

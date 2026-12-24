@@ -3,6 +3,18 @@ const PrintPlan = {
     return $("printSides")?.value || "simplex";
   },
   isBook(data){return !!data.standaloneBook||data.standaloneBook===0;},
+  // Page checkboxes describe one print job. Restore them only on a working
+  // copy of an issued contract. Schedule.enabled still applies eligibility,
+  // warranty, guarantor, transfer and template rules.
+  restoreContractPages(data) {
+    if (this.isBook(data)) return;
+    const template = ContractTemplates.find(data.templateId);
+    const extra = [...(cfg.extraPages || []), ...(template?.pages || [])];
+    data.pages = [...new Set([...fresh().pages, ...data.pages, ...extra.map(p=>p.id).filter(id=>id>0)])];
+    data.skipSchedule = "";
+    data.skipCompanySheets = "";
+    data.omittedSheets = "";
+  },
   layoutKey(data) {
     return this.isBook(data)
       ? "book:" + data.standaloneBook : data.templateId || data.contractType;

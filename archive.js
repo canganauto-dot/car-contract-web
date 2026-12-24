@@ -142,6 +142,7 @@ const Archive = {
       const snapshot=saved?.rewriteRevision===revision&&saved.recordId===full.data.recordId&&
         saved.companyId===full.data.companyId&&saved.numberBranch===full.data.numberBranch?saved:full.data;
       const data=normalizeData(clone(snapshot));
+      if(snapshot===full.data)PrintPlan.restoreContractPages(data);
       data.rewriteRevision=revision;
       if(Cloud.enabled)await Cloud.checkReplacement(data,!PrintPlan.isBook(data));
       if(!current())return false;
@@ -181,6 +182,7 @@ const Archive = {
     await prepareDocumentOutput(false);
   },
   signed(entry) {
+    if(entry.regenerated)return "";
     const f = entry.signedFile ?? entry.data?.signedFile;
     const url = typeof f === "string" ? f : f?.dataUrl;
     return typeof url === "string" &&

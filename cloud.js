@@ -858,6 +858,7 @@ const Cloud = {
     entry.config=read.config;
     if(read.transferExcluded)entry.data={...entry.data,transferExcluded:true};
     entry.history=read.history.map(r=>({kind:"printed",id:"revision:"+r.revision,data:r.data,cloudRevision:r.revision,cloudSigned:r.signed,updatedAt:Date.parse(r.changed)}));
+    if(entry.regenerated)return;
     const file=(read.signed??entry.cloudSigned??true)?await this.file(entry,"signed_pdf",undefined,previewSignal):null;
     entry.cloudSigned=!!file;
     delete entry.signedFile;

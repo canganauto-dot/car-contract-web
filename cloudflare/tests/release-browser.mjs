@@ -1370,6 +1370,8 @@ test("contract print archives immediately, export replaces and a new number crea
       window.dispatchEvent(new Event("afterprint"));
     };
   },seller);
+  DB.db.prepare("UPDATE contract_private__print_layouts SET settings=? WHERE company_id='test' AND digest=X'01'")
+    .run(await page.evaluate(()=>JSON.stringify({design:cfg.design})));
   const issue=async (previous,label)=>{
     await page.locator("#printShortcut").click();
     if(label)await page.locator("#archiveRewriteActions").getByRole("button",{name:label,exact:true}).click();
@@ -1385,15 +1387,60 @@ test("contract print archives immediately, export replaces and a new number crea
   assert.equal(calls.filter(k=>k==="issue").length,1);
   assert.equal(DB.db.prepare("SELECT count(*) n FROM contract_private__sales_forms WHERE published IS NOT NULL").get().n,1);
   assert.deepEqual(revisions(),new Map(existing).set(first.record,first.revision));
-  await page.evaluate(()=>{d.notes="تحديث دون طباعة";render();});
+  // A single-page reprint must not issue, republish, reserve a number or
+  // stage a QR, even when afterprint fires twice (also happens on cancel).
+  const start=calls.length;
+  const saved=DB.db.prepare("SELECT version,published,data FROM contract_private__sales_forms WHERE contract_key=?").get(first.record);
+  await page.evaluate(()=>{
+    window.fullPages=d.pages;
+    d.pages=[4];d.skipCompanySheets="9002";d.notes="نسخة ورقية فقط";
+    render();
+    window.addEventListener("beforeprint",()=>{
+      window.printOnlyPages=[...document.querySelectorAll("#pages .paper[data-page]")].map(p=>p.dataset.page);
+    },{once:true});
+  });
+  await page.locator("#printShortcut").click();
+  await page.locator("#archiveRewriteActions").getByRole("button",{name:"طباعة فقط",exact:true}).click();
+  await page.waitForFunction(()=>window.printCount===2||!!document.querySelector("#feedbackDialog[open]"));
+  assert.deepEqual(await page.locator("#feedbackDialog[open]").allTextContents(),[]);
+  assert.deepEqual(await page.evaluate(()=>[...new Set(window.printOnlyPages)]),["4"]);
+  assert.deepEqual(await page.evaluate(async()=>{await Services.printPending;return [d.number,d.rewriteRevision];}),[first.number,first.revision]);
+  assert.deepEqual(calls.slice(start).filter(a=>["issue","confirm_archive_print","number","draft","qr_issue","upload"].includes(a)),[]);
+  assert.deepEqual(revisions(),new Map(existing).set(first.record,first.revision));
+  assert.deepEqual(DB.db.prepare("SELECT version,published,data FROM contract_private__sales_forms WHERE contract_key=?").get(first.record),saved);
+  await page.evaluate(()=>{d.pages=window.fullPages;d.skipCompanySheets="";d.notes="تحديث دون طباعة";render();});
   const exported=await issue(first,"تصدير فقط");
-  assert.deepEqual({...exported,revision:first.revision},first);
+  assert.deepEqual({...exported,revision:first.revision},{...first,prints:2});
   assert.deepEqual(revisions(),new Map(existing).set(first.record,exported.revision));
-  await page.evaluate(()=>{d.notes="تحديث مع الطباعة";render();});
+  await page.evaluate(()=>{d.pages=[4];d.skipCompanySheets="9002";d.notes="تحديث مع الطباعة";render();});
   const replacement=await issue(exported,"طباعة واستبدال");
-  assert.deepEqual({...replacement,revision:first.revision},{...first,prints:2});
+  assert.deepEqual({...replacement,revision:first.revision},{...first,prints:3});
+  const archiveStart=calls.length;
+  const sheets=await page.evaluate(async ({record,revision})=>{
+    const row=await Cloud.getDocument(record,"printed",revision);
+    await ArchiveOutput.view(row);
+    const preview=[...$("archiveViewBody").querySelectorAll(".paper[data-page]")].map(p=>p.dataset.page);
+    if(!preview.length)throw Error($("archiveViewBody").innerText);
+    const oldPrint=ArchiveOutput.printFile;
+    try{
+      ArchiveOutput.printFile=()=>{};
+      await ArchiveOutput.fromArchive(ArchiveOutput.rows,"print");
+      const body=ArchiveOutput.printFrame.contentDocument.body;
+      return {preview,printed:[...body.querySelectorAll(".paper[data-page]")].map(p=>p.dataset.page),jobs:ArchiveOutput.printJobs.length};
+    }finally{ArchiveOutput.printFile=oldPrint;$("archiveViewer").close();}
+  },replacement);
+  assert(sheets.preview.includes("1")&&sheets.preview.includes("4"));
+  assert(sheets.printed.includes("1")&&sheets.printed.includes("4"));
+  assert.equal(sheets.jobs,0);
+  assert.deepEqual(calls.slice(archiveStart).filter(a=>["issue","confirm_archive_print","qr_issue","number"].includes(a)),[]);
+  const reopened=await page.evaluate(async ({record,revision})=>{
+    const row=await Cloud.getDocument(record,"printed",revision);
+    await Archive.rewrite(row);
+    return {stored:row.data.pages,full:d.pages.includes(1)&&d.pages.includes(4),skip:d.skipCompanySheets,notes:d.notes};
+  },replacement);
+  assert.deepEqual(reopened,{stored:[4],full:true,skip:"",notes:"تحديث مع الطباعة"});
   const copy=await issue(replacement,"طباعة بعدد جديد");
-  assert.equal(copy.prints,3);
+  assert.equal(copy.prints,4);
   assert.notEqual(copy.number,first.number);
   assert.notEqual(copy.record,first.record);
   assert.equal(calls.filter(k=>k==="issue").length,4);

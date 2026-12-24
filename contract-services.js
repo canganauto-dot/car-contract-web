@@ -735,7 +735,7 @@ class ContractServices {
   }
   beforePrint() {
     this.printCandidate=null;
-    if (this.home || App.mode!=="fill" || !d.number || this.printPending) return;
+    if (this.printOnly || this.home || App.mode!=="fill" || !d.number || this.printPending) return;
     if(!BranchNumbers.printing)this.refreshPrintClock();
     if (!seed.offline) this.printCandidate = this.issueSnapshot(true);
   }

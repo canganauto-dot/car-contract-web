@@ -1192,7 +1192,8 @@ function bindEvents() {
   $("printAll").onclick = () => d.rewriteRevision ? Workbench.rewriteActions() : prepareDocumentOutput(false);
 }
 
-async function prepareDocumentOutput(issueOnly){
+async function prepareDocumentOutput(issueOnly,printOnly=false){
+    if(printOnly&&(!d.rewriteRevision||issueOnly))return;
     const selected=d;
     if(Images.pending && !(await Images.pending))return;
     if(Services.changingCompany && !(await Services.changingCompany))return;
@@ -1216,9 +1217,9 @@ async function prepareDocumentOutput(issueOnly){
     if (!App.displayPages.some(p => Schedule.enabled(p.id))) blockers.push("اختر صفحة واحدة على الأقل");
     if (PrintPlan.isBook(d))blockers.push(...BookModels.errors(d));
     else {
-      if(!issueOnly&&Cloud.formsReady){
+      if(!issueOnly&&!printOnly&&Cloud.formsReady){
         try{SalesForms.publication(d);}catch(error){blockers.push(error.message);}
-      }else{
+      }else if(!printOnly){
         const sellerMessage=SalesForms.sellerMessage(d);if(sellerMessage)blockers.push(sellerMessage);
       }
       if (Array.isArray(cfg.requiredFields)) {
@@ -1271,12 +1272,22 @@ async function prepareDocumentOutput(issueOnly){
       if(Cloud.enabled)Cloud.designVersion(cfg);
       if(selected.rewriteRevision){
         const concurrentPrint=!issueOnly&&!PrintPlan.isBook(selected);
-        if(!concurrentPrint)await Services.flush();
+        if(!concurrentPrint&&!printOnly)await Services.flush();
         await Cloud.checkReplacement(selected,concurrentPrint);
         if(!current())return;
       }
       const deal=BranchNumbers.repeatSignature(d);
-      await BranchNumbers.verify(d,!issueOnly);
+      if(printOnly){
+        const original=Archive.editSource?.entry.data;
+        if(!Cloud.canCreateDocument(d))throw Error("لا تملك صلاحية طباعة هذا المستند.");
+        if(!original||original.recordId!==d.recordId||String(original.number)!==String(d.number)||
+          original.companyId!==d.companyId||original.numberBranch!==d.numberBranch||!d.number||d.numberUnconfirmed||d.numberRequest)
+          throw Error("أعد فتح المستند المؤرشف للتحقق من العدد.");
+        // The regular number check can reserve a number or submit changed repeat
+        // terms for approval. A paper copy must do neither.
+        if((original.repeatFormId||d.repeatFormId)&&BranchNumbers.repeatSignature(original)!==deal)
+          throw Error("تغيّرت بيانات الصفقة المرتبطة. افتح العقد المحفوظ لطباعة نسخة منه.");
+      }else await BranchNumbers.verify(d,!issueOnly);
       if(!current()||deal!==BranchNumbers.repeatSignature(d))throw Error("تغيّرت بيانات المستند. راجعها وأعد المحاولة.");
       let printLogos;
       if(!issueOnly){
@@ -1285,14 +1296,18 @@ async function prepareDocumentOutput(issueOnly){
         printLogos=await WebResources.loadPrintLogos(roots);
         if(!current()||deal!==BranchNumbers.repeatSignature(d))throw Error("تغيّرت بيانات المستند. راجعها وأعد المحاولة.");
       }
-      await DocumentQR.issueSelected();
+      if(printOnly){
+        if(DocumentQR.needsIssue()||DocumentQR.selected().some(el=>d.verificationCodes?.[el.dataset.qrPage]?.change))
+          throw Error("تغيّرت بيانات الباركود. للطباعة فقط، افتح النسخة المحفوظة من الأرشيف.");
+      }else await DocumentQR.issueSelected();
       if(!current()||deal!==BranchNumbers.repeatSignature(d))throw Error("تغيّرت بيانات المستند. راجعها وأعد المحاولة.");
       if(issueOnly){
         await Services.archivePrint(Services.issueSnapshot());
       }else{
         BranchNumbers.printing=BranchNumbers.signature(d);
         App.printLogos=printLogos;
-        try{window.print();}finally{App.printLogos=null;}
+        Services.printOnly=printOnly;
+        try{window.print();}finally{Services.printOnly=false;App.printLogos=null;}
       }
     }catch(error){if(current())await ContractFiles.outputError(error,selected);}
     finally{if(!App.printing)BranchNumbers.printing=null;}

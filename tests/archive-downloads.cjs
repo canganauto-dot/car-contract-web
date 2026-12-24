@@ -12,6 +12,30 @@ const {chromium}=require("playwright"),{PDFDocument}=require("../vendor/pdf-lib-
    const data={...fresh(),number:"17",recordId:"dummy",buyer:"زبون تجربة",vin:"TESTVIN123456789",contractDate:"2026-12-02",car:"سيارة تجربة",pages:[1,2]};
    window.docs=[0,1].map(i=>({kind:"printed",data:{...data,number:String(17+i)},signedFile:"data:application/pdf;base64,"+base64}));
   },Buffer.from(await signed.save()).toString("base64"));
+  // Reproduce a previously issued installment revision whose only checked
+  // sheet was 4. Rebuild from the same revision, never an older contract.
+  const restored=await page.evaluate(async()=>{
+   const entry={kind:"printed",config:clone(cfg),data:{...docs[0].data,number:"732",pages:[4],
+    skipSchedule:"-1",skipCompanySheets:"9002",count:"12",deposit:"1000",payment:"1000",total:"13000",guarantor:"تجربة"}};
+   const ids=papers=>[...new Set([...papers.children].filter(p=>p.dataset.page).map(p=>Number(p.dataset.page)))].sort((a,b)=>a-b);
+   const render=(row,printing=false)=>ids(ArchiveOutput.papers(row,false,printing,"simplex"));
+   const original=JSON.stringify(entry.data);
+   await ArchiveOutput.view(entry);
+   const preview=ids($("archiveViewBody"));
+   const printing=render(ArchiveOutput.rows[0],true);
+   const download=(await ArchiveDownloads.source(ArchiveOutput.rows[0])).papers.map(p=>Number(p.dataset.page)).sort((a,b)=>a-b);
+   $("archiveViewer").close();
+   const restricted=render({...entry,data:{...entry.data,guarantor:"",noWarranty:true}});
+   const draft=render({...entry,kind:"draft"});
+   return {preview,printing,download,restricted,draft,unchanged:original===JSON.stringify(entry.data)};
+  });
+  assert.deepEqual(restored.preview,[-1,1,2,3,4,5,6,7,8,9002]);
+  assert.deepEqual(restored.printing,restored.preview);
+  assert.deepEqual(restored.download,restored.preview);
+  assert.deepEqual(restored.restricted,[-1,1,3,4,7,9002]);
+  assert.deepEqual(restored.draft,[4]);
+  assert(restored.unchanged);
+  console.log("PASS single-sheet archive rebuilds eligible pages, schedule and company sheet without changing a revision or draft");
   const audit=await page.evaluate(async()=>{
    // The transfer has a scan even though the separate parent contract has none.
    const packet={...docs[1],cloudRevision:"parent",transferId:"unit",transferPacket:{signed:true}};
@@ -77,6 +101,11 @@ const {chromium}=require("playwright"),{PDFDocument}=require("../vendor/pdf-lib-
     await page.evaluate(()=>ArchiveOutput.view(docs[0]));
     const scan=page.locator(width===390?"#archiveViewBody .archive-scan canvas":"#archiveViewBody iframe").first();
     await scan.waitFor();
+    await page.getByRole("button",{name:"عرض العقد الكامل",exact:true}).click();
+    await page.locator("#archiveViewBody .scene-page").first().waitFor();
+    assert(await page.evaluate(()=>ArchiveOutput.rows[0].regenerated && !ArchiveOutput.file && !!Archive.signed(docs[0])));
+    await page.getByRole("button",{name:"عرض النسخة الموقّعة",exact:true}).click();
+    await scan.waitFor();
     await page.getByRole("button",{name:"عرض الفورمة",exact:true}).click();
     const original=page.locator("#archiveViewBody .archived-form").first();
     assert((await original.textContent()).includes("TESTVIN123456789"));
@@ -121,6 +150,8 @@ const {chromium}=require("playwright"),{PDFDocument}=require("../vendor/pdf-lib-
   assert.deepEqual(order.face,["scan"]);assert.equal(order.letter,0);
   assert.deepEqual(order.live.slice(0,3),["form","blank","1"]);
   await page.evaluate(()=>{delete docs[0].signedFile;return ArchiveOutput.view(docs[0]);});
+  await page.locator("#archiveViewBody .scene-page").first().waitFor();
+  await page.locator("#viewContractPages").click();
   await page.locator("#archiveViewBody .archived-form").first().waitFor();
   await page.locator("#viewContractPages").click();await page.locator("#archiveViewBody .scene-page").first().waitFor();
   await page.locator("#viewSave").click();await choices.getByLabel("الصفحة الأولى فقط").check();file=await receive();
