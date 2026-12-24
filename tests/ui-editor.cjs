@@ -85,8 +85,10 @@ fs.mkdirSync(output, { recursive: true });
               (Math.min(foreground, background) + .05)};
           });
         });
-        // White and Bakheet light share a base. The actual panel gradient must differ.
-        colors.push(contrast[0].backgroundColor + contrast[0].backgroundImage);
+        const mode = await page.locator("html").getAttribute("data-theme");
+        assert.equal(contrast[0].backgroundImage, "none", id);
+        assert.equal(contrast[0].backgroundColor, mode === "dark" ? "rgb(0, 0, 0)" : "rgb(255, 255, 255)", id);
+        colors.push(await page.locator("html").evaluate(el => getComputedStyle(el).getPropertyValue("--ui-action")));
         assert.equal(contrast.find(result => result.selector === "#buyer").backgroundColor, "rgb(248, 250, 252)");
         tabs.push(await page.locator('#buyer').evaluate(el => getComputedStyle(
           el.closest('label').querySelector('.entry-tab-fill')).fill));

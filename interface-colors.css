@@ -1,32 +1,26 @@
-/* Color roles shared by the application and standalone reader. */
+/* Neutral screen surfaces shared by the workspace and standalone reader. */
 @media screen {
   :root {
-    --ui-divider: color-mix(in srgb, var(--ui-ink) 17%, var(--ui-surface));
-    --ui-control-edge: color-mix(in srgb, var(--ui-ink) 64%, var(--ui-surface));
+    --ui-divider: #d4d4d4;
+    --ui-control-edge: #787878;
+    --ui-border: var(--ui-divider);
     --ui-focus: var(--ui-accent);
-    --ui-button-fill: color-mix(in srgb, var(--ui-accent) 14%, var(--ui-zone));
-    /* Keep a solid base on each gradient for first paint and native controls. */
-    --ui-backdrop:
-      radial-gradient(ellipse 92% 70vh at 95% 0%,color-mix(in srgb,var(--ui-accent) 11%,transparent),transparent 84%),
-      linear-gradient(140deg,var(--ui-canvas),color-mix(in srgb,var(--ui-surface) 24%,var(--ui-canvas)) 54%,var(--ui-canvas)) var(--ui-canvas);
-    --ui-panel: linear-gradient(146deg,
-      color-mix(in srgb,var(--ui-accent) 4%,var(--ui-surface)),
-      var(--ui-surface) 46%,color-mix(in srgb,var(--ui-canvas) 18%,var(--ui-surface))) var(--ui-surface);
-    --ui-bar: linear-gradient(108deg,
-      color-mix(in srgb,var(--ui-accent) 6%,var(--ui-surface)),var(--ui-surface) 47%,
-      color-mix(in srgb,var(--ui-accent) 9%,var(--ui-surface))) var(--ui-surface);
-    --ui-button: linear-gradient(155deg,
-      color-mix(in srgb,var(--ui-button-fill) 96%,var(--ui-surface)),var(--ui-button-fill) 49%,
-      color-mix(in srgb,var(--ui-button-fill) 95%,var(--ui-accent))) var(--ui-button-fill);
-    --ui-primary: linear-gradient(118deg,
-      color-mix(in srgb,var(--ui-accent) 93%,black),var(--ui-accent) 54%,
-      color-mix(in srgb,var(--ui-accent) 91%,white)) var(--ui-accent);
-    --ui-hover: color-mix(in srgb, var(--ui-accent) 25%, var(--ui-zone));
-    --ui-positive: #155737;
-    --ui-danger: #942d43;
+    --ui-backdrop: var(--ui-canvas);
+    --ui-panel: var(--ui-surface);
+    --ui-bar: var(--ui-surface);
+    --ui-button: var(--ui-button-fill);
+    --ui-primary: var(--ui-action);
+    --ui-hover: color-mix(in srgb, var(--ui-button-fill) 76%, var(--ui-accent));
+    --ui-positive: #096447;
+    --ui-danger: #a4263c;
+    --ui-warning: #885006;
+    accent-color: var(--ui-action);
   }
   :root[data-theme="dark"] {
-    --ui-positive: #8edbb1;
-    --ui-danger: #ffabb6;
+    --ui-divider: #373737;
+    --ui-control-edge: #828282;
+    --ui-positive: #86dfb7;
+    --ui-danger: #ffabb4;
+    --ui-warning: #ffcf8e;
   }
 }

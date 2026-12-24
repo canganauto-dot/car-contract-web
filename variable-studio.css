@@ -27,7 +27,7 @@
   #variableStudio :is(input,select,textarea) {
     width:100%;height:auto;background:var(--ui-field);border:1px solid var(--ui-divider);text-align:start;
   }
-  #variableStudio button.primary {background:var(--ui-accent);color:var(--ui-accent-ink);min-width:126px;font-weight:700}
+  #variableStudio button.primary {background:var(--ui-primary);color:var(--ui-accent-ink);min-width:126px;font-weight:700}
   #variableStudio :focus-visible {outline:2px solid var(--ui-focus);outline-offset:1px}
   #variableStudio :is(.is-error,[name=remove]) {color:var(--ui-danger)}
   #variableStudio [name=close] {width:36px;height:36px;font:23px/1 Arial}
@@ -70,7 +70,7 @@
   #variableStudio [name=text].vs-compact {height:62px}
   #variableStudio [data-place=computed]:not(:empty) {font:bold 17px/1.4 var(--bk-font);max-width:55%;overflow-wrap:anywhere;color:var(--ui-positive)}
   #variableStudio [name=bold] {font:18px Georgia;min-width:35px}
-  #variableStudio [name=bold][aria-pressed=true] {background:var(--ui-accent);color:var(--ui-accent-ink)}
+  #variableStudio [name=bold][aria-pressed=true] {background:var(--ui-primary);color:var(--ui-accent-ink)}
   #variableStudio [data-place=palette] {gap:5px}
   #variableStudio [data-place=palette] button {
     padding:0;background:var(--swatch);width:23px;height:23px;min-height:0;border:2px solid #ffffffbd;border-radius:50%;

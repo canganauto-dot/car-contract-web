@@ -107,7 +107,7 @@
     #bookFields .bank-phones .book-row-title {grid-row:span 2}
   }
   #salesWorkspace .forms-register .forms-actions .bank-deliver {
-    color:var(--ui-accent-ink);background:var(--ui-accent);display:flex;flex:none;
+    color:var(--ui-accent-ink);background:var(--ui-primary);display:flex;flex:none;
     width:auto;max-width:100%;padding:6px 14px;min-height:37px;border-radius:10px;font:600 14px var(--bk-font);
   }
   #salesWorkspace .forms-register .forms-actions .bank-deliver:disabled {color:var(--bk-muted);background:var(--bk-dim);opacity:1}

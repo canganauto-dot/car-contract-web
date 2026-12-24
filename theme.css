@@ -37,7 +37,6 @@
     --ui-secondary: #516683;
     --ui-zone: #b2c7e5;
     --ui-subtle: color-mix(in srgb, var(--ui-canvas) 82%, var(--ui-zone));
-    --ui-border: color-mix(in srgb, var(--ui-ink) 37%, var(--ui-surface));
     --ui-muted: color-mix(in srgb, var(--ui-secondary) 66%, var(--ui-ink));
     --ui-field: color-mix(in srgb, var(--ui-surface) 89%, var(--ui-canvas));
     --ui-field-ink: var(--ui-ink);
@@ -247,7 +246,7 @@
   }
 
   [data-palette] #fillPanel .fill-size-grip {
-    background: var(--ui-accent);
+    background: var(--ui-primary);
     border-color: var(--ui-accent-ink);
   }
 
@@ -544,7 +543,7 @@
   #bookFields .settlement-modes,#bookFields .settlement-inputs{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem}
   #bookFields .settlement-inputs>label{flex:1 1 12rem}
   #bookFields .settlement-payment{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;gap:.35rem;width:100%}
-  #bookFields .settlement-modes button[aria-pressed=true]{background:var(--ui-accent);color:var(--ui-accent-ink)}
+  #bookFields .settlement-modes button[aria-pressed=true]{background:var(--ui-primary);color:var(--ui-accent-ink)}
   #bookFields .settlement-controls button:hover{filter:brightness(1.1)}
   :is(#fillPanel,.book-editor-surface) #bookFields .settlement-waiver{display:flex;align-items:center;padding-inline:4px;gap:.4rem}
   #bookFields .settlement-waiver input{width:1em;align-self:center;accent-color:var(--ui-accent)}

@@ -126,7 +126,16 @@ function measure(checks) {
     const output=process.env.THEME_SCREENSHOTS;
     if(output)fs.mkdirSync(output,{recursive:true});
     for(const key of ids){
-      await setTheme(key);verify(key,await app.evaluate(measure,archiveChecks));
+      await setTheme(key);
+      const surfaces=await app.evaluate(()=>{
+        const target=document.documentElement.dataset.theme==="dark"?"rgb(0, 0, 0)":"rgb(255, 255, 255)";
+        return ["#salesWorkspace","#workspaceHeader",".bk-rail",".forms-register"].filter(selector=>{
+          const style=getComputedStyle(document.querySelector(selector));
+          return style.backgroundColor!==target||style.backgroundImage!=="none";
+        });
+      });
+      assert.deepEqual(surfaces,[],key+" neutral archive surfaces");
+      verify(key,await app.evaluate(measure,archiveChecks));
       if(output&&["silver","black-gold","midnight","rose","pure-black","deep-ocean"].includes(key)){
         await app.setViewportSize(key==="silver"?{width:390,height:800}:{width:1280,height:820});
         await app.screenshot({path:path.join(output,"archive-"+key+".png")});

@@ -5,12 +5,11 @@
     --bk-accent:var(--ui-accent,#2454df);
     --bk-bg:var(--ui-surface,#fff);
     --bk-side:var(--ui-canvas,#f6f7fa);
-    --bk-line:color-mix(in srgb,var(--bk-muted) 17%,var(--bk-bg));
-    --bk-dim:color-mix(in srgb,var(--bk-muted) 6%,var(--bk-bg));
-    --bk-sel:color-mix(in srgb,var(--bk-accent) 9%,var(--bk-bg));
-    --bk-fill:var(--bk-accent);--bk-on:var(--ui-accent-ink,white);
+    --bk-line:var(--ui-divider,#e3e4e7);
+    --bk-dim:var(--ui-zone,#f5f5f5);
+    --bk-sel:var(--ui-selection,#dce9fc);
+    --bk-fill:var(--ui-action,var(--bk-accent));--bk-on:var(--ui-accent-ink,white);
   }
-  :root[data-palette=graphite] {--bk-fill:#3564eb;--bk-on:#fff}
   .bk-icon {width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
   body.agent-scan .employee-account{--bk-font:"Cairo","Segoe UI",Arial,sans-serif}
   .person-picture {

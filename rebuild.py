@@ -140,7 +140,7 @@ def build(output):
     if hosted:
         theme_styles.extend(['sales-forms.css', 'workspace-header.css', 'reader/reader.css'])
     theme_styles.extend(['camera.css', 'variable-studio.css', 'agency.css', 'bank-nominations.css',
-                         'desk-font.css', 'bakheet-desk.css', 'desk-dashboard.css', 'employee-account.css'])
+                         'desk-font.css', 'bakheet-desk.css', 'desk-dashboard.css', 'employee-account.css', 'workspace-colors.css'])
     files = {
         'index.html': shell.encode('utf-8'),
         'assets/css/theme.css': '\n'.join(read(name) for name in theme_styles).encode('utf-8'),

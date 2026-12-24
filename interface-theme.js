@@ -1,22 +1,32 @@
 // Stored palette IDs are shared by the workspace, offline exports and public QR reader.
+function interfacePalette(name, mode, accent, action, actionInk, selection, button, detail) {
+  const dark = mode === "dark";
+  const base = dark ? "#000000" : "#ffffff";
+  return {
+    name, mode, canvas:base, surface:base, ink:dark ? "#f5f5f5" : "#171717",
+    secondary:dark ? "#bdbdbd" : "#525252", zone:dark ? "#191919" : "#f2f2f2",
+    accent, action, actionInk, selection, button, detail
+  };
+}
+
 const InterfaceTheme = {
   palettes: {
-    "pure-black": { name:"أسود", mode:"dark", canvas:"#08090b", surface:"#17191d", ink:"#f8f9fb", secondary:"#c2c7d0", accent:"#e6eaf2", zone:"#30333b" },
-    "silver": { name:"فضي", mode:"light", canvas:"#dce3ed", surface:"#fdfdff", ink:"#182438", secondary:"#3e4f64", accent:"#304d70", zone:"#dce4ee" },
-    "rose": { name:"وردي", mode:"light", canvas:"#f4e5ea", surface:"#fffafb", ink:"#381929", secondary:"#70384e", accent:"#8a244f", zone:"#f5dfe7" },
-    "black-gold": { name:"أسود وذهبي", mode:"dark", canvas:"#0c0c0f", surface:"#1d1d20", ink:"#fcf7ea", secondary:"#d5cbbd", accent:"#f0c579", zone:"#363330" },
-    "pure-white": { name:"أبيض", mode:"light", canvas:"#eff2f6", surface:"#ffffff", ink:"#161f2e", secondary:"#435264", accent:"#263c57", zone:"#e3e9f0" },
-    "midnight": { name:"كحلي", mode:"dark", canvas:"#0a1221", surface:"#18273f", ink:"#f5f8ff", secondary:"#c0cfe5", accent:"#a2cbff", zone:"#2c4161" },
-    "forest": { name:"أخضر ملكي", mode:"dark", canvas:"#071b18", surface:"#13342e", ink:"#f0fbf4", secondary:"#bcdacc", accent:"#94dfbd", zone:"#2b493f" },
-    "plum": { name:"برقوقي", mode:"dark", canvas:"#1c1424", surface:"#302237", ink:"#fff6ff", secondary:"#e1cde6", accent:"#deb6ec", zone:"#493453" },
-    "cloud": { name:"البخيت الفاتح", mode:"light", canvas:"#f6f7fa", surface:"#ffffff", ink:"#171b22", secondary:"#515d70", accent:"#2454df", zone:"#edf1f6" },
-    "sand": { name:"رملي", mode:"light", canvas:"#ede1cb", surface:"#fffaf2", ink:"#362616", secondary:"#684c2f", accent:"#80541b", zone:"#f0e2cb" },
-    "graphite": { name:"البخيت الداكن", mode:"dark", canvas:"#15171c", surface:"#1c1e22", ink:"#f5f7fb", secondary:"#b6bfce", accent:"#95b4ff", zone:"#2b3039" },
-    "deep-ocean": { name:"بترولي", mode:"dark", canvas:"#081a23", surface:"#12313d", ink:"#f0fcff", secondary:"#bbd9e4", accent:"#84d7dd", zone:"#244957" },
-    "ember": { name:"نحاسي", mode:"dark", canvas:"#211514", surface:"#362421", ink:"#fff4ee", secondary:"#e3c9bd", accent:"#ffba8f", zone:"#513730" },
-    "aurora": { name:"زيتوني", mode:"dark", canvas:"#191e16", surface:"#2a3225", ink:"#f8f9ed", secondary:"#d1d9c0", accent:"#d4df99", zone:"#424b33" },
-    "porcelain": { name:"عاجي", mode:"light", canvas:"#ece8df", surface:"#fffdf9", ink:"#312e29", secondary:"#5e5449", accent:"#695339", zone:"#ede5d9" },
-    "neon-ink": { name:"عنابي", mode:"dark", canvas:"#200e16", surface:"#381c2a", ink:"#fff3f6", secondary:"#ebc6d2", accent:"#ffb0bf", zone:"#553042" },
+    "pure-black": interfacePalette("أسود","dark","#e4eaf2","#f4f6f8","#121416","#2a2e35","#272c32","#bdc9df"),
+    "silver": interfacePalette("فضي","light","#104665","#274c66","#ffffff","#cfe0ee","#d8e3ee","#76394f"),
+    "rose": interfacePalette("وردي","light","#922d51","#932d4d","#ffffff","#f8dce2","#efdfe3","#654677"),
+    "black-gold": interfacePalette("أسود وذهبي","dark","#f1ce8d","#eec481","#2a1b08","#483921","#413b32","#a4d9ca"),
+    "pure-white": interfacePalette("أبيض","light","#23394d","#182531","#ffffff","#e5ebef","#e2e6e9","#364f62"),
+    "midnight": interfacePalette("كحلي","dark","#95cafa","#3064bc","#ffffff","#223f64","#2b4365","#7de0d4"),
+    "forest": interfacePalette("أخضر ملكي","dark","#90ddc0","#bbe3a6","#122c1a","#24493d","#2c493e","#f4ce92"),
+    "plum": interfacePalette("برقوقي","dark","#d9b6f3","#dfb9f7","#30183c","#483554","#463b52","#f2b6ab"),
+    "cloud": interfacePalette("البخيت الفاتح","light","#154f9d","#205bb8","#ffffff","#dce9fc","#d8e3f1","#096b62"),
+    "sand": interfacePalette("رملي","light","#844125","#934223","#ffffff","#f4deca","#eddec8","#245c63"),
+    "graphite": interfacePalette("البخيت الداكن","dark","#a1c9ff","#a9c8f8","#102442","#2a415d","#34404e","#8ddacd"),
+    "deep-ocean": interfacePalette("بترولي","dark","#70ded5","#6edbd0","#062a2c","#19464d","#214856","#9dc4ff"),
+    "ember": interfacePalette("نحاسي","dark","#f7b189","#ed9e73","#301707","#54382a","#503a31","#89d6d3"),
+    "aurora": interfacePalette("زيتوني","dark","#c0dd94","#c4de89","#1c270f","#3c4b2b","#3c4836","#f1be8b"),
+    "porcelain": interfacePalette("عاجي","light","#186353","#106451","#ffffff","#d2e8dc","#dce6de","#78412e"),
+    "neon-ink": interfacePalette("عنابي","dark","#ffaec7","#f5aabe","#361323","#562e40","#50313f","#efca94"),
   },
   aliases: {light:"cloud","light-olive":"porcelain","light-sand":"sand",dark:"midnight","dark-teal":"deep-ocean","dark-plum":"plum"},
   resolve(id, fallback) {
@@ -32,11 +42,11 @@ const InterfaceTheme = {
   apply(id) {
     const root=document.documentElement;
     if(root.dataset.palette===id)return;
-    const {mode,canvas,surface,ink,secondary,accent,zone}=this.palettes[id];
+    const {mode,canvas,surface,ink,secondary,accent,zone,action,actionInk,selection,button,detail}=this.palettes[id];
     root.dataset.palette=id;
     root.dataset.theme=mode;
     for(const [name,color] of Object.entries({canvas,surface,ink,secondary,accent,zone,
-      "accent-ink":this.luminance(accent)>.1791?"#000000":"#ffffff"})){
+      action,selection,"button-fill":button,detail,"accent-ink":actionInk})){
       root.style.setProperty("--ui-"+name,color);
     }
     const chrome=document.querySelector('meta[name="theme-color"]');

@@ -82,7 +82,7 @@
 .smart-dialog .smart-column[hidden]{display:none!important}
 .smart-presets{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 .smart-dialog .smart-presets label{margin:0;cursor:pointer;background:var(--ui-button,#dce6ed);border-radius:7px;padding:4px 8px}
-.smart-dialog .smart-presets label:has(:checked){background:var(--ui-accent,#254c6a);color:var(--ui-accent-ink,#fff)}
+.smart-dialog .smart-presets label:has(:checked){background:var(--ui-primary,#254c6a);color:var(--ui-accent-ink,#fff)}
 .smart-presets input[type=checkbox]{width:16px;height:16px;margin:0}
 .smart-dialog.table-designer{width:min(720px,96vw);padding:0 18px;max-height:92dvh;overscroll-behavior:contain;scroll-padding-block:68px}
 .smart-dialog.table-designer [hidden]{display:none!important}
@@ -125,7 +125,7 @@
   width:100%;height:36px;padding:0;font:700 17px Georgia,serif;font-weight:700!important;
 }
 .table-designer .table-font-line button[aria-pressed=true]{
-  color:var(--ui-accent-ink,#fff);background:var(--ui-accent,#254c6a);
+  color:var(--ui-accent-ink,#fff);background:var(--ui-primary,#254c6a);
 }
 .table-font-line output{
   display:flex;align-items:center;justify-content:center;
@@ -169,7 +169,7 @@
 }
 .table-entry-heading{display:flex;align-items:center;gap:6px;margin-bottom:6px}
 #smartTableInputs .table-entry-heading input{max-width:64px;min-width:0;text-align:center;height:34px}
-#smartTableInputs .table-entry-heading button{height:34px;min-width:72px;font-size:15px;background:var(--ui-accent,#254c6a);color:var(--ui-accent-ink,#fff)}
+#smartTableInputs .table-entry-heading button{height:34px;min-width:72px;font-size:15px;background:var(--ui-primary,#254c6a);color:var(--ui-accent-ink,#fff)}
 #smartTableInputs .table-entry small{display:block;font-size:14px;line-height:1.4}
 .table-entry-tools {
   display: flex;
@@ -199,7 +199,7 @@
 }
 .table-entry-scroll th {
   position:sticky;top:0;z-index:1;padding:5px;
-  color:var(--ui-accent-ink,#fff);background:var(--ui-accent,#254c6a);
+  color:var(--ui-accent-ink,#fff);background:var(--ui-primary,#254c6a);
   font-size: 14px;
   white-space: nowrap;
 }
@@ -210,7 +210,7 @@
 #smartTableInputs .table-entry-scroll td button{width:32px;min-width:32px;height:34px;font-size:19px;padding:0}
 .table-entry-scroll tr>:is(:first-child,:last-child){width:2em}
 .table-entry-scroll tr>:last-child{position:sticky;inset-inline-end:0;background:var(--archive-surface,#eef3f7)}
-.table-entry-scroll thead tr>:last-child{background:var(--ui-accent,#254c6a)}
+.table-entry-scroll thead tr>:last-child{background:var(--ui-primary,#254c6a)}
 #smartTableInputs .table-entry-scroll thead tr th{
   color:var(--table-header-color);background:var(--table-header-surface);
   font-weight:var(--table-header-weight)!important;font-size:var(--table-header-size)!important;
@@ -255,7 +255,7 @@
 }
 #smartTableInputs #tableChoices button.current{background:color-mix(in srgb,currentColor 10%,transparent);font-weight:700}
 #smartTableInputs #tableChoices button:is(:hover,[aria-selected=true]){
-  background:var(--ui-accent,#254c6a);color:var(--ui-accent-ink,#fff);
+  background:var(--ui-primary,#254c6a);color:var(--ui-accent-ink,#fff);
 }
 @media print{#tableChoices{display:none!important}}
 .table-entry-scroll td,.table-entry-scroll th{text-align:center}

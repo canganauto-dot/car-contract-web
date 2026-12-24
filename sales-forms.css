@@ -61,11 +61,11 @@
 #salesWorkspace .forms-register .forms-actions>select{min-height:var(--filter-h)}
 #salesWorkspace .forms-register .register-filter-toggle{border:0;background:var(--ui-button)}
 #salesWorkspace .forms-register .register-filter-toggle[aria-expanded=true]{
-  color:var(--ui-accent-ink);background:var(--ui-accent)
+  color:var(--ui-accent-ink);background:var(--ui-primary)
 }
-#salesWorkspace .register-filter-toggle[aria-expanded=true] .filter-count{background:var(--ui-accent-ink);color:var(--ui-accent)}
+#salesWorkspace .register-filter-toggle[aria-expanded=true] .filter-count{background:var(--ui-accent-ink);color:var(--ui-primary)}
 #salesWorkspace .filter-count{
-  display:grid;place-items:center;border-radius:50%;background:var(--ui-accent);color:var(--ui-accent-ink);
+  display:grid;place-items:center;border-radius:50%;background:var(--ui-primary);color:var(--ui-accent-ink);
   inline-size:1.32em;block-size:1.32em;font-weight:700;line-height:1
 }
 #salesWorkspace .filter-period-select select{
@@ -112,7 +112,7 @@
 }
 #salesWorkspace .filter-fields fieldset svg{display:none;width:.88em;stroke-width:2.5}
 #salesWorkspace .filter-fields input:checked+span svg{display:block}
-#salesWorkspace .filter-fields input:checked+span{background:var(--ui-accent);color:var(--ui-accent-ink);font-weight:700}
+#salesWorkspace .filter-fields input:checked+span{background:var(--ui-primary);color:var(--ui-accent-ink);font-weight:700}
 #salesWorkspace .filter-fields input[value=""]:checked+span{background:var(--ui-button);color:var(--reg-ink)}
 #salesWorkspace .filter-fields input:focus-visible+span{outline:2px solid var(--ui-focus);outline-offset:2px}
 #salesWorkspace .filter-summary{
@@ -355,7 +355,7 @@
     position:fixed;z-index:13;top:max(9px,env(safe-area-inset-top));left:var(--agent-reader-inset);
     display:grid;place-items:center;width:var(--agent-reader-size);height:var(--agent-reader-size);
     padding:0;margin:0;border:0;border-radius:50%;
-    background:var(--ui-accent,#276785);color:var(--ui-accent-ink,#fff);box-shadow:0 3px 14px #11243336;
+    background:var(--ui-primary,#276785);color:var(--ui-accent-ink,#fff);box-shadow:0 3px 14px #11243336;
   }
   #salesWorkspace>.agent-reader-button:hover:not(:disabled){background:color-mix(in srgb,var(--ui-accent,#276785) 86%,var(--ui-ink,#1c3241))}
   #salesWorkspace>.agent-reader-button:focus-visible{outline:2px solid var(--ui-focus,#276785);outline-offset:3px}

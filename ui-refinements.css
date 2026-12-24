@@ -126,7 +126,7 @@
   .app-ui
     button:is(.primary, .active, [aria-selected="true"], [aria-pressed="true"]),
   #cards #printAll {
-    background: var(--ui-accent) !important;
+    background: var(--ui-primary) !important;
     color: var(--ui-accent-ink) !important;
     border-color: var(--ui-accent) !important;
   }
@@ -154,7 +154,7 @@
     accent-color: var(--ui-accent);
   }
   .app-ui ::selection {
-    background: var(--ui-accent);
+    background: var(--ui-primary);
     color: var(--ui-accent-ink);
   }
   .app-ui .hint,
@@ -764,7 +764,7 @@
   }
   #workbench #workNew {
     color: var(--ui-accent-ink);
-    background: var(--ui-accent);
+    background: var(--ui-primary);
   }
   #workListTitle {
     font: inherit;
@@ -973,7 +973,7 @@
 }
 /* A single continuous path outlines the raised title and input body. */
 @media screen {
-  #fillPanel {--entry-focus:var(--ui-accent);--entry-focus-ink:var(--ui-accent-ink)}
+  #fillPanel {--entry-focus:var(--ui-primary);--entry-focus-ink:var(--ui-accent-ink)}
   #fillPanel #cards .card-heading {align-items:center}
   #fillPanel #cards .card-heading .vehicle-company {align-self:center;flex:0 1 13em}
   #fillPanel #cards .card-heading label.entry-field > #companySelect {

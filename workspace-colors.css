@@ -1,0 +1,75 @@
+/* Palette roles for the dashboard and registers. Keep printed pages independent. */
+@media screen {
+  :root[data-palette] #bkShell .bk-rail{
+    --bk-side:var(--ui-surface);--bk-bg:var(--ui-surface);
+    --bk-line:var(--ui-divider);
+    --bk-sel:var(--ui-selection);--bk-dim:var(--ui-zone);
+    color:var(--bk-ink);background:var(--ui-surface);
+    & .bk-link[aria-current=page]{background:var(--bk-sel);color:var(--bk-accent)}
+    & .bk-write-form:not(:hover,:focus-visible){color:var(--bk-accent);background:var(--bk-sel)}
+    & .bk-create-branch select option{background:var(--ui-surface);color:var(--bk-ink)}
+    & :focus-visible{outline-color:var(--bk-accent)}
+  }
+  :root[data-palette] #salesWorkspace.bk-register{
+    --reg-line:var(--ui-divider);--reg-surface:var(--ui-surface);--reg-soft:var(--ui-zone);--reg-ink:var(--ui-ink);
+    & >#workspaceHeader{background:var(--ui-surface);border-color:var(--ui-divider)}
+    & .bk-find{background:var(--ui-zone)}
+    & .bk-find kbd{background:var(--ui-surface);border-color:var(--ui-divider)}
+    & .shell-utilities .workspace-menu summary, & .shell-utilities .inbox-toggle{background:var(--ui-button-fill)!important;color:var(--ui-ink)}
+    & .shell-utilities :is(.workspace-menu summary,.inbox-toggle):hover{background:var(--ui-hover)!important}
+  }
+  :root[data-palette] #salesWorkspace.bk-start{background:var(--ui-surface)}
+  :root[data-palette] #salesWorkspace.bk-start .bk-main{
+    background:var(--ui-surface);
+    & .dash-card,& .bk-metrics,& .dash-table{background:var(--ui-surface);border-color:var(--ui-divider)}
+
+    & .bk-metrics{border-color:color-mix(in srgb,var(--ui-divider) 64%,var(--ui-control-edge))}
+    & .bk-metric strong{color:var(--ui-ink)}
+    & .bk-metric:first-child strong{color:var(--ui-accent)}
+    & .bk-drill:active:enabled{background:color-mix(in srgb,var(--ui-action) 93%,var(--ui-accent-ink))!important}
+    & .bk-drill{color:var(--ui-accent-ink);background:var(--ui-action)!important}
+    & button.dash-edit:enabled:not(:hover){background:var(--ui-surface);color:var(--ui-ink);border-color:var(--ui-control-edge)}
+    & .dash-edit:hover{background:var(--ui-zone)!important}
+    & .dash-period button[aria-pressed=true]{background:var(--ui-selection)!important;color:var(--ui-accent)}
+    & .dash-period button[aria-pressed=false]:hover{background:var(--ui-button-fill)!important;color:var(--ui-ink)}
+    & .dash-card button:not(:disabled):hover{background:var(--ui-zone)!important}
+    & .dash-card h2 svg{color:var(--ui-detail)}
+    & .dash-attention h2 svg{color:var(--ui-warning)}
+    & [data-widget=finance] .dash-line:first-of-type:enabled .dash-num{color:var(--ui-positive)}
+    & [data-widget=ownership] .dash-meter strong{color:var(--ui-detail)}
+    & [data-widget=ownership] .bk-progress{background:var(--ui-divider)}
+    & [data-widget=ownership] .bk-progress::before{background:var(--ui-detail)}
+    & :is([data-widget=ownership],.dash-attention) .dash-num{background:var(--ui-zone);color:var(--ui-accent)}
+    & .dash-attention .dash-line:enabled .dash-num{color:var(--ui-warning)}
+    & .dash-table tfoot{background:var(--ui-surface)}
+    & [data-widget=banks] :is(th,td):nth-child(3){--status-color:var(--ui-positive)}
+    & [data-widget=banks] :is(th,td):nth-child(4){--status-color:var(--ui-warning)}
+    & [data-widget=banks] :is(th,td):nth-child(5){--status-color:var(--ui-danger)}
+    & [data-widget=banks] :is(th,td):nth-child(6){--status-color:var(--ui-secondary)}
+    & [data-widget=banks] td:nth-child(n+3) button:enabled{color:var(--status-color)}
+  }
+  :root[data-palette] #salesWorkspace.bk-register:not(.bk-start){
+    & .forms-register{background:var(--ui-surface)}
+    & .bk-lookup .filter-select,& .bk-filters .filter-period-select{background:var(--ui-zone);color:var(--ui-ink)}
+    & .bk-lookup .filter-select:hover,& .bk-filters .filter-period-select:hover{background:var(--ui-selection);color:var(--ui-accent)}
+    & >#workspaceHeader .bk-filters .register-filter-toggle[aria-expanded=true],& >#workspaceHeader .bk-filters .register-filter-toggle:has(.filter-count:not([hidden])){background:var(--ui-action);color:var(--ui-accent-ink)}
+    & >#workspaceHeader .bk-filters .register-filter-toggle svg{color:inherit;stroke:currentColor}
+    & >#workspaceHeader .register-filter-toggle .filter-count{background:var(--ui-accent-ink);color:var(--ui-action)}
+    & .register-search input{background:var(--ui-surface);border-color:var(--ui-control-edge)}
+    & .forms-register .filter-fields input:checked+span{background:var(--ui-action);color:var(--ui-accent-ink)}
+    & .forms-register .filter-fields input[value=""]:checked+span{background:var(--ui-button-fill);color:var(--ui-ink)}
+    & .forms-lists table thead th{background:var(--ui-zone);color:var(--ui-ink)}
+    & .forms-lists tbody tr:nth-child(even){background:color-mix(in srgb,var(--ui-zone) 32%,var(--ui-surface))}
+    & .forms-lists tbody tr:is(:hover,:has(input[type=checkbox]:checked)){background:var(--ui-selection)}
+    & .forms-lists tbody tr:is(:hover,:has(input[type=checkbox]:checked)) td,& .forms-lists tbody tr:nth-child(even) td{background:transparent}
+    & .forms-lists .register-detail{color:var(--ui-secondary)}
+    & .forms-lists .register-upload{background:color-mix(in srgb,var(--ui-danger) 18%,var(--ui-surface));color:var(--ui-danger)}
+    & .forms-lists .register-upload[data-signed=true]{background:color-mix(in srgb,var(--ui-positive) 18%,var(--ui-surface));color:var(--ui-positive)}
+    & .forms-lists .register-upload svg{color:inherit}
+    & .forms-lists .register-upload:hover{background:var(--ui-danger);color:var(--ui-surface)}
+    & .forms-lists .register-upload[data-signed=true]:hover{background:var(--ui-positive)}
+    & .forms-lists .row-more:not([aria-expanded=true]){background:var(--ui-button-fill);color:var(--ui-ink)}
+    & .forms-lists .row-more:not([aria-expanded=true]):hover{background:var(--ui-hover)}
+    & .forms-lists .row-more:not([aria-expanded=true]):active{background:color-mix(in srgb,var(--ui-accent) 31%,var(--ui-button-fill))}
+  }
+}
