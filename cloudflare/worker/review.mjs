@@ -256,12 +256,8 @@ async function publish(db, id, org, p, jobs, now) {
   if (p.scope === "contract:template-catalog") {
     const old = await retirementTimes(db, c),
       ms = Date.now();
-    for (const [k, time] of Object.entries(old))
-      if (
-        !layout.retiredTemplates.includes(k) &&
-        ms >= Number(time) + 259200000
-      )
-        throw new Conflict();
+    // Only verified administrators can publish the catalog. Retired templates
+    // remain stored, unlike trash entries that are physically purged.
     layout.retiredAt = Object.fromEntries(
       layout.retiredTemplates.map((k) => [k, old[k] ?? ms]),
     );

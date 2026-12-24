@@ -5,7 +5,7 @@ import { atomic, expect } from "./transaction.mjs";
 import { Conflict } from "./management.mjs";
 import { timestampUTC } from "./workspace.mjs";
 
-const adminQuery = `SELECT c.id,c.code,CASE WHEN c.shared_brand=1 THEN (SELECT id FROM app__companies WHERE shared_brand=1 AND code='bakheet' AND active=1) ELSE c.id END AS workspace
+export const adminQuery = `SELECT c.id,c.code,CASE WHEN c.shared_brand=1 THEN (SELECT id FROM app__companies WHERE shared_brand=1 AND code='bakheet' AND active=1) ELSE c.id END AS workspace
  FROM app__companies c JOIN app__company_memberships m ON m.company_id=c.id AND m.role='administrator' AND m.active=1
  JOIN app__employees e ON e.id=m.employee_id AND e.active=1 WHERE e.id=? AND c.code=? AND c.active=1`;
 export async function admin(db, id, company) {
@@ -18,6 +18,9 @@ const matchAdmin = (db, id, company) =>
 const belongs = `SELECT company_id FROM app__company_memberships target WHERE target.employee_id=? AND NOT EXISTS(
  SELECT 1 FROM app__company_memberships peer JOIN app__companies b ON b.id=peer.company_id AND b.active=1
  WHERE peer.company_id=target.company_id AND peer.employee_id=? AND peer.active=1 AND peer.role='administrator')`;
+// Login credentials are shared across companies. Use the same coverage check
+// as allManaged for self-service reads and inside credential writes.
+export const selfAdminQuery = adminQuery + " AND NOT EXISTS(" + belongs + ")";
 export async function allManaged(db, id, company, target) {
   const scope = await admin(db, id, company);
   const present = await db
@@ -267,7 +270,7 @@ export async function renameSelf(db, id, p, address) {
   )
     throw new AuthError(400);
   const before = await confirm(db, id, p.current, address);
-  if(handle!==before.username)throw Object.assign(new AuthError(400),{message:"أرسل طلب تغيير اسم المستخدم من حسابي."});
+  if(handle!==before.username)throw Object.assign(new AuthError(400),{message:"غيّر اسم المستخدم من «حسابي»."});
   await atomic(db, [
     ...(Object.hasOwn(p,"phone")?[savePhone(db,id,p.phone)]:[]),
     matchAdmin(db, id, p.company),

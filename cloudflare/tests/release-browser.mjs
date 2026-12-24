@@ -691,6 +691,95 @@ async function signIn(t, DB, username, password) {
   return {page, ready, errors, calls,objects};
 }
 
+test("admin can immediately change photo and background again and recover an old template", async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  const build=JSON.parse(await readFile(resolve(root,"assets/template-sync.json"),"utf8")).build;
+  DB.db.prepare("INSERT INTO contract_private__print_seeds VALUES(?,?,CURRENT_TIMESTAMP)").run(build,
+    JSON.stringify({config:{design:{}},hashes:{"*":"f".repeat(64)}}));
+  DB.db.exec(`UPDATE app__company_memberships SET role='administrator' WHERE employee_id='demo';
+    UPDATE app__employees SET display_name='مدير تجريبي' WHERE id='demo'`);
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  DB.db.prepare("INSERT INTO cf_employee_profiles(employee,avatar,tone,avatar_at) VALUES('demo','uni-v','ruby',?)").run(Date.now());
+  const {page,errors,ready}=await signIn(t,DB,"demofixture",password);
+  const dlg=page.locator("dialog.employee-account");
+  const btn=name=>dlg.getByRole("button",{name,exact:true});
+  await page.locator(".bk-profile").click();
+  for(const [label,tone] of [["أزرق","ocean"],["ذهبي","gold"]]){
+    await btn("تغيير الصورة").click();
+    assert.doesNotMatch(await dlg.innerText(),/سبعة أيام/);
+    await btn("EADO Plus").click();
+    await btn(label).click();
+    await btn("حفظ الصورة").click();
+    await dlg.locator(`.person-bio [data-car=eado-plus][data-tone=${tone}]`).waitFor();
+    assert.ok(await btn("تغيير الصورة").isEnabled());
+    assert.doesNotMatch(await dlg.innerText(),/يتاح التغيير/);
+  }
+  await btn("تغيير كلمة المرور").click();
+  assert.doesNotMatch(await dlg.innerText(),/سبعة أيام/);
+  await btn("إغلاق").click();
+  await page.reload();await ready();
+  await page.locator(".bk-profile").click();
+  await dlg.locator(".person-bio [data-car=eado-plus][data-tone=gold]").waitFor();
+  assert.ok(await btn("تغيير الصورة").isEnabled());
+  await btn("إغلاق").click();
+  const name=await page.evaluate(async()=>{
+    await SharedDefaults.ready();
+    const key="contract:cash";
+    (cfg.design.documentLayouts||={})[SheetLibrary.catalogScope]={pages:[],retiredTemplates:[key],retiredAt:{[key]:Date.now()-10*86400000}};
+    await SheetLibrary.manage();
+    return SheetLibrary.catalog().find(([k])=>k===key)[1];
+  });
+  const catalog=page.locator(".template-manager[open]");
+  await catalog.getByRole("button",{name:"استعادة قالب "+name,exact:true}).waitFor();
+  assert.doesNotMatch(await catalog.innerText(),/مهلة الاستعادة|متاح للاستعادة حتى/);
+  await catalog.getByRole("button",{name:"استعادة قالب "+name,exact:true}).click();
+  await page.locator("#feedbackAccept").click();
+  await catalog.getByRole("button",{name:"حذف قالب "+name,exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>SheetLibrary.retired("contract:cash")),false);
+  assert.deepEqual(errors,[]);
+});
+
+test("admin login changes require current password, clear the session cookie and allow immediate sign-in",async t=>{
+  const DB=staging(t),password="Test1-"+crypto.randomUUID(),next="New2-"+crypto.randomUUID();
+  DB.db.exec("UPDATE app__company_memberships SET role='administrator' WHERE employee_id='demo'");
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  const {page,errors,ready,calls}=await signIn(t,DB,"demofixture",password);
+  const dlg=page.locator("dialog.employee-account");
+  const btn=name=>dlg.getByRole("button",{name,exact:true});
+  const change=async isPassword=>{
+    await page.locator(".bk-profile").click();
+    await btn(isPassword?"تغيير كلمة المرور":"تغيير اسم المستخدم").click();
+    assert.match(await dlg.innerText(),/يسري التغيير فوراً/);
+    const current=dlg.locator("[autocomplete=current-password]");
+    const submit=btn("حفظ التغيير");
+    if(isPassword){
+      await dlg.locator("[autocomplete=new-password]").first().fill(next);
+      await dlg.locator("[autocomplete=new-password]").last().fill(next);
+    }else{
+      await dlg.locator("[autocomplete=username]").fill("newadmin");
+      await current.fill("wrong");
+      await submit.click();
+      await dlg.locator("output").filter({hasText:/غير صحيحة/}).waitFor();
+      assert.equal(DB.db.prepare("SELECT count(*) n FROM cf_sessions").get().n,1);
+    }
+    await current.fill(password);
+    await submit.click();
+    const login=page.locator('#startupThread form:visible');
+    await login.locator('output').filter({hasText:/حُفظ التغيير/}).waitFor();
+    assert.equal((await page.context().cookies()).filter(c=>c.name.startsWith("__Host-bakheet-")).length,0);
+    assert.equal(DB.db.prepare("SELECT count(*) n FROM cf_sessions").get().n,0);
+    await login.locator("[name=username]").fill("newadmin");
+    await login.locator("[name=password]").fill(isPassword?next:password);
+    await login.getByRole("button",{name:"تسجيل الدخول",exact:true}).click();
+    await ready();
+  };
+  await change(false);
+  await change(true);
+  assert.equal(calls.includes("account_request"),false);
+  assert.equal(DB.db.prepare("SELECT count(*) n FROM cf_account_changes").get().n,0);
+  assert.deepEqual(errors,[]);
+});
+
 test("employee changes avatar and requests a new username from the account panel for admin review", async t=>{
   const DB=staging(t),password=crypto.randomUUID();
   DB.db.exec(`
@@ -718,6 +807,7 @@ test("employee changes avatar and requests a new username from the account panel
   const btn=name=>dlg.getByRole("button",{name,exact:true});
   await dlg.getByText("07701234567",{exact:true}).waitFor();
   await btn("تغيير الصورة").click();
+  assert.match(await dlg.innerText(),/سبعة أيام/);
   const gallery=dlg.getByRole("group",{name:"السيارة",exact:true});
   for(const [brand,count] of [["شانجان",9],["ديبال",3],["أفاتار",4]]){
     await btn(brand).click();
@@ -763,6 +853,7 @@ test("employee changes avatar and requests a new username from the account panel
   await dlg.locator(".person-bio [data-tone=ocean] img").waitFor();
   assert.ok(await btn("تغيير الصورة").isDisabled());
   await btn("تغيير اسم المستخدم").click();
+  assert.match(await dlg.innerText(),/سبعة أيام/);
   await dlg.locator("[autocomplete=current-password]").fill(password);
   await dlg.locator("[autocomplete=username]").fill("demoupdated");
   await btn("إرسال الطلب").click();
@@ -863,6 +954,37 @@ test("brand and vehicle pictures sync across accounts and stay pinned to their p
   assert.equal(frozen.companies.find(c=>c.id==="bakheet").imageValues.headerLogo,saved.logo);
   assert.equal(frozen.vehicleImages["car:"+frozen.vehicleImageModels[0].id].receipt,saved.receipt);
   assert.deepEqual([...admin.errors,...staff.errors],[]);
+});
+
+test("admin can preview a revision of an older agency request without changing the printed revision",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.exec("UPDATE app__company_memberships SET role='administrator' WHERE employee_id='demo'");
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  await page.evaluate(async()=>{
+    const send=(op,p)=>Cloud.request("agency_"+op,{workspace:"bakheet",...p});
+    const row=await send("save",{branch:"A",company:"bakheet",name:"وكالة قديمة",vin:"TEST123",received:true});
+    const ids=[row.id],{token}=await send("preview",{ids});
+    const job={ids,token,request:crypto.randomUUID()};
+    await send("prepare",job);
+    await send("confirm",job);
+  });
+  DB.db.exec("UPDATE contract_private__agency_batches SET created_at='2000-01-01 12:00:00+00',issue_year=2000");
+  await page.locator(".bk-rail").getByText("الوكالات",{exact:true}).click();
+  const register=page.locator(".agency-register");
+  await register.getByRole("button",{name:"تعديل بيانات وكالة قديمة"}).click();
+  const dialog=page.locator(".agency-dialog[open]");
+  assert.doesNotMatch(await dialog.innerText(),/خلال أسبوع/);
+  await dialog.getByRole("button",{name:"إغلاق",exact:true}).click();
+  await register.getByRole("button",{name:"تعديل الطلب",exact:true}).click();
+  await page.getByRole("button",{name:"معاينة الطلب (1)"}).click();
+  const preview=page.locator(".agency-preview");
+  const body=preview.frameLocator("iframe").locator("body");
+  await body.locator("tbody tr").first().waitFor();
+  assert.match(await body.locator("header").innerText(),/العدد\s+1\s*\/\s*2000/);
+  await preview.getByRole("button",{name:"إغلاق",exact:true}).click();
+  assert.equal(DB.db.prepare("SELECT revision FROM contract_private__agency_batches").get().revision,1);
+  assert.deepEqual(errors,[]);
 });
 
 test("agency requests can be cancelled or deleted as a whole from a filtered register on mobile", async t=>{

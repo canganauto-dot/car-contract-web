@@ -202,7 +202,7 @@ export default {
         );
       }
       const reply = await invoke();
-      if (input.action === "logout" && ref && reply.ok) {
+      if ((input.action === "logout" || input.action === "account_apply") && ref && reply.ok) {
         const headers = new Headers(reply.headers);
         headers.append("Set-Cookie", setSession(ref, "", 0));
         return new Response(reply.body, { status: reply.status, headers });

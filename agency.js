@@ -360,7 +360,9 @@ const AgencyRegister={
       const input=m("input");input.type="checkbox";add("received","واصل",input);
     }
     controls.vin.onchange=()=>{const value=VehicleYear.read(controls.vin.value);if(value)controls.model.value=value;};
-    if(batch)form.append(m("small","agency-wide","لتغيير النسخة المطبوعة اختر «تعديل الطلب» وأكّد طباعته خلال أسبوع من أول إصدار."));
+    if(batch)form.append(m("small","agency-wide",api.records.unlimitedEdits
+      ?"لتغيير النسخة المطبوعة اختر «تعديل الطلب» وأكّد طباعته."
+      :"لتغيير النسخة المطبوعة اختر «تعديل الطلب» وأكّد طباعته خلال أسبوع من أول إصدار."));
     const save=m("button","agency-primary agency-wide","حفظ");
     form.append(save);dlg.append(form);
     form.onsubmit=e=>{
@@ -432,7 +434,15 @@ const AgencyRegister={
     if(api.ticket.aborted)return;
     const {dlg,run,close,error}=this.dialog(api,"طلب وكالات · "+view.number+" / "+view.year);
     dlg.classList.add("agency-preview");
-    const frame=m("iframe");frame.title="معاينة طلب الوكالات";dlg.append(frame);
+    const frame=m("iframe");frame.title="معاينة طلب الوكالات";
+    // Firefox replaces the initial blank document while the logo is decoding.
+    // Build the sheet only once the preview document is actually mounted.
+    const ready=new Promise(resolve=>{
+      frame.addEventListener("load",resolve,{once:true});
+      dlg.addEventListener("close",resolve,{once:true});
+    });
+    frame.srcdoc="<!doctype html><html><head></head><body></body></html>";
+    dlg.append(frame);
     const controls=m("footer"),print=m("button","agency-primary",original?"إعادة الطباعة":batch?"طباعة واستبدال":"طباعة الطلب");
     controls.append(print);dlg.append(controls);
     const job={...choice,request:crypto.randomUUID(),token:view.token};
@@ -459,6 +469,8 @@ const AgencyRegister={
       }catch(e){await cancel();throw e;}
     });
     try{
+      await ready;
+      if(!dlg.open||api.ticket.aborted)return;
       await this.sheet(frame,view);
       print.disabled=false;
     }catch{error.textContent="تعذّر تحميل خط الطلب أو شعار المجموعة. أعد فتح المعاينة.";}

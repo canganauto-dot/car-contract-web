@@ -247,7 +247,7 @@ const Cloud = {
       const send=()=>fetch(this.endpoint,{method:"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},
         credentials:"same-origin",redirect:"error",signal:this.readTimeout(signal,timeout),body});
       // These actions can reject a password in an otherwise valid session.
-      const sessionRequest=authenticated&&!["password","account_request","rename_self","reset","logout"].includes(action);
+      const sessionRequest=authenticated&&!["password","account_request","account_apply","rename_self","reset","logout"].includes(action);
       const response=sessionRequest?await this.withSession(token,signal,send):await send();
       let result;
       try{result=await response.json();}catch(error){
@@ -608,7 +608,10 @@ const Cloud = {
     };
     if(pending!=="login")decorate();
     for(const button of form.querySelectorAll("button"))button.disabled=false;
-    inform("");
+    const changed=sessionStorage.getItem("contract-credential-changed");
+    sessionStorage.removeItem("contract-credential-changed");
+    if(changed)inform("حُفظ التغيير. سجّل الدخول ببياناتك الجديدة.","success");
+    else inform("");
     request.onclick=()=>{
       setVisible(false);
       password.value="";

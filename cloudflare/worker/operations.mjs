@@ -88,7 +88,7 @@ export async function operation(env, p, bearer, address) {
   if (p.action === "layout_revision" || p.action === "paper_fields")
     return layoutInfo(db, user.id, p);
   if (p.action === "agent_directory") return directory(db, user.id, p);
-  if (p.action === "account_info") return accountInfo(db,user.id);
+  if (p.action === "account_info") return accountInfo(db,user.id,p.company);
   if (p.action === "account_pending") return pendingAccounts(db,user.id);
   if (p.action === "members") return members(db, user.id, p);
   if (p.action === "bank_catalog" || p.action === "bank_history")
@@ -152,8 +152,8 @@ export async function operation(env, p, bearer, address) {
     if (p.action === "account_seen") return markAccounts(db,user.id,p.through);
     if (p.action === "account_review") return decideChange(db,user.id,p);
     if (p.action === "account_avatar") return saveAvatar(db,user.id,p);
-    if (p.action === "account_request") return requestChange(db,user.id,p,address);
-    if (p.action === "password") throw Object.assign(new AuthError(400),{message:"أرسل طلب التغيير من حسابي."});
+    if (p.action === "account_request" || p.action === "account_apply") return requestChange(db,user.id,p,address);
+    if (p.action === "password") throw Object.assign(new AuthError(400),{message:"غيّر كلمة المرور من «حسابي»."});
     if (p.action === "reset")
       return changePassword(db, user.id, p, address);
     if (p.action === "rename_self") return renameSelf(db, user.id, p, address);

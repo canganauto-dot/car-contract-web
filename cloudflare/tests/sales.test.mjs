@@ -160,6 +160,34 @@ test("seller assignment, stale saves, withdrawn forms and denial for finance or 
   await call("sales", "delete", 3);
   await assert.rejects(call("sales", "save", 4), { status: 403 });
 });
+test("admins can withdraw and republish their own older forms without taking another employee's draft", async t => {
+  const {db,q,call,id,data,read}=setup(t);
+  const detail=actor=>formDetail(db,actor,{company:"bakheet",id});
+  const input={data:{...data,formSellerId:"sales"}};
+  await call("manager","save",0,input);
+  await call("manager","publish",1,input);
+  const age=()=>q.exec("UPDATE contract_private__sales_forms SET first_release='2000-01-01 12:00:00+00'");
+  age();
+  assert.equal((await detail("sales")).can_withdraw,false);
+  await assert.rejects(call("sales","withdraw",2,{admin:true}),{status:403});
+  const admin=await detail("manager");
+  assert.equal(admin.can_withdraw,true);
+  assert.equal(admin.edit_until,null);
+  q.exec("UPDATE contract_private__sales_forms SET contract_key='linked'");
+  assert.equal((await detail("manager")).can_withdraw,false);
+  await assert.rejects(call("manager","withdraw",2),{status:403});
+  q.exec("UPDATE contract_private__sales_forms SET contract_key=NULL");
+  await call("manager","withdraw",2);
+  await call("manager","publish",3,input);
+  assert.equal(read().author,"manager");
+  assert.equal(JSON.parse(read().data).formSellerId,"sales");
+  q.exec("UPDATE contract_private__sales_forms SET author='sales', first_release=published");
+  assert.equal((await detail("manager")).can_withdraw,false);
+  await assert.rejects(call("manager","withdraw",4),{status:403});
+  await call("sales","withdraw",4);
+  age();
+  await assert.rejects(call("sales","publish",5,input),{status:403});
+});
 test("identical photo retry, invalid replacement, payment conflict and stale seller change are denied atomically", async (t) => {
   const { call, data, read } = setup(t);
   const pic = crypto.randomUUID(),

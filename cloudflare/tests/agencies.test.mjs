@@ -299,9 +299,24 @@ test("expired leases, stale contents, settings and seven day window", async (t) 
   db.exec(
     "UPDATE contract_private__agency_batches SET created_at='2000-01-01 12:00:00+00'",
   );
-  await assert.rejects(job([a.id], batch), { status: 409 });
+  assert.equal((await call("list")).batches[0].editable,true);
+  await call("save",{id:a.id,branch:"A",version:3,memo:"تحديث بعد أسبوع"});
+  const edit=await job([a.id],batch);
+  await call("prepare",edit);
+  db.exec("UPDATE app__company_memberships SET role='staff',department='management'");
+  const limited=await call("list",{agencyAdmin:true});
+  assert.equal(limited.unlimitedEdits,false);
+  assert.equal(limited.batches[0].editable,false);
+  await assert.rejects(job([a.id],batch),{status:409});
+  await assert.rejects(call("confirm",{...edit,agencyAdmin:true}),{status:409});
+  await assert.rejects(call("save",{id:a.id,branch:"A",version:4,memo:"forbidden"}),{status:409});
+  db.exec("UPDATE app__company_memberships SET role='administrator'");
+  assert.deepEqual(await call("confirm",edit),{batch,revision:2});
+  const original=await call("preview",{batch,original:true});
+  assert.equal(original.rows[0].memo,"تحديث بعد أسبوع");
+  db.exec("UPDATE app__company_memberships SET role='staff'");
   assert.equal(
-    (await call("save", { id: a.id, branch: "A", version: 3, completed: true }))
+    (await call("save", { id: a.id, branch: "A", version: 5, completed: true }))
       .completed,
     true,
   );

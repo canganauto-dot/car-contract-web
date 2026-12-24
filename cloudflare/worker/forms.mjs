@@ -28,6 +28,8 @@ const stamp = (v) =>
     : String(v)
         .replace(" ", "T")
         .replace(/([+-]\d\d)$/, "$1:00");
+export const formEditDeadline = row => Date.parse(stamp(row.first_release)) + 7200000;
+
 // Imported UTC timestamps can carry different fractional precision. Always
 // page by the same six-digit UTC key, including history, then by form ID.
 // Column expressions below are constants owned by the two queries.
@@ -272,7 +274,7 @@ export async function formsList(db, actor, p, detail = false) {
           !r.contract_key &&
           grant.department === "sales" &&
           owner === actor &&
-          Date.now() < Date.parse(stamp(r.first_release)) + 7200000
+          Date.now() < formEditDeadline(r)
         ),
         author_name: r.author_label ?? r.authored,
         seller_name: "",
@@ -505,6 +507,15 @@ export async function editorLink(db, id, p) {
     version: row.version ?? 0,
   };
 }
+export function canWithdrawForm(grant, row, id, owner) {
+  if (!row?.published || !row.first_release || row.rejected_at || row.contract_key) return false;
+  // Withdrawal moves a form into a private draft. Admins may correct others'
+  // publications, but should never take over their drafts.
+  if (grant.admin) return row.author === id;
+  return grant.department === "sales" && owner === id &&
+    Date.now() < formEditDeadline(row);
+}
+
 export async function formDetail(db, id, p) {
   const source = await staff(db, id, p.company);
   if (p.editorRecord) return editorLink(db, id, p);
@@ -583,23 +594,13 @@ export async function formDetail(db, id, p) {
     seller_name: seller ? row.author_label || seller.display_name : null,
   };
   if (row.published) {
-    const deadline = row.first_release
-      ? new Date(Date.parse(stamp(row.first_release)) + 7200000)
-      : null;
-    const edit = !!(
-      deadline &&
-      deadline.getTime() > Date.now() &&
-      owner === id &&
-      grant.department === "sales" &&
-      !row.rejected_at &&
-      !row.contract_key
-    );
+    const withdraw = canWithdrawForm(grant, row, id, owner);
     return {
       ...result,
       mine: owner === id,
-      can_withdraw: edit,
-      can_edit_own: edit,
-      edit_until: deadline?.toISOString() ?? null,
+      can_withdraw: withdraw,
+      can_edit_own: !grant.admin && withdraw,
+      edit_until: !grant.admin && row.first_release ? new Date(formEditDeadline(row)).toISOString() : null,
     };
   }
   if (result.author_name === row.user_name)

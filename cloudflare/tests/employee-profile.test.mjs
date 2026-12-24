@@ -32,6 +32,32 @@ test("access phone and weekly avatar are independent and survive login",async t=
   await saveAvatar(db,"demo",{...a,tone:"ocean"});
   assert.equal((await accountInfo(db,"demo")).tone,"ocean");
 });
+test("only active company admins can change photos and tones repeatedly, even with an existing cooldown",async t=>{
+  const {db,password}=setup(t),env={DB:db,WRITE_MODE:"enabled"};
+  const signIn=()=>login(db,{username:"demofixture",password},ip);
+  let session=await signIn();
+  const call=(action,extra={})=>operation(env,{company,action,...extra},session.access_token,ip);
+  const change=(extra={})=>call("account_avatar",{avatar:"uni-v",tone:"ruby",...extra});
+  const first=await change();
+  assert.equal(first.nextAvatar,first.avatarAt+604800000);
+  await assert.rejects(change({role:"administrator",noWeeklyLimit:true}),{status:409});
+  db.db.exec("UPDATE app__company_memberships SET role='administrator' WHERE employee_id='demo'");
+  await assert.rejects(call("account_info"),{status:401});
+  session=await signIn();
+  assert.equal((await call("account_info")).nextAvatar,null);
+  assert.equal((await change({tone:"ocean"})).nextAvatar,null);
+  assert.equal((await change({avatar:"uni-s"})).noWeeklyLimit,true);
+  await assert.rejects(change({tone:"invalid"}),{status:400});
+  await assert.rejects(change({company:"unknown"}));
+  assert.equal((await call("account_info",{company:"unknown"})).noWeeklyLimit,false);
+  db.db.exec("UPDATE app__company_memberships SET role='staff',department='management' WHERE employee_id='demo'");
+  await assert.rejects(change(),{status:401});
+  session=await signIn();
+  const info=await call("account_info");
+  assert.equal(info.avatar,"uni-s");
+  assert.equal(info.nextAvatar,info.avatarAt+604800000);
+  await assert.rejects(change(),{status:409});
+});
 test("new car avatars persist with their own background and retain the weekly cooldown",async t=>{
   const {db}=setup(t);
   for(const avatar of ["uni-s","cs95","alsvin","deepal-s05","deepal-s07","deepal-g318","avatr-06","avatr-07","avatr-11","avatr-12"]){
@@ -42,6 +68,76 @@ test("new car avatars persist with their own background and retain the weekly co
     await assert.rejects(saveAvatar(db,"demo",{company,avatar,tone:"ocean"}),{status:409});
     db.db.exec("UPDATE cf_employee_profiles SET avatar_at=avatar_at-604800000 WHERE employee='demo'");
   }
+});
+test("admin changes own login immediately, superseding a pending request and revoking all sessions",async t=>{
+  const {db,password}=setup(t),env={DB:db,WRITE_MODE:"enabled"};
+  const proposed="Test1-"+crypto.randomUUID(),username="admin.renamed";
+  const signIn=(name="demofixture",pw=password)=>login(db,{username:name,password:pw},ip);
+  let session=await signIn();
+  const apply=extra=>operation(env,{action:"account_apply",company,kind:"username",username,current:password,...extra},session.access_token,ip);
+  await assert.rejects(apply({role:"administrator",directChange:true}),{status:403});
+  const pending=await requestChange(db,"demo",{company,kind:"password",password:proposed,current:password},ip);
+  db.db.exec("UPDATE app__company_memberships SET role='administrator' WHERE employee_id='demo'");
+  session=await signIn();
+  const other=await signIn();
+  assert.equal((await accountInfo(db,"demo",company)).directChange,true);
+  await assert.rejects(apply({current:"wrong"}),{status:400});
+  await assert.rejects(apply({target:"admin"}),{status:400});
+  await assert.rejects(apply({username:"reviewer"}),{status:409});
+  await assert.rejects(apply({kind:"password",password:"weak"}),{status:400});
+  assert.equal((await accountInfo(db,"demo",company)).state,"pending");
+  assert.deepEqual(await apply({}),{kind:"username",applied:true});
+  await assert.rejects(actor(db,session.access_token),{status:401});
+  await assert.rejects(actor(db,other.access_token),{status:401});
+  await assert.rejects(signIn(),{status:401});
+  await assert.rejects(decideChange(db,"admin",{requestId:pending.id,accept:true}),{status:403});
+  assert.equal((await accountInfo(db,"demo",company)).state,"superseded");
+  assert.equal(db.db.prepare("SELECT pending_hash FROM cf_account_changes").get().pending_hash,null);
+  session=await signIn(username);
+  const next="New1-"+crypto.randomUUID();
+  assert.deepEqual(await apply({kind:"password",password:next}),{kind:"password",applied:true});
+  await assert.rejects(actor(db,session.access_token),{status:401});
+  await assert.rejects(signIn(username),{status:401});
+  await signIn(username,next);
+  const events=db.db.prepare("SELECT detail FROM app__audit_events WHERE action='account_self_change' AND actor_id='demo' AND entity_id='demo' ORDER BY id").all();
+  assert.deepEqual(events.map(e=>JSON.parse(e.detail)),[{kind:"username"},{kind:"password"}]);
+  assert.equal(db.db.prepare("SELECT count(*) n FROM cf_account_changes").get().n,1);
+});
+test("a shared login requires admin rights on every company at commit",async t=>{
+  const {db,password}=setup(t),q=db.db;
+  q.exec(`UPDATE app__company_memberships SET role='administrator' WHERE employee_id='demo';
+    INSERT INTO app__companies(id,code,name,legal_name,active,created_at,shared_brand,brand_profile,plate_company_routing)
+      VALUES('other','other','other','other',1,CURRENT_TIMESTAMP,0,'{}',1);
+    INSERT INTO app__company_memberships VALUES('other','demo','staff',1,1,'contracts');`);
+  const change=()=>requestChange(db,"demo",{action:"account_apply",kind:"username",username:"newuser",current:password,company},ip);
+  assert.equal((await accountInfo(db,"demo",company)).directChange,false);
+  await assert.rejects(change(),{status:403});
+  q.exec("UPDATE app__company_memberships SET role='administrator' WHERE company_id='other'");
+  const batch=db.batch;
+  db.batch=jobs=>{
+    if(jobs.length>=6)q.exec("UPDATE app__company_memberships SET role='staff' WHERE company_id='other'");
+    return batch(jobs);
+  };
+  await assert.rejects(change(),{status:409});
+  assert.equal((await accountInfo(db,"demo",company)).username,"demofixture");
+});
+test("legacy admin requests skip the weekly wait but cannot approve their own pending changes",async t=>{
+  const {db,password}=setup(t);
+  db.db.exec("UPDATE app__company_memberships SET role='administrator' WHERE employee_id='demo'");
+  const p={company,kind:"username",username:"renamed",current:password};
+  const first=await requestChange(db,"demo",p,ip);
+  assert.equal(first.nextRequest,null);
+  await assert.rejects(requestChange(db,"demo",p,ip),{status:409});
+  await assert.rejects(decideChange(db,"demo",{requestId:first.id,accept:true}),{status:403});
+  await decideChange(db,"admin",{requestId:first.id,accept:false});
+  assert.equal((await accountInfo(db,"demo",company)).nextRequest,null);
+  const reset={company,kind:"password",password:crypto.randomUUID(),current:password};
+  await assert.rejects(requestChange(db,"demo",{...reset,current:"wrong"},ip),{status:400});
+  const second=await requestChange(db,"demo",reset,ip);
+  assert.equal(second.nextRequest,null);
+  await decideChange(db,"admin",{requestId:second.id,accept:false});
+  db.db.exec("UPDATE app__company_memberships SET role='staff' WHERE employee_id='demo'");
+  await assert.rejects(requestChange(db,"demo",{...p,noWeeklyLimit:true},ip),{status:409});
 });
 test("only reviewer sees request, password stays private and approval revokes prior sessions",async t=>{
   const {db,password}=setup(t),proposed=crypto.randomUUID(),p={company,kind:"password",password:proposed,current:password};

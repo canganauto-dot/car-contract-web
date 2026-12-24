@@ -2667,7 +2667,10 @@ const SalesForms = {
       submit=this.button("حفظ نسخة جديدة",()=>Activity.blocking("جارٍ نشر النسخة المعدّلة",async()=>{await Cloud.call("form_correct",{company:f.company,id:f.id,version:f.version,data:this.publication(v),photoData:f.photoData});await this.view(f);}));
       this.commands.append(this.button("إلغاء التعديل",()=>this.view(f)));
     }else if(readOnly&&f.published){
-      if(!locked&&f.can_withdraw)this.commands.append(this.button("سحب إلى مسوداتي",()=>this.reviewAction(f,"form_withdraw","ستعود الاستمارة إلى مسوداتك ويُلغى اعتمادها. تنتهي مهلة إعادة النشر في "+this.time(new Date(f.edit_until||Date.parse(f.first_release)+2*60*60000))+". هل تريد سحبها؟")));
+      if(!locked&&f.can_withdraw){
+        const deadline=f.edit_until?" تنتهي مهلة إعادة النشر في "+this.time(new Date(f.edit_until))+".":"";
+        this.commands.append(this.button("سحب إلى مسوداتي",()=>this.reviewAction(f,"form_withdraw","ستعود الاستمارة إلى مسوداتك ويُلغى اعتمادها."+deadline+" هل تريد سحبها؟")));
+      }
       if(this.canCorrect(f))this.commands.append(this.button(f.can_edit_own?"تعديل استمارتي":"تصحيح الاستمارة",()=>{f.revising=true;this.edit();}));
       if(manager)this.commands.append(this.tool("سجل النسخ","history",()=>this.history(f)));
       if(this.canDeleteIssued(f))this.commands.append(this.tool("حذف الاستمارة","trash",()=>this.requestDelete([f],true)));

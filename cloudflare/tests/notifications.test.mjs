@@ -71,6 +71,24 @@ test("only the installed app receives pushes when a recipient also has a browser
   await deviceAction(env,"user",{action:"push_unsubscribe",endpoint:subscription.endpoint});
   assert.equal(db.prepare("SELECT count(*) n FROM cf_app_push").get().n,0);
 });
+test("admins can retry their own installed app test immediately, without obtaining access to another device",async t=>{
+  const {env,subscription,db}=await setup(t);
+  await deviceAction(env,"user",subscription);
+  const p={action:"push_test",installedApp:true,endpoint:subscription.endpoint,company:"bakheet"};
+  let sent=0;
+  const http=async()=>{sent++;return new Response(null,{status:201});};
+  await deviceAction(env,"user",p,http);
+  await assert.rejects(deviceAction(env,"user",{...p,admin:true},http),{status:429});
+  db.exec(`UPDATE app__company_memberships SET role='administrator';
+    INSERT INTO app__employees VALUES('second',1,'demo');
+    INSERT INTO app__company_memberships VALUES('second','co',1,'administrator','contracts')`);
+  await assert.rejects(deviceAction(env,"second",p,http),{status:429});
+  await assert.rejects(deviceAction(env,"user",{...p,company:"other"},http),{status:429});
+  await assert.rejects(deviceAction(env,"user",{...p,installedApp:false},http),{status:400});
+  await deviceAction(env,"user",p,http);
+  await deviceAction(env,"user",p,http);
+  assert.equal(sent,3);
+});
 test("subscription stays bound to its owner and provider, key cannot reveal the signing identity", async (t) => {
   const { env, subscription: p, db } = await setup(t);
   assert.deepEqual(Object.keys(pushKey(env)), ["key"]);

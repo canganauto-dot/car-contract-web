@@ -323,7 +323,7 @@ test("repeat from an approved form after the Baghdad New Year keeps the source y
     2025,
   );
 });
-test("catalog restoration expires at exactly 72 hours; saving colors via another brand does not restart the clock", async (t) => {
+test("admins can recover old templates across brands without reviving other entries or bypassing revisions", async (t) => {
   const db = setup(t);
   await saveBrand(db, manager, { brand: { id: "second", name: "تجريبي ٢" } });
   t.mock.timers.enable({
@@ -372,13 +372,19 @@ test("catalog restoration expires at exactly 72 hours; saving colors via another
   const three = await publish(two.revision, ["book:4", "book:5"], "second");
   assert.equal(three.retiredAt["book:4"], two.retiredAt["book:4"]);
   t.mock.timers.tick(1);
-  await assert.rejects(publish(three.revision, ["book:5"]), { status: 409 });
+  await assert.rejects(publish(two.revision, ["book:5"]), { status: 409 });
+  await assert.rejects(review(db,author,{company,action:"publish",scope,expected:three.revision,
+    baseHash,printBuild,layout:{pages:[],retiredTemplates:[]},role:"administrator"}),{status:403});
   assert.deepEqual(await templateCatalog(db, author, company), [
     "book:4",
     "book:5",
   ]);
-  await publish(three.revision, ["book:4"]);
-  assert.deepEqual(await templateCatalog(db, author, "second"), ["book:4"]);
+  const four=await publish(three.revision, ["book:5"]);
+  assert.equal(four.retiredAt["book:5"],three.retiredAt["book:5"]);
+  assert.deepEqual(await templateCatalog(db, author, "second"), ["book:5"]);
+  t.mock.timers.tick(259200000 * 10);
+  await publish(four.revision, [], "second");
+  assert.deepEqual(await templateCatalog(db, author, company), []);
 });
 test("designs with equal timestamps pick the higher version for the editor and form field list", async (t) => {
   const db = setup(t);

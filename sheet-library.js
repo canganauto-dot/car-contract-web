@@ -40,6 +40,9 @@ const SheetLibrary = {
   canManage(){
     return !seed.offline&&(!Cloud.enabled||Cloud.company?.role==="administrator");
   },
+  unlimitedRecovery(){
+    return Cloud.enabled&&Cloud.company?.role==="administrator";
+  },
   async manage(){
     if(!this.canManage())return;
     await SharedDefaults.ready();
@@ -53,12 +56,12 @@ const SheetLibrary = {
       clearTimeout(dialog.expiryTimer);
       let nextExpiry=Infinity;
       body.replaceChildren();
-      const catalog=this.catalog();
+      const catalog=this.catalog(),unlimited=this.unlimitedRecovery();
       for(const [kind,label] of [["contract:","قوالب العقود"],["book:","قوالب الكتب"]]){
         const section=document.createElement("section"),heading=document.createElement("h4");
         heading.textContent=label;section.append(heading);
         for(const [scope,name] of catalog.filter(([key])=>key.startsWith(kind))){
-          if(this.expired(scope))continue;
+          if(!unlimited&&this.expired(scope))continue;
           const row=document.createElement("div"),title=document.createElement("span"),button=document.createElement("button");
           const retired=this.retired(scope),verb=retired?"استعادة":"حذف";
           row.className="template-manager-row";
@@ -66,7 +69,7 @@ const SheetLibrary = {
           button.setAttribute("aria-label",verb+" قالب "+name);
           button.onclick=async()=>{
             if(!await Feedback.ask(retired?"استعادة قالب «"+name+"» وإتاحته للمستندات الجديدة؟":
-              "حذف قالب «"+name+"» من خيارات الإضافة؟ يمكن استعادته خلال ٣ أيام فقط. تبقى المستندات المحفوظة قابلة للفتح والطباعة.",verb))return;
+              "حذف قالب «"+name+"» من خيارات الإضافة؟ "+(unlimited?"يمكنك استعادته لاحقاً.":"يمكن استعادته خلال ٣ أيام فقط.")+" تبقى المستندات المحفوظة قابلة للفتح والطباعة.",verb))return;
             try{
               await Activity.blocking(retired?"جارٍ استعادة القالب":"جارٍ حذف القالب",()=>this.setRetired(scope,!retired));
               draw(scope);
@@ -74,10 +77,14 @@ const SheetLibrary = {
           };
           row.append(title);
           if(retired){
-            const expiry=this.catalogLayout().retiredAt?.[scope]+this.recoveryPeriod;
+            const removed=this.catalogLayout().retiredAt?.[scope];
             const until=document.createElement("small");
-            until.textContent=Number.isFinite(expiry)?"متاح للاستعادة حتى "+SalesForms.time(expiry):"مهلة الاستعادة ٣ أيام";
-            if(Number.isFinite(expiry))nextExpiry=Math.min(nextExpiry,expiry);
+            if(unlimited)until.textContent=Number.isFinite(removed)?"حُذف في "+SalesForms.time(removed):"محذوف";
+            else{
+              const expiry=removed+this.recoveryPeriod;
+              until.textContent=Number.isFinite(expiry)?"متاح للاستعادة حتى "+SalesForms.time(expiry):"مهلة الاستعادة ٣ أيام";
+              if(Number.isFinite(expiry))nextExpiry=Math.min(nextExpiry,expiry);
+            }
             title.append(until);
           }else if(kind==="book:"){
             const color=document.createElement("input");
@@ -105,8 +112,13 @@ const SheetLibrary = {
   },
   async setRetired(scope,retired){
     if(!this.canManage())throw Error("لا تملك صلاحية إدارة القوالب.");
-    if(!this.catalog().some(([key])=>key===scope))throw Error("القالب غير موجود.");
-    if(!retired&&this.expired(scope))throw Error("انتهت مهلة استعادة هذا القالب.");
+    const catalog=this.catalog(),entry=catalog.find(([key])=>key===scope);
+    if(!entry)throw Error("القالب غير موجود.");
+    if(!retired&&this.expired(scope)&&!this.unlimitedRecovery())throw Error("انتهت مهلة استعادة هذا القالب.");
+    // An older book's name may have been reused after the original recovery window.
+    if(!retired&&scope.startsWith("book:")&&catalog.some(([key,name])=>
+      key!==scope&&key.startsWith("book:")&&name===entry[1]&&!this.retired(key)))
+      throw Error("يوجد قالب كتاب نشط بهذا الاسم. غيّر اسمه قبل الاستعادة.");
     return this.changeCatalog(layout=>{
       const hidden=new Set(layout.retiredTemplates);
       layout.retiredAt={...layout.retiredAt};

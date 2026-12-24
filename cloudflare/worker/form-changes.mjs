@@ -3,7 +3,8 @@ import {
   paymentConflict,
 } from "../../supabase/functions/contract-access/money.js";
 import { formFields } from "./form-fields.mjs";
-import { editorLink } from "./forms.mjs";
+import { canWithdrawForm, editorLink, formEditDeadline } from "./forms.mjs";
+import { stillAdmin } from "./accounts.mjs";
 import { planClaim } from "./numbers.mjs";
 import { branchPolicy, canIssue } from "./access.mjs";
 import { AuthError } from "./auth.mjs";
@@ -415,16 +416,7 @@ export async function changeForm(db, id, p, assignment = null) {
     deny();
   const owner = old?.data.formSellerId || old?.author;
   const sale = grant.department === "sales";
-  const inTime =
-    old?.first_release &&
-    Date.now() < Date.parse(iso(old.first_release)) + 7200000;
-  const personal =
-    old?.published &&
-    inTime &&
-    sale &&
-    owner === id &&
-    !old.rejected_at &&
-    !old.contract_key;
+  const personal = canWithdrawForm(grant, old, id, owner);
   if (sale && old?.published && owner !== id) deny();
   const row = old
     ? { ...old }
@@ -577,7 +569,7 @@ export async function changeForm(db, id, p, assignment = null) {
     if (action === "form_publish") {
       if (
         old?.published ||
-        (old?.first_release && !inTime) ||
+        (old?.first_release && !grant.admin && !(Date.now() < formEditDeadline(old))) ||
         (sale && !fullName(who))
       )
         deny();
@@ -643,6 +635,8 @@ export async function changeForm(db, id, p, assignment = null) {
   if (row.version !== p.version) throw new Conflict();
   row.version += editor && !old ? 2 : 1;
   const tasks = assignment ? [assignment] : [];
+  if (grant.admin && (action === "form_withdraw" || (action === "form_publish" && old?.first_release)))
+    tasks.push(stillAdmin(db, id, grant.company));
   if (link)
     tasks.push(
       expect(

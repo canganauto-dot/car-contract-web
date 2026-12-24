@@ -69,7 +69,11 @@ The original endpoint accepts passwords up to 128 characters. New credentials in
 
 Apply the additive definitions in `worker/runtime.sql` to the target D1 database before updating the Worker, then publish the frontend. Sign-in and employee management now read `cf_employee_profiles`. The request inbox uses `cf_account_changes` and its invalidation triggers. Existing employees can sign in without a phone number. New account requests require one.
 
-Use separate test accounts for the requester and reviewer. Check that a refusal keeps the old credentials, approval invalidates existing sessions, and an administrator cannot review their own request. Changing the avatar has its own seven-day limit. Username and password requests share a second seven-day limit, including declined requests.
+Staff can change their avatar once every seven days. Username and password requests share a separate seven-day limit, including declined requests. A refusal keeps the old credentials, approval revokes existing sessions, and nobody can review their own request.
+
+Active company administrators can change photos and backgrounds without waiting and immediately retry the notification test on their own installed app. For a login they administer across all its companies, «حسابي» uses `account_apply`. It verifies the current password, applies the change, supersedes any outstanding request, records the type of change and revokes all sessions. Mixed-role accounts still need an authorized reviewer for shared credentials. The weekly request limit is waived in the admin company.
+
+Admins can revise older agency requests, withdraw and republish their own eligible sales forms without a deadline, and restore stored templates after three days. Branch permissions, print confirmation, version checks, contract links and trash retention still apply. These exceptions require no database migration.
 
 ## Archive reads and signed pages
 

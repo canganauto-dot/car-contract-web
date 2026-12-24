@@ -45,8 +45,22 @@ const EmployeeAccount={
       if(busy)return;
       busy=true;msg.textContent="جارٍ الحفظ…";body.inert=close.disabled=true;
       try{
+        if(name==="account_apply"){
+          if(SalesForms.active?.correctionDirty)throw Error("احفظ تصحيح الاستمارة قبل تغيير بيانات الدخول.");
+          if(SalesForms.active)await SalesForms.finishDraft();
+          else if(!Cloud.restricted&&!Services.home)await Services.flush();
+          if(!live())return;
+        }
         const result=await Cloud.call(name,data);
         if(!live())return;
+        if(name==="account_apply"&&result.applied){
+          dlg.close();
+          Cloud.clearLogin();
+          sessionStorage.removeItem("contract-company");
+          sessionStorage.setItem("contract-credential-changed","1");
+          location.reload();
+          return;
+        }
         Object.assign(info,result);offset=result.clock-Date.now();
         if(name==="account_avatar"){
           Object.assign(Cloud.account,{avatar:result.avatar,tone:result.tone,avatarAt:result.avatarAt});
@@ -70,10 +84,10 @@ const EmployeeAccount={
       if(avatar.disabled)body.append(el("small",null,"يتاح التغيير في "+date(info.nextAvatar)));
       for(const key of ["username","password"]){
         const btn=action(this.title({kind:key}),key==="username"?"user":"lock",()=>change(key),"person-row");
-        btn.disabled=info.state==="pending"||info.nextRequest>now;body.append(btn);
+        btn.disabled=!info.directChange&&(info.state==="pending"||info.nextRequest>now);body.append(btn);
       }
       const statuses={pending:"قيد المراجعة",rejected:"مرفوض",accepted:"مقبول",superseded:"أُلغي بعد تحديث الحساب"};
-      if(info.state){
+      if(info.state&&(!info.directChange||info.state==="pending")){
         const state=el("small","person-state","طلب "+this.title(info)+" "+statuses[info.state]+(info.handle?" · "+info.handle:""));
         if(info.state!=="pending"&&info.nextRequest>now)state.append(el("span",null,"يمكنك تقديم طلب جديد في "+date(info.nextRequest)));
         body.append(state);
@@ -125,7 +139,9 @@ const EmployeeAccount={
         b.value=b.dataset.tone=key;colors.append(b);
       }
       const footer=el("footer");footer.append(back(),submit);
-      body.replaceChildren(preview,brands,cars,palette,el("small",null,"يمكن تغيير الصورة أو خلفيتها مرة كل سبعة أيام."),footer);
+      body.replaceChildren(preview,brands,cars,palette);
+      if(!info.noWeeklyLimit)body.append(el("small",null,"يمكن تغيير الصورة أو خلفيتها مرة كل سبعة أيام."));
+      body.append(footer);
       const brand=this.cars[next.avatar][0];
       choices.set(brand,next.avatar);
       showBrand(brand);
@@ -144,13 +160,17 @@ const EmployeeAccount={
       next.minLength=password?8:3;
       const confirm=password?field("تأكيد كلمة المرور الجديدة","password","new-password"):null;
       form.append(el("small",null,password?"ثمانية محارف على الأقل، تتضمن حروفاً وأرقاماً.":"استخدم حروفاً إنجليزية وأرقاماً، ويمكن إضافة نقطة أو شرطة أو شرطة سفلية."));
-      form.append(el("p",null,"يُسمح بطلب واحد كل سبعة أيام. تبقى بياناتك الحالية سارية حتى موافقة المدير، ثم تسجّل الدخول بالبيانات الجديدة."));
-      const footer=el("footer"),submit=el("button","person-primary","إرسال الطلب");
+      const wait=info.noWeeklyLimit?"":"يُسمح بطلب واحد كل سبعة أيام. ";
+      const note=info.directChange
+        ?"يسري التغيير فوراً وسيتم تسجيل خروجك من جميع الأجهزة. احفظ عملك أولاً."+(info.state==="pending"?" سيُلغى طلبك المعلّق.":"")
+        :wait+"تبقى بياناتك الحالية سارية حتى موافقة "+(info.noWeeklyLimit?"مدير آخر":"المدير")+"، ثم تسجّل الدخول بالبيانات الجديدة.";
+      form.append(el("p",null,note));
+      const footer=el("footer"),submit=el("button","person-primary",info.directChange?"حفظ التغيير":"إرسال الطلب");
       submit.type="submit";footer.append(back(),submit);form.append(footer);
       form.onsubmit=async e=>{
         e.preventDefault();
         if(confirm&&confirm.value!==next.value){msg.textContent="كلمتا المرور غير متطابقتين.";confirm.focus();return;}
-        await save("account_request",{kind,current:current.value,[kind]:next.value},"أُرسل الطلب إلى الإدارة.");
+        await save(info.directChange?"account_apply":"account_request",{kind,current:current.value,[kind]:next.value},"أُرسل الطلب إلى الإدارة.");
       };
       body.replaceChildren(form);current.focus();
     };

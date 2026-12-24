@@ -1,6 +1,7 @@
 import { buildPushPayload } from "@block65/webcrypto-web-push";
 import { AuthError } from "./auth.mjs";
 import { requestDevices } from "./employee-profile.mjs";
+import { adminQuery } from "./staff.mjs";
 import { alerts } from "./forms.mjs";
 import { timestampUTC } from "./workspace.mjs";
 
@@ -137,9 +138,9 @@ export async function deviceAction(env, id, p, http = fetch) {
     .prepare(
       `UPDATE contract_private__form_devices SET tested_at=?
    WHERE endpoint=? AND recipient=? AND endpoint IN (SELECT endpoint FROM cf_app_push)
-   AND (tested_at IS NULL OR tested_at<?) RETURNING endpoint,auth_key,p256dh`,
+   AND (tested_at IS NULL OR tested_at<? OR EXISTS(${adminQuery})) RETURNING endpoint,auth_key,p256dh`,
     )
-    .bind(timestampUTC(), endpoint, id, timestampUTC(Date.now() - 30000))
+    .bind(timestampUTC(), endpoint, id, timestampUTC(Date.now() - 30000), id, p.company ?? null)
     .first();
   if (!device) throw new AuthError(429);
   const receipt = /^[a-f0-9-]{36}$/i.test(p.receipt) ? p.receipt : undefined;

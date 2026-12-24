@@ -1,4 +1,5 @@
 import { branchPolicy } from "./access.mjs";
+import { stillAdmin } from "./accounts.mjs";
 import { AuthError } from "./auth.mjs";
 import { Conflict } from "./management.mjs";
 import { jsonObject, unpack, sha256 } from "./data.mjs";
@@ -171,7 +172,7 @@ async function fetchBatches(db, s) {
       date: day(created),
       revision: b.revision,
       printable,
-      editable: writable && created + week > Date.now(),
+      editable: writable && (s.agencyAdmin || created + week > Date.now()),
       deletable: writable && (managed || index < staffLimit),
       releasesNumber: index === 0 && b.year === currentYear,
     };
@@ -378,6 +379,7 @@ async function save(db, id, s, p, map) {
         )
         .bind(key, s.co, branch, patch, +received, memo, now);
   await atomic(db, [
+    ...(row.batch && s.agencyAdmin ? [stillAdmin(db, id, s.co)] : []),
     write,
     expect(db, "changes()=1"),
     audit(
@@ -438,6 +440,7 @@ export async function agencies(db, id, p) {
   const map = await fetchBatches(db, s);
   if (p.action === "agency_list")
     return {
+      unlimitedEdits: s.agencyAdmin,
       branches: [...s.read.values()]
         .map((b) => ({ name: b.name, write: b.writing }))
         .sort((a, b) => by(a.name, b.name)),
@@ -532,13 +535,15 @@ export async function agencies(db, id, p) {
   if (preview) return { ...result, token: proof };
   if (proof !== p.token) throw new Conflict();
   const guards = [
+    ...(batch && s.agencyAdmin ? [stillAdmin(db, id, co)] : []),
     batch
       ? expect(
           db,
-          "EXISTS(SELECT 1 FROM contract_private__agency_batches WHERE workspace=? AND id=? AND revision=? AND created_at>?)",
+          "EXISTS(SELECT 1 FROM contract_private__agency_batches WHERE workspace=? AND id=? AND revision=? AND (?=1 OR created_at>?))",
           co,
           replace,
           revision - 1,
+          +s.agencyAdmin,
           timestampUTC(now - week),
         )
       : expect(

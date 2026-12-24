@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import avatarCatalog from "../../assets/avatars/catalog.json" with {type:"json"};
 import { AuthError } from "./auth.mjs";
 import { username, stillAdmin } from "./accounts.mjs";
-import { allManaged, confirm } from "./staff.mjs";
+import { adminQuery, selfAdminQuery, allManaged, confirm } from "./staff.mjs";
 import { expect, atomic } from "./transaction.mjs";
 import { timestampUTC } from "./workspace.mjs";
 
@@ -21,47 +21,70 @@ const reviewers=(company,employee)=>`SELECT DISTINCT m.employee_id FROM app__com
    AND NOT EXISTS(SELECT 1 FROM app__company_memberships a JOIN app__companies ac ON ac.id=a.company_id AND ac.active
    WHERE a.company_id=t.company_id AND a.employee_id=m.employee_id AND a.active AND a.role='administrator'))`;
 const managers=reviewers("?","?");
-const member=`SELECT m.company_id FROM app__company_memberships m
+const member=`SELECT m.company_id,m.role FROM app__company_memberships m
  JOIN app__employees e ON e.id=m.employee_id AND e.active
  JOIN app__companies c ON c.id=m.company_id AND c.active
  WHERE m.employee_id=? AND m.active AND c.code=?`;
 
-export async function accountInfo(db,id){
+export async function accountInfo(db,id,company=null){
   const row=await stmt(db,`SELECT ep.phone,ep.avatar,ep.tone,ep.avatar_at AS avatarAt,h.username,
+    EXISTS(${adminQuery}) AS noWeeklyLimit,
+    EXISTS(${selfAdminQuery}) AS directChange,
     r.kind,r.handle,r.created,r.state
     FROM contract_private__handles h LEFT JOIN cf_employee_profiles ep ON ep.employee=h.employee
-    LEFT JOIN cf_account_changes r ON r.id=(SELECT id FROM cf_account_changes WHERE employee=h.employee ORDER BY created DESC LIMIT 1)
-    WHERE h.employee=?`,id).first();
+    LEFT JOIN cf_account_changes r ON r.id=(SELECT id FROM cf_account_changes WHERE employee=h.employee ORDER BY created DESC,id DESC LIMIT 1)
+    WHERE h.employee=?`,id,company,id,company,id,id,id).first();
   if(!row)throw new AuthError(403);
-  return {...row,clock:Date.now(),nextAvatar:row.avatarAt?row.avatarAt+week:null,nextRequest:row.created?row.created+week:null};
+  return {...row,clock:Date.now(),noWeeklyLimit:!!row.noWeeklyLimit,directChange:!!row.directChange,
+    nextAvatar:row.avatarAt&&!row.noWeeklyLimit?row.avatarAt+week:null,
+    nextRequest:row.created&&!row.noWeeklyLimit?row.created+week:null};
 }
 
 export async function saveAvatar(db,id,p){
   if(!cars.includes(p.avatar)||!colors.includes(p.tone))throw new AuthError(400);
   const now=Date.now();
-  const updated=await stmt(db,`INSERT INTO cf_employee_profiles(employee,avatar,tone,avatar_at)
-    SELECT ?,?,?,? WHERE EXISTS(${member})
+  // Read the role in the write itself. Keep the real timestamp even for admins
+  // so a subsequent demotion immediately restores the employee limit.
+  const updated=await stmt(db,`WITH access AS (${member})
+    INSERT INTO cf_employee_profiles(employee,avatar,tone,avatar_at)
+    SELECT ?,?,?,? FROM access WHERE true
     ON CONFLICT(employee) DO UPDATE SET avatar=excluded.avatar,tone=excluded.tone,avatar_at=excluded.avatar_at
-    WHERE avatar_at IS NULL OR avatar_at<=? RETURNING avatar_at`,id,p.avatar,p.tone,now,id,p.company,now-week).first();
+    WHERE avatar_at IS NULL OR avatar_at<=? OR (SELECT role FROM access)='administrator'
+    RETURNING (SELECT role FROM access) AS role`,id,p.company,id,p.avatar,p.tone,now,now-week).first();
   if(!updated)fail("يمكن تغيير الصورة مرة كل سبعة أيام.",409);
-  return {avatar:p.avatar,tone:p.tone,avatarAt:now,nextAvatar:now+week,clock:now};
+  const noWeeklyLimit=updated.role==="administrator";
+  return {avatar:p.avatar,tone:p.tone,avatarAt:now,noWeeklyLimit,nextAvatar:noWeeklyLimit?null:now+week,clock:now};
+}
+
+function credentialWrites(db,target,handle,hash,now){
+  return [
+    handle
+      ?stmt(db,"UPDATE contract_private__handles SET username=? WHERE employee=?",handle,target)
+      :stmt(db,"UPDATE auth__users SET encrypted_password=?,updated_at=? WHERE id=? AND deleted_at IS NULL",hash,timestampUTC(now),target),
+    expect(db,"changes()=1"),
+    stmt(db,"UPDATE app__company_memberships SET version=version+1 WHERE employee_id=?",target),
+    stmt(db,"DELETE FROM cf_sessions WHERE employee=?",target),
+  ];
 }
 
 export async function requestChange(db,id,p,address){
   const kind=p.kind;
+  const direct=p.action==="account_apply";
+  if(direct&&p.target!==undefined)throw new AuthError(400);
   if(!["username","password"].includes(kind))throw new AuthError(400);
   const scope=await stmt(db,member,id,p.company).first();
   if(!scope)throw new AuthError(403);
   const company=scope.company_id;
-  const info=await accountInfo(db,id);
-  if(info.state==="pending")fail("لديك طلب قيد المراجعة.",409);
-  if(info.nextRequest>Date.now())fail("يمكن إرسال طلب واحد كل سبعة أيام.",409);
+  const info=await accountInfo(db,id,p.company);
+  if(direct&&!info.directChange)throw new AuthError(403);
+  if(!direct&&info.state==="pending")fail("لديك طلب قيد المراجعة.",409);
+  if(!direct&&info.nextRequest>Date.now())fail("يمكن إرسال طلب واحد كل سبعة أيام.",409);
   const handle=kind==="username"?username(p.username):null;
   if(handle===info.username)fail("اختر اسم مستخدم مختلفاً.");
   if(kind==="password"&&(typeof p.password!=="string"||[...p.password].length<8||
       new TextEncoder().encode(p.password).length>72||!/[\p{L}]/u.test(p.password)||!/[\p{N}]/u.test(p.password)))
     fail("اختر كلمة مرور من ثمانية محارف على الأقل تتضمن حروفاً وأرقاماً.");
-  if(!await stmt(db,managers,company,id,id).first())fail("يتطلب هذا التغيير مديراً آخر مخولاً بالموافقة.");
+  if(!direct&&!await stmt(db,managers,company,id,id).first())fail("يتطلب هذا التغيير مديراً آخر مخولاً بالموافقة.");
   const previous=await confirm(db,id,p.current,address).catch(e=>{
     if(e.status===401)fail("كلمة المرور الحالية غير صحيحة.");
     throw e;
@@ -71,14 +94,28 @@ export async function requestChange(db,id,p,address){
   if(kind==="password"&&p.current===p.password)fail("اختر كلمة مرور مختلفة عن الحالية.");
   const hash=kind==="password"?bcrypt.hashSync(p.password,10):null;
   const now=Date.now();
+  if(direct){
+    // Re-check permissions and the exact credentials confirmed above at commit.
+    // Existing triggers supersede pending requests and erase any pending hash.
+    await atomic(db,[
+      expect(db,`EXISTS(${selfAdminQuery} AND c.id=?)`,id,p.company,id,id,company),
+      expect(db,`EXISTS(SELECT 1 FROM auth__users u JOIN contract_private__handles h ON h.employee=u.id
+        WHERE u.id=? AND u.encrypted_password=? AND h.username=? AND u.deleted_at IS NULL)`,id,previous.pw,info.username),
+      ...credentialWrites(db,id,handle,hash,now),
+      stmt(db,`INSERT INTO app__audit_events(company_id,actor_id,action,entity_type,entity_id,detail,occurred_at)
+        VALUES(?,?,'account_self_change','employees',?,?,?)`,company,id,id,JSON.stringify({kind}),timestampUTC(now)),
+    ]);
+    return {applied:true,kind};
+  }
   const row=await stmt(db,`INSERT INTO cf_account_changes(employee,company,kind,handle,pending_hash,created)
-    SELECT ?,?,?,?,?,? WHERE EXISTS(${member})
+    SELECT ?,?,?,?,?,? FROM (${member}) AS access WHERE access.company_id=? AND access.role=?
       AND EXISTS(SELECT 1 FROM auth__users u JOIN contract_private__handles h ON h.employee=u.id
         WHERE u.id=? AND u.encrypted_password=? AND h.username=? AND u.deleted_at IS NULL)
-      AND NOT EXISTS(SELECT 1 FROM cf_account_changes WHERE employee=? AND (state='pending' OR created>?))
-    RETURNING id`,id,company,kind,handle,hash,now,id,p.company,id,previous.pw,previous.username,id,now-week).first();
+      AND NOT EXISTS(SELECT 1 FROM cf_account_changes WHERE employee=?
+        AND (state='pending' OR (access.role<>'administrator' AND created>?)))
+    RETURNING id`,id,company,kind,handle,hash,now,id,p.company,company,scope.role,id,previous.pw,previous.username,id,now-week).first();
   if(!row)fail("سبق إرسال طلب أو تغيّرت بيانات الحساب. أعد فتح حسابك.",409);
-  return {id:row.id,created:now,kind,handle,state:"pending",nextRequest:now+week,clock:now};
+  return {id:row.id,created:now,kind,handle,state:"pending",nextRequest:scope.role==="administrator"?null:now+week,clock:now};
 }
 
 export async function pendingAccounts(db,id){
@@ -118,16 +155,9 @@ export async function decideChange(db,id,p){
     expect(db,"changes()=1"),
   ];
   if(p.accept){
-    if(r.kind==="username"){
-      if(await stmt(db,"SELECT 1 FROM contract_private__handles WHERE username=?",r.handle).first())
-        fail("اسم المستخدم محجوز الآن. ارفض الطلب واختر اسماً آخر.",409);
-      jobs.push(stmt(db,"UPDATE contract_private__handles SET username=? WHERE employee=?",r.handle,target));
-    }else{
-      jobs.push(stmt(db,"UPDATE auth__users SET encrypted_password=?,updated_at=? WHERE id=? AND deleted_at IS NULL",r.pending_hash,timestampUTC(now),target));
-    }
-    jobs.push(expect(db,"changes()=1"),
-      stmt(db,"UPDATE app__company_memberships SET version=version+1 WHERE employee_id=?",target),
-      stmt(db,"DELETE FROM cf_sessions WHERE employee=?",target));
+    if(r.kind==="username"&&await stmt(db,"SELECT 1 FROM contract_private__handles WHERE username=?",r.handle).first())
+      fail("اسم المستخدم محجوز الآن. ارفض الطلب واختر اسماً آخر.",409);
+    jobs.push(...credentialWrites(db,target,r.handle,r.pending_hash,now));
   }
   jobs.push(stmt(db,`INSERT INTO app__audit_events(company_id,actor_id,action,entity_type,entity_id,detail,occurred_at)
     VALUES(?,?,?,'employees',?,?,?)`,r.company,id,"account_"+state,target,JSON.stringify({request:r.id,kind:r.kind}),timestampUTC(now)));

@@ -837,7 +837,8 @@ const StaffConsole = {
       const confirm=staffField("كلمة المرور الحالية",pass);
       const syncPassword=()=>{pass.required=identityChanged();confirm.hidden=!pass.required;pass.disabled=confirm.hidden;};
       phone.addEventListener("input",syncPassword);name.addEventListener("input",syncPassword);email.addEventListener("input",syncPassword);syncPassword();
-      form.replaceChildren(staffElement("h3","تعديل بيانات حسابي"),nameCaption,staffField("اسم المستخدم",email),phoneField,defaultBranchField,confirm,msg,actions);
+      const loginHint=staffElement("small","لتغيير اسم المستخدم أو كلمة المرور، افتح «حسابي» من صورة الحساب.");
+      form.replaceChildren(staffElement("h3","تعديل بيانات حسابي"),nameCaption,staffField("اسم المستخدم",email),loginHint,phoneField,defaultBranchField,confirm,msg,actions);
     }
     form.onsubmit = async (e) => {
       e.preventDefault();
