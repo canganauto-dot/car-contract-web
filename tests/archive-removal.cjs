@@ -241,7 +241,8 @@ const serve = require("./server.cjs");
     await page.evaluate(()=>Services.printPending);
     assert.deepEqual(await formState(),[published]);
     await page.locator("#viewClose").click();
-    await register.getByRole("button",{name:"الفورمات",exact:true}).click();
+    const openShortcut=async name=>(await serve.rail(page)).getByRole("button",{name,exact:true}).click();
+    await openShortcut("الفورمات");
     const publishedRow=register.getByRole("table",{name:"سجل الاستمارات"}).getByRole("row").filter({hasText:"بانتظار الاعتماد"});
     await publishedRow.waitFor();assert.equal(await publishedRow.count(),1);
     assert((await publishedRow.innerText()).includes("مدير تجريبي")||(await publishedRow.innerText()).includes(names[0]));
@@ -340,8 +341,7 @@ const serve = require("./server.cjs");
       [actor],
     );
     assert.equal(audit.rows.length, 4);
-    await page.locator(".workspace-menu summary:visible").click();
-    await page.getByRole("button",{name:"المحذوفات",exact:true}).click();
+    await openShortcut("المحذوفات");
     const bin=page.getByRole("dialog",{name:"المحذوفات"});
     const archived=bin.locator(".recycle-item").filter({hasText:managedBuyer}).filter({hasText:"مستند"});
     assert.equal(await bin.getByRole("button",{name:"حذف نهائي"}).count(),0);
@@ -356,7 +356,7 @@ const serve = require("./server.cjs");
     const draftNumber=(await db.query("select public.contract_number($1,$2) as r",[staff,{company,branch,record:"draft-print",mode:"claim"}])).rows[0].r.number;
     await archive("draft",{company,record:"draft-print",version:0,data:{contractType:"cash",recordId:"draft-print",companyId:company,numberBranch:branch,number:draftNumber,
       buyer:"طباعة من المسودات",formSellerId:seller,total:"500",cashReceived:"0",contractDate,brand:"changan",cashTransferLetter:false}});
-    await serve.drafts(register);
+    await openShortcut("المسودات");
     const draftRow=register.getByRole("row").filter({hasText:"طباعة من المسودات"});
     await draftRow.locator(".row-more").click();await draftRow.getByRole("button",{name:"طباعة",exact:true}).click();
     await page.waitForFunction(()=>!Services.printPending&&Services.library.entries.some(e=>e.kind==="printed"&&e.data.recordId==="draft-print"));

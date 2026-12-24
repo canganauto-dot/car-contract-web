@@ -1,10 +1,13 @@
 // Shared by the form, printed pages, archive and Cloudflare issuer.
 const BankTerms = {
-  id:184106, preliminary:918410600, delivery:184107,
+  // 184106 belongs to the existing "عرض | نقل" book, including its layouts
+  // and archive. Keep bank models below the user-generated ID range (1M+).
+  id:810006, preliminary:918410600, delivery:184107,
+  isKey(key){return String(key)===String(this.id);},
   // A printed handover is not proof of delivery. Use the confirmed follow-up status.
   delivered(status){return ["تم تسليم المركبة","بانتظار نقل الملكية","تم نقل الملكية"].includes(status);},
   statuses:["مرشّح","أُرسلت للمصرف","قيد المتابعة","مؤجّلة","توجد مشكلة","مقبولة","مرفوضة","ملغاة","تم تسليم المركبة","بانتظار نقل الملكية","تم نقل الملكية"],
-  is(data){return String(data?.standaloneBook)===String(this.id);},
+  is(data){return this.isKey(data?.standaloneBook);},
   clean(s){return typeof s==="string"?s.trim().replace(/\s+/g," "):"";},
   key(s){return this.clean(s).normalize("NFKC").toLowerCase().replace(/[أإآ]/g,"ا").replace(/ة/g,"ه").replace(/[\sـ\u064b-\u065f]/g,"");},
   digits(v){return String(v??"").replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)&15));},

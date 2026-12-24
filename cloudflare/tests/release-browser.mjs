@@ -6,6 +6,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import bcrypt from "bcryptjs";
 import { issue } from "../worker/issue.mjs";
+import BankTerms from "../../bank-terms.js";
 import { bankOperation } from "../worker/banks.mjs";
 import { PDFDocument } from "pdf-lib";
 import { dailyLimitResponse } from "../worker/diagnostics.mjs";
@@ -17,8 +18,7 @@ const origin = "https://bakheet-contracts.pages.dev";
 // Some tests replace the initial empty archive using a mock HTTP handler
 // after login. Announce that fixture change just like a committed server edit.
 async function replaceArchiveFixture(DB,page){
-  if(process.env.TEST_REGISTER_CACHE!=="1")return;
-  DB.db.exec("UPDATE cf_register_versions SET token=lower(hex(randomblob(16))) WHERE section='contracts'");
+  DB.db.exec("UPDATE cf_register_clock SET documents=hex(randomblob(12)) WHERE id=1");
   await page.evaluate(()=>Cloud.registerCache.check());
 }
 const seller = "11111111-1111-4111-8111-111111111111";
@@ -178,6 +178,160 @@ for (const flagged of [true, false]) {
   test(`a scanned image appears in the signed-in transfer archive without a page reload (${kind})`,
     t => checkTransferScan(t, flagged));
 }
+
+test("register cache reopens expanded pages, resumes cursors, and respects reload, changes and access",async t=>{
+  const {DB,password}=await printWorkspace(t);
+  const {page,errors,ready,calls}=await signIn(t,DB,"demofixture",password);
+  const rows=page.locator("#salesWorkspace .forms-lists tbody tr");
+  const pages=[],changed=new Date().toISOString();
+  const docs=Array.from({length:64},(_,i)=>({
+    company:"bakheet",branch:"A",type:"printed",record:"cached-"+i,changed,
+    data:{buyer:"اختبار "+i,number:String(i+1),contractType:"cash"}
+  }));
+  await page.route("**/api/contract-access",async route=>{
+    const p=route.request().postDataJSON();
+    if(p.action!=="document_page"||p.mode!=="archive"||p.collection&&p.collection!=="contracts")return route.fallback();
+    const first=docs.findIndex(r=>r.record===p.cursor)+1;
+    pages.push(first);
+    return route.fulfill({json:{scope:"sample",rows:docs.slice(first,first+p.size),more:first+p.size<docs.length}});
+  });
+  const archive=()=>page.evaluate(()=>SalesForms.visit("archive","contracts"));
+  const forms=()=>page.evaluate(()=>SalesForms.visit("forms"));
+  const more=()=>page.locator("#salesWorkspace .register-more").click();
+  await page.evaluate(()=>SalesForms.open("archive"));
+  await more();await rows.nth(49).waitFor();
+  const top=await page.evaluate(()=>SalesForms.registerScroller.scrollTop=350);
+  await forms();
+  const baseline=calls.length;
+  await archive();
+  assert.equal(await rows.count(),50);
+  assert.equal(await page.evaluate(()=>SalesForms.registerScroller.scrollTop),top);
+  assert.deepEqual(pages,[0,25]);
+  await more();await rows.nth(63).waitFor();
+  await forms();
+  assert.ok(!calls.slice(baseline).includes("forms_list"));
+  await archive();
+  assert.equal(await rows.count(),64);
+  assert.deepEqual(pages,[0,25,50]);
+  await page.reload();await ready();
+  assert.deepEqual(pages,[0,25,50]);
+  assert.equal(await rows.count(),64);
+  await page.evaluate(()=>{window.oldRow=SalesForms.content.querySelector("tbody tr");return SalesForms.open("archive",false,true);});
+  assert.equal(await page.evaluate(()=>window.oldRow.isConnected),true);
+  docs[0].data.buyer="بعد التحديث";
+  DB.db.exec("UPDATE cf_register_clock SET documents=hex(randomblob(12)) WHERE id=1");
+  await page.evaluate(()=>SalesForms.refreshButton.click());
+  await rows.first().getByText("بعد التحديث").waitFor();
+  await forms();
+  const before=pages.length;
+  await page.evaluate(()=>{const other=new BroadcastChannel("bk-register-changes");other.postMessage(["contracts"]);other.close();});
+  await page.waitForFunction(()=>!SalesForms.registerSlot("archive","contracts").value);
+  await archive();
+  assert.equal(pages.length,before+1);
+  assert.equal(await page.evaluate(()=>{
+    const slot=SalesForms.registerSlot("archive","contracts");
+    if(!slot.value)return false;
+    Cloud.clearRegisterAccess();
+    slot.put({rows:[]});
+    return !SalesForms.registerSlot("archive","contracts").value;
+  }),true);
+  assert.deepEqual(errors,[]);
+});
+
+test("the session heartbeat skips unchanged lists and picks up other employees' edits",async t=>{
+  const {DB,password}=await printWorkspace(t);
+  const {page,calls,errors}=await signIn(t,DB,"demofixture",password);
+  const requests=()=>calls.filter(a=>["forms_list","ownership_list","document_page"].includes(a)).length;
+  await page.evaluate(()=>SalesForms.visit("forms"));
+  const baseline=requests();
+  const tick=()=>page.evaluate(async()=>{
+    SalesForms.listUpdated=Date.now()-46000;
+    Cloud.refreshJobs.get("staff-session").run();
+    await Cloud.refreshJobs.get("register").run();
+    return !!Cloud.account.registerClock?.forms;
+  });
+  assert.equal(await tick(),true);
+  assert.equal(requests(),baseline);
+  const insert=DB.db.prepare("INSERT INTO contract_private__sales_forms(id,company_id,branch_id,author,data,version,changed,created_at,published,editor_origin) VALUES(?,'test','br','demo',?,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,0)");
+  const id=crypto.randomUUID(),body=JSON.stringify({buyer:"تغيير من جهاز آخر",contractType:"cash"});
+  DB.db.exec("BEGIN");insert.run(id,body);DB.db.exec("ROLLBACK");
+  await tick();
+  assert.equal(requests(),baseline,"a rollback must leave the cache valid");
+  insert.run(id,body);
+  await tick();
+  const entry=page.locator("#salesWorkspace .forms-lists").getByText("تغيير من جهاز آخر",{exact:true});
+  await entry.waitFor();
+  assert.equal(requests(),baseline+1);
+  await tick();
+  assert.equal(requests(),baseline+1);
+  DB.db.prepare("UPDATE contract_private__sales_forms SET removed_at=CURRENT_TIMESTAMP WHERE id=?").run(id);
+  await tick();
+  await entry.waitFor({state:"detached"});
+  assert.equal(requests(),baseline+2);
+  assert.deepEqual(errors,[]);
+});
+
+test("a slow refresh cannot block a cached table or replace the next screen",async t=>{
+  const {DB,password}=await printWorkspace(t);
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  await page.evaluate(async()=>{
+    await SalesForms.visit("forms");
+    // Simulate a missed heartbeat and an entry older than the short reuse window.
+    RegisterCache.checkedAt=0;
+    const cached=SalesForms.registerSlot("archive","contracts");
+    cached.put(cached.value,Date.now()-65000);
+  });
+  let resume;
+  const held=new Promise(resolve=>resume=resolve);
+  await page.route("**/api/contract-access",async route=>{
+    const p=route.request().postDataJSON();
+    if(p.action!=="document_page"||p.mode!=="archive")return route.fallback();
+    await held;
+    await route.fulfill({json:{rows:[],more:false}});
+  });
+  try{
+    const requested=page.waitForRequest(req=>req.url().endsWith("/api/contract-access")&&req.postDataJSON()?.action==="document_page");
+    const enter=page.evaluate(()=>SalesForms.visit("archive","contracts"));
+    await requested;
+    await page.waitForFunction(()=>SalesForms.listing&&SalesForms.currentTab==="archive"&&
+      SalesForms.content.querySelector(".forms-register")&&!Activity.foreground.has("workspace")&&!Activity.pending,null,{timeout:2000});
+    await enter;
+    await page.evaluate(()=>SalesForms.visit("forms"));
+  }finally{resume();}
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  assert.equal(await page.evaluate(()=>SalesForms.currentTab),"forms");
+  assert.deepEqual(errors,[]);
+});
+
+test("a full tab storage quota falls back to memory without mixing employees or branches",async t=>{
+  const {DB,password}=await printWorkspace(t);
+  const {page,calls,errors}=await signIn(t,DB,"demofixture",password);
+  await page.evaluate(async()=>{
+    const set=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(key,value){
+      if(key.startsWith(Cloud.registerPrefix))throw new DOMException("Full","QuotaExceededError");
+      return set.call(this,key,value);
+    };
+    RegisterCache.clear();
+    await SalesForms.open("archive");
+    await SalesForms.visit("forms");
+  });
+  const baseline=calls.length;
+  const result=await page.evaluate(async()=>{
+    await SalesForms.visit("archive","contracts");
+    const slot=()=>SalesForms.registerSlot("archive","contracts");
+    const cached=!!slot().value;
+    SalesForms.selectedBranches=["A","B"];
+    const otherBranches=!!slot().value;
+    SalesForms.selectedBranches=[];
+    Cloud.tokens.generation=crypto.randomUUID();
+    const otherLogin=!!slot().value;
+    return {cached,otherBranches,otherLogin};
+  });
+  assert.deepEqual(result,{cached:true,otherBranches:false,otherLogin:false});
+  assert.ok(!calls.slice(baseline).includes("document_page"));
+  assert.deepEqual(errors,[]);
+});
 
 test("contract archive filters unassigned sales across pages without including purchases or third-party deals",async t=>{
   const DB=staging(t),password=crypto.randomUUID();
@@ -701,6 +855,29 @@ test("admin login changes require current password, clear the session cookie and
   assert.deepEqual(errors,[]);
 });
 
+test("a saved profile loads only its car and hidden print previews wait for settings",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  DB.db.exec(`UPDATE app__company_memberships SET role='administrator' WHERE employee_id='demo';
+    INSERT INTO cf_employee_profiles(employee,avatar,tone) VALUES('demo','eado-plus','forest');`);
+  const {page,carImages,errors}=await signIn(t,DB,"demofixture",password);
+  await page.locator(".bk-profile [data-car=eado-plus] img").first().evaluate(img=>img.decode());
+  assert.deepEqual([...carImages],["/assets/avatars/eado-plus.webp"]);
+  const previews=page.locator("#vehicleImageValues img[src]");
+  assert(await previews.count()>0);
+  assert(await previews.evaluateAll(images=>images.every(img=>!img.naturalWidth)));
+  await page.locator(".bk-rail").getByRole("button",{name:"الإعدادات",exact:true}).click();
+  await page.locator("#settingsDrawer summary:visible").filter({hasText:"المركبات والأسعار"}).click();
+  // Reading the shared settings can redraw the vehicle list after it opens.
+  await page.waitForFunction(()=>{
+    const image=document.querySelector("#vehicleImageValues img[src]");
+    if(!image?.getClientRects().length)return false;
+    image.scrollIntoView({block:"center",behavior:"instant"});
+    return image.naturalWidth>0;
+  });
+  assert.deepEqual(errors,[]);
+});
+
 test("employee changes avatar and requests a new username from the account panel for admin review", async t=>{
   const DB=staging(t),password=crypto.randomUUID();
   DB.db.exec(`
@@ -727,9 +904,11 @@ test("employee changes avatar and requests a new username from the account panel
   const dlg=page.locator("dialog.employee-account");
   const btn=name=>dlg.getByRole("button",{name,exact:true});
   await dlg.getByText("07701234567",{exact:true}).waitFor();
+  assert.equal(staff.carImages.size,0,"opening the profile must not fetch the gallery");
   await btn("تغيير الصورة").click();
   assert.match(await dlg.innerText(),/سبعة أيام/);
   const gallery=dlg.getByRole("group",{name:"السيارة",exact:true});
+  const requested=new Set();
   for(const [brand,count] of [["شانجان",9],["ديبال",3],["أفاتار",4]]){
     await btn(brand).click();
     const images=await gallery.locator("img").evaluateAll(async cars=>Promise.all(cars.map(async img=>{
@@ -743,6 +922,9 @@ test("employee changes avatar and requests a new username from the account panel
     })));
     assert.equal(images.length,count);
     assert.ok(images.every(Boolean),brand+" must have transparent car cutouts");
+    for(const src of await gallery.locator("img").evaluateAll(list=>list.map(img=>new URL(img.src).pathname)))
+      requested.add(src);
+    assert.deepEqual(staff.carImages,requested,"only load brands the employee has visited");
   }
   await btn("AVATR 12").click();
   await btn("ديبال").click();
@@ -1003,7 +1185,7 @@ test("bank handovers print the receipt and attachments per nomination and keep b
       .run(record,i?"br2":"br",branch,+number,number,now.getFullYear());
     const data={recordId:record,companyId:company,printCompanyId:i?"imad":"bakheet",number,numberBranch:branch,
       contractDate:now.toISOString().slice(0,10),contractType:"installment",buyer:"ترشيح تجريبي "+i,car:"شانجان UNI-T",
-      buyerPhone:"0770000000"+i,model:"2026",vin:"LS5A2DK7X7B03765"+i,total:"28000000",standaloneBook:"184106",bookTitle:"ترشيح مصرفي",
+      buyerPhone:"0770000000"+i,model:"2026",vin:"LS5A2DK7X7B03765"+i,total:"28000000",standaloneBook:String(BankTerms.id),bookTitle:"ترشيح مصرفي",
       bookValues:{nomBankId:bank.id,nomBank:bank.name,nomBranch:branch,nomPrice:"28000000",nomMargin:"2000000"}};
     await issue(DB,"demo",{action:"issue",record,company,version:0,data,config:{design:{}},printRequest:crypto.randomUUID()});
     nominees.set(record,data);
@@ -1069,7 +1251,7 @@ test("bank handovers print the receipt and attachments per nomination and keep b
     }));
     return {pages,printed};
   });
-  const packet=[184107,918410700,918410701,918410702,918410703];
+  const packet=[BankTerms.delivery,918410700,918410701,918410702,918410703];
   assert.deepEqual(result.pages,packet.concat(packet));
   assert.equal(result.printed.length,2);
   for(const {data,note} of result.printed){
@@ -1077,7 +1259,7 @@ test("bank handovers print the receipt and attachments per nomination and keep b
     assert.equal(data.numberBranch,source.numberBranch);
     assert.equal(data.vin,source.vin);
     assert.equal(data.printCompanyId||data.companyId,source.printCompanyId);
-    assert.equal(data.standaloneBook,"184107");
+    assert.equal(data.standaloneBook,String(BankTerms.delivery));
     assert.notEqual(data.recordId,source.recordId);
     assert.ok(note.includes("صدر محضر تسليم بالعدد "+data.number+" "));
     nominees.delete(source.recordId);
@@ -1458,7 +1640,7 @@ test("dashboard bank outcomes, scan counts, date ranges, saved layout and archiv
   const changed=new Date().toISOString(),vin="WBA8D9G5X12345678";
   const statuses=["مرشّح","تم تسليم المركبة","ملغاة","مرفوضة","بانتظار نقل الملكية","مقبولة","تم نقل الملكية"];
   const rows=statuses.map((status,i)=>({record:"bank"+i,company:"bakheet",branch:"A",changed,type:"printed",bankUpdate:{status},
-    data:{standaloneBook:184106,number:String(30+i),buyer:"عميل "+i,bookValues:{nomBank:i<5?"الرافدين":"الرشيد"}}}));
+    data:{standaloneBook:BankTerms.id,number:String(30+i),buyer:"عميل "+i,bookValues:{nomBank:i<5?"الرافدين":"الرشيد"}}}));
   const docs=[
     {contractType:"external",externalBuyerCompany:"bakheet",externalSeller:"بائع",vin,total:"4000"},
     {contractType:"cash",buyer:"عميل",vin,cashReceived:"6000",total:"6000"},

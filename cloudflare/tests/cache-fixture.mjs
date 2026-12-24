@@ -1,5 +1,5 @@
 import bcrypt from "bcryptjs";
-import {readFile} from "node:fs/promises";
+import BankTerms from "../../bank-terms.js";
 import {staging} from "./db.mjs";
 
 export async function seed(t,before=false){
@@ -10,7 +10,7 @@ export async function seed(t,before=false){
     ...(book?{standaloneBook:book,bookTitle:"كتاب",bookValues:{nomBank:"مصرف تجريبي",nomBranch:"A"}}:{})});
   db.exec("BEGIN");
   for(let i=1;i<=445;i++){
-    const book=i<=360?null:i<=405?"5":"184106";
+    const book=i<=360?null:i<=405?"5":String(BankTerms.id);
     const key="sample"+i,rev="rev"+i,id="id"+i;
     db.prepare("INSERT INTO contract_private__reservations VALUES(?,'test','br','demo','A',?,0,?,1,2026)").run(key,i,String(i));
     db.prepare("INSERT INTO contract_private__workspace_records(client_key,version,modified) VALUES(?,1,CURRENT_TIMESTAMP)").run(key);
@@ -28,6 +28,6 @@ export async function seed(t,before=false){
   db.exec(`UPDATE app__revisions SET finalized_at=finalized_at||'+00';
     UPDATE contract_private__sales_forms SET changed=changed||'+00',published=published||'+00',created_at=created_at||'+00';
     COMMIT`);
-  if(!before)db.exec(await readFile(new URL("../worker/register-cache.sql",import.meta.url),"utf8"));
+
   return {DB,password};
 }

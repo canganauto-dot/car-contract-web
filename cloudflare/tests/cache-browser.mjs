@@ -75,7 +75,7 @@ test("background checks, refresh coalescing, changed sections, selection protect
   });
   assert.deepEqual(lists(calls.slice(start)),[]);
   await page.evaluate(async()=>{
-    Cloud.registerCache.checked=0;
+    Cloud.registerCache.checkedAt=0;
     window.dispatchEvent(new Event("focus"));
   });
   await page.waitForFunction(()=>BakheetDesk.dashboard?.banks?.some(row=>row.bankStatus==="ملغاة"));
@@ -119,22 +119,21 @@ test("late and aborted reads cannot overwrite a newer snapshot, branch and date 
   const {page,errors}=await signIn(t,DB,"demofixture",password);
   const result=await page.evaluate(async()=>{
     const c=Cloud.registerCache,ticket=SalesForms.listTicket;
-    let n=0,resolve;
-    const late=c.read("contracts","race",()=>new Promise(r=>{resolve=r;}),ticket);
-    while(!resolve)await new Promise(r=>setTimeout(r,5));
-    c.invalidate(["contracts"],false);
-    await c.check();
-    const read=q=>c.read("contracts",q,async()=>[{name:++n}],ticket);
-    await read("race");resolve([{name:"late"}]);await late;
-    const a=await read(["A","2026-01"]);a[0].name=99;
-    const b=await read(["A","2026-01"]);
-    await read(["B","2026-01"]);await read(["A","2026-02"]);
+    const slot=q=>c.open("contracts",q);
+    const late=slot(["race"]);
+    c.clear("contracts");
+    slot(["race"]).put({rows:[{name:1}]});
+    late.put({rows:[{name:"late"}]});
+    slot(["A","2026-01"]).put({rows:[{name:2}]});
+    slot(["A","2026-01"]).value.rows[0].name=99;
     const abort=new AbortController();abort.abort();
+    const read=c.open("forms",["aborted"]);
     let denied=false;
-    try{await c.read("contracts","race",async()=>[],abort.signal);}catch(e){denied=e.name==="AbortError";}
-    return [n,(await read("race"))[0].name,b[0].name,denied];
+    try{await read.restore(abort.signal);}catch(e){denied=e.name==="AbortError";}
+    return [slot(["race"]).value.rows[0].name,slot(["A","2026-01"]).value.rows[0].name,
+      !!slot(["B","2026-01"]).value,!!slot(["A","2026-02"]).value,denied];
   });
-  assert.deepEqual(result,[4,1,2,true]);
+  assert.deepEqual(result,[1,2,false,false,true]);
   assert.deepEqual(errors,[]);
 });
 

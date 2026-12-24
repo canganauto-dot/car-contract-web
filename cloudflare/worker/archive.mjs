@@ -130,7 +130,7 @@ export async function readDocument(db, id, p) {
     .first();
   const grant = grants.get(row?.branch_id);
   if (
-    !(grant?.archive || (grant?.bankOnly && row.kind==="letter" && row.letter_key==="184106" && !row.voided_at && row.id===row.current_revision_id)) ||
+    !(grant?.archive || (grant?.bankOnly && row.kind==="letter" && BankTerms.isKey(row.letter_key) && !row.voided_at && row.id===row.current_revision_id)) ||
     grant.brand !== p.company ||
     grant.company !== row.company_id
   )
@@ -284,8 +284,10 @@ export async function documents(db, id, p, linkLimit = 25) {
       letters ? "c.kind='letter'" : "c.kind<>'letter'",
     ];
     args.push(branchKeys);
-    if (nominations) conditions.push("c.letter_key='184106' AND c.voided_at IS NULL");
-    else if (letters) conditions.push("c.letter_key IS NOT '184106'");
+    if (letters) {
+      conditions.push(nominations ? "c.letter_key=? AND c.voided_at IS NULL" : "c.letter_key IS NOT ?");
+      args.push(String(BankTerms.id));
+    }
     if (p.branch) {
       conditions.push("a.branch_name=?");
       args.push(p.branch);
@@ -375,7 +377,7 @@ export async function documents(db, id, p, linkLimit = 25) {
   for (const row of results) {
     const grant = grants.get(row.branch_id);
     if (!(grant?.contracts||grant?.bankOnly) || grant.company !== row.company_id) continue;
-    if (grant.bankOnly && (row.document_kind!=="letter" || row.letter_key!=="184106" ||
+    if (grant.bankOnly && (row.document_kind!=="letter" || !BankTerms.isKey(row.letter_key) ||
         row.voided_at || row.revision!==row.current_revision_id)) continue;
     if (
       !grant.bankOnly && row.draft &&

@@ -1,3 +1,4 @@
+const BankTerms=require("../bank-terms.js");
 const assert=require("node:assert/strict"),path=require("node:path");
 const {chromium}=require("playwright"),serve=require("./server.cjs");
 (async()=>{
@@ -11,12 +12,22 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     const account={userId:"office-staff",name:"منظّم الفحص",formsWorkspace:true,documentPages:true,companies:accounts};
     page.setDefaultTimeout(12000);
     let next=30,catalog={version:0,banks:[]},updates=[],archived=null;
-    await page.route(/\/(?:functions\/v1|api)\/contract-access$/,route=>{
+    await page.route(/\/(?:functions\/v1|api)\/contract-access$/,async route=>{
       const p=route.request().postDataJSON();
+      if(p.action==="layouts"){
+        const transport=await page.evaluate(async()=>{
+          const line=key=>BookModels.text(key,key,"{{buyer}}",10,45,140,15,21);
+          return {baseHash:await PagesTemplates.baseHash("book:184106"),layout:{approvedLayout:true,pages:[
+            {id:184106,name:"عرض | نقل",sheetCode:"sheet-trans",removedBindings:["branch"],nodes:[line("transport")]},
+            {id:100000003,name:"التخويل",sheetCode:"drivingTrans",sourcePage:4,addedFor:"book:184106",nodes:[line("authorisation")]}
+          ]}};
+        });
+        return route.fulfill({json:{revision:"1",layouts:{"book:184106":transport}}});
+      }
       if(p.action==="bank_catalog_save")catalog={version:catalog.version+1,banks:p.banks};
       if(p.action==="bank_append")updates.unshift({seq:updates.length+1,stamp:new Date().toISOString(),author:"منظّم الفحص",note:p.note,status:p.status??updates[0]?.status??"مرشّح"});
       const result={bank_catalog:catalog,bank_catalog_save:catalog,bank_history:{updates,canUpdate:true},bank_append:{updates,canUpdate:true},login:{account,sessionKey:"cookie."+"a".repeat(32),expires_at:Date.now()/1000+3600},
-        session:account,layouts:{revision:"0",layouts:{}},layout_revision:"0",form_sellers:[],alerts:[],agent_directory:[],
+        session:account,layout_revision:"1",form_sellers:[],alerts:[],agent_directory:[],
         form_brand_preference:true,number:{number:String(next++)},draft:{version:1},document_page:{rows:p.collection==='banks'&&archived?[{...archived,bankUpdate:updates[0]}]:[],more:false,scope:"desk"}};
       return route.fulfill({json:result[p.action]??{}});
     });
@@ -41,11 +52,15 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
         BookModels.branchHeader(sheet);
         return [ctx.branch,sheet.nodes.filter(n=>n.html?.includes("{{branch}}")).length,
           $("pages").querySelector(".scene-page").transferValues.branch];
-      }),["الدورة",1,"الدورة"]);
+      }),title==="عرض | نقل"?["الدورة",0,undefined]:["الدورة",1,"الدورة"]);
     };
     const set=async(id,value)=>{const input=fields.locator("#bookInput-"+id);await input.fill(value);await input.press("Tab");};
 
     await page.locator("#salesWorkspace.bk-register").waitFor();
+    await addBook("عرض | نقل");
+    assert.deepEqual(await page.evaluate(()=>[String(d.standaloneBook),BankTerms.is(d),BookModels.errors(d),
+      App.displayPages.map(p=>[p.id,p.sheetCode])]),["184106",false,[],[[184106,"sheet-trans"],[100000003,"drivingTrans"]]]);
+    assert.equal(await fields.locator("#bookSection-bank").count(),0);
     await addBook("ترشيح مصرفي");
     await fields.locator(".bank-settings").click();
     const settings=page.locator(".bank-admin");
@@ -82,7 +97,7 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     await set("color","رصاصي");
     await page.waitForFunction(()=>ctx.nomFinance==="30,000,000"&&ctx.nomMargin==="2,000,000"&&ctx.nomPrice==="32,000,000");
     assert.deepEqual(await page.evaluate(()=>[ctx.nomBank,ctx.nomBranch,ctx.nomPrice,ctx.nomMargin,ctx.nomFinance,BookModels.errors(d),overflowIssues()]),["مصرف الاختبار","بغداد الجديدة","32,000,000","2,000,000","30,000,000",[],[]]);
-    assert.deepEqual(await page.evaluate(()=>App.displayPages.map(p=>[p.id,Schedule.enabled(p.id)])),[[184106,true],[918410600,true]]);
+    assert.deepEqual(await page.evaluate(()=>App.displayPages.map(p=>[p.id,Schedule.enabled(p.id)])),[[BankTerms.id,true],[BankTerms.preliminary,true]]);
     assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll("#pages .scene-page")].map(p=>p.transferValues?.nomFinance)),["30,000,000","30,000,000"]);
     await enterMargin("33000000");
     assert.ok(await page.evaluate(()=>BookModels.errors(d).length));
@@ -93,7 +108,7 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     await fields.locator("#nomBank").selectOption({label:"مصرف الاختبار"});
     await enterMargin("2000000");
     await page.waitForFunction(()=>ctx.nomFinance==="30,000,000");
-    assert.deepEqual(await page.evaluate(()=>PrintPlan.arrange([...document.querySelectorAll("#pages .scene-page")],d,false,"duplex").map(x=>x.dataset.page).filter(Boolean)),["184106","918410600"]);
+    assert.deepEqual(await page.evaluate(()=>PrintPlan.arrange([...document.querySelectorAll("#pages .scene-page")],d,false,"duplex").map(x=>x.dataset.page).filter(Boolean)),[BankTerms.id,BankTerms.preliminary].map(String));
     archived=await page.evaluate(()=>({type:"printed",record:d.recordId,branch:"الدورة",company:d.companyId,changed:new Date().toISOString(),organizer:"منظّم الفحص",revision:"1",data:clone(d)}));
     catalog.banks[0].prices[1].price=36000000;
     assert.deepEqual(await page.evaluate(async()=>{
@@ -160,7 +175,7 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     await log.getByRole("button",{name:"إغلاق"}).click();
     assert.deepEqual(errors,[]);
     await page.setViewportSize({width:1366,height:768});
-    for(const key of ["book:184106","book:184107"]){
+    for(const key of ["book:"+BankTerms.id,"book:"+BankTerms.delivery]){
       await page.evaluate(async key=>{
         const sources=new Map(SheetLibrary.sources({drafts:true}));
         await WorkspaceShell.openDesign(key,sources.get(key),null,true);
@@ -168,7 +183,7 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
       const dlg=page.locator("dialog.book-order-editor[open]");
       const pick=dlg.locator(".book-editor-properties select").first();
       await pick.waitFor();
-      const isNomination=key==="book:184106";
+      const isNomination=key==="book:"+BankTerms.id;
       assert.equal(await pick.locator('option[value="nomMargin"]').count(),Number(isNomination));
       assert.equal(await pick.locator('option[value="vin"]').count(),1);
       if(isNomination){

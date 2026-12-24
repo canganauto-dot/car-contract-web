@@ -2,13 +2,11 @@
 
 ## Dashboard and register snapshots
 
-For an approved rollout, apply [the additive D1 migration](worker/register-cache.sql) to Bakheet before releasing the private Worker and then the hosted Pages build. The migration adds nine change tokens, a completion marker and write triggers. It does not backfill contracts. Verify that the marker is present and inspect write latency and D1 usage after release. Before enabling on a restored database, verify the triggers and regenerate the tokens to invalidate older browser snapshots.
+The hosted client uses the existing `cf_register_clock` row and triggers described under Register refresh. No additional D1 migration is needed where that clock is installed. The normal session heartbeat checks for changes. Manual refresh reads the same tokens immediately. When returning after a missed heartbeat, the app checks again once they are a minute old.
 
 Authenticated sessions receive change tokens and a session-specific key. The browser keeps only list summaries and dashboard rows in this cache. A remembered session can reuse encrypted IndexedDB entries after server verification. Each store holds at most 96 pages and 16 MiB, with a maximum reuse window of 24 hours. Access changes and logout invalidate the cached scope. Keep detail reads, exports, print operations and approval checks live. Update the triggers and the client write mapping when adding new register data sources. Bump the snapshot format in `register-cache.js` if the list representation changes.
 
-To disable the cache, remove only the `ready` marker from `cf_register_versions`. Clients fall back to live reads on the next successful check or sign-in. Keep the table while its triggers are installed. Reapplying the migration restores the marker. Older Workers ignore this metadata.
-
-For tests use a hosted Cloudflare build in `CONTRACT_TEST_BUILD`. Run `node --test cloudflare/tests/cache-browser.mjs` and the standard Worker and release browser suites with `TEST_REGISTER_CACHE=1`. Unset it to exercise the legacy fallback. For a comparison, run `node --test cloudflare/tests/cache-benchmark.mjs` from the repository root with `BENCH_BASELINE=1` and the earlier build, then unset that flag and run with the candidate. Both use synthetic fixtures and intercept all browser traffic.
+For tests use a hosted Cloudflare build in `CONTRACT_TEST_BUILD`. Run `node --test cloudflare/tests/cache-browser.mjs` and the standard Worker and release browser suites. For a comparison, run `node --test cloudflare/tests/cache-benchmark.mjs` from the repository root with `BENCH_BASELINE=1` and the earlier build, then unset that flag and run with the candidate. Both use synthetic fixtures and intercept all browser traffic.
 
 ## Browser sessions and login limits
 
@@ -125,6 +123,12 @@ Use the record key and revision to identify a document. Read its printed number 
 ## Installed app notifications
 
 Apply `worker/app-push.sql` before deploying the notification Worker. Existing subscriptions have no app or browser indicator. Opening the installed app with notifications enabled registers its current endpoint in `cf_app_push`. Browser tabs retain the account inbox but do not register for pushes or display device alerts. The installed app can show a local alert if the provider failed to create a subscription.
+
+## Register refresh
+
+Apply `worker/register-clock.sql` to D1 after `worker/runtime.sql` and `worker/archive.sql`, before publishing the Worker and Pages bundle. The script is additive and safe to run again. It adds one row of opaque change tokens and triggers that update the relevant tokens inside the writing transaction.
+
+The existing session check reads that row when requested. A client with no tokens falls back to timed refresh. The client limits in-memory lists by size and encrypts remembered snapshots using the verified session. Logout and permission changes clear these entries. File downloads, editing, printing and reports still use live authorization. To check the release, run `node --test tests/register-clock.test.mjs` in `cloudflare` and run `tests/release-browser.mjs` against the new Pages build.
 
 ## Production deployment
 

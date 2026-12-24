@@ -77,6 +77,10 @@ const gate=()=>{let open;const wait=new Promise(resolve=>{open=resolve;});return
     await ready();
     assert.equal(calls.filter(x=>x==="login").length,1);
     assert.equal(assets.filter(x=>x.endsWith(".wasm")).length,0);
+    assert(!assets.some(x=>x.endsWith("/contract-font.css")||x.startsWith("/assets/media/")),
+      "the archive should not download print artwork, hidden settings previews or the document font");
+    assert(!assets.some(x=>/^\/assets\/(avatars\/|desk\/.*\.webp$)/.test(x)),
+      "an account without an avatar should not download the car gallery");
     assert.equal(assets.filter(x=>x.endsWith("/seed.js")).length,1);
     assert.equal(assets.filter(x=>x.endsWith("/theme.css")).length,2);
     assert(await page.evaluate(()=>document.getElementById("workspaceTheme").sheet.cssRules.length>0));
@@ -125,6 +129,8 @@ const gate=()=>{let open;const wait=new Promise(resolve=>{open=resolve;});return
     failEngine=false;
     await page.evaluate(()=>Services.createContract(4));
     assert(await page.locator("#pages .document-ink").count()>0);
+    assert.equal(assets.filter(x=>x.endsWith("/contract-font.css")).length,1);
+    assert(await page.evaluate(()=>Array.from(document.fonts).some(f=>f.family.includes("Alyamama")&&f.status==="loaded")));
     assert.equal(assets.filter(x=>x.endsWith(".wasm")).length,2);
     assert.deepEqual(errors,[]);
     console.log("PASS document download can fail and retry without reloading or reserving an extra number; restored renderer paints the letter");
@@ -164,7 +170,7 @@ const gate=()=>{let open;const wait=new Promise(resolve=>{open=resolve;});return
       await agent.waitForFunction(()=>window.captureRequested);
       assert.equal(await agent.locator(".qr-pick").isVisible(),true);
       assert.equal(await agent.getByRole("link",{name:"الأرشيف",exact:true}).getAttribute("href"),"?agent-archive=1");
-      assert(!requests.some(p=>/\/(?:assets\/(?!js\/hosted-entry|desk\/cairo\.woff2|login\/uni-[vt]-small\.webp)|seed\.js$|workspace\.js$)/.test(p)),requests.join(", "));
+      assert(!requests.some(p=>/\/(?:assets\/(?!js\/hosted-entry|desk\/cairo\.woff2)|seed\.js$|workspace\.js$)/.test(p)),requests.join(", "));
       assert.deepEqual(calls.slice(start),["login"]);
       const id="7268d5c9-83a2-4f86-b551-997981474510",qr=QRCode(0,"M");qr.addData(id);qr.make();
       const image=Buffer.from(qr.createDataURL(8).split(",")[1],"base64");

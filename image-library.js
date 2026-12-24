@@ -361,6 +361,10 @@ class ImageLibrary {
     title.textContent = slot.label;
     const img = document.createElement("img");
     img.alt = slot.label;
+    // The settings panels are built even on the archive screen. These previews
+    // can be full-page artwork. Document and print images use separate elements.
+    img.loading = "lazy";
+    img.decoding = "async";
     if (src) img.src = WebResources.image(safeImage(src));
     else img.hidden = true;
     const status = document.createElement("small");

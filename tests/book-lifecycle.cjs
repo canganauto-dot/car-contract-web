@@ -36,7 +36,7 @@ const {chromium}=require("playwright"),{PGlite}=require("@electric-sql/pglite"),
     const vm=require("node:vm");
     const env=vm.createContext({crypto:globalThis.crypto,document:{addEventListener(){},querySelector(){return {};}},
       $:()=>({}),Archive:{},Workbench:{},d:{},sessionStorage:{getItem:()=>null}});
-    for(const file of ["print-plan.js","cloud.js","sales-forms.js","contract-services.js","archive-output.js"])
+    for(const file of ["print-plan.js","cloud.js","register-cache.js","sales-forms.js","contract-services.js","archive-output.js"])
       vm.runInContext(fs.readFileSync(file,"utf8"),env,{filename:file});
     const {Cloud,SalesForms,ArchiveOutput,Services}=vm.runInContext("({Cloud,SalesForms,ArchiveOutput,Services})",env);
     const write=(user,action,p)=>run("public.contract_archive($1,$2,$3)",user,action,{company,...p});

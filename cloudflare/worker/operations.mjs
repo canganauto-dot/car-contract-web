@@ -13,7 +13,7 @@ import {
 } from "./trash.mjs";
 import { changeForm, assignSeller, convertForm } from "./form-changes.mjs";
 import { login, refresh, actor, logout, AuthError } from "./auth.mjs";
-import { registerAccess, registerVersions } from "./register-cache.mjs";
+import { sha256 } from "./data.mjs";
 import { profile } from "./session.mjs";
 import { directory, createBranch, formPreference } from "./branches.mjs";
 import { layouts, templateCatalog, layoutInfo } from "./layouts.mjs";
@@ -42,6 +42,20 @@ import {
 import { transfers } from "./ownership.mjs";
 import { download } from "./files.mjs";
 
+// Piggyback on the existing authenticated session check. There is no extra
+// browser request and this one indexed read is independent of archive size.
+async function registerClock(db, p) {
+  if (p.registerClock !== true) return;
+  try {
+    return await db.prepare(
+      "SELECT documents,drafts,forms,form_drafts,transfers,banks,agencies,access FROM cf_register_clock WHERE id=1",
+    ).first();
+  } catch (error) {
+    // During a rolling upgrade an older database can still use timed refresh.
+    if (!/no such table: (?:main\.)?cf_register_clock/i.test(String(error))) throw error;
+  }
+}
+
 // Internal service entry only. Do not trust JSON user/role claims, endpoints or paths.
 export async function operation(env, p, bearer, address) {
   const db = env.DB;
@@ -64,19 +78,24 @@ export async function operation(env, p, bearer, address) {
     bearer = tokens.access_token;
   }
   const user = await actor(db, bearer);
+  if (p.action === "register_versions") return {versions:await registerClock(db,{registerClock:true})};
   if (p.action === "password_status")
-    return { dueAt: user.dueAt ?? null, passwordClock: Date.now() };
-  if (p.action === "register_versions") return {versions:await registerVersions(db)};
+    return { dueAt: user.dueAt ?? null, passwordClock: Date.now(), registerClock:await registerClock(db,p) };
   if (tokens || p.action === "session") {
-    const cache = await registerAccess(db,user);
+    const [member,clock]=await Promise.all([profile(db,user.id),registerClock(db,p)]);
     const account = {
-      ...(await profile(db, user.id)),
+      ...member,
+      ...(clock?{registerClock:clock}:{}),
       passwordRotation: true,
       passwordClock: Date.now(),
       passwordChangeAt: user.dueAt ?? null,
       formsWorkspace: true,
       documentPages: true,
-      ...(cache ? {registerCache:cache} : {}),
+      // The random server-side session identifier survives token rotation.
+      // Only return a derived local encryption key to authenticated clients.
+      ...(clock && user.session && p.encryptedRegisters===true ? {
+        registerKey:await sha256(new TextEncoder().encode("bakheet-registers-v1:"+user.session))
+      } : {}),
     };
     return tokens ? { ...tokens, account } : account;
   }

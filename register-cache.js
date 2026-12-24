@@ -72,172 +72,205 @@ class RegisterStore {
   }
 }
 
-class RegisterCache {
-  static interval=60000;
-  static configure(access,reset){
-    const old=Cloud.registerCache;
-    if(old&&(reset||old.key!==access?.key||old.versions.access!==access?.versions.access)){
-      old.close();
+// Cache only authorized list summaries. Opening a record, printing and exporting
+// still go through their own readers. Never put API responses in the service worker.
+const RegisterCache={
+  get prefix(){return Cloud.registerPrefix;},
+  entries:new Map(),
+  positions:new Map(),
+  stamps:new Map(),
+  interval:60000,
+  maxAge:24*60*60*1000,
+  fresh:45000,
+  sources:{
+    contracts:["documents","forms","transfers"],letters:["documents","transfers"],
+    ownership:["documents","transfers"],agent:["documents","transfers"],
+    banks:["documents","banks"],forms:["forms","form_drafts","documents"],drafts:["drafts","form_drafts","forms","documents"],
+    trash:["documents","transfers","forms","form_drafts","drafts"],
+    agencies:["agencies","forms"],branches:[],
+    "home-contracts":["documents","forms"],"home-forms":["forms","documents"],
+    "home-banks":["documents","banks"],"home-ownership":["documents","transfers"]
+  },
+  version(group,clock=this.clock){
+    if(!clock)return "";
+    return [clock.access,...(this.sources[group]||["documents"]).map(key=>clock[key])].join(".");
+  },
+  configure(key,clock){
+    if(this.key&&(this.key!==key||this.clock?.access!==clock?.access))this.close();
+    if(key&&clock&&Cloud.tokens&&Cloud.documentPages&&!this.key){
+      this.key=key;
+      this.stamps.clear();this.blockRestore=false;
+      Cloud.registerCache=this;
+      if(Cloud.remember&&globalThis.crypto?.subtle){
+        try{this.disk=new RegisterStore(key);}catch{}
+      }
     }
-    if(!Cloud.registerCache&&access?.key&&Cloud.tokens&&Cloud.documentPages){
-      Cloud.registerCache=new RegisterCache(access);
-    }
-  }
-  constructor({versions,key}){
-    this.versions=versions;
-    this.key=key;
-    this.checked=Date.now();
-    this.pages=new Map();
-    this.size=0;
-    this.generation=0;
-    this.views=new WeakMap();
-    if(Cloud.remember&&globalThis.crypto?.subtle){
-      try{this.disk=new RegisterStore(key);}catch{}
-    }
-    if(typeof BroadcastChannel!=="undefined"){
-      try{
-        this.channel=new BroadcastChannel("bakheet-register-invalidations-v1");
-        this.channel.onmessage=event=>{
-          if(Array.isArray(event.data))this.invalidate(event.data,false);
-        };
-      }catch{}
-    }
-  }
+    this.verify(clock);
+  },
   close(){
-    this.channel?.close();
-    this.pages.clear();
+    this.clear();
     this.disk?.clear().catch(()=>{});
-    if(Cloud.registerCache===this)Cloud.registerCache=null;
-  }
-  // Only the active navigation can opt in. Details, previews, exports, print
-  // reads, approvals and editor conflict checks always go to the Worker.
-  section(action,data,signal){
-    if(!signal||typeof SalesForms==="undefined"||signal!==SalesForms.listTicket||
-       data.report||data.overview||data.dashboard)return;
-    if(action==="document_page"){
-      if(data.mode==="archive")return data.collection||"contracts";
-      if(data.mode==="drafts")return "drafts";
-      if(data.mode==="links")return "ownership";
-    }
-    if(action==="ownership_list"&&data.includeLinks)return "ownership";
-    if(action==="agency_list")return "agencies";
-    if(action==="forms_list"&&!data.id)return "forms";
-  }
-  changed(action){
-    const groups={
-      bank_append:["banks"],draft:["drafts"],number:["drafts"],
-      agency_save:["agencies"],agency_delete:["agencies"],agency_confirm:["agencies"],agency_settings:["agencies"],
-      qr_read:["ownership","scans"],qr_issue:["ownership","scans"],qr_change:["ownership","scans"],ownership_correct:["ownership","scans"],
-      ownership_remove:["ownership"],upload:["contracts","letters","banks","ownership"]
-    };
-    if(groups[action])this.invalidate(groups[action]);
-    else if(/^(form_(save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|assign_form_seller|repeat_(create|approve)|issue|confirm_archive_print|remove|remove_issued|move_contract|trash_(restore|purge|staff_draft)|update|document_permissions_save|writing_branch|province_create|brand_save)$/.test(action))
-      this.invalidate(Object.keys(this.versions).filter(k=>k!=="access"));
-  }
-  invalidate(groups,broadcast=true){
-    // Never let a delayed pre-write check bless old rows. Until the next
-    // check these groups cannot be served from memory or disk.
-    this.generation++;
-    this.pending=null;
-    Cloud.pendingLists.clear();
-    for(const name of groups)if(name!=="access"&&Object.hasOwn(this.versions,name))this.versions[name]=null;
-    if(broadcast)this.channel?.postMessage(groups);
-  }
+    this.disk=this.key=this.clock=this.pending=null;
+    this.checkedAt=0;
+    Cloud.registerCache=null;
+  },
   check(){
     if(this.pending)return this.pending;
-    const generation=this.generation;
+    const epoch=this.epoch,revision=this.revision;
     const check=async()=>{
       const {versions}=await Cloud.request("register_versions");
-      if(Cloud.registerCache!==this)return;
-      if(generation!==this.generation)return this.check();
-      if(!versions||versions.access!==this.versions.access){
+      if(this.epoch!==epoch||!Cloud.tokens)return;
+      if(this.revision!==revision)return this.check();
+      if(!versions||versions.access!==this.clock?.access){
         await Cloud.refreshStaffSession();
-        if(Cloud.registerCache===this)throw Error("تعذّر التحقق من صلاحيات السجل.");
+        if(Cloud.registerCache&&this.clock?.access!==versions?.access)throw Error("تعذّر التحقق من صلاحيات السجل.");
         return;
       }
-      if(Object.keys(versions).some(k=>this.versions[k]!==versions[k]))Cloud.pendingLists.clear();
-      this.versions=versions;
-      this.checked=Date.now();
+      Cloud.account.registerClock=versions;
+      this.verify(versions);
     };
     const pending=this.pending=check().finally(()=>{if(this.pending===pending)this.pending=null;});
     return pending;
-  }
-  current(ticket){
-    const view=this.views.get(ticket);
-    return view&&view.until>Date.now()&&view.day===this.day()&&
-      [...view.sections].every(([section,stamp])=>stamp&&stamp===this.versions[section]);
-  }
-  day(){return new Date(Date.now()+10800000).toISOString().slice(0,10);}
-  track(ticket,section,stamp,until){
-    let view=this.views.get(ticket);
-    if(!view)this.views.set(ticket,view={sections:new Map(),day:this.day(),until});
-    view.sections.set(section,stamp);
-    view.until=Math.min(view.until,until);
-  }
-  remember(name,entry){
-    const previous=this.pages.get(name);
-    if(previous){this.size-=previous.json.length*2;this.pages.delete(name);}
-    this.pages.set(name,entry);this.size+=entry.json.length*2;
-    while(this.pages.size>RegisterStore.count||this.size>RegisterStore.limit){
-      const first=this.pages.keys().next().value;
-      this.size-=this.pages.get(first).json.length*2;
-      this.pages.delete(first);
+  },
+  verify(clock){
+    const old=this.clock;
+    this.clock=clock;
+    this.checkedAt=clock?Date.now():0;
+    if(!old)return;
+    const changed=Object.keys(this.sources).filter(g=>this.version(g,old||null)!==this.version(g));
+    if(changed.length){
+      Cloud.pendingLists.clear();
+      this.clear(...changed);
     }
-  }
-  expiry(section,value){
-    let until=Date.now()+86400000;
-    if(section==="agencies")for(const batch of value.batches||[]){
-      if(batch.editUntil)until=Math.min(until,batch.editUntil);
+  },
+  confirmed(time){
+    const now=Date.now();
+    // Recalculate time-based actions even during long idle periods.
+    return time>0&&time<=this.checkedAt&&now-this.checkedAt<60000&&now-time<this.maxAge&&
+      Math.floor((now+10800000)/86400000)===Math.floor((time+10800000)/86400000);
+  },
+  init(onClear){
+    Cloud.dropStoredRegisters();
+    this.onClear=onClear;
+    this.bind();
+    this.clock=Cloud.account.registerClock;
+    this.blockRestore=false;
+    this.checkedAt=this.clock?Date.now():0;
+    if(this.listening)return;
+    this.listening=true;
+    if(typeof BroadcastChannel==="function"){
+      try{
+        this.channel=new BroadcastChannel("bk-register-changes");
+        this.channel.onmessage=({data})=>{
+          if(Array.isArray(data))this.clear(...data);
+        };
+      }catch{}
     }
-    if(section==="forms")for(const row of value){
+  },
+  bind(){
+    const scope=JSON.stringify([Cloud.endpoint,Cloud.tokens?.generation,Cloud.accessScope(),
+      Cloud.brands.map(c=>c.branches.map(b=>[b.id,b.name]))]);
+    if(this.scope===scope)return;
+    this.entries.clear();this.positions.clear();this.scope=scope;
+  },
+  clear(...groups){
+    this.revision=(this.revision||0)+1;
+    this.pending=null;
+    if(groups.includes("home"))groups.push(...Object.keys(this.sources).filter(k=>k.startsWith("home-")));
+    if(!groups.length){
+      this.epoch=(this.epoch||0)+1;this.entries.clear();this.positions.clear();this.scope=null;this.blockRestore=true;
+    }else for(const group of groups){
+      this.stamps.set(group,(this.stamps.get(group)||0)+1);
+      for(const [key,entry] of this.entries)if(entry.group===group)this.entries.delete(key);
+    }
+    Cloud.dropStoredRegisters(groups);
+    if(groups.some(k=>k.startsWith("home-")))groups.push("home");
+    this.onClear?.(groups);
+  },
+  changed(...groups){
+    this.clear(...groups);
+    try{this.channel?.postMessage(groups);}catch{}
+  },
+  invalidate(action){
+    if(action==="draft")return this.changed("drafts");
+    if(action==="remove")return this.changed("drafts","trash");
+    if(action==="form_save")return this.changed("forms","drafts");
+    if(action.startsWith("form_")||action==="assign_form_seller")return this.changed("forms","home","contracts","agencies","trash");
+    if(action.startsWith("agency_"))return this.changed("agencies");
+    if(action==="bank_append")return this.changed("banks","home-banks");
+    if(["qr_change","qr_read","ownership_remove","ownership_correct"].includes(action))
+      return this.changed("ownership","agent","contracts","letters","home-ownership","trash");
+    this.changed();
+  },
+  remember(key,top,shown){
+    this.positions.delete(key);
+    this.positions.set(key,{top,shown});
+    if(this.positions.size>16)this.positions.delete(this.positions.keys().next().value);
+  },
+
+  // Keep the current cursor and scroll position in memory. Only remembered,
+  // authenticated sessions may recover encrypted pages across restarts.
+  save(entry){
+    const {key,text}=entry;
+    this.entries.delete(key);
+    if(text.length>RegisterStore.limit/2)return;
+    this.entries.set(key,entry);
+    let size=0,count=0;
+    for(const [k,v] of [...this.entries].reverse()){
+      size+=v.text.length*2;
+      if(++count>RegisterStore.count||size>RegisterStore.limit)this.entries.delete(k);
+    }
+  },
+  expires(group,data,time){
+    let until=time+(this.clock?this.maxAge:this.fresh);
+    if(group==="agencies")for(const b of data.batches||[]){
+      if(b.editUntil)until=Math.min(until,b.editUntil);
+    }
+    if(group==="forms")for(const row of data.rows||[]){
       if(row.can_edit_own)until=Math.min(until,Date.parse(row.first_release)+7200000);
     }
     return until;
-  }
-  async read(section,query,load,ticket){
-    // Printed lists include the most recent barcode read. Dashboard sales
-    // and bank totals are independent of these scans.
-    const scans=typeof query==="string"&&["contracts","letters","banks"].includes(section);
-    if(!this.versions[section]||scans&&!this.versions.scans||Date.now()-this.checked>=RegisterCache.interval){
-      try{await this.check();}
-      catch(error){
-        ticket.throwIfAborted();
-        if([401,403].includes(error.status))throw error;
-        // A failed version check must never prevent a fresh authorized read.
-        this.track(ticket,section,null,0);
-        return load();
+  },
+  open(group,parts,{disk=true}={}){
+    this.bind();
+    const viewKey=this.prefix+group+":"+JSON.stringify(parts),key=viewKey+":"+this.version(group);
+    const {scope,epoch}=this,stamp=this.stamps.get(group);
+    const current=()=>this.scope===scope&&this.epoch===epoch&&this.stamps.get(group)===stamp;
+    const store=disk&&this.clock&&this.disk;
+    const identity=store&&JSON.stringify(["v3",this.key,Cloud.endpoint,Cloud.accessScope(),key]);
+    let previous=this.entries.get(key),value;
+    if(previous&&previous.until>Date.now())value=JSON.parse(previous.text);
+    else{previous=null;this.entries.delete(key);}
+    return {key,viewKey,current,
+      get value(){return value;},
+      get time(){return previous?.time||0;},
+      get fresh(){return !!value&&current()&&previous.until>Date.now()&&
+        (Date.now()-previous.time<RegisterCache.fresh||RegisterCache.confirmed(previous.time));},
+      restore:async signal=>{
+        if(!store||previous||this.blockRestore||stamp||!current()||Date.now()-this.checkedAt>=this.interval)return;
+        const entry=await store.get(identity).catch(()=>null);
+        signal?.throwIfAborted();
+        if(!entry||!current()||entry.until<=Date.now())return;
+        try{
+          const {time,text}=JSON.parse(entry.json);
+          if(!this.confirmed(time))return;
+          value=JSON.parse(text);
+          previous={key,group,text,time,until:entry.until};
+          this.save(previous);
+        }catch{value=previous=null;}
+      },
+      put:(data,time=Date.now())=>{
+        if(!current())return false;
+        const text=JSON.stringify(data),same=previous?.text===text;
+        const until=this.expires(group,data,time);
+        if(until>Date.now()){
+          previous={key,group,time,text,until};
+          this.save(previous);
+          if(store&&text.length<=RegisterStore.limit/2)
+            store.put(identity,{json:JSON.stringify({time,text}),until}).catch(()=>{});
+        }
+        return same;
       }
-    }
-    ticket.throwIfAborted();
-    const stamp=this.versions[section],scope=Cloud.accessScope(),generation=this.generation;
-    if(!stamp||Cloud.registerCache!==this)return load();
-    const scanStamp=scans&&this.versions.scans;
-    if(scans)this.track(ticket,"scans",scanStamp,Infinity);
-    const name=JSON.stringify(["v1",this.key,this.versions.access,scope,section,stamp,scanStamp,query]);
-    const valid=()=>generation===this.generation&&(!scans||scanStamp===this.versions.scans)&&Cloud.registerCache===this&&this.versions[section]===stamp&&Cloud.accessScope()===scope;
-    let entry=this.pages.get(name);
-    if(!entry&&this.disk)entry=await this.disk.get(name).catch(()=>null);
-    ticket.throwIfAborted();
-    if(entry?.until>Date.now()&&valid()){
-      this.remember(name,entry);
-      this.track(ticket,section,stamp,entry.until);
-      return JSON.parse(entry.json);
-    }
-    let value;
-    try{value=await load();}
-    catch(error){this.track(ticket,section,null,0);throw error;}
-    ticket.throwIfAborted();
-    if(!valid()||!value||value.scopeChanged||value.links?.scopeChanged){
-      this.track(ticket,section,null,0);
-      return value;
-    }
-    const until=this.expiry(section,value);
-    this.track(ticket,section,stamp,until);
-    if(until>Date.now()){
-      entry={json:JSON.stringify(value),until};
-      this.remember(name,entry);
-      this.disk?.put(name,entry).catch(()=>{});
-    }
-    return value;
+    };
   }
-}
+};

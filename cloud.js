@@ -127,6 +127,16 @@ document.addEventListener("click",event=>{
   tracked.tracksActivity=true;button.onclick=tracked;
 },true);
 const Cloud = {
+  registerPrefix:"bk-register-v2:",
+  dropStoredRegisters(groups=[]){
+    try{
+      for(let i=sessionStorage.length-1;i>=0;i--){
+        const key=sessionStorage.key(i);
+        if(key?.startsWith(this.registerPrefix)&&(!groups.length||groups.some(g=>key.startsWith(this.registerPrefix+g+":"))))
+          sessionStorage.removeItem(key);
+      }
+    }catch{}
+  },
   get enabled(){return (typeof seed==="undefined"||!seed.offline) && !!document.querySelector('meta[name="contract-cloud"]');},
   get endpoint(){return document.querySelector('meta[name="contract-cloud"]').content;},
   get company(){return this.account?.companies?.find(c=>c.sharedBrand && c.id==="bakheet") || this.account?.companies.find(c=>c.id===sessionStorage.getItem("contract-company")) || this.account?.companies[0];},
@@ -186,18 +196,16 @@ const Cloud = {
     signal?.throwIfAborted();
     const token=authenticated||action==="refresh"&&this.tokens?.cookie?this.tokens?.access_token:undefined;
     if(action==="login"||action==="refresh")data={...data,remember:!!this.remember};
+    if(["login","session","refresh","password_status"].includes(action)&&this.endpoint.endsWith("/api/contract-access"))
+      data={...data,registerClock:true,encryptedRegisters:true};
     const body=JSON.stringify({...data,company:data.company || this.company?.id,action});
-    if(token&&["list","forms_list","document_page","ownership_list","alerts","agency_list"].includes(action)){
-      const read=()=>this.sharedList(body,token,signal,action);
-      const section=this.registerCache?.section(action,data,signal);
-      return section?this.registerCache.read(section,body,read,signal):read();
-    }
-    const changes=/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|repeat_create|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|confirm_archive_print|update|move_contract|qr_change|logout)$/.test(action);
-    if(changes||action==="alerts_seen"||action==="bank_append")this.pendingLists.clear();
+    if(token&&["list","forms_list","document_page","ownership_list","alerts"].includes(action))return this.sharedList(body,token,signal,action);
+    const changes=/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|assign_form_seller|repeat_create|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|confirm_archive_print|update|move_contract|qr_change|qr_read|bank_append|agency_(?:save|confirm|delete|cancel|settings)|trash_(?:restore|purge|staff_draft)|document_permissions_save|logout)$/.test(action);
+    if(changes||action==="alerts_seen")this.pendingLists.clear();
     let result;
     try{result=await this.send(body,token,authenticated,signal,action);}
     catch(error){
-      if(error.status===409||["network","response"].includes(error.diagnostic))this.registerCache?.changed(action);
+      if(changes&&(error.status===409||["network","response"].includes(error.diagnostic)))this.registerCache?.invalidate(action);
       // Only print confirmations with server receipts can retry a lost reply.
       // Keep the very same request (including the version and number).
       if(!((action==="issue"&&data.printRequest)||(action==="agency_confirm"&&data.request))||signal?.aborted||navigator.onLine===false||
@@ -206,11 +214,10 @@ const Cloud = {
       if(navigator.onLine===false||token!==this.tokens?.access_token)throw error;
       result=await this.send(body,token,authenticated,signal,action);
     }
-    this.registerCache?.changed(action);
     if(action==="alerts_seen")this.pendingLists.clear();
-    if(changes||action==="bank_append"){
+    if(changes){
       this.pendingLists.clear();
-      if(typeof SalesForms!=="undefined")SalesForms.registerCache?.clear();
+      if(typeof SalesForms!=="undefined")SalesForms.registerCache?.invalidate(action);
       if(typeof Workbench!=="undefined")Workbench.draftCache=null;
     }
     return result;
@@ -399,6 +406,10 @@ const Cloud = {
     sessionStorage.removeItem("contract-auth");if(this.remember)localStorage.removeItem("contract-auth");this.tokens=null;},
   clearRegisterAccess(){
     this.registerCache?.close();
+    // Login can expire before the authenticated workspace bundle is loaded.
+    if(typeof SalesForms==="undefined"){this.dropStoredRegisters();return;}
+    SalesForms.registerCache?.clear();
+    SalesForms.rows=[];SalesForms.displayedRows=[];SalesForms.agentRows=[];
     if(typeof FormInbox==="undefined")return;
     if(typeof BakheetDesk!=="undefined")BakheetDesk.clearScope();
     FormInbox.clear();
@@ -407,9 +418,7 @@ const Cloud = {
     this.pendingLists.clear();
     if(!SalesForms.panel||SalesForms.panel.hidden||SalesForms.active)return;
     SalesForms.navigationRequest?.abort();
-    SalesForms.registerCache?.clear();
     SalesForms.listTicket=null;
-    SalesForms.displayedRows=[];
     SalesForms.selected.clear();
     if(SalesForms.content){
       SalesForms.showContent(null);
@@ -418,7 +427,7 @@ const Cloud = {
   },
   setAccount(value){
     const previous=this.documentPages&&this.company?this.accessScope():null;
-    const {registerCache,...profile}=value;
+    const {registerKey,...profile}=value;
     this.account=this.profile(profile);Diagnostics.schedule();
     // Initial authentication runs before the workspace loads. prepare() sets its first branch.
     if(typeof startReady!=="undefined"&&startReady&&this.formsReady&&this.company&&cfg?.fixed)
@@ -426,7 +435,7 @@ const Cloud = {
     if(value.passwordRotation)this.watchPasswordDeadline(value.passwordChangeAt,value.passwordClock);
     const reset=previous&&previous!==this.accessScope();
     if(reset)this.clearRegisterAccess();
-    if(typeof RegisterCache!=="undefined")RegisterCache.configure(registerCache,reset);
+    if(typeof RegisterCache!=="undefined")RegisterCache.configure(registerKey,value.registerClock);
     return this.account;
   },
   async refreshStaffSession(){
@@ -434,7 +443,7 @@ const Cloud = {
     const updated=await this.request("session");
     if(!this.tokens||this.account!==account||updated.userId!==account?.userId)return;
     const before=this.accessScope();
-    const visible=SalesForms.listing&&!SalesForms.panel?.hidden&&!SalesForms.active;
+    const visible=typeof SalesForms!=="undefined"&&SalesForms.listing&&!SalesForms.panel?.hidden&&!SalesForms.active;
     this.setAccount(updated);
     if(Cloud.formsReady&&!Cloud.agent)AgencyChoice.refresh();
     if(this.restricted&&cfg?.companies)this.prepareBrands(cfg);
@@ -460,14 +469,22 @@ const Cloud = {
       document.addEventListener("visibilitychange",()=>{if(!document.hidden&&this.tokens&&this.passwordDue&&this.passwordDue<=Date.now())expire();});
       this.watchRefresh("staff-session",()=>{
         if(!this.tokens||!this.account?.passwordRotation)return;
-        // Document permissions and the password deadline share a single heartbeat.
-        if(this.documentPages&&!this.restricted&&this.company?.role!=="administrator"){
-          this.refreshStaffSession().catch(()=>{});
-        }else this.request("password_status").then(r=>{
-          if(this.tokens)this.watchPasswordDeadline(r.dueAt,r.passwordClock);
-        }).catch(()=>{});
+        // Check list changes with the existing permissions / password heartbeat.
+        this.staffCheck=this.checkStaff().catch(()=>{});
       });
     }
+  },
+  async checkStaff(){
+    if(this.documentPages&&!this.restricted&&this.company?.role!=="administrator")
+      return this.refreshStaffSession();
+    const account=this.account;
+    const r=await this.request("password_status");
+    if(!this.tokens||this.account!==account)return;
+    this.watchPasswordDeadline(r.dueAt,r.passwordClock);
+    if(r.registerClock&&r.registerClock.access!==account.registerClock?.access)
+      return this.refreshStaffSession();
+    account.registerClock=r.registerClock;
+    if(typeof SalesForms!=="undefined"&&SalesForms.panel)SalesForms.registerCache?.verify(r.registerClock);
   },
   askNewPassword(host,login,username,current){
     const form=document.createElement("form");
@@ -825,7 +842,7 @@ const Cloud = {
       headers:{Authorization:"Bearer "+token,"Content-Type":blob?"application/pdf":"application/json"},
       body:blob||JSON.stringify({...meta,action:"file"})})).catch(e=>{throw Diagnostics.failure(e,blob?"upload":"download");});
     if(!response.ok&&(blob||response.status!==404))throw this.serviceFailure(response.status,await response.json().catch(()=>null)||{error:"تعذّر نقل نسخة المستند."},blob?"upload":"download");
-    if(blob)this.registerCache?.changed("upload");
+    if(blob)this.registerCache?.changed("contracts","letters","ownership","banks","agent","home");
     return response;
   },
   async file(entry,purpose,blob,signal,upload){

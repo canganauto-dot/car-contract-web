@@ -5,8 +5,8 @@ const BookModels = {
     {id:184103,name:"تعهد استلام مركبة"},
     {id:184104,name:"تعهد تسليم مركبة"},
     {id:184105,name:"تسوية"},
-    {id:184106,name:"ترشيح مصرفي"},
-    {id:184107,name:"محضر تسليم مصرفي"},
+    {id:BankTerms.id,name:"ترشيح مصرفي"},
+    {id:BankTerms.delivery,name:"محضر تسليم مصرفي"},
   ],
   types(config=cfg){
     const books=[{id:0,name:"نقل ملكية"},{id:4,name:"تخويل قيادة"},{id:3,name:"التنازل"},...(config.letterTemplates||[])];

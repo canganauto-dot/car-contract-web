@@ -62,6 +62,9 @@ const FormInbox={
     if(rows[0]&&Number(rows[0].id)<=this.readThrough)rows[0].unread_count=0;
     this.rows=rows.concat(tail);this.updateBadge();this.redraw?.();
     this.lastAlert=Math.max(previous||0,Number(rows[0]?.id)||0);
+    if(previous!==undefined&&this.lastAlert>previous&&!Cloud.account.registerClock){
+      this.ui?.registerCache?.clear("forms","home");
+    }
     // Tabs and installed windows can share the same service worker. Only use
     // polling for device banners when the installed app could not subscribe.
     if(!this.installed()||!this.deliveryError||previous===undefined||

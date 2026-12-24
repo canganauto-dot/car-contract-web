@@ -41,10 +41,12 @@ export async function signIn(t, DB, username, password, {delay=0,agentArchive=fa
   const browser = await engine.launch();
   t.after(() => browser.close());
   const context = await browser.newContext({ serviceWorkers: "block" });
+  const carImages=new Set();
   await context.route("**/*", async (route) => {
     const req = route.request(),
       url = new URL(req.url());
     if (url.origin !== origin) return route.abort();
+    if(/^\/assets\/(avatars\/|desk\/.*\.webp$)/.test(url.pathname))carImages.add(url.pathname);
     if (url.pathname === "/api/contract-access") {
       const res = await gateway.fetch(
         new Request(url, {
@@ -91,5 +93,5 @@ export async function signIn(t, DB, username, password, {delay=0,agentArchive=fa
   await page.locator("[name=remember]").check({ force: true });
   await page.getByRole("button", { name: "تسجيل الدخول", exact: true }).click();
   await ready();
-  return {page, ready, errors, calls,objects};
+  return {page, ready, errors, calls,objects,carImages};
 }

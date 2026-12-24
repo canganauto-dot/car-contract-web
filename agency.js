@@ -114,29 +114,42 @@ const AgencyRegister={
     const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;
   },
   date(value){return String(value||"").slice(0,10).split("-").reverse().join("/");},
-  async open(ui,ticket,quiet){
+  async open(ui,ticket,quiet,slot=ui.registerSlot("archive","agencies")){
     const scope={workspace:Cloud.company.id};
     const call=(op,p={},silent=false)=>Cloud[silent?"request":"call"]("agency_"+op,{...p,...scope},true,ticket);
     const version=this.lastChange;
-    try{
-      const records=await call("list");
-      if(ticket.aborted||ui.listTicket!==ticket)return;
-      ui.listUpdated=Date.now();
-      if(!this.allowed())return;
-      if(quiet&&(version!==this.lastChange||ui.content.contains(document.activeElement)||document.querySelector(".agency-dialog[open],.agency-register[data-changing]")))return;
-      const reload=()=>{if(ui.listTicket===ticket)return ui.open("archive");};
+    const show=(records,at)=>{
+      ui.listUpdated=at;
+      const reload=()=>{
+        if(ui.listTicket!==ticket)return;
+        ui.registerCache.clear("agencies");
+        return ui.open("archive");
+      };
       const names=records.branches.map(b=>b.name),writing=records.branches.filter(b=>b.write).map(b=>b.name);
       const key=Cloud.accessScope();
-      if(this.scope!==key||ui.contentView!=="agencies"){
+      if(this.scope!==key){
         this.scope=key;this.query="";this.filter="";this.branch="";
       }
       if(!names.includes(this.branch))this.branch="";
       const api={records,call,writing,ui,reload,ticket};
       ui.displayedRows=[];ui.listing=true;
       ui.showContent("agencies",this.register(api,names));
+    };
+    try{
+      if(!quiet&&slot?.value&&this.allowed()){
+        show(slot.value,slot.time);
+        if(slot.fresh)return;
+      }
+      const records=await call("list",{},true);
+      if(ticket.aborted||ui.listTicket!==ticket||!this.allowed())return;
+      if(version!==this.lastChange||((quiet||slot?.value)&&(ui.content.contains(document.activeElement)||document.querySelector(".agency-dialog[open],.agency-register[data-changing]"))))return;
+      const at=Date.now();
+      if(slot?.put(records,at)&&ui.contentView==="agencies"){ui.listUpdated=at;return;}
+      show(records,at);
     }catch(error){
       if(ticket.aborted)return;
-      if(quiet){ui.status.textContent=error.message;return;}
+      if([401,403].includes(error.status))ui.clearRestrictedRegister();
+      if(quiet||slot?.value){ui.status.textContent=error.message;return;}
       ui.showContent("agency-error",this.make("p","",error.message),ui.button("إعادة المحاولة",()=>ui.open("archive")));
     }
   },
