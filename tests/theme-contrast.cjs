@@ -174,6 +174,17 @@ function measure(checks) {
     assert.equal(await tiles.locator("input:checked").inputValue(),"black-gold");
     verify("tiles",await app.evaluate(measure,ids.map(id=>['.theme-tile:has(input[value="'+id+'"]) .theme-tile-face'])));
     await app.locator("#workspaceHeader .shell-back").click();
+    await app.locator("#workspaceHeader .workspace-menu summary").click();
+    await app.locator("#workspaceHeader").getByRole("button",{name:"المظهر",exact:true}).click();
+    const appearance=app.getByRole("dialog",{name:"المظهر"});
+    const light=appearance.getByRole("group",{name:"الثيمات الفاتحة"});
+    const dark=appearance.getByRole("group",{name:"الثيمات الداكنة"});
+    assert.equal(await light.getByRole("radio").first().inputValue(),"cloud");
+    assert.equal(await dark.getByRole("radio").first().inputValue(),"graphite");
+    assert.equal(await appearance.locator("input:checked").inputValue(),"black-gold");
+    await light.locator(".theme-tile").first().click();
+    await appearance.getByRole("button",{name:"إغلاق"}).click();
+    assert.equal(await tiles.locator("input:checked").inputValue(),"cloud");
     await setTheme("silver");
     const publicPage=await ctx.newPage();
     await publicPage.goto(server.url+"reader/index.html?id="+id);

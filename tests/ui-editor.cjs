@@ -52,10 +52,21 @@ fs.mkdirSync(output, { recursive: true });
       await page.locator("#settingsShortcut").click();await page.locator(".settings-option>summary").filter({hasText:"المظهر"}).click();
       const panel = page.locator("#appearanceSettings");
       const tiles = panel.locator(".theme-tile");
-      assert.deepEqual(await tiles.allTextContents(), [
-        "أسود", "فضي", "وردي", "أسود وذهبي", "أبيض", "كحلي", "أخضر ملكي", "برقوقي",
-        "البخيت الفاتح", "رملي", "البخيت الداكن", "بترولي", "نحاسي", "زيتوني", "عاجي", "عنابي",
+      const light = panel.getByRole("group", {name:"الثيمات الفاتحة"});
+      const dark = panel.getByRole("group", {name:"الثيمات الداكنة"});
+      assert.deepEqual(await light.locator(".theme-tile").allTextContents(), [
+        "البخيت الفاتح", "فضي", "وردي", "أبيض", "رملي", "عاجي",
       ]);
+      assert.deepEqual(await dark.locator(".theme-tile").allTextContents(), [
+        "البخيت الداكن", "أسود", "أسود وذهبي", "كحلي", "أخضر ملكي",
+        "برقوقي", "بترولي", "نحاسي", "زيتوني", "عنابي",
+      ]);
+      const top = await light.boundingBox(), bottom = await dark.boundingBox();
+      assert(top.y + top.height <= bottom.y);
+      assert.equal(await tiles.count(), 16);
+      await light.locator(".theme-tile").last().click();
+      await page.keyboard.press("ArrowDown");
+      assert.equal(await tiles.locator("input:checked").inputValue(), "graphite");
       assert.equal(await panel.locator('input[type="range"]').count(), 1);
       const colors = [], tabs = [];
       for (const tile of await tiles.all()) {

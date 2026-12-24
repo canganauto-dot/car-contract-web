@@ -69,10 +69,26 @@ const UIPreferences = {
     const picker = document.createElement("fieldset");
     const groupId = "ui-theme-"+(++this.controlId);
     picker.className = "theme-picker";
-    const legend = document.createElement("legend");
-    legend.textContent = "الثيم";
-    const tiles = document.createElement("div");
-    tiles.className = "theme-tiles";
+    picker.setAttribute("aria-label", "الثيم");
+    const themeGroup = (mode, title) => {
+      const group = document.createElement("div");
+      const heading = document.createElement("div");
+      heading.id = groupId+"-"+mode;
+      heading.className = "theme-group-title";
+      heading.textContent = title;
+      group.setAttribute("role", "group");
+      group.setAttribute("aria-labelledby", heading.id);
+      const tiles = document.createElement("div");
+      tiles.className = "theme-tiles";
+      tiles.dataset.mode = mode;
+      group.append(heading, tiles);
+      picker.append(group);
+      return tiles;
+    };
+    const groups = {
+      light: themeGroup("light", "الثيمات الفاتحة"),
+      dark: themeGroup("dark", "الثيمات الداكنة"),
+    };
     for (const [id, palette] of Object.entries(this.themes)) {
       const tile = document.createElement("label");
       tile.className = "theme-tile";
@@ -90,9 +106,10 @@ const UIPreferences = {
       title.textContent = palette.name;
       face.append(title);
       tile.append(choice, face);
-      tiles.append(tile);
+      const tiles = groups[palette.mode];
+      if (id === "cloud" || id === "graphite") tiles.prepend(tile);
+      else tiles.append(tile);
     }
-    picker.append(legend, tiles);
     const sizeLabel = document.createElement("div");
     sizeLabel.setAttribute("role","group");sizeLabel.setAttribute("aria-label","حجم الواجهة");
     const size = document.createElement("input");

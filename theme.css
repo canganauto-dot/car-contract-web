@@ -253,16 +253,25 @@
   .appearance-dialog {width: min(34rem, 94vw)}
   .ui-settings-grid {display: grid; gap: 16px; margin-block: 8px 12px}
   .theme-picker {
+    container: theme-picker / inline-size;
     min-inline-size: 0;
     padding: 0;
     margin: 0;
     border: 0;
   }
-  .theme-picker legend {padding: 0 0 6px}
+  .theme-picker > [role="group"] + [role="group"] {margin-block-start: 12px}
+  .theme-group-title {padding-block-end: 6px; font-weight: 700; color: var(--ui-ink)}
   .theme-tiles {
     display:grid;
-    grid-template-columns:repeat(auto-fit,minmax(min(100%,7.2rem),1fr));
-    max-inline-size:40rem;gap:6px;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    max-inline-size:56rem;gap:6px;
+  }
+  @container theme-picker (min-width: 38rem) {
+    .theme-tiles {grid-template-columns: repeat(5,minmax(0,1fr))}
+    .theme-tiles[data-mode="light"] {grid-template-columns: repeat(3,minmax(0,1fr))}
+  }
+  @container theme-picker (max-width: 15rem) {
+    .theme-tiles {grid-template-columns: 1fr}
   }
   .theme-tile {display:block;position:relative;min-width:0;padding:3px;border:0;border-radius:10px;cursor:pointer}
   .theme-tile:hover,.theme-tile:has(:checked) {background:var(--ui-button-fill)}
