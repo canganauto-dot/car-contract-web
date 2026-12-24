@@ -359,7 +359,9 @@
     }
     body.bk-drawer #bkShell .bk-rail {display:flex}
     body.bk-drawer #bkShell .bk-shade {display:block;position:fixed;inset:0;width:100%;height:100%;background:#10162866;z-index:10006}
-    #salesWorkspace.bk-register {bottom:calc(var(--bk-bottom) + var(--register-bottom,0px));padding-bottom:0!important}
+    /* The mobile drawer overlays the register. Release the desktop rail's
+       inset immediately on rotation, even if its collapse is still animating. */
+    #salesWorkspace.bk-register {transition:none;bottom:calc(var(--bk-bottom) + var(--register-bottom,0px));padding-bottom:0!important}
     #salesWorkspace.bk-register>div>.forms-register {width:100%;margin:0 auto;border:0;border-radius:0}
     #salesWorkspace.bk-register>#workspaceHeader{
       padding:env(safe-area-inset-top) 15px 0;gap:7px;flex-wrap:nowrap;

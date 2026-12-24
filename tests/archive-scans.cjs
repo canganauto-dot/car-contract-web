@@ -62,6 +62,8 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     assert.equal(await row("بلا مسح").locator(".register-scan").count(),0,"a different sheet must not inherit its parent contract’s scan");
     for(const width of [1280,1000,820,790,390,320]){
       await page.setViewportSize({width,height:760});
+      if(width<=760)assert(await register.evaluate(el=>Math.abs(el.getBoundingClientRect().right-innerWidth)<1),
+        "the mobile archive immediately reclaims the desktop sidebar at "+width);
       assert(await scan.evaluate(el=>{
         const box=el.getBoundingClientRect(),parent=el.closest("tr").getBoundingClientRect();
         const date=el.closest("tr").querySelector('[data-column=date]').getBoundingClientRect();
