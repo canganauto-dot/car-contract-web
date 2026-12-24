@@ -45,7 +45,14 @@ const WebResources = {
         const old=link;link=old.cloneNode(false);delete link.dataset.failed;
         attach();old.replaceWith(link);
       };
-      if(link.hasAttribute("data-failed"))onError();else attach();
+      if(link.hasAttribute("data-failed"))onError();
+      else{
+        attach();
+        if(link.dataset.href){
+          link.href=link.dataset.href;
+          delete link.dataset.href;
+        }
+      }
     }).finally(()=>this.sheets.delete(id));
     this.sheets.set(id,wait);
     return wait;

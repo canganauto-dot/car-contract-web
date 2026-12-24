@@ -38,6 +38,7 @@ export function staging(t) {
     "../worker/runtime.sql",
     "../worker/archive.sql",
     "../worker/read-indexes.sql",
+    "../worker/register-clock.sql",
     "sample.sql",
   ]) {
     db.exec(readFileSync(new URL(name, import.meta.url), "utf8"));

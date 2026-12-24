@@ -37,7 +37,7 @@ const WorkspaceShell={
         async verify(id,signal,scanId){
           const info=await Cloud.request("qr_read",{id,scanId},true,signal);
           if(typeof info?.approved==="boolean"){
-            Cloud.pendingLists.clear();SalesForms.registerCache?.clear();scanned=true;
+            scanned=true;
           }
           return info;
         },
@@ -87,13 +87,15 @@ const WorkspaceShell={
     };
     const load=async()=>{
       request?.abort();request=new AbortController();const signal=request.signal;
+      const slot=ui.registerCache.open("trash",[],{disk:false});
+      if(slot.fresh){retained=slot.value;status.replaceChildren();draw();return;}
       items.replaceChildren();status.replaceChildren(Activity.indicator("جارٍ تحميل المحذوفات"));
       try{
         retained=await ui.collectPages(async cursor=>{
           const rows=await Cloud.call("trash_list",cursor||{},true,signal),last=rows.at(-1);
           return {rows,next:rows.length===100?{before:last.removed_at,cursor:last.id}:null};
         },signal);
-        if(!signal.aborted&&dlg.open){status.replaceChildren();draw();}
+        if(!signal.aborted&&dlg.open){slot.put(retained);status.replaceChildren();draw();}
       }catch(error){
         if(signal.aborted||!dlg.open)return;
         retained=[];items.replaceChildren();status.replaceChildren(document.createTextNode(error.message),ui.button("إعادة المحاولة",load));

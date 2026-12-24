@@ -1,5 +1,4 @@
-// The desk is read-only. Navigation re-reads the authorized register and
-// intersects it with the IDs behind the selected figure.
+// Navigation intersects the authorized register with the selected figure's IDs.
 const DeskDashboard={
   formsDashboard(){
     return Cloud.restricted&&["sales","finance"].includes(Cloud.company.department);
@@ -66,7 +65,7 @@ const DeskDashboard={
   needsRegister(scope,visible){
     return visible(scope)||scope==="banks"&&visible("attention");
   },
-  async open(ui,ticket,quiet){
+  async open(ui,ticket,quiet,force=false){
     this.layout??=this.readLayout();
     const period=this.range(ui.restoredPeriod||this.period),forms=this.formsDashboard();
     delete ui.restoredPeriod;
@@ -79,7 +78,13 @@ const DeskDashboard={
     }
     const current=()=>!ticket.aborted&&ui.listTicket===ticket&&this.root?.isConnected&&ui.currentTab==="home";
     const visible=k=>!this.layout.hidden.includes(k);
-    const read=(scope,stats)=>ui.reportRows([scope],[],period.from,period.to,ticket,stats);
+    const read=async(scope,stats)=>{
+      const slot=Cloud.documentPages&&ui.registerCache.open("home",[scope,stats,period.from,period.to],{disk:false});
+      if(!quiet&&!force&&slot?.fresh)return slot.value;
+      const rows=await ui.reportRows([scope],[],period.from,period.to,ticket,stats);
+      if(slot&&current())slot.put(rows);
+      return rows;
+    };
     const withTerms=visible(forms?"finance":"attention");
     const data={forms,withTerms};
     // Start all authorized reads together. A delayed transfer list should

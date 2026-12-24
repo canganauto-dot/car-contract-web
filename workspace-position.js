@@ -6,9 +6,13 @@ const WorkspacePosition={
     this.scope=Cloud.enabled?Cloud.accessScope():KEY;
     try{
       const visit=performance.getEntriesByType("navigation")[0]?.type;
-      if(["reload","back_forward"].includes(visit)&&!new URLSearchParams(location.search).has("inbox")){
+      if(!new URLSearchParams(location.search).has("inbox")){
         const saved=JSON.parse(sessionStorage.getItem(this.key));
-        if(saved?.scope===this.scope)this.saved=saved.place;
+        // Firefox can report a tab reload as a new navigation. Only resume
+        // the register on an ordinary visit, never a document or dialog.
+        const sameTab=saved?.registerLogin&&saved.registerLogin===Cloud.tokens?.generation&&
+          !location.search&&!location.hash&&!sessionStorage.getItem("open-company-draft");
+        if(saved?.scope===this.scope&&(sameTab||["reload","back_forward"].includes(visit)))this.saved=saved.place;
       }
     }catch{}
     const capture=(leaving=false)=>{
@@ -18,7 +22,13 @@ const WorkspacePosition={
         else flushInputPreview();
       }
       let place;
-      try{place=this.capture();sessionStorage.setItem(this.key,JSON.stringify({scope:this.scope,place}));}catch{}
+      try{
+        place=this.capture();
+        const registerLogin=Cloud.documentPages&&!Cloud.agent&&SalesForms.listing&&!SalesForms.panel.hidden&&
+          !SalesForms.active&&!place.doc&&!place.design&&!place.archive&&!place.form&&!place.ownership&&
+          !place.reader&&place.settings===undefined?Cloud.tokens?.generation:undefined;
+        sessionStorage.setItem(this.key,JSON.stringify({scope:this.scope,place,registerLogin}));
+      }catch{}
       if(!place)return;
       try{
         if(place.doc?.revision===d.rewriteRevision&&d.rewriteRevision&&place.doc.id===d.recordId)
@@ -103,6 +113,8 @@ const WorkspacePosition={
       if(typeof from.desk?.title==="string"&&Array.isArray(from.desk.ids))
         state.desk={title:from.desk.title.slice(0,180),ids:choices(from.desk.ids)};
       state.filtersOpen=from.filtersOpen===true;
+      if(Number.isSafeInteger(from.shown)&&from.shown>25&&from.shown%25===0)
+        state.shown=from.shown;
     }
   },
   async form(ref){

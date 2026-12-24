@@ -127,6 +127,16 @@ document.addEventListener("click",event=>{
   tracked.tracksActivity=true;button.onclick=tracked;
 },true);
 const Cloud = {
+  registerPrefix:"bk-register-v2:",
+  dropStoredRegisters(groups=[]){
+    try{
+      for(let i=sessionStorage.length-1;i>=0;i--){
+        const key=sessionStorage.key(i);
+        if(key?.startsWith(this.registerPrefix)&&(!groups.length||groups.some(g=>key.startsWith(this.registerPrefix+g+":"))))
+          sessionStorage.removeItem(key);
+      }
+    }catch{}
+  },
   get enabled(){return (typeof seed==="undefined"||!seed.offline) && !!document.querySelector('meta[name="contract-cloud"]');},
   get endpoint(){return document.querySelector('meta[name="contract-cloud"]').content;},
   get company(){return this.account?.companies?.find(c=>c.sharedBrand && c.id==="bakheet") || this.account?.companies.find(c=>c.id===sessionStorage.getItem("contract-company")) || this.account?.companies[0];},
@@ -186,10 +196,12 @@ const Cloud = {
     signal?.throwIfAborted();
     const token=authenticated||action==="refresh"&&this.tokens?.cookie?this.tokens?.access_token:undefined;
     if(action==="login"||action==="refresh")data={...data,remember:!!this.remember};
+    if(["login","session","refresh","password_status"].includes(action)&&this.endpoint.endsWith("/api/contract-access"))
+      data={...data,registerClock:true};
     const body=JSON.stringify({...data,company:data.company || this.company?.id,action});
     if(token&&["list","forms_list","document_page","ownership_list","alerts"].includes(action))return this.sharedList(body,token,signal,action);
-    const changes=/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|repeat_create|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|confirm_archive_print|update|move_contract|qr_change|logout)$/.test(action);
-    if(changes||action==="alerts_seen"||action==="bank_append")this.pendingLists.clear();
+    const changes=/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|assign_form_seller|repeat_create|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|confirm_archive_print|update|move_contract|qr_change|qr_read|bank_append|agency_(?:save|confirm|delete|cancel|settings)|trash_(?:restore|purge|staff_draft)|document_permissions_save|logout)$/.test(action);
+    if(changes||action==="alerts_seen")this.pendingLists.clear();
     let result;
     try{result=await this.send(body,token,authenticated,signal,action);}
     catch(error){
@@ -202,9 +214,9 @@ const Cloud = {
       result=await this.send(body,token,authenticated,signal,action);
     }
     if(action==="alerts_seen")this.pendingLists.clear();
-    if(changes||action==="bank_append"){
+    if(changes){
       this.pendingLists.clear();
-      if(typeof SalesForms!=="undefined")SalesForms.registerCache?.clear();
+      if(typeof SalesForms!=="undefined")SalesForms.registerCache?.invalidate(action);
       if(typeof Workbench!=="undefined")Workbench.draftCache=null;
     }
     return result;
@@ -392,6 +404,10 @@ const Cloud = {
     }
     sessionStorage.removeItem("contract-auth");if(this.remember)localStorage.removeItem("contract-auth");this.tokens=null;},
   clearRegisterAccess(){
+    // Login can expire before the authenticated workspace bundle is loaded.
+    if(typeof SalesForms==="undefined"){this.dropStoredRegisters();return;}
+    SalesForms.registerCache?.clear();
+    SalesForms.rows=[];SalesForms.displayedRows=[];SalesForms.agentRows=[];
     if(typeof FormInbox==="undefined")return;
     if(typeof BakheetDesk!=="undefined")BakheetDesk.clearScope();
     FormInbox.clear();
@@ -400,9 +416,7 @@ const Cloud = {
     this.pendingLists.clear();
     if(!SalesForms.panel||SalesForms.panel.hidden||SalesForms.active)return;
     SalesForms.navigationRequest?.abort();
-    SalesForms.registerCache?.clear();
     SalesForms.listTicket=null;
-    SalesForms.displayedRows=[];
     SalesForms.selected.clear();
     if(SalesForms.content){
       SalesForms.showContent(null);
@@ -417,6 +431,7 @@ const Cloud = {
       cfg.fixed.branch=this.documentBranch(this.company.id);
     if(value.passwordRotation)this.watchPasswordDeadline(value.passwordChangeAt,value.passwordClock);
     if(previous&&previous!==this.accessScope())this.clearRegisterAccess();
+    if(typeof SalesForms!=="undefined"&&SalesForms.panel)SalesForms.registerCache?.verify(value.registerClock);
     return this.account;
   },
   async refreshStaffSession(){
@@ -424,7 +439,7 @@ const Cloud = {
     const updated=await this.request("session");
     if(!this.tokens||this.account!==account||updated.userId!==account?.userId)return;
     const before=this.accessScope();
-    const visible=SalesForms.listing&&!SalesForms.panel?.hidden&&!SalesForms.active;
+    const visible=typeof SalesForms!=="undefined"&&SalesForms.listing&&!SalesForms.panel?.hidden&&!SalesForms.active;
     this.setAccount(updated);
     if(Cloud.formsReady&&!Cloud.agent)AgencyChoice.refresh();
     if(this.restricted&&cfg?.companies)this.prepareBrands(cfg);
@@ -450,14 +465,22 @@ const Cloud = {
       document.addEventListener("visibilitychange",()=>{if(!document.hidden&&this.tokens&&this.passwordDue&&this.passwordDue<=Date.now())expire();});
       this.watchRefresh("staff-session",()=>{
         if(!this.tokens||!this.account?.passwordRotation)return;
-        // Document permissions and the password deadline share a single heartbeat.
-        if(this.documentPages&&!this.restricted&&this.company?.role!=="administrator"){
-          this.refreshStaffSession().catch(()=>{});
-        }else this.request("password_status").then(r=>{
-          if(this.tokens)this.watchPasswordDeadline(r.dueAt,r.passwordClock);
-        }).catch(()=>{});
+        // Check list changes with the existing permissions / password heartbeat.
+        this.staffCheck=this.checkStaff().catch(()=>{});
       });
     }
+  },
+  async checkStaff(){
+    if(this.documentPages&&!this.restricted&&this.company?.role!=="administrator")
+      return this.refreshStaffSession();
+    const account=this.account;
+    const r=await this.request("password_status");
+    if(!this.tokens||this.account!==account)return;
+    this.watchPasswordDeadline(r.dueAt,r.passwordClock);
+    if(r.registerClock&&r.registerClock.access!==account.registerClock?.access)
+      return this.refreshStaffSession();
+    account.registerClock=r.registerClock;
+    if(typeof SalesForms!=="undefined"&&SalesForms.panel)SalesForms.registerCache?.verify(r.registerClock);
   },
   askNewPassword(host,login,username,current){
     const form=document.createElement("form");
@@ -559,7 +582,7 @@ const Cloud = {
     window.addEventListener("storage",event=>{
       if(!this.remember||event.key!=="contract-auth")return;
       const next=JSON.parse(event.newValue||"null");
-      if(!next||next.userId!==this.tokens?.userId)location.reload();
+      if(!next||next.userId!==this.tokens?.userId){this.clearRegisterAccess();location.reload();}
       else if(!this.refreshing)this.tokens=next;
     });
     try{this.tokens=JSON.parse((this.remember?localStorage:sessionStorage).getItem("contract-auth")||"null");}catch{this.tokens=null;}

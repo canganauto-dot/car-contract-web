@@ -9,7 +9,7 @@ function reject(message) {
   error.message = message;
   throw error;
 }
-const active = `kind='letter' AND letter_key='184106' AND current_revision_id IS NOT NULL
+const active = `kind='letter' AND letter_key='${BankTerms.id}' AND current_revision_id IS NOT NULL
  AND archive_removed_at IS NULL AND voided_at IS NULL`;
 
 async function readCatalog(db, workspace) {

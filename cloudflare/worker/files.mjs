@@ -1,6 +1,7 @@
 import { actor, AuthError } from "./auth.mjs";
 import { bankReaders, branchPolicy } from "./access.mjs";
 import { sha256 } from "./data.mjs";
+import BankTerms from "../../bank-terms.js";
 
 const transferSql = `
  SELECT t.company_id, t.branch_id, t.revision_id, COALESCE(d.id,t.unit_id) AS id,
@@ -66,9 +67,9 @@ async function resolve(db, user, p) {
     const bank = (await bankReaders(db,scopes)).get(row.branch_id);
     if (bank?.bankOnly && await db.prepare(
       `SELECT 1 FROM app__contracts WHERE client_key=? AND company_id=? AND branch_id=?
-       AND kind='letter' AND letter_key='184106' AND voided_at IS NULL
+       AND kind='letter' AND letter_key=? AND voided_at IS NULL
        AND current_revision_id=? AND archive_removed_at IS NULL`
-    ).bind(p.record,row.company_id,row.branch_id,row.revision_id).first()) grant=bank;
+    ).bind(p.record,row.company_id,row.branch_id,String(BankTerms.id),row.revision_id).first()) grant=bank;
   }
   if (
     !row ||

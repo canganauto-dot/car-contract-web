@@ -112,6 +112,12 @@ Use the record key and revision to identify a document. Read its printed number 
 
 Apply `worker/app-push.sql` before deploying the notification Worker. Existing subscriptions have no app or browser indicator. Opening the installed app with notifications enabled registers its current endpoint in `cf_app_push`. Browser tabs retain the account inbox but do not register for pushes or display device alerts. The installed app can show a local alert if the provider failed to create a subscription.
 
+## Register refresh
+
+Apply `worker/register-clock.sql` to D1 after `worker/runtime.sql` and `worker/archive.sql`, before publishing the Worker and Pages bundle. The script is additive and safe to run again. It adds one row of opaque change tokens and triggers that update the relevant tokens inside the writing transaction.
+
+The existing session check reads that row when requested. A client with no tokens falls back to timed refresh. The browser stores bounded list summaries in the current tab after the session has been verified. Logout and permission changes clear these entries. File downloads, editing, printing and reports still use live authorization. To check the release, run `node --test tests/register-clock.test.mjs` in `cloudflare` and run `tests/release-browser.mjs` against the new Pages build.
+
 ## Production deployment
 
 Production Pages builds set CONTRACT_HOSTED=1. Cloudflare sets CF_PAGES=1. For a direct production upload build with CONTRACT_CLOUDFLARE_API=1 as well. Keep wrangler.json at the root. Only production has the BAKHEET service binding. Preview environments must not be given the production service.

@@ -4,6 +4,17 @@
   const byId=id=>document.getElementById(id);
   function activateWorkspace(){
     const template=byId("hostedWorkspace");
+    // The archive uses the UI font. Only the first form or document needs
+    // the embedded print font. Keep the source template intact for offline export.
+    const font=template.content.getElementById("contractFontStyles");
+    if(font && Cloud.formsReady){
+      font.dataset.href=font.getAttribute("href");
+      font.removeAttribute("href");
+      // Apply it as soon as it loads. Switching from print media at onload
+      // can leave the first fonts.load() call without a matching face.
+      font.removeAttribute("media");
+      font.removeAttribute("onload");
+    }
     for(const dormant of template.content.querySelectorAll("script[src]")){
       const script=document.createElement("script");
       script.async=false;script.defer=true;script.src=dormant.src;

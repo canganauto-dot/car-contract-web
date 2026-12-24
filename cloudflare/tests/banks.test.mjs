@@ -6,7 +6,7 @@ import { issue } from "../worker/issue.mjs";
 import { documents, readDocument } from "../worker/archive.mjs";
 import BankTerms from "../../bank-terms.js";
 const banks=[{id:"test-bank",name:"مصرف تجريبي",prices:[{car:"سيارة",year:"",price:"٢٥٬٠٠٠٬٠٠٠"},{car:"سيارة",year:"2025",price:21000000}],branches:[{branch:"A",name:"الفرع الأول"}]}];
-const data={recordId:"nomination",companyId:"bakheet",contractType:"installment",number:"2",numberBranch:"A",standaloneBook:"184106",contractDate:"2026-12-19",buyer:"زبون",car:"سيارة",model:"2025",total:"21000000",bookTitle:"ترشيح مصرفي",
+const data={recordId:"nomination",companyId:"bakheet",contractType:"installment",number:"2",numberBranch:"A",standaloneBook:String(BankTerms.id),contractDate:"2026-12-19",buyer:"زبون",car:"سيارة",model:"2025",total:"21000000",bookTitle:"ترشيح مصرفي",
  bookValues:{nomBankId:"test-bank",nomBank:banks[0].name,nomBranch:"الفرع الأول",nomPrice:"21000000",nomMargin:"١٬٠٠٠٬٠٠٠"}};
 function init(t){
  const db=staging(t);
@@ -22,11 +22,39 @@ function init(t){
  const read=(collection,actor="demo")=>documents(db,actor,{mode:"archive",collection,company:"bakheet"});
  return {db,op,print,save,read};
 }
+test("the existing transport book keeps its archive, branch permissions and two pages outside bank workflows",async t=>{
+ const {db,print,op,read,save}=init(t);
+ const transport={...data,standaloneBook:"184106",bookTitle:"عرض | نقل",bookValues:{Tow:"ناقلة"},pages:[184106,100000003]};
+ assert(!BankTerms.is(transport));
+ db.db.prepare("INSERT INTO contract_private__branch_document_defaults(branch_id,version,rules) VALUES('br',1,?)")
+   .run(JSON.stringify({"book:184106":true,["book:"+BankTerms.id]:false}));
+ const issued=await print(transport);
+ assert.deepEqual((await read("letters")).rows.map(r=>r.data.bookTitle),["عرض | نقل"]);
+ assert.deepEqual((await read("banks")).rows,[]);
+ const key={company:"bakheet",record:transport.recordId,revision:issued.revision};
+ const [saved]=(await documents(db,"demo",{...key,mode:"entry",kind:"printed"})).rows;
+ assert.equal(saved.data.standaloneBook,"184106");
+ assert.deepEqual(saved.data.pages,transport.pages);
+ await assert.rejects(op("bank_history"),{status:403});
+ await assert.rejects(op("bank_append","demo",{request:crypto.randomUUID(),status:"مقبولة",note:""}),{status:403});
+ db.db.exec("UPDATE app__branches SET name='الدورة' WHERE id='br2'");
+ await assert.rejects(readDocument(db,"second",key),{status:403});
+ db.db.exec("INSERT INTO contract_private__reservations VALUES('another','test','br','demo','A',3,0,'3',0,2026)");
+ const send=payload=>print({...data,number:"3",recordId:"another",...payload},{record:"another"});
+ await assert.rejects(send({standaloneBook:String(BankTerms.delivery),bookValues:{nomRecord:transport.recordId,
+   nomNumber:transport.number,nomRevision:issued.revision}}),{status:400});
+ await save();
+ await assert.rejects(send({}),{status:403});
+ db.db.exec("DELETE FROM contract_private__branch_document_defaults WHERE branch_id='br'");
+ await send({});
+ assert.deepEqual((await read("banks")).rows.map(r=>r.record),["another"]);
+ assert.deepEqual((await read("letters")).rows.map(r=>r.record),[transport.recordId]);
+});
 test("delivery uses its own book number, validates its source and appends one note without marking physical delivery",async t=>{
  const {db,print,save,op,read}=init(t);
  await save();const original=await print();
  db.db.exec("INSERT INTO contract_private__reservations VALUES('delivery','test','br','demo','A',3,0,'3',0,2026)");
- const packet={...data,number:"3",standaloneBook:"184107",bookTitle:"محضر تسليم مصرفي",recordId:"delivery",vin:"VIN-T",
+ const packet={...data,number:"3",standaloneBook:String(BankTerms.delivery),bookTitle:"محضر تسليم مصرفي",recordId:"delivery",vin:"VIN-T",
    bookValues:{...data.bookValues,nomRecord:"nomination",nomNumber:"2",nomRevision:original.revision}};
  const send=(v,printRequest)=>print(v,{record:"delivery",printRequest});
  await assert.rejects(send({...packet,bookValues:{...packet.bookValues,nomRevision:"stale"}},crypto.randomUUID()),{status:400});
@@ -48,7 +76,7 @@ test("a manually repeated nomination number matches only its own record and revi
    ('second-nomination','test','br','demo','A',1000000002,0,'2',0,2026),
    ('delivery','test','br','demo','A',3,0,'3',0,2026)`);
  const second=await print({...data,recordId:"second-nomination"},{record:"second-nomination"});
- const send=nomRevision=>print({...data,number:"3",recordId:"delivery",standaloneBook:"184107",vin:"VIN-2",
+ const send=nomRevision=>print({...data,number:"3",recordId:"delivery",standaloneBook:String(BankTerms.delivery),vin:"VIN-2",
    bookValues:{...data.bookValues,nomRecord:"second-nomination",nomNumber:"2",nomRevision}},{record:"delivery"});
  await assert.rejects(send(first.revision),{status:400});
  await send(second.revision);
@@ -123,11 +151,11 @@ test("bank reach is server-side, branch and employee overrides never grant ordin
  assert.equal((await fetch()).rows[0].revision,original.revision);
  const key={company:"bakheet",record:"nomination",revision:original.revision};
  assert.equal((await readDocument(db,"second",key)).history.length,0);
- db.db.exec("UPDATE app__contracts SET letter_key='184107' WHERE client_key='nomination'");
+ db.db.prepare("UPDATE app__contracts SET letter_key=? WHERE client_key='nomination'").run(String(BankTerms.delivery));
  assert.equal((await read("letters","second")).rows.length,0);
  assert.equal((await fetch()).rows.length,0);
  await assert.rejects(readDocument(db,"second",key),{status:403});
- db.db.exec("UPDATE app__contracts SET letter_key='184106' WHERE client_key='nomination'");
+ db.db.prepare("UPDATE app__contracts SET letter_key=? WHERE client_key='nomination'").run(String(BankTerms.id));
  db.db.prepare("INSERT INTO contract_private__branch_document_defaults(branch_id,version,rules) VALUES('br2',1,?)").run(JSON.stringify({bankAll:false}));
  assert.equal(await count(),0);
  db.db.prepare("INSERT INTO contract_private__staff_document_overrides(branch_id,employee_id,version,rules) VALUES('br2','second',1,?)").run(JSON.stringify({bankAll:true}));

@@ -171,7 +171,7 @@ def build(output):
                 files[asset] = (SOURCE / asset).read_bytes()
             entry[2] += '?v=' + hashlib.sha256(files[asset]).hexdigest()[:12]
     account_script = 'const AvatarModels=' + json.dumps(avatars, ensure_ascii=False, separators=(',', ':')) + ';\n' + read('employee-account.js')
-    files['assets/js/sales-forms.js'] = (read('desk-icons.js') + '\n' + read('desk-dashboard.js') + '\n' + read('bakheet-desk.js') + '\n' + account_script +
+    files['assets/js/sales-forms.js'] = (read('register-cache.js') + '\n' + read('desk-icons.js') + '\n' + read('desk-dashboard.js') + '\n' + read('bakheet-desk.js') + '\n' + account_script +
                                        '\n' + read('sales-forms.js')).encode('utf-8')
     schema = read('supabase/functions/contract-access/variable-schema.js').replace('export function validVariableRules', 'function validVariableRules', 1)
     files['assets/js/variable-rules.js'] = schema.encode('utf-8') + b'\n' + files['assets/js/variable-rules.js']
