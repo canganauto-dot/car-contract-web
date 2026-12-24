@@ -161,6 +161,8 @@ def build(output):
     }).encode('utf-8')
     for name in ['contract-math.js'] + SCRIPTS:
         files['assets/js/' + name] = read(name).encode('utf-8')
+    if hosted:
+        files['assets/js/cloud.js'] = read('register-cache.js').encode('utf-8') + b'\n' + files['assets/js/cloud.js']
     # Both account panels use the same models accepted by the Worker. Reuse desk images.
     avatars = json.loads(read('assets/avatars/catalog.json'))
     for entry in avatars.values():

@@ -237,7 +237,10 @@ export async function documents(db, id, p, linkLimit = 25) {
   )
     throw new AuthError(400);
   // The first page remains small. Only full archive scans request larger summaries.
-  const pageLimit = mode === "archive" && p.bulk === true ? 250 : 100;
+  // Dashboard summaries omit contact details, history, scan lookups and layout
+  // data. Keep the original limits for full archive filters and exports.
+  const compact = p.overview===true && p.report!==true && p.collection==="contracts";
+  const pageLimit = mode === "archive" && p.bulk === true ? (compact ? 500 : 250) : 100;
   const size =
     mode === "entry"
       ? 1

@@ -173,6 +173,7 @@ async function fetchBatches(db, s) {
       revision: b.revision,
       printable,
       editable: writable && (s.agencyAdmin || created + week > Date.now()),
+      ...(writable && !s.agencyAdmin && created + week > Date.now() ? {editUntil:created + week} : {}),
       deletable: writable && (managed || index < staffLimit),
       releasesNumber: index === 0 && b.year === currentYear,
     };

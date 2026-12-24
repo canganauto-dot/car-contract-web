@@ -187,12 +187,17 @@ const Cloud = {
     const token=authenticated||action==="refresh"&&this.tokens?.cookie?this.tokens?.access_token:undefined;
     if(action==="login"||action==="refresh")data={...data,remember:!!this.remember};
     const body=JSON.stringify({...data,company:data.company || this.company?.id,action});
-    if(token&&["list","forms_list","document_page","ownership_list","alerts"].includes(action))return this.sharedList(body,token,signal,action);
+    if(token&&["list","forms_list","document_page","ownership_list","alerts","agency_list"].includes(action)){
+      const read=()=>this.sharedList(body,token,signal,action);
+      const section=this.registerCache?.section(action,data,signal);
+      return section?this.registerCache.read(section,body,read,signal):read();
+    }
     const changes=/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|repeat_create|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|confirm_archive_print|update|move_contract|qr_change|logout)$/.test(action);
     if(changes||action==="alerts_seen"||action==="bank_append")this.pendingLists.clear();
     let result;
     try{result=await this.send(body,token,authenticated,signal,action);}
     catch(error){
+      if(error.status===409||["network","response"].includes(error.diagnostic))this.registerCache?.changed(action);
       // Only print confirmations with server receipts can retry a lost reply.
       // Keep the very same request (including the version and number).
       if(!((action==="issue"&&data.printRequest)||(action==="agency_confirm"&&data.request))||signal?.aborted||navigator.onLine===false||
@@ -201,6 +206,7 @@ const Cloud = {
       if(navigator.onLine===false||token!==this.tokens?.access_token)throw error;
       result=await this.send(body,token,authenticated,signal,action);
     }
+    this.registerCache?.changed(action);
     if(action==="alerts_seen")this.pendingLists.clear();
     if(changes||action==="bank_append"){
       this.pendingLists.clear();
@@ -392,6 +398,7 @@ const Cloud = {
     }
     sessionStorage.removeItem("contract-auth");if(this.remember)localStorage.removeItem("contract-auth");this.tokens=null;},
   clearRegisterAccess(){
+    this.registerCache?.close();
     if(typeof FormInbox==="undefined")return;
     if(typeof BakheetDesk!=="undefined")BakheetDesk.clearScope();
     FormInbox.clear();
@@ -411,12 +418,15 @@ const Cloud = {
   },
   setAccount(value){
     const previous=this.documentPages&&this.company?this.accessScope():null;
-    this.account=this.profile(value);Diagnostics.schedule();
+    const {registerCache,...profile}=value;
+    this.account=this.profile(profile);Diagnostics.schedule();
     // Initial authentication runs before the workspace loads. prepare() sets its first branch.
     if(typeof startReady!=="undefined"&&startReady&&this.formsReady&&this.company&&cfg?.fixed)
       cfg.fixed.branch=this.documentBranch(this.company.id);
     if(value.passwordRotation)this.watchPasswordDeadline(value.passwordChangeAt,value.passwordClock);
-    if(previous&&previous!==this.accessScope())this.clearRegisterAccess();
+    const reset=previous&&previous!==this.accessScope();
+    if(reset)this.clearRegisterAccess();
+    if(typeof RegisterCache!=="undefined")RegisterCache.configure(registerCache,reset);
     return this.account;
   },
   async refreshStaffSession(){
@@ -559,7 +569,7 @@ const Cloud = {
     window.addEventListener("storage",event=>{
       if(!this.remember||event.key!=="contract-auth")return;
       const next=JSON.parse(event.newValue||"null");
-      if(!next||next.userId!==this.tokens?.userId)location.reload();
+      if(!next||next.userId!==this.tokens?.userId){this.clearRegisterAccess();location.reload();}
       else if(!this.refreshing)this.tokens=next;
     });
     try{this.tokens=JSON.parse((this.remember?localStorage:sessionStorage).getItem("contract-auth")||"null");}catch{this.tokens=null;}
@@ -815,6 +825,7 @@ const Cloud = {
       headers:{Authorization:"Bearer "+token,"Content-Type":blob?"application/pdf":"application/json"},
       body:blob||JSON.stringify({...meta,action:"file"})})).catch(e=>{throw Diagnostics.failure(e,blob?"upload":"download");});
     if(!response.ok&&(blob||response.status!==404))throw this.serviceFailure(response.status,await response.json().catch(()=>null)||{error:"تعذّر نقل نسخة المستند."},blob?"upload":"download");
+    if(blob)this.registerCache?.changed("upload");
     return response;
   },
   async file(entry,purpose,blob,signal,upload){

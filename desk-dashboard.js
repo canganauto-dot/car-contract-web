@@ -79,9 +79,15 @@ const DeskDashboard={
     }
     const current=()=>!ticket.aborted&&ui.listTicket===ticket&&this.root?.isConnected&&ui.currentTab==="home";
     const visible=k=>!this.layout.hidden.includes(k);
-    const read=(scope,stats)=>ui.reportRows([scope],[],period.from,period.to,ticket,stats);
+    const read=(scope,stats)=>{
+      const load=()=>ui.reportRows([scope],[],period.from,period.to,ticket,stats);
+      return Cloud.registerCache?Cloud.registerCache.read(scope,["dashboard",period.from,period.to,stats],load,ticket):load();
+    };
     const withTerms=visible(forms?"finance":"attention");
     const data={forms,withTerms};
+    if(quiet&&Cloud.registerCache&&this.dashboard?.forms===forms&&this.period?.from===period.from&&this.period?.to===period.to){
+      for(const name of ["ownership","banks"])if(this.needsRegister(name,visible))data[name]=this.dashboard[name];
+    }
     // Start all authorized reads together. A delayed transfer list should
     // never hold up sales or be counted as zero pending transfers.
     const core=async()=>{

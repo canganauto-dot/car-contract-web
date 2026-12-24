@@ -3,20 +3,24 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
-import { resolve, sep } from "node:path";
-import { chromium, firefox } from "playwright";
+import { resolve } from "node:path";
 import bcrypt from "bcryptjs";
-import gateway from "../gateway.mjs";
-import { operation } from "../worker/operations.mjs";
 import { issue } from "../worker/issue.mjs";
 import { bankOperation } from "../worker/banks.mjs";
-import { upload } from "../worker/upload.mjs";
 import { PDFDocument } from "pdf-lib";
 import { dailyLimitResponse } from "../worker/diagnostics.mjs";
+import { signIn } from "./browser-session.mjs";
 import { staging } from "./db.mjs";
 
 const root = resolve(process.env.CONTRACT_TEST_BUILD || "work/cf-demo");
 const origin = "https://bakheet-contracts.pages.dev";
+// Some tests replace the initial empty archive using a mock HTTP handler
+// after login. Announce that fixture change just like a committed server edit.
+async function replaceArchiveFixture(DB,page){
+  if(process.env.TEST_REGISTER_CACHE!=="1")return;
+  DB.db.exec("UPDATE cf_register_versions SET token=lower(hex(randomblob(16))) WHERE section='contracts'");
+  await page.evaluate(()=>Cloud.registerCache.check());
+}
 const seller = "11111111-1111-4111-8111-111111111111";
 
 test("a quota response keeps a remembered session and allows immediate recovery without re-entering credentials", async (t) => {
@@ -197,6 +201,7 @@ test("contract archive filters unassigned sales across pages without including p
     pages.push(start);
     return route.fulfill({json:{scope:"contracts",rows:docs.slice(start,end),more:end<docs.length}});
   });
+  await replaceArchiveFixture(DB,page);
   await page.evaluate(()=>SalesForms.open("archive"));
   await rows.nth(24).waitFor();
   await button("فلترة").click();
@@ -332,6 +337,7 @@ test("the monthly dashboard counts issued sales once and keeps search and branch
   await page.locator(".bk-metrics").waitFor();
   const totals=()=>page.locator(".bk-metrics strong").allTextContents();
   assert.deepEqual(await totals(),["0","0"],"published forms alone are not issued sales");
+  await replaceArchiveFixture(DB,page);
   await page.evaluate(async()=>{
     const issued=["cash","exchange","installment","external"].map((contractType,i)=>({
       seller:i?"الاختبار الثاني":"الاختبار الأول",branch:i?"B":"A",
@@ -436,6 +442,7 @@ test("archive and forms scroll through the last record above the keyboard, inclu
     const start=records.findIndex(r=>r.record===p.cursor)+1,end=start+p.size;
     return route.fulfill({json:{rows:records.slice(start,end),more:end<records.length}});
   });
+  await replaceArchiveFixture(DB,page);
   for(const [tab,width,height,visible,scale] of [["archive",1280,680,520,1.3],["forms",390,680,390,1.25]]){
     await page.setViewportSize({width,height});
     await page.evaluate(async({tab,visible,scale})=>{
@@ -603,92 +610,6 @@ async function checkTransferScan(t, flagged) {
   await scans.first().waitFor();
   assert.deepEqual(await scans.allTextContents(),["1","1","0"]);
   assert.deepEqual(errors,[]);
-}
-
-async function signIn(t, DB, username, password) {
-  const objects=new Map();
-  const env = { DB, WRITE_MODE: "enabled",ARCHIVE:{
-    async put(key,bytes){if(objects.has(key))return null;objects.set(key,bytes);return {size:bytes.byteLength};},
-    async get(key){const bytes=objects.get(key);return bytes?{size:bytes.byteLength,arrayBuffer:async()=>bytes}:null;}
-  }};
-  const errors = [],
-    calls = [];
-  const binding = {
-    async signedPDF(input,bearer,bytes){
-      calls.push(input.append?"append":"upload");
-      try{return Response.json(await upload(env,bearer,input,bytes));}
-      catch(error){errors.push("signedPDF: "+error.message);return Response.json({error:error.message},{status:error.status||500});}
-    },
-    async requestOperation(input, bearer, address) {
-      calls.push(input.action);
-      try {
-        const value = await operation(env, input, bearer, address);
-        if (value instanceof Response) return value;
-        return Response.json(value, { status: value == null ? 404 : 200 });
-      } catch (error) {
-        if (!error.status) errors.push(input.action + ": " + error.message);
-        return Response.json(
-          { error: error.message },
-          { status: error.status || 500 },
-        );
-      }
-    },
-  };
-  const engine = process.env.TEST_FIREFOX ? firefox : chromium;
-  const browser = await engine.launch();
-  t.after(() => browser.close());
-  const context = await browser.newContext({ serviceWorkers: "block" });
-  await context.route("**/*", async (route) => {
-    const req = route.request(),
-      url = new URL(req.url());
-    if (url.origin !== origin) return route.abort();
-    if (url.pathname === "/api/contract-access") {
-      const res = await gateway.fetch(
-        new Request(url, {
-          method: req.method(),
-          headers: {
-            ...(await req.allHeaders()),
-            "cf-connecting-ip": "192.0.2.15",
-          },
-          body: req.postDataBuffer(),
-        }),
-        { BAKHEET: binding },
-      );
-      return route.fulfill({
-        status: res.status,
-        headers: Object.fromEntries(res.headers),
-        body: Buffer.from(await res.arrayBuffer()),
-      });
-    }
-    const file = resolve(
-      root,
-      decodeURIComponent(url.pathname.slice(1)) || "index.html",
-    );
-    if (!file.startsWith(root + sep)) return route.abort();
-    try {
-      return await route.fulfill({ path: file, body: await readFile(file) });
-    } catch {
-      return route.fulfill({ status: 404 });
-    }
-  });
-  const page = await context.newPage();
-  page.on("pageerror", (e) => errors.push(e.message));
-  page.setDefaultTimeout(16000);
-  const ready = () =>
-    page.waitForFunction(
-      () =>
-        typeof startReady !== "undefined" &&
-        startReady &&
-        Cloud.account &&
-        SalesForms.listing,
-    );
-  await page.goto(origin);
-  await page.locator("[name=username]").fill(username);
-  await page.locator("[name=password]").fill(password);
-  await page.locator("[name=remember]").check({ force: true });
-  await page.getByRole("button", { name: "تسجيل الدخول", exact: true }).click();
-  await ready();
-  return {page, ready, errors, calls,objects};
 }
 
 test("admin can immediately change photo and background again and recover an old template", async t=>{

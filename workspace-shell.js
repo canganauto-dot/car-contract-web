@@ -384,7 +384,7 @@ const WorkspaceShell={
       submit.textContent="إضافة محافظة";result.setAttribute("role","status");add.append(label,submit,result);host.insertBefore(add,form);
       add.onsubmit=async event=>{event.preventDefault();submit.disabled=true;
         try{const province=await Cloud.call("province_create",{name:name.value.trim()});
-          Cloud.account=Cloud.profile(await Cloud.call("session"));Cloud.prepare(cfg);await reload();name.value="";
+          Cloud.setAccount(await Cloud.call("session"));Cloud.prepare(cfg);await reload();name.value="";
           result.textContent="المحافظة "+province+" جاهزة لإسناد الموظفين من المستخدمين والصلاحيات.";
         }catch(error){result.textContent=error.message;}finally{submit.disabled=false;}};
     }

@@ -54,12 +54,30 @@ const SalesForms = {
       // Avoid reconstructing historical transfer registers on every background
       // heartbeat. Opening, searching, scanning and explicit refresh stay live.
       const transferInterval=returning?45000:180000;
-      if(this.ownershipRefresh&&!document.hidden&&!this.panel.hidden&&!document.querySelector("dialog[open]")){this.ownershipRefresh(transferInterval);return;}
+      if(!Cloud.registerCache&&this.ownershipRefresh&&!document.hidden&&!this.panel.hidden&&!document.querySelector("dialog[open]")){this.ownershipRefresh(transferInterval);return;}
+      if(Cloud.registerCache)return;
       if(document.hidden||this.closeRowMenu||this.bar.querySelector(":popover-open,.workspace-menu[open]")||!this.listing||this.panel.hidden||this.active||this.selected.size||!this.currentTab||this.panel.contains(document.activeElement)&&document.activeElement.matches("input,select")||document.querySelector("dialog[open]"))return;
       const transfers=this.currentTab==="archive"&&this.filterState("archive").collection==="ownership";
       if(Date.now()-(this.listUpdated||0)>=(transfers||this.currentTab==="home"?transferInterval:45000))this.open(this.currentTab,false,true).catch(e=>this.status.textContent=e.message);
     };
-    if(Cloud.documentPages)Cloud.watchRefresh("register",refresh);
+    if(Cloud.documentPages){
+      Cloud.watchRefresh("register",refresh);
+      const update=()=>{
+        const cache=Cloud.registerCache;
+        if(!cache||document.hidden||Date.now()<Cloud.backgroundPauseUntil||this.panel.hidden||this.active)return;
+        if(this.ownershipRefresh){
+          if(!document.querySelector("dialog[open]"))this.ownershipRefresh(0);
+        }else if(this.listing)this.checkRegister(false).catch(()=>{});
+      };
+      const resume=()=>{
+        if(Cloud.registerCache&&Date.now()-Cloud.registerCache.checked>=RegisterCache.interval)update();
+      };
+      if(typeof RegisterCache!=="undefined"){
+        setInterval(update,RegisterCache.interval);
+        window.addEventListener("focus",resume);
+        document.addEventListener("visibilitychange",resume);
+      }
+    }
     else{window.addEventListener("focus",refresh);setInterval(refresh,45000);}
     document.addEventListener("visibilitychange",()=>{if(document.hidden&&this.active?.dirty)this.flush().catch(e=>this.status.textContent=e.message);});
     window.addEventListener("keydown",event=>{
@@ -465,6 +483,33 @@ const SalesForms = {
     this.selected.clear();this.displayedRows=[];this.printSelection=null;
     this.showContent("refresh-required");
   },
+  async checkRegister(manual){
+    const cache=Cloud.registerCache,ticket=this.listTicket,tab=this.currentTab;
+    if(!cache||!ticket||ticket.aborted)return;
+    const button=this.refreshButton;
+    if(manual)button?.setAttribute("aria-busy","true");
+    try{
+      await cache.check();
+      if(ticket!==this.listTicket||ticket.aborted||this.active||this.panel.hidden)return;
+      if(this.status.textContent===this.checkError)this.status.textContent="";
+      if(cache===Cloud.registerCache&&cache.current(ticket)&&this.contentView!=="refresh-required"){
+        if(manual){
+          const message="البيانات محدّثة";
+          this.status.textContent=message;
+          setTimeout(()=>{if(this.status.textContent===message)this.status.textContent="";},2000);
+        }
+        return;
+      }
+      if(!manual&&(document.hidden||!this.listing||this.closeRowMenu||this.selected.size||
+        this.bar.querySelector(":popover-open,.workspace-menu[open]")||document.querySelector("dialog[open]")||
+        this.panel.contains(document.activeElement)&&document.activeElement.matches("input,select,textarea")))return;
+      await this.open(tab,false,true);
+    }catch(error){
+      if(ticket!==this.listTicket||ticket.aborted)return;
+      if([401,403].includes(error.status))Cloud.clearRegisterAccess();
+      else if(manual||!this.status.textContent)this.status.textContent=this.checkError=manual?error.message:"تعذّر التحقق من التحديثات. تظهر آخر بيانات متاحة.";
+    }finally{if(manual)button?.removeAttribute("aria-busy");}
+  },
   async open(tab="forms",useLoaded=false,quiet=false,returning=false){
     if(quiet&&this.contentView==="agencies"&&tab==="archive"&&this.listTicket&&!this.listTicket.aborted&&AgencyRegister.allowed()){
       if(this.content.contains(document.activeElement)||document.querySelector(".agency-dialog[open],.agency-register[data-changing]"))return;
@@ -555,7 +600,7 @@ const SalesForms = {
         this.status.replaceChildren(document.createTextNode(error.message),this.button("إعادة المحاولة",()=>this.open(tab)));
       }finally{if(this.listTicket===ticket){this.listing=true;if(FormInbox.openWhenReady){FormInbox.openWhenReady=false;FormInbox.open().catch(e=>this.status.textContent=e.message);}}}
     };
-    return quiet||tab==="home"?load():Activity.transition("workspace",label,load);
+    return quiet||tab==="home"||Cloud.registerCache?load():Activity.transition("workspace",label,load);
   },
   mountRegister(){
     this.contentView=null;
@@ -609,6 +654,7 @@ const SalesForms = {
     const saved=this.canCreateForm&&this.recovered();
     if(saved)commands.append(this.button("استعادة المسودة",()=>this.restore(saved)));
     this.refreshButton=this.tool("تحديث","refresh",async()=>{
+      if(Cloud.registerCache&&this.listTicket)return this.checkRegister(true);
       this.filterState(tab).oldest=false;
       this.registerCache?.clear();
       const ticket=this.listTicket;
@@ -660,7 +706,7 @@ const SalesForms = {
         return load(true);
       }));
     };
-    let controller,searchTimer,updated=0,next=null;
+    let controller,searchTimer,updated=0,next=null,displayed;
     const load=async(more=false,refresh=false)=>{
       clearTimeout(searchTimer);controller?.abort();controller=new AbortController();
       const current=controller,signal=current.signal,abort=()=>current.abort();
@@ -670,7 +716,10 @@ const SalesForms = {
       try{
         const dates=this.registerDates(state);
         const term=searchKey(state.query);
-        const read=cursor=>this.ownershipBatch(cursor,signal,dates,term,branch.value);
+        const read=cursor=>{
+          const fetchPage=()=>this.ownershipBatch(cursor,signal,dates,term,branch.value);
+          return Cloud.registerCache?Cloud.registerCache.read("ownership",["agent",cursor,dates,term,branch.value],fetchPage,signal):fetchPage();
+        };
         const limited=state.period==="default"&&!term&&!state.oldest;
         const target=more?(state.shown||25)+25:refresh?state.shown||25:25;
         const items=limited?(more?[...rows]:[]):await this.collectPages(read,signal);
@@ -680,14 +729,27 @@ const SalesForms = {
           if(!cursor)break;
         }
         if(signal.aborted||!section.isConnected)return;
-        state.shown=target;next=cursor;rows=items;this.agentRows=rows;updated=Date.now();status.replaceChildren();draw();
+        displayed=signal;state.shown=target;next=cursor;rows=items;this.agentRows=rows;updated=Date.now();status.replaceChildren();draw();
       }catch(error){
         if(signal.aborted||!section.isConnected)return;
         rows=[];this.agentRows=rows;list.replaceChildren();
         status.replaceChildren(document.createTextNode(error.message),this.button("إعادة المحاولة",load));
       }finally{ticket?.removeEventListener("abort",abort);if(controller?.signal===signal)controller=null;}
     };
-    this.ownershipRefresh=(interval=45000)=>{if(!controller&&Date.now()-updated>=interval&&!section.contains(document.activeElement))load(false,true);};
+    this.ownershipRefresh=async(interval=45000)=>{
+      if(controller||Date.now()-updated<interval||section.contains(document.activeElement))return;
+      if(Cloud.registerCache){
+        try{
+          await Cloud.registerCache.check();
+          if(!Cloud.agent){location.reload();return;}
+          if(Cloud.registerCache?.current(displayed)||controller||!section.isConnected)return;
+        }catch(error){
+          if([401,403].includes(error.status)){list.replaceChildren();rows=[];this.agentRows=[];}
+          status.textContent=error.message;return;
+        }
+      }
+      return load(false,true);
+    };
     query.oninput=()=>{state.query=query.value;controller?.abort();clearTimeout(searchTimer);searchTimer=setTimeout(load,350);};
     this.showContent("ownership",section);await load();
   },
@@ -1410,7 +1472,7 @@ const SalesForms = {
         for(const collection of ["contracts","letters","banks"]){
           if(!scopes.includes(collection))continue;
           const docs=await this.collectPages(cursor=>Cloud.documentPage({
-            mode:"archive",collection,size:250,bulk:true,report:!stats,overview:!!stats||undefined,dashboard:stats==="dashboard"||undefined,branches,...dates
+            mode:"archive",collection,size:stats&&collection==="contracts"?500:250,bulk:true,report:!stats,overview:!!stats||undefined,dashboard:stats==="dashboard"||undefined,branches,...dates
           },cursor,signal),signal,r=>r.record);
           for(const doc of docs){
             if(stats&&collection==="banks")add({scope:"banks",recordId:doc.record,branch:doc.branch,when:doc.changed,
@@ -1668,7 +1730,7 @@ const SalesForms = {
       return this.register(tab,library.entries.filter(e=>e.kind===(drafts?"draft":"printed")).map(e=>this.contractRow(e)));
     }
     const state=this.filterState(tab);
-    const filters={mode:tab,collection:state.collection,branch:this.registerBranch||undefined,
+    const filters={mode:tab,collection:drafts?undefined:state.collection||"contracts",branch:this.registerBranch||undefined,
       branches:this.selectedBranches.length>1?[...this.selectedBranches]:undefined,...this.registerDates(state)};
     const display=rows=>rows.map(row=>this.contractRow(Cloud.documentEntry(row,true)));
     if(!drafts)return this.pagedArchive(tab,async(cursor,size)=>{

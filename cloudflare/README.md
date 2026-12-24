@@ -1,8 +1,18 @@
 # Bakheet Cloudflare migration
 
+## Dashboard and register snapshots
+
+For an approved rollout, apply [the additive D1 migration](worker/register-cache.sql) to Bakheet before releasing the private Worker and then the hosted Pages build. The migration adds nine change tokens, a completion marker and write triggers. It does not backfill contracts. Verify that the marker is present and inspect write latency and D1 usage after release. Before enabling on a restored database, verify the triggers and regenerate the tokens to invalidate older browser snapshots.
+
+Authenticated sessions receive change tokens and a session-specific key. The browser keeps only list summaries and dashboard rows in this cache. A remembered session can reuse encrypted IndexedDB entries after server verification. Each store holds at most 96 pages and 16 MiB, with a maximum reuse window of 24 hours. Access changes and logout invalidate the cached scope. Keep detail reads, exports, print operations and approval checks live. Update the triggers and the client write mapping when adding new register data sources. Bump the snapshot format in `register-cache.js` if the list representation changes.
+
+To disable the cache, remove only the `ready` marker from `cf_register_versions`. Clients fall back to live reads on the next successful check or sign-in. Keep the table while its triggers are installed. Reapplying the migration restores the marker. Older Workers ignore this metadata.
+
+For tests use a hosted Cloudflare build in `CONTRACT_TEST_BUILD`. Run `node --test cloudflare/tests/cache-browser.mjs` and the standard Worker and release browser suites with `TEST_REGISTER_CACHE=1`. Unset it to exercise the legacy fallback. For a comparison, run `node --test cloudflare/tests/cache-benchmark.mjs` from the repository root with `BENCH_BASELINE=1` and the earlier build, then unset that flag and run with the candidate. Both use synthetic fixtures and intercept all browser traffic.
+
 ## Browser sessions and login limits
 
-Release the private Worker and the Pages build together, with the Worker first. No D1 migration is needed. The existing login counter table now stores the expiry time in milliseconds. Previous time buckets expire on first use. Five failed passwords for a username in a ten-minute window pause login for fifteen minutes from the fifth attempt. The shared address limit is fifty failures and a ten-minute pause. Correct authentication clears the account failures. Requests rejected for an already paused account do not count against the shared address.
+Release the private Worker and the Pages build together, with the Worker first. The login counter change alone requires no D1 migration. The existing login counter table now stores the expiry time in milliseconds. Previous time buckets expire on first use. Five failed passwords for a username in a ten-minute window pause login for fifteen minutes from the fifth attempt. The shared address limit is fifty failures and a ten-minute pause. Correct authentication clears the account failures. Requests rejected for an already paused account do not count against the shared address.
 
 Use the same HTTPS origin for Pages and the gateway. Browser storage keeps a random selector for the session. The host-only HttpOnly cookie contains the credentials. Remembered browsers retain the fourteen-day window. A successful credential rotation restarts that window for both the server and the cookie. Temporary sessions keep the original fourteen-day server cutoff and use session cookies. Access credentials last one hour. Sign-out, password changes, deactivation, permission revocation and scheduled password changes continue to invalidate sessions. Legacy clients with already loaded tabs may need a page reload. Keep the gateway and UI together on rollback and never log Authorization, Cookie, Set-Cookie, passwords, or request bodies.
 

@@ -13,6 +13,7 @@ import {
 } from "./trash.mjs";
 import { changeForm, assignSeller, convertForm } from "./form-changes.mjs";
 import { login, refresh, actor, logout, AuthError } from "./auth.mjs";
+import { registerAccess, registerVersions } from "./register-cache.mjs";
 import { profile } from "./session.mjs";
 import { directory, createBranch, formPreference } from "./branches.mjs";
 import { layouts, templateCatalog, layoutInfo } from "./layouts.mjs";
@@ -65,7 +66,9 @@ export async function operation(env, p, bearer, address) {
   const user = await actor(db, bearer);
   if (p.action === "password_status")
     return { dueAt: user.dueAt ?? null, passwordClock: Date.now() };
+  if (p.action === "register_versions") return {versions:await registerVersions(db)};
   if (tokens || p.action === "session") {
+    const cache = await registerAccess(db,user);
     const account = {
       ...(await profile(db, user.id)),
       passwordRotation: true,
@@ -73,6 +76,7 @@ export async function operation(env, p, bearer, address) {
       passwordChangeAt: user.dueAt ?? null,
       formsWorkspace: true,
       documentPages: true,
+      ...(cache ? {registerCache:cache} : {}),
     };
     return tokens ? { ...tokens, account } : account;
   }

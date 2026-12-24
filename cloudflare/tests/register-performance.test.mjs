@@ -96,6 +96,11 @@ test("archive windows keep exact cursor ordering, limit the first page and inter
   const params = { bulk: true, size: 500, branches: ["A", "B", "Hidden"] };
   const a = await read(params);
   assert.equal(a.rows.length, 250);
+  const summary=await read({...params,overview:true,collection:"contracts"});
+  assert.equal(summary.rows.length,262);
+  assert.equal(summary.more,false);
+  assert.deepEqual(summary.rows.slice(0,250).map(r=>r.record),a.rows.map(r=>r.record));
+  assert.equal((await read({...params,overview:true,collection:"contracts",report:true})).rows.length,250);
   assert.equal(a.more, true);
   const last = a.rows.at(-1);
   const next = {
