@@ -309,6 +309,7 @@ const WorkspaceShell={
       if(kind==="book"){
         const template=cfg.letterTemplates?.find(t=>String(t.id)===id);
         Object.assign(sample,{standaloneBook:id,contractType:id==="0"?"cash":"installment",pages:[Number(id)],bookTitle:title,bookBody:template?.body||""});
+        BookModels.applyDefaults(sample);
       }else{
         const t=ContractTemplates.find(id);sample.contractType=t?.baseType||id;sample.templateId=t?id:"";
       }

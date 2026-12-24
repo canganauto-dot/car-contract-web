@@ -5,7 +5,10 @@ const BlankModel={
     try{
       const [kind,id]=scope.split(":");
       d=fresh();d.companyId=company;d.warrantyYears="……";
-      if(kind==="book"){d.standaloneBook=id;d.bookTitle=new Map(SheetLibrary.sources()).get(scope);}
+      if(kind==="book"){
+        d.standaloneBook=id;d.bookTitle=new Map(SheetLibrary.sources()).get(scope);
+        BookModels.applyDefaults(d);
+      }
       else{const t=ContractTemplates.find(id);d.contractType=t?.baseType||id;d.templateId=t?id:"";}
       SmartTables.parents=new Map();
       const standard=context();
@@ -60,7 +63,15 @@ const BlankModel={
         }state();
       }catch(e){if(ticket===selection&&dlg.open){list.replaceChildren();Feedback.notice(Diagnostics.failure(e,"print").message);}}
     };
-    scope.onchange=company.onchange=render;all.onchange=()=>{for(const x of checks())x.checked=all.checked;state();};
+    let preferredCompany=company.value;
+    scope.onchange=()=>{
+      const [kind,id]=scope.value.split(":");
+      company.disabled=kind==="book"&&BookModels.isBank({standaloneBook:id});
+      company.value=company.disabled?"bakheet":preferredCompany;
+      return render();
+    };
+    company.onchange=()=>{preferredCompany=company.value;return render();};
+    all.onchange=()=>{for(const x of checks())x.checked=all.checked;state();};
     print.onclick=async()=>{print.disabled=true;try{
       frame?.remove();frame=document.createElement("iframe");frame.className="blank-print-frame";frame.title="طباعة نموذج فارغ";dlg.append(frame);
       const doc=frame.contentDocument;doc.documentElement.dir="rtl";doc.documentElement.lang="ar";

@@ -61,7 +61,12 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     assert.deepEqual(await page.evaluate(()=>[String(d.standaloneBook),BankTerms.is(d),BookModels.errors(d),
       App.displayPages.map(p=>[p.id,p.sheetCode])]),["184106",false,[],[[184106,"sheet-trans"],[100000003,"drivingTrans"]]]);
     assert.equal(await fields.locator("#bookSection-bank").count(),0);
+    await fields.locator("#bookCompany").selectOption("imad");
+    await page.waitForFunction(()=>printedCompany(d)==="imad");
     await addBook("ترشيح مصرفي");
+    assert.equal(await fields.locator("#bookCompany").inputValue(),"bakheet");
+    assert.ok(await fields.locator("#bookCompany").isDisabled());
+    assert.equal(await page.evaluate(()=>Services.selectCompany("imad")),false);
     await fields.locator(".bank-settings").click();
     const settings=page.locator(".bank-admin");
     await settings.getByLabel("اسم المصرف",{exact:true}).fill("مصرف الاختبار");
@@ -83,9 +88,21 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     await settings.waitFor({state:"hidden"});
     await fields.locator("#nomBank").selectOption({label:"مصرف الاختبار"});
     await set("buyer","محمود عادل صبحي محمد");
+    const phones=fields.locator(".bank-phones");
+    assert.equal(await phones.locator("input[type=tel]").count(),2);
+    assert.deepEqual(await phones.locator(".book-row-title").allTextContents(),["الهاتف"]);
     await set("buyerPhone","07701234567");
+    await page.waitForFunction(()=>[...document.querySelectorAll("#pages .scene-page")].every(p=>p.textContent.includes("07701234567")));
+    for(const phone of await page.locator('#pages [data-node$="-buyerPhone"]').allTextContents())
+      assert.equal(phone.trim(),"07701234567");
+    await set("buyerPhone2","07801234567");
     await set("buyerId","110220333388");
+    await set("buyerIdFrom","مديرية الجنسية والمعلومات المدنية");
     await set("buyerAddress","بغداد / الدورة");
+    await set("district","٤٢١");
+    await set("street","٢٣");
+    await set("house","٧");
+    await set("notes","هذه ملاحظات العقد الابتدائي");
     const vehicle=fields.locator("#bookInput-car");
     await vehicle.click();
     await page.getByRole("option",{name:/شانجان UNI-T/}).first().click();
@@ -95,14 +112,96 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     const enterMargin=async v=>{await margin.fill(v);await margin.press("Tab");};
     await enterMargin("٢٬٠٠٠٬٠٠٠");
     await set("color","رصاصي");
-    await page.waitForFunction(()=>ctx.nomFinance==="30,000,000"&&ctx.nomMargin==="2,000,000"&&ctx.nomPrice==="32,000,000");
+    await set("plate","11 ق 61460");
+    await set("vin","LS5A2DKE7TA001234");
+    // The price can already be current while the last input still awaits the next paint.
+    await page.waitForFunction(()=>{
+      const papers=[...document.querySelectorAll("#pages .scene-page")];
+      return papers.length===2&&papers.every(p=>p.transferValues?.vin==="LS5A2DKE7TA001234"&&p.transferValues.nomFinance==="30,000,000");
+    });
     assert.deepEqual(await page.evaluate(()=>[ctx.nomBank,ctx.nomBranch,ctx.nomPrice,ctx.nomMargin,ctx.nomFinance,BookModels.errors(d),overflowIssues()]),["مصرف الاختبار","بغداد الجديدة","32,000,000","2,000,000","30,000,000",[],[]]);
     assert.deepEqual(await page.evaluate(()=>App.displayPages.map(p=>[p.id,Schedule.enabled(p.id)])),[[BankTerms.id,true],[BankTerms.preliminary,true]]);
     assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll("#pages .scene-page")].map(p=>p.transferValues?.nomFinance)),["30,000,000","30,000,000"]);
+    const printed=await page.evaluate(()=>{
+      const originals={...d,companyId:"imad",printCompanyId:"imad",bookNoCompany:true};
+      const draft=normalizeData(originals),history=normalizeData(originals,{archived:true});
+      const sheets=[...document.querySelectorAll("#pages .scene-page")];
+      const blank=BlankModel.sheets("book:"+BankTerms.id,"imad");
+      return {
+        brand:printedCompany(d),draft:[printedCompany(draft),draft.bookNoCompany,draft.bookValues.buyerPhone2],
+        history:[printedCompany(history),history.bookNoCompany],
+        blank:[blank.length,blank[1].paper.textContent.includes("لؤلؤة البخيت"),blank[1].paper.textContent.includes(d.buyer)],
+        branch:BankNominations.values({bookValues:{nomBranch:"فرع السماوة"}}).nomOffice,
+        papers:sheets.map(p=>p.textContent),
+        simplex:PrintPlan.arrange(sheets,d,false,"simplex").map(p=>p.dataset.page),
+        duplex:PrintPlan.arrange(sheets,d,false,"duplex").map(p=>p.dataset.page||null)
+      };
+    });
+    assert.equal(printed.brand,"bakheet");
+    assert.deepEqual(printed.draft,["bakheet",false,"07801234567"]);
+    assert.deepEqual(printed.history,["imad",true]);
+    assert.deepEqual(printed.blank,[2,true,false]);
+    assert.equal(printed.branch,"فرع السماوة");
+    const [letter,contract]=printed.papers;
+    assert.deepEqual(await page.evaluate(()=>{
+      const [letter,contract]=App.displayPages;
+      const node=(p,key)=>p.nodes.find(n=>n.id==="book-"+p.id+"-"+key);
+      const labels=letter.nodes.filter(n=>n.id.endsWith("-label"));
+      const keys=["buyer","buyerAddress","buyerId","buyerIdFrom","buyerPhone","district","street","house"];
+      return [
+        letter.nodes.some(n=>n.binding==="company"),contract.nodes.some(n=>n.binding==="company"),
+        contract.nodes.some(n=>n.binding==="companySlot"&&n.slot==="headerLogo"),
+        keys.every(key=>{const n=node(contract,key);return n.textDecoration==="underline"&&!n.fill&&!n.strokeWidth;}),
+        labels.every(n=>n.w===labels[0].w&&n.x===labels[0].x&&n.h===labels[0].h),
+        node(letter,"buyer-label").fill!==node(letter,"car-label").fill,
+        [letter,contract].every(p=>node(p,"buyerPhone").html.includes("{{buyerPhone2}}")&&!node(p,"buyerPhone2-label"))
+      ];
+    }),[true,false,true,true,true,true,true]);
+    const layoutErrors=await page.evaluate(()=>{
+      const contract=App.displayPages[1],prefix="book-"+contract.id+"-";
+      const nodes=new Map(contract.nodes.map(n=>[n.id.slice(prefix.length),n]));
+      const errors=[];
+      const groups={
+        seller:["firstParty","representative","address"],
+        purchaser:["buyer","buyerId","buyerIdFrom","buyerPhone","buyerAddress","house","street","district"],
+        vehicle:["car","color","vin","plate","nomPrice","nomFinance","notes"]
+      };
+      let bottom=0;
+      for(const [section,keys] of Object.entries(groups)){
+        const frame=nodes.get(section+"-frame");
+        if(!frame?.strokeWidth||frame.y<=bottom){errors.push(section);continue;}
+        bottom=frame.y+frame.h;
+        for(const key of keys){
+          const n=nodes.get(key);
+          if(!n||n.x<frame.x||n.x+n.w>frame.x+frame.w||n.y<frame.y||n.y+n.h>bottom||frame.z>=(n.z||0))errors.push(key);
+        }
+      }
+      for(const img of document.querySelectorAll('#pages [data-page="'+contract.id+'"] .document-ink')){
+        const box=img.parentElement;
+        if(parseFloat(img.style.height)>box.clientHeight+1)errors.push(box.dataset.node+" overflow");
+      }
+      return errors;
+    });
+    assert.deepEqual(layoutErrors,[]);
+    for(const sheet of printed.papers){
+      for(const value of ["محمود عادل صبحي محمد","07701234567","07801234567","مصرف الاختبار","فرع بغداد الجديدة","32,000,000","30,000,000","UNI-T","2026","رصاصي","LS5A2DKE7TA001234","61460"])
+        assert.ok(sheet.includes(value),"Missing bank field: "+value);
+      assert.doesNotMatch(sheet,/\{\{|عماد الأرض|الهاتف الثاني/);
+      assert.equal(sheet.split("الهاتف").length,2);
+    }
+    assert.match(letter,/ترشيح اسم/);
+    assert.match(letter,/2,000,000/);
+    assert.ok(!letter.includes("هذه ملاحظات العقد الابتدائي"));
+    for(const value of ["عقد ابتدائي","لؤلؤة البخيت","بغداد / الدورة","٤٢١","٢٣","٧","مديرية الجنسية والمعلومات المدنية","110220333388","هذه ملاحظات العقد الابتدائي","غير قابلة للاسترجاع","مبلغ القرض من الفرع المانح","تسجيل السيارة","خلال شهر"])
+      assert.ok(contract.includes(value),"Missing preliminary field: "+value);
+    const ids=[BankTerms.id,BankTerms.preliminary].map(String);
+    assert.deepEqual(printed.simplex,ids);
+    assert.deepEqual(printed.duplex,[ids[0],null,ids[1],null]);
     await enterMargin("33000000");
     assert.ok(await page.evaluate(()=>BookModels.errors(d).length));
     await enterMargin("");
     await page.waitForFunction(()=>ctx.nomFinance==="32,000,000");
+    assert.equal(await page.evaluate(()=>ctx.nomMargin),"");
     await fields.locator("#nomBank").selectOption({label:"مصرف ثان"});
     await page.waitForFunction(()=>ctx.nomFinance==="34,000,000"&&ctx.nomBranch==="الدورة");
     await fields.locator("#nomBank").selectOption({label:"مصرف الاختبار"});

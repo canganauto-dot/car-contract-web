@@ -672,6 +672,7 @@ const ArchiveOutput = {
         if(errors.length)throw Error(errors.join("\n"));
       }
       if(printing&&BankTerms.is(entry.data)){
+        BookModels.applyDefaults(entry.data);
         const errors=BankTerms.errors(entry.data);
         if(errors.length)throw Error(errors.join("\n"));
         nominationCatalog??=await BankNominations.load();

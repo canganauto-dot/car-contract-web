@@ -1,46 +1,136 @@
 const BankNominations = {
-  titles:{nomBank:"المصرف",nomBranch:"فرع المصرف",nomPrice:"سعر المصرف",nomMargin:"هامش التمويل",nomFinance:"مبلغ التمويل",nomFinanceWords:"التمويل كتابةً",nomNumber:"عدد الترشيح"},
+  titles:{nomBank:"المصرف",nomBranch:"فرع المصرف",nomOffice:"فرع المصرف للطباعة",nomPrice:"سعر المصرف",nomMargin:"هامش الجدية",nomFinance:"مبلغ التمويل",nomFinanceWords:"التمويل كتابةً",nomNumber:"عدد الترشيح"},
   values(data){
-    const v=data.bookValues||{},t=BankTerms.terms(data);
-    return {nomBank:v.nomBank||"",nomBranch:v.nomBranch||"",nomNumber:v.nomNumber||"",nomPrice:money(t.price),
-      nomMargin:money(t.margin),nomFinance:money(t.finance),nomFinanceWords:words(t.finance)};
+    const v=data.bookValues||{},t=BankTerms.terms(data),branch=BankTerms.clean(v.nomBranch);
+    return {nomBank:v.nomBank||"",nomBranch:branch,nomNumber:v.nomNumber||"",nomPrice:money(t.price),
+      nomOffice:branch&&!/^(?:ال)?فرع(?:\s|$)/.test(branch)?"فرع "+branch:branch,
+      nomMargin:String(v.nomMargin??"").trim()?money(t.margin):"",nomFinance:money(t.finance),nomFinanceWords:words(t.finance)};
   },
   page(preliminary){
     const id=preliminary?BankTerms.preliminary:BankTerms.id;
-    const text=(key,...args)=>BookModels.text("book-"+id+"-"+key,...args);
-    const name=preliminary?"العقد الابتدائي":"ترشيح مصرفي";
-    const prose={align:"right",weight:"400",lineHeight:1.22};
-    const nodes=[
-      {id:"book-"+id+"-letterhead",type:"image",name:"فورمة الشركة",binding:"company",fit:"fill",x:0,y:0,w:210,h:297,z:-100},
-      text("number","العدد","العدد: {{number}}",132,33,59,8,18,{align:"right"}),
-      text("branch","الفرع","الفرع: {{branch}}",80,33,50,8,18),
-      text("date","التاريخ","التاريخ: {{date}}",19,33,59,8,18,{align:"left"}),
-    ];
-    if(preliminary)nodes.push(
-      text("title","العنوان","عقد ابتدائي لشراء مركبة",19,45,172,12,27),
-      text("parties","الطرفان","الطرف الأول: {{shortCompany}}، ويمثّلها المدير المفوّض {{manager}}.<br>الطرف الثاني: {{buyer}}، رقم الهوية {{buyerId}}، صادرة عن {{buyerIdFrom}} بتاريخ {{buyerIdDate}}.",19,60,172,31,20,prose),
-      text("body","موضوع العقد","اتفق الطرفان مبدئياً على شراء المركبة المبيّنة أدناه عن طريق {{nomBank}} / فرع {{nomBranch}}، وفق التسعيرة ومبلغ التمويل المثبتين في هذا العقد.",19,92,172,21,20,prose)
-    );
-    else nodes.push(
-      text("recipient","المصرف والفرع","إلى / {{nomBank}}  ·  فرع {{nomBranch}}",19,45,172,11,23),
-      text("title","الموضوع","م / ترشيح لتمويل شراء مركبة",19,57,172,11,25),
-      text("body","نص الترشيح","تحية طيبة،<br>نرجو التفضّل بدراسة طلب تمويل شراء المركبة للزبون الواردة بياناته أدناه، ونرفق لكم العقد الابتدائي للاطّلاع واتخاذ ما يلزم.",19,71,172,26,20,prose),
-      ...BookModels.columns(text,[["اسم الزبون","buyer"],["رقم الهاتف","buyerPhone"],["العنوان","buyerAddress"]],99)
-    );
-    const y=preliminary?116:132;
-    nodes.push(...BookModels.columns(text,[["المركبة","car"],["الموديل واللون","model"],["الشاصي","vin"],
-      ["رقم اللوحة","plate"],["سعر المصرف / د.ع","nomPrice"],["الهامش / د.ع","nomMargin"],["التمويل / د.ع","nomFinance"]],y));
-    nodes.find(n=>n.html==="{{model}}").html="{{model}}  {{color}}";
-    nodes.push(text("financeText","مبلغ التمويل كتابة","{{nomFinanceWords}}",19,y+77,172,11,18));
-    if(preliminary)nodes.push(
-      text("conditions","إتمام البيع","يُستكمل البيع والتسليم بعد موافقة المصرف على التمويل واستكمال إجراءات الطرفين.",19,207,172,19,20,prose),
-      text("signature","توقيع الزبون","الطرف الثاني<br>{{buyer}}",19,233,82,22,20),
-      text("first","توقيع الشركة","الطرف الأول<br>{{manager}}",109,233,82,22,20));
-    else nodes.push(
-      text("notes","ملاحظة مطبوعة","{{notes}}",19,222,172,17,18,{...prose,condition:"book-notes"}),
-      text("manager","توقيع المدير","المدير المفوّض<br>{{manager}}",19,242,82,23,20),
-      text("organizer","المنظّم","المنظّم: {{organizer}}",109,250,82,12,18));
-    return {id,name,nodes,sheetCode:"office-book-"+id,...(preliminary?{addedFor:"book:"+BankTerms.id}:{})};
+    const sheet={id,name:preliminary?"العقد الابتدائي":"ترشيح مصرفي",nodes:[],sheetCode:"office-book-"+id};
+    const prefix="book-"+id+"-";
+    const text=(key,...args)=>sheet.nodes.push(BookModels.text(prefix+key,...args));
+    const image=(key,name,attrs)=>sheet.nodes.push({id:prefix+key,type:"image",name,...attrs});
+    const borrower="#254767",vehicle="#17635f",finance="#505e74",ink="#192f43";
+    const prose={align:"right",weight:"400",lineHeight:1.2,color:ink};
+    const phones="{{buyerPhone}}  {{buyerPhone2}}";
+    if(!preliminary){
+      image("letterhead","ترويسة لؤلؤة البخيت",{binding:"company",fit:"fill",x:0,y:0,w:210,h:297,z:-100});
+      text("number","العدد","العدد: {{number}}",132,32,59,8,18,{align:"right"});
+      text("branch","الفرع","الفرع: {{branch}}",80,32,50,8,18);
+      text("date","التاريخ","التاريخ: {{date}}",19,32,59,8,18,{align:"left"});
+      text("recipient","المصرف والفرع","إلى / {{nomBank}} / {{nomOffice}}",19,43,172,15,22);
+      text("title","الموضوع","م / ترشيح اسم",19,59,172,11,26);
+      text("salutation","المخاطب","السيد مدير الفرع المحترم...",21,73,168,9,21,{align:"right"});
+      text("body","نص الترشيح","تحية طيبة...<br>نرشح لكم اسم المواطن الراغب بشراء سيارة من منتجات شركتنا، راجين استلام المعاملة والبدء باتخاذ الإجراءات اللازمة.",21,83,168,25,21,prose);
+      const row=(key,label,tone,y,html="{{"+key+"}}",size=19)=>{
+        text(key+"-label",label,label,146,y,32,8,17,{fill:tone,color:"#ffffff",radius:1});
+        text(key,label+" · القيمة",html,32,y,112.5,8,size,{color:ink,stroke:"#bfcdd4",strokeWidth:.75,radius:1});
+      };
+      row("buyer","الاسم",borrower,112);
+      row("buyerPhone","الهاتف",borrower,122,phones);
+      row("nomPrice","مبلغ المركبة",finance,135,"{{nomPrice}} د.ع.");
+      row("nomMargin","هامش الجدية",finance,145);
+      row("nomFinance","مبلغ التمويل",finance,155,"{{nomFinance}} د.ع.",21);
+      row("car","نوع المركبة",vehicle,168,"{{car}} {{model}}");
+      row("color","اللون",vehicle,178);
+      row("plate","اللوحة",vehicle,188);
+      row("vin","الشاصي",vehicle,198);
+      text("regards","الختام","مع التقدير...",32,212,146,10,22);
+      text("manager","توقيع المدير","المدير المفوض<br>{{manager}}",21,233,73,20,20);
+      text("organizer","المنظّم","المنظّم: {{organizer}}",116,243,73,10,18);
+      return sheet;
+    }
+
+    sheet.addedFor="book:"+BankTerms.id;
+    // The contract has its own masthead. Its logo still follows the company settings.
+    const shape=(key,name,x,y,w,h,fill,style={})=>sheet.nodes.push({
+      id:prefix+key,type:"shape",shape:"rect",name,x,y,w,h,fill,strokeWidth:0,z:-1,...style
+    });
+    image("logo","شعار الشركة",{binding:"companySlot",slot:"headerLogo",fit:"contain",
+      x:149,y:9,w:45,h:20,hideEmpty:true});
+    text("title","العنوان","عقد ابتدائي",62,8,86,12,33,{color:ink});
+    text("bank","المصرف والفرع","{{nomBank}} / {{nomOffice}}",64,20,82,12,16,{color:borrower});
+    const meta=(key,label,y)=>{
+      text(key+"-label",label,label,45,y,12,6,15,{align:"right",color:finance});
+      text(key,label+" · القيمة","{{"+key+"}}",15,y,27,6,16,{color:ink});
+    };
+    meta("number","العدد",9);
+    meta("date","التاريخ",16);
+    meta("branch","الفرع",23);
+    shape("header-divider","فاصل بيانات العقد",43,9,.35,20,"#b9c9d3");
+    shape("header-accent","علامة العدد",43,9,.6,5,"#b32734");
+
+    // A section's frame sits behind its editable fields. The title interrupts the
+    // top rule without using a second image, so the same geometry works in print.
+    const frame=(key,title,role,y,h,tone,edge)=>{
+      shape(key+"-frame","إطار "+title,15,y,180,h,"#ffffff",
+        {shape:"round",radius:3,stroke:edge,strokeWidth:1.25,z:-10});
+      text(key+"-role",role,role,139,y-4,22,8,20,{fill:"#ffffff",color:tone});
+      text(key,title,title,161,y-4,27,8,17,{fill:tone,color:"#ffffff",radius:1.5});
+    };
+    const line=(key,label,x,y,w,caption,html="{{"+key+"}}",size=17)=>{
+      text(key+"-label",label,label,x+w-caption,y,caption,8,17,{align:"right",color:borrower});
+      text(key,label+" · القيمة",html,x,y-1,w-caption-2,10,size,
+        {lineHeight:1,textDecoration:"underline",decorationColor:"#a1b5c3",underlineWidth:.75,color:ink});
+    };
+    frame("seller","الطرف الأول","البائع",39,31,ink,"#8098ab");
+    text("firstParty","صفة البائع","المدير المفوض لـ{{company}}، إضافةً لوظيفته.",22,44,166,12,18,prose);
+    line("representative","المفوّض",101,57,87,20,"{{manager}}");
+    line("address","العنوان",22,57,73,17);
+
+    frame("purchaser","الطرف الثاني","المشتري",79,51,borrower,"#8098ab");
+    line("buyer","الاسم",101,85,87,20);
+    line("buyerId","رقم الهوية",22,85,73,17);
+    line("buyerIdFrom","جهة الإصدار",101,95.5,87,20);
+    line("buyerPhone","الهاتف",22,95.5,73,17,phones,16);
+    line("buyerAddress","العنوان",22,106,166,20);
+    line("district","محلة",138,116.5,50,20);
+    line("street","زقاق",80,116.5,50,14);
+    line("house","دار",22,116.5,50,14);
+
+    text("terms","عنوان البنود","بنود العقد",164,133,30,8.5,21,{align:"right",color:ink});
+    shape("terms-divider","فاصل عنوان البنود",163,135,.5,5,vehicle);
+    text("sale-ordinal","رقم البند الأول","١.",154,134,6,7,18,{color:vehicle});
+    text("sale","البند الأول","باع الطرف الأول إلى الطرف الثاني السيارة الموصوفة كالتالي:",16,134,137,7,18,prose);
+
+    frame("vehicle","المركبة","والتمويل",150,46,vehicle,"#629b96");
+    // One shared frame, with a single recessed strip for both amounts.
+    const carField=(key,label,right,y,html="{{"+key+"}}",size=18,amount=false)=>{
+      const x=right?109:22;
+      text(key+"-label",label,label,x+56,y,23,8,17,{align:"right",color:vehicle});
+      text(key,label+" · القيمة",html,x,y,55,8,size,{color:amount?vehicle:ink});
+    };
+    carField("car","نوع السيارة",true,155,"{{car}} {{model}}",17);
+    carField("plate","رقم اللوحة",false,155);
+    carField("vin","الشاصي",true,164,"{{vin}}",17);
+    carField("color","اللون",false,164);
+    shape("amounts","خلفية المبالغ",19,173,172,10,"#eaf4f2",{shape:"round",radius:1.6});
+    shape("car-divider","فاصل بيانات المركبة",104.8,156,.35,25,"#a2c4c0");
+    carField("nomPrice","مبلغ السيارة",true,174,"{{nomPrice}} د.ع.",19,true);
+    carField("nomFinance","مبلغ القرض",false,174,"{{nomFinance}} د.ع.",19,true);
+    text("notes-label","عنوان الملاحظات","الملاحظات",165,183,23,10,17,{align:"right",color:vehicle});
+    text("notes","الملاحظات","{{notes}}",22,183,142,10,16,{align:"right",weight:"400",lineHeight:1.1,color:ink});
+
+    const clause=(key,name,number,body,y,h)=>{
+      text(key+"-ordinal","رقم "+name,number,186,y,8,6,19,{align:"right",color:vehicle});
+      text(key,name,body,16,y,168,h,18,{...prose,verticalAlign:"top"});
+    };
+    clause("inspection","البند الثاني","٢.","على المشتري فحص السيارة والتأكد من أنها خالية من العيوب والأضرار قبل مغادرة الشركة، وبخلافه الشركة غير مسؤولة والسيارة الخارجة غير قابلة للاسترجاع.",198,13);
+    clause("delivery","البند الثالث","٣.","يقوم الطرف الأول بتسليم السيارة للطرف الثاني بعد استلام مبلغ القرض من الفرع المانح بعد استكمال كافة الإجراءات المطلوبة من المصرف من قبل الطرف الثاني.",213,13);
+    clause("registration","البند الرابع","٤.","الشركة مسؤولة عن تسجيل السيارة وذلك عن طريق ممثلها أو الشخص المعتمد لديها.",228,7);
+    clause("traffic","البند الخامس","٥.","على المشتري مراجعة دوائر المرور خلال شهر من تاريخ استلام السيارة، وبخلافه الشركة غير مسؤولة.",238,13);
+
+    const signature=(key,label,value,x)=>{
+      text(key+"-label","صفة التوقيع",label,x,254,64,7,16,{color:finance});
+      text(key,"توقيع "+label,"{{"+value+"}}",x,259,64,13,18,{color:ink,lineHeight:1.1});
+      shape(key+"-rule","خط توقيع "+label,x+5,282,54,.35,"#8fa8b8");
+    };
+    signature("first","الطرف الأول","manager",16);
+    signature("signature","الطرف الثاني","buyer",130);
+    text("organizer","المنظّم","المنظّم<br>{{organizer}}",81,254,48,16,16,{color:finance});
+    return sheet;
   },
   canManage(){return !seed.offline&&(!Cloud.enabled||Cloud.company?.role==="administrator");},
   async load(){
@@ -181,6 +271,20 @@ const BankNominations = {
       .filter(r=>[r.value,...(r.car?.aliases||[])].some(name=>BankTerms.key(name).includes(q)));
   },
   entryKeys:["nomBank","nomBranch","nomPrice","nomMargin","nomFinance"],
+  groupPhones(grid){
+    // Leave each input independent in the layout editor and in custom arrangements.
+    if(BookEntry.draft)return;
+    const first=grid.querySelector("#bookInput-buyerPhone"),second=grid.querySelector("#bookInput-buyerPhone2");
+    if(!first||!second||first.parentElement.nextElementSibling!==second.parentElement)return;
+    const row=this.el("div",null,"bank-phones book-wide"),title=first.previousElementSibling;
+    row.setAttribute("role","group");
+    row.ariaLabel=first.ariaLabel=title.textContent;
+    second.ariaLabel=second.previousElementSibling.textContent;
+    second.placeholder="اختياري";
+    first.parentElement.replaceWith(row);
+    second.parentElement.remove();
+    row.append(title,first,second);
+  },
   mount(grid,fields){
     const select=this.el("select"),office=this.input("","فرع المصرف"),price=this.input("","سعر المصرف",null,true),
       margin=this.input("","الهامش",null,true),finance=this.input("","مبلغ التمويل",null,true),

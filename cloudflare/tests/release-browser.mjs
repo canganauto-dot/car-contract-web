@@ -1183,7 +1183,7 @@ test("bank handovers print the receipt and attachments per nomination and keep b
     const record=crypto.randomUUID(),number=String(11+i);
     DB.db.prepare("INSERT INTO contract_private__reservations VALUES(?,'test',?,'demo',?,?,0,?,0,?)")
       .run(record,i?"br2":"br",branch,+number,number,now.getFullYear());
-    const data={recordId:record,companyId:company,printCompanyId:i?"imad":"bakheet",number,numberBranch:branch,
+    const data={recordId:record,companyId:company,printCompanyId:"bakheet",number,numberBranch:branch,
       contractDate:now.toISOString().slice(0,10),contractType:"installment",buyer:"ترشيح تجريبي "+i,car:"شانجان UNI-T",
       buyerPhone:"0770000000"+i,model:"2026",vin:"LS5A2DK7X7B03765"+i,total:"28000000",standaloneBook:String(BankTerms.id),bookTitle:"ترشيح مصرفي",
       bookValues:{nomBankId:bank.id,nomBank:bank.name,nomBranch:branch,nomPrice:"28000000",nomMargin:"2000000"}};

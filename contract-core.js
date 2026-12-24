@@ -723,7 +723,10 @@ function normalizeData(raw, { archived = false } = {}) {
     result.printCompanyId=raw.printCompanyId;
   result.customerPhoto = safeImage(result.customerPhoto);
   Object.assign(result, cashTerms(raw));
-  if (!archived) Object.assign(result, activeContractData(result));
+  if (!archived) {
+    Object.assign(result, activeContractData(result));
+    if(BankTerms.is(result))BookModels.applyDefaults(result);
+  }
   return result;
 }
 function offlineSequence(data){

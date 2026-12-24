@@ -96,6 +96,18 @@ test("bank-specific quote, year, separators and invalid margin",()=>{
  assert.throws(()=>BankTerms.normalize([bank,bank]));
  assert.throws(()=>BankTerms.normalize([{...bank,prices:[...bank.prices,bank.prices[0]]}]));
 });
+test("a nomination is issued only with the Bakheet letterhead, independently of the workspace",async t=>{
+ const {print,save,read}=init(t);
+ await save();
+ assert.deepEqual(BankTerms.errors({...data,companyId:"imad",printCompanyId:"bakheet"}),[]);
+ for(const overrides of [{bookNoCompany:true},{printCompanyId:"imad"}]){
+   assert.match(BankTerms.errors({...data,...overrides})[0],/لؤلؤة البخيت/);
+   await assert.rejects(print({...data,...overrides}),{status:400});
+ }
+ assert.equal((await read("banks")).rows.length,0);
+ await print();
+ assert.equal((await read("banks")).rows.length,1);
+});
 test("only administrators can change the catalog, stale edits conflict",async t=>{
  const {op,save}=init(t);
  await assert.rejects(save({},"demo"),{status:403});

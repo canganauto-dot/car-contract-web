@@ -87,6 +87,25 @@
  .bank-dialog footer{bottom:-12px}
 }
 @media screen {
+  #bookFields:has(#bookSection-bank) #bookSection-parties .book-row-title {background:#254767}
+  #bookFields:has(#bookSection-bank) #bookSection-vehicle .book-row-title {background:#17635f}
+  #bookFields #bookSection-bank .book-row-title {background:#505e74}
+  #bookFields .bank-phones {
+    display:grid;grid-template-columns:minmax(5rem,17%) repeat(2,minmax(0,1fr));gap:3px;
+  }
+  #bookFields .bank-phones .book-row-title {display:grid;place-items:center;border-radius:3px;color:white}
+  @container (width > 36rem){
+    #fillPanel #bookFields:has(#bookSection-bank) .book-entry-grid label {
+      grid-template-columns:max(5rem,17cqi) minmax(0,1fr);
+    }
+    #bookFields .bank-default-parties {grid-template-columns:repeat(6,minmax(0,1fr))}
+    #bookFields .bank-default-parties > label:not(.book-wide) {grid-column:span 3}
+    #bookFields .bank-default-parties > label:has(#bookInput-district,#bookInput-street,#bookInput-house) {grid-column:span 2}
+  }
+  @container (max-width:36rem){
+    #bookFields .bank-phones {grid-template-columns:minmax(5rem,34%) minmax(0,1fr)}
+    #bookFields .bank-phones .book-row-title {grid-row:span 2}
+  }
   #salesWorkspace .forms-register .forms-actions .bank-deliver {
     color:var(--ui-accent-ink);background:var(--ui-accent);display:flex;flex:none;
     width:auto;max-width:100%;padding:6px 14px;min-height:37px;border-radius:10px;font:600 14px var(--bk-font);

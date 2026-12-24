@@ -582,6 +582,7 @@ class ContractServices {
     return this.changingCompany;
   }
   async applyCompanyChange(record,next,withoutBrand,automatic){
+    if(BookModels.isBank(record)&&(next!=="bakheet"||withoutBrand))return false;
     if(!cfg.companies.some(company=>company.id===next))return false;
     if(seed.offlineCatalog&&!Cloud.canCreateDocument({...record,companyId:next}))return false;
     if(Cloud.enabled&&next!==record.companyId&&!Cloud.brands.some(company=>company.id===next))return false;

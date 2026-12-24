@@ -4,7 +4,7 @@ const BookEntry = {
   get sections(){return [
     ["document","بيانات الكتاب",["companyId","branch","number","contractDate","contractTime","bookTitle","transferAddressee","bankName"]],
     ...(BankTerms.is(d)?[["bank","المصرف والتمويل",BankNominations.entryKeys]]:[]),
-    ["parties","الأطراف",["externalSeller","externalBuyer","buyer","buyerPhone","buyerId","buyerIdDate","buyerIdFrom","buyerAddress","district","street","house",...dataDefs.guarantorInputs.map(([key])=>key)]],
+    ["parties","الأطراف",["externalSeller","externalBuyer","buyer","buyerPhone","buyerPhone2","buyerId","buyerIdDate","buyerIdFrom","buyerAddress","district","street","house",...dataDefs.guarantorInputs.map(([key])=>key)]],
     ["oldVehicle","المركبة القديمة",dataDefs.oldVehicleInputs.map(([key])=>key)],
     ["vehicle","المركبة",["car","model","color","plate","mileage","vin","brand","externalKeys","warrantyYears"]],
     ["payment","الدفع",["total","deposit","cashReceived","cashDueDate","payment","count","firstDate"]],
@@ -17,7 +17,7 @@ const BookEntry = {
     const usage=page?.id===12002||page?.sourcePage===12002;
     const driving=page?.id===4||page?.sourcePage===4;
     const captions={contractDate:"تاريخ الكتاب",contractTime:"وقت الكتاب",car:"نوع المركبة",
-      ...(BankTerms.is(d)?{buyer:"اسم الزبون",notes:"ملاحظة مطبوعة"}:{}),
+      ...(BankTerms.is(d)?{buyer:"اسم الزبون",buyerPhone:"الهاتف",notes:"ملاحظات العقد الابتدائي"}:{}),
       ...(BookModels.isSettlement(d)?{total:"المبلغ المتبقي"}:{}),
       ...(driving?{buyer:"المخوّل بالقيادة"}:usage?{buyer:"اسم المستخدم",field_5e73409a8a:"تاريخ انتهاء الاستخدام"}:{}),...roles};
     const groups=this.sections.map(([id,title,keys])=>({id,title,keys,fields:[]}));
@@ -706,13 +706,14 @@ const Workbench = {
         const {key,spec,dynamic} = field;
         if(key==="companyId"){companyCaption.textContent=field.label;companyLabel.classList.toggle("book-wide",!!field.wide);grid.append(companyLabel);continue;}
         const l = document.createElement("label");
-        l.classList.toggle("book-wide",field.wide??(BankTerms.is(d)&&["buyerAddress","buyerIdFrom","vin"].includes(key)));
+        l.classList.toggle("book-wide",field.wide??(BankTerms.is(d)&&["buyer","buyerAddress","vin"].includes(key)));
         const caption=document.createElement("span");caption.className="book-row-title";caption.textContent=field.label;l.append(caption);
         const input = document.createElement(
           (key==="bookBody"||group.id==="notes")&&spec?.source!=="toggle" ? "textarea" : "input",
         );
         input.id = "bookInput-" + key;
         input.value = fieldValue(field);
+        if(BankTerms.is(d)&&["buyerPhone","buyerPhone2"].includes(key)){input.type="tel";input.dir="ltr";}
         if(key==="branch"||BankDelivery.is(d)&&["nomNumber","nomBank","nomBranch"].includes(key)){
           input.readOnly=true;input.tabIndex=-1;
           input.title=key==="branch"?"اختير الفرع عند إنشاء الكتاب وحُجز العدد ضمن تسلسله":"من الترشيح المصرفي";
@@ -748,6 +749,10 @@ const Workbench = {
         l.append(input);
         if(key==="number")BranchNumbers.bind(input);
         grid.append(l);
+      }
+      if(BankTerms.is(d)&&group.id==="parties"){
+        grid.classList.toggle("bank-default-parties",!BookEntry.layout());
+        BankNominations.groupPhones(grid);
       }
       if(group.id==="payment"&&BookModels.isSettlement(d))this.settlementControls(grid,values);
     }

@@ -25,6 +25,8 @@ const BankTerms = {
   errors(data){
     if(!this.is(data))return [];
     const v=data.bookValues||{},t=this.terms(data),out=[];
+    if(data.bookNoCompany||(data.printCompanyId||data.companyId)!=="bakheet")
+      out.push("الترشيح المصرفي والعقد الابتدائي مخصّصان لشركة لؤلؤة البخيت.");
     if(!this.clean(data.buyer))out.push("أدخل اسم الزبون.");
     if(!this.clean(data.car))out.push("اختر المركبة المطلوب تمويلها.");
     if(!v.nomBankId||!this.clean(v.nomBank))out.push("اختر المصرف.");

@@ -5,7 +5,7 @@ const BookModels = {
     {id:184103,name:"تعهد استلام مركبة"},
     {id:184104,name:"تعهد تسليم مركبة"},
     {id:184105,name:"تسوية"},
-    {id:BankTerms.id,name:"ترشيح مصرفي"},
+    {id:BankTerms.id,name:"ترشيح مصرفي",bank:true},
     {id:BankTerms.delivery,name:"محضر تسليم مصرفي"},
   ],
   types(config=cfg){
@@ -37,7 +37,7 @@ const BookModels = {
     if(this.isSettlement(data))data.bookValues.settlementWaiver??=true;
     if(!this.isBank(data))return;
     if(Cloud.enabled)data.printCompanyId="bakheet";
-    else data.companyId="bakheet";
+    else {data.companyId="bakheet";delete data.printCompanyId;}
     data.bookNoCompany=false;
   },
   bankName:"مصرف نور العراق الإسلامي",
