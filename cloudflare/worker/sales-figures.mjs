@@ -28,7 +28,7 @@ export function salesFigures(rows,scope,more,brandNames) {
         [data.number,buyer,data.vin].some(x=>!String(x??"").trim());
       if(!review&&data.plan&&(kind==="installment"||kind==="exchange"&&data.exchangeManual!=="1")){
         const plan=calculate({...data,...data.plan});
-        review=!!(plan.errors.length||plan.installmentsExceedBalance);
+        review=plan.errors.length>0;
       }
     }
     groups.get(id).items.push([record,total,paid,+signed,+review]);

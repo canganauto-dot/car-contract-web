@@ -1442,7 +1442,7 @@ function addPrintSeller(DB){
     INSERT INTO app__branch_memberships VALUES('test','br','${seller}','employee',1);
   `);
 }
-test("instalment overage warns before printing, keeps the final date and flags review",async t=>{
+test("instalment overage warns before printing and keeps the final date without requiring review",async t=>{
   const {DB,password}=await printWorkspace(t);
   addPrintSeller(DB);
   const {page,errors}=await signIn(t,DB,"demofixture",password);
@@ -1467,7 +1467,7 @@ test("instalment overage warns before printing, keeps the final date and flags r
     const grid=Schedule.values({id:-1});Schedule.entries=old;
     return [values.last,values.lastWords,values.lastDate,grid.scheduleValue3,grid.scheduleDate3,
       BakheetDesk.moneyPlan({...d,total:Number(d.total),kind:d.contractType}).review];
-  }),["—","—","31/03/2030","—","31/03/2030",true]);
+  }),["—","—","31/03/2030","—","31/03/2030",false]);
   const print=page.locator("#printShortcut"),notice=page.locator("#feedbackDialog[open]");
   await print.click();await notice.waitFor();
   assert.match(await notice.innerText(),/500,000.*31\/03\/2030/);

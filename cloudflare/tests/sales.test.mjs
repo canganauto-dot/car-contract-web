@@ -3,6 +3,18 @@ import assert from "node:assert/strict";
 import { fixture } from "./db.mjs";
 import { changeForm, needsAgency } from "../worker/form-changes.mjs";
 import { revisionData } from "../worker/archive.mjs";
+import { salesFigures } from "../worker/sales-figures.mjs";
+
+test("a dashed final amount alone needs no review, but missing dates and invalid deposits still do",()=>{
+  for(const contractType of ["installment","exchange"]){
+    const data={contractType,number:"12",vin:"TEST",buyer:"عميل",total:"5500000",deposit:"1000000"};
+    const plan={firstDate:"2030-01-31",count:"3",payment:"2500000"};
+    const rows=[{},{plan:{...plan,payment:"2250000"}},{plan:{...plan,firstDate:""}},{deposit:"6000000"},{vin:""}]
+      .map((changes,i)=>({record:String(i),branch:"A",signed:true,data:{...data,plan,...changes}}));
+    const {figures}=salesFigures(rows,"contracts",false,[]);
+    assert.deepEqual(figures[0].items.map(item=>item[4]),[0,0,1,1,1]);
+  }
+});
 
 function setup(t) {
   const db = fixture();

@@ -79,7 +79,8 @@ const DeskDashboard={
     let recheck=false;
     const read=async(scope,stats)=>{
       const parts=[stats,period.from,period.to,branches];
-      if(scope==="contracts")parts.push(this.brandNames());
+      // Older cached figures flagged a dashed final instalment for review.
+      if(scope==="contracts")parts.push(this.brandNames(),"review-v2");
       const slot=Cloud.documentPages&&ui.registerCache.open("home-"+scope,parts);
       if(slot&&!slot.value)await slot.restore(ticket);
       ticket.throwIfAborted();
@@ -151,7 +152,7 @@ const DeskDashboard={
     let review=!valid||incomplete;
     if(checkSchedule&&!review){
       const plan=calculate(data);
-      review=plan.errors.length>0||plan.installmentsExceedBalance;
+      review=plan.errors.length>0;
     }
     return {paid,remaining,valid,review};
   },
