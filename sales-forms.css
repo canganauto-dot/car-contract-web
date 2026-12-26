@@ -84,9 +84,9 @@
   min-height:max(48px,2.55em);min-width:7.5em;padding:6px 1em;border:1px solid transparent;
   border-radius:8px;font-weight:700;color:white;background:#ce2034
 }
-#salesWorkspace .forms-register button.filter-reset:hover{background:#b0182b;border-color:transparent}
-#salesWorkspace .forms-register button.filter-reset:active{background:#951325}
-#salesWorkspace .filter-fields .filter-reset{min-height:36px;align-self:flex-end}
+#salesWorkspace .forms-register button.filter-reset:enabled:hover{background:#b0182b;border-color:transparent}
+#salesWorkspace .forms-register button.filter-reset:enabled:active{background:#951325}
+#salesWorkspace .forms-register button.filter-reset:disabled{background:var(--ui-zone);color:var(--ui-muted);cursor:default}
 #salesWorkspace .filter-reset .filter-symbol{stroke-width:2.2}
 #salesWorkspace .filter-fields{display:flex;align-items:end;gap:12px;flex-wrap:wrap}
 #salesWorkspace .filter-fields :is(fieldset,label,legend){min-width:0;font:inherit;margin:0;border:0;padding:0;color:inherit}
@@ -110,8 +110,8 @@
   display:flex;align-items:center;justify-content:center;gap:.16em;text-align:center;width:100%;min-height:calc(var(--filter-h) - 8px);
   padding:2px .34em;line-height:1.2;border-radius:5px
 }
-#salesWorkspace .filter-fields fieldset svg{display:none;width:.88em;stroke-width:2.5}
-#salesWorkspace .filter-fields input:checked+span svg{display:block}
+#salesWorkspace .filter-fields fieldset svg{opacity:0;width:.88em;stroke-width:2.5}
+#salesWorkspace .filter-fields input:checked+span svg{opacity:1}
 #salesWorkspace .filter-fields input:checked+span{background:var(--ui-primary);color:var(--ui-accent-ink);font-weight:700}
 #salesWorkspace .filter-fields input[value=""]:checked+span{background:var(--ui-button);color:var(--reg-ink)}
 #salesWorkspace .filter-fields input:focus-visible+span{outline:2px solid var(--ui-focus);outline-offset:2px}

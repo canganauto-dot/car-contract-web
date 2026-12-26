@@ -535,7 +535,7 @@ const StaffConsole = {
         th.setAttribute("aria-sort",key!==state.order?"none":state.desc?"descending":"ascending");
       }
       const search=searchKey(state.query);
-      reset.hidden=!(search||state.role||state.department||state.branch||state.status);
+      reset.disabled=!(search||state.role||state.department||state.branch||state.status);
       const visible=entries.filter(({member:m,search:text})=>
         (!state.role||m.role===state.role)&&(!state.department||m.role==="employee"&&m.department===state.department)&&
         (!state.status||(state.status==="active")===m.active)&&(!state.branch||m.role==="administrator"||m.branchIds.includes(state.branch))&&

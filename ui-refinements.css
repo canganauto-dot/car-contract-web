@@ -131,7 +131,7 @@
     caret-color: currentColor;
     accent-color: var(--ui-accent);
   }
-  .app-ui input[type="checkbox"] {
+  .app-ui input[type="checkbox"]:not(.permission-toggle input,.dash-options input) {
     width: 18px !important;
     height: 18px !important;
     min-height: 18px !important;

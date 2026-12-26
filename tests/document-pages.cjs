@@ -363,9 +363,10 @@ async function run(browser, directory, paged, size, verify){
       assert.equal(Date.parse(bounds.until)-Date.parse(bounds.from),7*86400000);
       assert(bounds.from.endsWith("T00:00:00+03:00"));
       const clearAll=register.getByRole("button",{name:"مسح الكل",exact:true});
-      assert(await clearAll.evaluate(b=>b.closest(".filter-fields")&&b.offsetHeight>=32));
+      assert(await clearAll.evaluate(b=>b.closest(".bk-filters")&&b.offsetHeight>=32&&!b.disabled));
       await clearAll.click();
-      await clearAll.waitFor({state:"hidden"});
+      await page.locator(".filter-reset:disabled").waitFor();
+      assert(await clearAll.isVisible());
       await page.waitForFunction(()=>document.querySelector('.filter-period-select select')?.value==="default");
       assert.equal(await chips.count(),0);
       assert.equal(await register.locator("tbody tr").count(),25);

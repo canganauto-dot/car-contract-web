@@ -491,7 +491,12 @@
       & .bk-filters .register-filter-toggle[aria-expanded=true],& .bk-filters .register-filter-toggle:has(.filter-count:not([hidden])) {background:var(--bk-sel);color:var(--bk-accent)}
       & .bk-filters>:is(button,.filter-period-select):hover {background:var(--bk-sel);color:var(--bk-accent)}
       & .bk-filters>:is(.compact-order,.sales-tool) {width:36px;padding:0;background:transparent;color:var(--bk-muted)}
-      & .bk-filters .filter-reset {display:none}
+      & .bk-filters .register-filter-toggle {position:relative}
+      & .bk-filters .filter-count {position:absolute;inset-block-start:-4px;inset-inline-end:-3px;z-index:1;font-size:12px;box-shadow:0 0 0 1px var(--ui-divider)}
+      & .bk-filters .filter-reset .filter-symbol {color:inherit}
+      & .bk-filters button.filter-reset:enabled {background:#ce2034;color:white}
+      & .bk-filters button.filter-reset:enabled:hover {background:#b0182b}
+      & .bk-filters button.filter-reset:disabled {background:var(--ui-zone);color:var(--ui-muted);cursor:default}
       & .bk-filters :is(.filter-symbol,svg){width:17px;height:17px;flex:none}
       & .bk-filters [hidden] {display:none!important}
       & .bk-filters .compact-order {display:none}
@@ -503,6 +508,9 @@
       & .bk-filters .register-filter-toggle>span:not(.filter-count) {display:none}
       & .bk-filters .filter-period-select svg:last-child {display:none}
     }
+  }
+  @container workspace-shell (max-width:920px) {
+    #salesWorkspace.bk-register:not(.bk-start)>#workspaceHeader .bk-filters .filter-reset span {display:none}
   }
   @container workspace-shell (max-width:760px) {
     #salesWorkspace.bk-register:not(.bk-start)>#workspaceHeader {

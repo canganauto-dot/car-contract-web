@@ -104,7 +104,7 @@
         & >:is(button,.filter-period-select),& .published-seller .filter-select {
           border-radius:0;box-shadow:inset 1px 0 var(--ui-divider)
         }
-        & >:nth-last-child(1 of :not(.filter-reset,[hidden])) {
+        & >:nth-last-child(1 of :not([hidden])) {
           border-start-end-radius:var(--pill-radius);border-end-end-radius:var(--pill-radius);box-shadow:none
         }
         & >:focus-within {position:relative;z-index:1}

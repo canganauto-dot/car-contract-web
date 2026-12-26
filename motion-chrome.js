@@ -100,8 +100,11 @@ const WorkspaceChrome = (() => {
     if (!end.width || !box.width) return;
     const zoom = box.width / group.offsetWidth;
     const dx = (from.left-end.left)/zoom, dy = (from.top-end.top)/zoom;
-    if (Math.abs(dx)+Math.abs(dy)<.5) return;
+    if (Math.abs(dx)+Math.abs(dy)+Math.abs(from.width-end.width)<.5) return;
+    motion.cancel(to,"text");
+    if(previous)motion.cancel(previous,"text");
     const style = getComputedStyle(to);
+    const selectedInk = style.color, idleInk = previous?.isConnected && getComputedStyle(previous).color;
     const node = document.createElement("i");
     node.className = "motion-indicator";
     node.setAttribute("aria-hidden","true");
@@ -113,11 +116,17 @@ const WorkspaceChrome = (() => {
     });
     group.append(node);
     group.dataset.gliding = "";
-    const duration = motion.timing.spring;
-    const frames = motion.springFrames(t=>({
-      transform:"translate3d("+dx*(1-t)+"px,"+dy*(1-t)+"px,0) scale("+
-        (1+(from.width/end.width-1)*(1-t))+","+(1+(from.height/end.height-1)*(1-t))+")"
-    }), duration);
+    // Ease the front edge ahead of the trailing edge, keeping a single continuous
+    // surface. Limit the stretch on long jumps and when reversing mid-flight.
+    const duration = motion.timing.morph;
+    const travel = Math.abs(from.left+from.width/2-end.left-end.width/2);
+    const stretch = Math.min(travel*.48, Math.min(from.width,end.width)*.6);
+    const frames = motion.springFrames(t=>{
+      const extra=4*t*Math.max(0,1-t)*stretch;
+      const sx=1+((from.width-end.width)*(1-t)+extra)/end.width;
+      const sy=1+(from.height/end.height-1)*(1-t);
+      return {transform:"translate3d("+(dx*(1-t)-extra/(2*zoom))+"px,"+dy*(1-t)+"px,0) scale("+sx+","+sy+")"};
+    }, duration, motion.timing.standard);
     const player = motion.animate(node,"glide",frames,{duration,easing:"linear"});
     const stop = ()=>{
       if (active.get(group)?.node!==node) return;
@@ -129,10 +138,10 @@ const WorkspaceChrome = (() => {
     active.set(group,{node,stop});
     if (player) player.finished.then(stop,stop);
     else stop();
-    if (previous?.isConnected && previous!==to) {
-      const start = getComputedStyle(previous).color, finish = getComputedStyle(to).color;
-      motion.animate(previous,"text",[{color:finish},{color:start}],{duration:motion.timing.hover});
-      motion.animate(to,"text",[{color:start},{color:finish}],{duration:motion.timing.hover});
+    if (idleInk && previous!==to) {
+      // The front edge crosses the new caption before the back leaves the old one.
+      motion.animate(previous,"text",[{color:selectedInk},{color:selectedInk,offset:.25},{color:idleInk,offset:.39},{color:idleInk}],{duration,easing:"linear"});
+      motion.animate(to,"text",[{color:idleInk},{color:idleInk,offset:.12},{color:selectedInk,offset:.23},{color:selectedInk}],{duration,easing:"linear"});
     }
   }
 

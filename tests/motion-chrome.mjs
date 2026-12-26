@@ -103,6 +103,11 @@ for(const mobile of [false,true])test("Workspace controls, "+(mobile?"phone":"de
   await tabs.locator(".motion-indicator").waitFor({state:"detached"});
   await page.evaluate(()=>{SalesForms.setArchiveCollection("contracts");return SalesForms.open("archive")});
   const filters=page.locator(".register-filter-toggle").first();
+  const reset=page.locator(".filter-reset");
+  assert(await reset.isVisible() && await reset.isDisabled());
+  const bounds=()=>page.locator(".register-search,.filter-reset").evaluateAll(els=>
+    els.map(el=>[el.offsetLeft,el.offsetWidth,el.offsetHeight]));
+  const initial=await bounds();
   assert(await page.locator(".bk-lookup").evaluate(group=>{
     const field=group.querySelector(".register-search input"), actions=group.querySelector(".bk-filters");
     const a=field.getBoundingClientRect(),b=actions.getBoundingClientRect();
@@ -114,9 +119,30 @@ for(const mobile of [false,true])test("Workspace controls, "+(mobile?"phone":"de
   await choices.waitFor();
   await hit(choices.locator("label").nth(1));
   assert(await choices.locator(".motion-indicator").count(),"segment transition");
+  assert(await reset.isEnabled());
+  assert.deepEqual(await bounds(),initial,"the active count and reset do not resize search");
   await hit(choices.locator("label").nth(2));
   await choices.locator(".motion-indicator").waitFor({state:"detached"});
   assert(await choices.locator("input").nth(2).isChecked());
+  const fill=await choices.locator("input:checked + span").evaluate(el=>getComputedStyle(el).backgroundColor);
+  const bridge=await choices.evaluate(group=>{
+    const captions=group.querySelectorAll("label span");
+    group.querySelectorAll("input")[1].click();
+    const node=group.querySelector(".motion-indicator"),player=node.getAnimations()[0];
+    player.pause();
+    player.currentTime=player.effect.getTiming().duration*.21;
+    const rect=node.getBoundingClientRect();
+    const connected=[captions[1],captions[2]].every(el=>{
+      const r=el.getBoundingClientRect();
+      return Math.min(rect.right,r.right)-Math.max(rect.left,r.left)>r.width*.25;
+    });
+    const wider=rect.width>Math.max(captions[1].offsetWidth,captions[2].offsetWidth);
+    const color=getComputedStyle(node).backgroundColor;
+    group.querySelectorAll("input")[2].click();
+    const next=group.querySelector(".motion-indicator").getBoundingClientRect();
+    return {connected,wider,color,continuous:Math.abs(next.left-rect.left)<2&&Math.abs(next.right-rect.right)<2};
+  });
+  assert.deepEqual(bridge,{connected:true,wider:true,color:fill,continuous:true});
   const trigger=page.locator(".filter-fields button[aria-controls]").first();
   await hit(trigger);
   const list=page.locator(".filter-menu:popover-open").first();
@@ -130,11 +156,42 @@ for(const mobile of [false,true])test("Workspace controls, "+(mobile?"phone":"de
   await list.waitFor();
   await page.keyboard.press("Escape");
   await page.emulateMedia({reducedMotion:"reduce"});
-  await hit(choices.locator("label").first());
+  await hit(reset);
+  assert(await reset.isDisabled() && await reset.isVisible());
+  assert.deepEqual(await bounds(),initial);
+  assert(await choices.locator("input").first().isChecked());
   assert.equal(await choices.locator(".motion-indicator").count(),0);
   await hit(trigger);
   await list.waitFor();
   assert.deepEqual(await list.evaluate(el=>el.getAnimations().map(a=>a.transitionProperty||a.animationName)),[]);
   await page.keyboard.press("Escape");
+  assert.deepEqual(errors,[]);
+});
+
+test("branch permission thumbs stay inside their tracks when toggled",async t=>{
+  const db=staging(t),password=crypto.randomUUID();
+  db.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  db.db.exec("UPDATE app__company_memberships SET role='administrator' WHERE employee_id='demo'");
+  const {page,errors}=await signIn(t,db,"demofixture",password);
+  await page.locator(".bk-rail").getByRole("button",{name:"الإعدادات",exact:true}).click();
+  const settings=page.locator("#settingsDrawer");
+  await settings.getByText("الفروع",{exact:true}).click();
+  await settings.getByText("صلاحيات الفرع",{exact:true}).click();
+  const toggle=settings.locator(".permission-toggle input").first();
+  await toggle.waitFor();
+  await page.emulateMedia({reducedMotion:"reduce"});
+  for(const width of [1366,390]){
+    await page.setViewportSize({width,height:820});
+    for(const checked of [false,true]){
+      await toggle.setChecked(checked);
+      assert(await toggle.evaluate(el=>{
+        const thumb=getComputedStyle(el,"::before");
+        const x=parseFloat(thumb.left)+(parseFloat(thumb.translate)||0);
+        return el.offsetWidth>el.offsetHeight && x>=2 && x+parseFloat(thumb.width)<=el.offsetWidth-2 &&
+          parseFloat(thumb.height)===el.offsetHeight-4;
+      }));
+      assert.equal(await toggle.evaluate(el=>el.nextElementSibling.textContent),checked?"متاح":"محجوب");
+    }
+  }
   assert.deepEqual(errors,[]);
 });

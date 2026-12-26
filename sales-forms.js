@@ -1298,15 +1298,15 @@ const SalesForms = {
     toggle.type="button";toggle.className="register-filter-toggle";toggle.ariaLabel="فلترة";
     toggle.setAttribute("aria-controls",options.id);badge.className="filter-count";
     toggle.append(this.filterIcon("filter"),this.el("span","فلترة"),badge);
-    const summary=this.el("div"),results=this.el("span"),tags=this.el("div"),reset=this.el("button","مسح الكل");
+    const summary=this.el("div"),results=this.el("span"),tags=this.el("div"),reset=this.el("button");
     summary.className="filter-summary";results.setAttribute("role","status");results.setAttribute("aria-atomic","true");
-    reset.type="button";reset.className="filter-reset";reset.prepend(this.filterIcon("reset"));
+    reset.type="button";reset.className="filter-reset";reset.disabled=true;
+    reset.ariaLabel=reset.title="مسح الكل";reset.append(this.filterIcon("reset"),this.el("span",reset.title));
     tags.className="filter-tags";summary.append(results,tags);
     const expand=open=>{
       state.filtersOpen=open;options.hidden=!open;dates.month.hidden=false;
       toggle.setAttribute("aria-expanded",String(open));
-      if(open)fields.append(reset);
-      else{dates.close();dates.month.after(reset);}
+      if(!open)dates.close();
       summary.hidden=!open&&badge.hidden;
     };
     toggle.onclick=()=>expand(options.hidden);
@@ -1442,7 +1442,7 @@ const SalesForms = {
     }
     if(nomBank)tools.append(nomBank.box);
     if(published&&seller)tools.append(seller.box);
-    tools.append(toggle,dates.month);expand(!!state.filtersOpen);
+    tools.append(toggle,dates.month,reset);expand(!!state.filtersOpen);
     if(tab!=="drafts"&&!Cloud.agent)this.attachReport(salesReport);
     const remove=(key,value)=>{
       const clear=k=>key==="all"||key===k;
@@ -1476,7 +1476,8 @@ const SalesForms = {
       if(signature===next)return;
       signature=next;
       summary.hidden=options.hidden&&!active.length;
-      badge.hidden=reset.hidden=tags.hidden=!active.length;
+      badge.hidden=tags.hidden=!active.length;
+      reset.disabled=!active.length;
       badge.textContent=String(active.length);
       toggle.setAttribute("aria-description",active.length?"عدد الفلاتر النشطة "+active.length:"لا توجد فلاتر نشطة");
       tags.replaceChildren();
@@ -1762,6 +1763,10 @@ const SalesForms = {
       const heading=this.el("span",title);heading.className="filter-heading";
       control.box.prepend(heading);group.append(control.box);controls[key]=control;
     };
+    const syncReset=()=>{
+      reset.disabled=fields.inert||!(Object.values(state).some(values=>values.length)||
+        Object.values(inputs).some(input=>input.value.trim())||fields.querySelector(".filter-date-clear:enabled"));
+    };
     const changed=()=>{
       status.textContent="";
       const active=scopes(),contracts=active.includes("contracts"),forms=active.includes("forms"),transfer=active.includes("ownership");
@@ -1790,6 +1795,7 @@ const SalesForms = {
         if(!contracts&&!forms)input.value="";
       }
       inputs.min.max=inputs.max.value;inputs.max.min=inputs.min.value||"0";
+      syncReset();
     };
     const header=this.el("header"),reset=this.el("button");
     reset.type="button";reset.append(this.filterIcon("reset"),this.el("span","مسح الكل"));
@@ -1830,8 +1836,11 @@ const SalesForms = {
     };
     inputs.min.oninput=inputs.max.oninput=changed;
     fields.oninput=()=>{status.textContent="";};
+    // Date segments stop bubbling until they form a complete date.
+    fields.addEventListener("input",()=>queueMicrotask(syncReset),true);
+    fields.addEventListener("click",e=>{if(e.target.closest(".filter-date-clear"))syncReset();});
     dialog.onclose=()=>{source?.controller.abort();dialog.remove();};
-    changed();dialog.showModal();reset.focus({preventScroll:true});
+    changed();dialog.showModal();
     form.onsubmit=async e=>{
       e.preventDefault();if(submit.disabled)return;
       const f={...state,query:searchKey(query.value),min:inputs.min.value,max:inputs.max.value};
@@ -1848,7 +1857,7 @@ const SalesForms = {
         progress.success();
         dialog.close();
       }catch(error){if(dialog.open&&error.name!=="AbortError")status.textContent=error.message;}
-      finally{progress.end();submit.disabled=reset.disabled=fields.inert=false;}
+      finally{progress.end();submit.disabled=fields.inert=false;syncReset();}
     };
   },
   contractRow(entry){

@@ -12,9 +12,9 @@ const WorkspaceMotion = (() => {
   const stiffness=450, damping=30, mass=.85;
   const decay=damping/(2*mass), omega=Math.sqrt(stiffness/mass-decay*decay);
   const spring = t => 1-Math.exp(-decay*t)*(Math.cos(omega*t)+decay/omega*Math.sin(omega*t));
-  function springFrames(frame, duration=timing.spring) {
+  function springFrames(frame, duration=timing.spring, response=duration) {
     const count=Math.ceil(duration/(1000/120));
-    return Array.from({length:count+1}, (_,i)=>frame(i===count ? 1 : spring(i*duration/count/1000)));
+    return Array.from({length:count+1}, (_,i)=>frame(i===count ? 1 : spring(i*response/count/1000)));
   }
   if (CSS.supports("transition-timing-function","linear(0,1)")) {
     const response=springFrames(t=>t.toFixed(4));
