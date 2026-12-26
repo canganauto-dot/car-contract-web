@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -97,6 +98,8 @@ def build(output):
         scripts = ['seed.js', 'contract-math.js', 'workspace-tools.js', 'app-state.js', 'workspace.js']
     # Drop newlines after opening braces and optional final declaration separators.
     inline_css = '\n'.join(line.lstrip() for name in STYLES for line in read(name).splitlines())
+    # Omit standalone source notes only, preserving inline tokens and license banners.
+    inline_css = re.sub(r'(?m)^/\* [^*\n]*\*/\n', '', inline_css)
     inline_css = inline_css.replace(';\n', ';').replace('{\n', '{').replace(';}', '}')
     fragments = {
         '<!--CARDS-->': read('form-shell.html'),
@@ -194,8 +197,9 @@ def build(output):
         for name in ('uni-t.webp','uni-t-cabin.webp','uni-t-rear.webp'):
             asset = SOURCE / 'assets' / 'login' / name
             content = asset.read_bytes()
-            files['assets/login/' + asset.name] = content
-            login_css = login_css.replace('../login/' + asset.name, '../login/' + asset.name + '?v=' + hashlib.sha256(content).hexdigest()[:12])
+            asset_path = 'assets/login/' + asset.name
+            files[asset_path] = content
+            shell = shell.replace(f'"{asset_path}"', f'"{asset_path}?v={hashlib.sha256(content).hexdigest()[:12]}"')
         files['assets/css/login.css'] = login_css.encode('utf-8')
         files['assets/js/agent-account.js'] = (read('desk-icons.js') + '\n' + account_script).encode('utf-8')
         files['assets/css/agent-account.css'] = read('employee-account.css').encode('utf-8')

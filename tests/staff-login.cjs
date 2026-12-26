@@ -43,6 +43,9 @@ async function check(browser,site,tag){
       assert(await page.evaluate(name=>performance.getEntriesByType("resource")
         .some(item=>new URL(item.name).pathname.endsWith("/assets/"+name)&&item.decodedBodySize>0),filename),tag+" missing "+filename);
     }
+    const photos=page.locator(".login-gallery img");
+    assert.equal(await photos.count(),3);
+    await photos.evaluateAll(items=>Promise.all(items.map(img=>img.decode())));
     for(const [width,height] of [[1366,800],[1920,1080],[1024,768],[820,1180],[390,844],[360,740],[320,568],[844,390],[390,375]]){
       await page.setViewportSize({width,height});
       const sizes=await form.evaluate(f=>{
@@ -52,6 +55,19 @@ async function check(browser,site,tag){
           separate:items[0].bottom<=items[1].top&&items[1].bottom<=items[3].top&&items[3].bottom<=items[4].top};
       });
       assert(sizes.top>=-1&&sizes.overflow<=1&&sizes.inside&&sizes.separate,tag+" "+width+" "+JSON.stringify(sizes));
+      const gallery=page.locator(".login-gallery");
+      const bounds=await gallery.boundingBox();
+      if(height>=700){
+        assert(bounds&&bounds.width<=560,tag+" gallery enlarged at "+width);
+        if(width<=500)assert(bounds.height<=width*.4,tag+" oversized mobile gallery");
+        const fits=await photos.evaluateAll(items=>items.every(img=>{
+          const r=img.getBoundingClientRect();
+          return r.width>0&&r.height>0&&r.width<=img.naturalWidth&&r.height<=img.naturalHeight&&
+            Math.abs(r.width/r.height/(img.naturalWidth/img.naturalHeight)-1)<.08;
+        }));
+        assert(fits,tag+" excessive cropping at "+width);
+      }
+      if(height<400)assert.equal(bounds,null,tag+" landscape login must prioritize the form");
       if(process.env.LOGIN_SCREENSHOTS&&[1366,390,820,1024,844,1920].includes(width)&&height>=390)
         await page.screenshot({path:path.join(process.env.LOGIN_SCREENSHOTS,tag+"-"+width+".png"),animations:"disabled"});
     }

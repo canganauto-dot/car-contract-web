@@ -644,10 +644,38 @@ const Cloud = {
     const inform=(message,state="error")=>{note.dataset.state=state;note.textContent=message;};
     delete form.dataset.pending;
     // A remembered session or an already queued login can go straight to the scanner.
+    let photoSizes;
     const decorate=()=>{
       const css=template.querySelector("link");
       if(css)document.head.append(css);
-      if(!host.querySelector(".login-gallery"))host.append(template.querySelector(".login-gallery").cloneNode(true));
+      if(host.querySelector(".login-gallery"))return;
+      const gallery=template.querySelector(".login-gallery").cloneNode(true);
+      host.append(gallery);
+      // Some browsers alias thin lines at large reductions. Smooth only small
+      // thumbnails at the screen's actual pixel density, using the decoded photo.
+      if(!window.ResizeObserver)return;
+      photoSizes=new ResizeObserver(entries=>{
+        for(const {target:photo,contentRect} of entries){
+          const w=Math.round(contentRect.width*devicePixelRatio),h=Math.round(contentRect.height*devicePixelRatio);
+          const prior=gallery.querySelector("canvas."+photo.className);
+          const scale=Math.max(w/photo.naturalWidth,h/photo.naturalHeight);
+          if(!w||!h||scale>=.75){prior?.remove();continue;}
+          if(prior?.width===w&&prior.height===h)continue;
+          const tile=prior||document.createElement("canvas");
+          tile.className=photo.className;
+          tile.width=w;tile.height=h;
+          const ctx=tile.getContext("2d");
+          if(!ctx)continue;
+          ctx.imageSmoothingQuality="high";
+          const sw=photo.naturalWidth*scale,sh=photo.naturalHeight*scale;
+          ctx.drawImage(photo,(w-sw)/2,(h-sh)/2,sw,sh);
+          if(!prior)gallery.append(tile);
+        }
+      });
+      for(const photo of gallery.querySelectorAll("img")){
+        if(photo.complete&&photo.naturalWidth)photoSizes.observe(photo);
+        else photo.onload=()=>{if(photo.isConnected)photoSizes.observe(photo);};
+      }
     };
     if(pending!=="login")decorate();
     for(const button of form.querySelectorAll("button"))button.disabled=false;
@@ -734,6 +762,7 @@ const Cloud = {
     };
       if(pending==="login")form.requestSubmit();else if(pending==="request")request.click();
     });
+    photoSizes?.disconnect();
     document.body.inert=true;host.classList.remove("cloud-signin");host.replaceChildren(...old);
   },
   retrySession(error,automatic){

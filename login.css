@@ -2,63 +2,65 @@
 html[data-starting] body > #startupThread.cloud-signin{
   --ink:#161c30;
   --muted:#555c6b;
-  --gutter:clamp(14px,1.5vw,28px);
+  --gutter:clamp(16px,2.5vw,40px);
   --crimson:#a51d3a;
-  --edge:max(var(--gutter),50vw - 97svh);
+  --edge:max(var(--gutter),50% - 520px);
   box-sizing:border-box;
   width:100%;height:100%;height:100dvh;
   color-scheme:light;
   color:var(--ink);
-  background:linear-gradient(125deg,#f0f2f6,#fff 63%,#fcf9fa);
-  display:grid;grid-template-columns:minmax(415px,42fr) minmax(0,58fr);
-  grid-template-rows:minmax(min-content,1fr);
+  background:linear-gradient(128deg,#e5ebf3,#f5f6f9 54%,#f5eef0);
+  display:grid;grid-template-columns:minmax(350px,46fr) minmax(0,54fr);
+  grid-template-rows:auto;
   grid-template-areas:"form art";
-  align-items:center;justify-items:center;
+  place-items:center;align-content:safe center;
   padding:var(--gutter) var(--edge);
   overflow-x:hidden;overflow-y:auto;
   overscroll-behavior:contain;
   text-align:right;
 }
-/* This gallery exists only on the signed-out page. */
-#startupThread.cloud-signin::before{display:none}
+/* Keep the photos at their own aspect ratio even if the form grows taller. */
+#startupThread.cloud-signin:has(.login-gallery)::before{
+  content:"";grid-column:1/-1;grid-row:1/-1;place-self:stretch;z-index:-1;
+  background:#fff;border-radius:26px;box-shadow:0 20px 64px #18263c14,0 2px 8px #18263c08;
+}
 #startupThread.cloud-signin .login-gallery{
-  grid-area:art;place-self:stretch;direction:ltr;display:grid;gap:clamp(6px,.65vw,12px);
+  grid-area:art;direction:ltr;display:grid;gap:8px;
+  width:calc(100% - 14px);margin:14px 0 14px 14px;aspect-ratio:32/27;
   grid-template:"front front" 2fr "cabin rear" 1fr / 1fr 1fr;
-  border-radius:22px;overflow:hidden;pointer-events:none;
+  border-radius:16px;overflow:hidden;pointer-events:none;
 }
-#startupThread.cloud-signin .login-front{
-  grid-area:front;background:#1f2f46 url("../login/uni-t.webp") 42% 53% / cover no-repeat;
+#startupThread.cloud-signin .login-gallery > *{
+  width:100%;height:100%;min-width:0;min-height:0;
 }
-#startupThread.cloud-signin .login-gallery::before{
-  content:"";grid-area:cabin;background:#141727 url("../login/uni-t-cabin.webp") 37% center / cover no-repeat;
-}
-#startupThread.cloud-signin .login-gallery::after{
-  content:"";grid-area:rear;background:#232535 url("../login/uni-t-rear.webp") 35% center / cover no-repeat;
-}
+#startupThread.cloud-signin .login-gallery img{object-fit:cover}
+#startupThread.cloud-signin .login-front{grid-area:front}
+#startupThread.cloud-signin .login-cabin{grid-area:cabin}
+#startupThread.cloud-signin .login-rear{grid-area:rear}
 #startupThread.cloud-signin form{
   grid-area:form;display:flex;flex-direction:column;
   background:none;color:var(--ink);box-shadow:none;
-  width:min(390px,calc(100% - 68px));min-width:0;
-  padding:22px 0;margin:auto;gap:16px;
+  width:min(366px,calc(100% - 64px));min-width:0;
+  padding:32px 0;margin:auto;gap:14px;
   font:550 15px/1.5 var(--bk-font);
   border:none;border-radius:0;text-align:start;
 }
 #startupThread.cloud-signin form h1{
-  color:var(--ink);font:750 clamp(27px,2.75vw,36px)/1.45 var(--bk-font);
-  margin:0 0 8px;padding:0;border:0;letter-spacing:0;
+  color:var(--ink);font:750 clamp(27px,2.75vw,32px)/1.45 var(--bk-font);
+  margin:0 0 4px;padding:0;border:0;letter-spacing:0;
 }
 #startupThread.cloud-signin form p{margin:0;line-height:1.6;color:var(--muted)}
 #startupThread.cloud-signin .login-system{
-  display:flex;align-items:center;gap:14px;font-size:15px;font-weight:650;color:var(--muted);
-  margin-bottom:clamp(10px,3vh,32px);
+  display:flex;align-items:center;gap:14px;font-size:14px;font-weight:650;color:var(--muted);
+  margin-bottom:12px;
 }
 #startupThread.cloud-signin .login-system::before{
-  content:"";width:clamp(105px,10vw,134px);aspect-ratio:5.1;flex:none;
+  content:"";width:clamp(98px,9vw,116px);aspect-ratio:5.1;flex:none;
   background:url("../desk/bakheet.png") 50% 14% / cover no-repeat;
 }
 #startupThread.cloud-signin .login-system span{border-inline-start:1px solid #c3c7d0;padding-inline-start:14px}
 #startupThread.cloud-signin form [hidden]{display:none}
-#startupThread.cloud-signin form.staff-request{gap:12px;padding-block:12px}
+#startupThread.cloud-signin form.staff-request{gap:12px;padding-block:24px}
 #startupThread.cloud-signin form.staff-request .login-system{margin-bottom:4px}
 #startupThread.cloud-signin form.staff-request h1{font-size:27px;margin:0}
 #startupThread.cloud-signin form .login-username{display:flex;align-items:baseline;gap:.36em;color:var(--ink)}
@@ -140,53 +142,47 @@ html[data-starting] body > #startupThread.cloud-signin{
 }
 @media(max-width:790px), (max-aspect-ratio:4/5){
   html[data-starting] body > #startupThread.cloud-signin{
-    grid-template-columns:100%;grid-template-rows:min(42vw,25svh) auto;
-    grid-template-areas:"art" "form";align-content:start;
-    padding:12px 12px max(18px,env(safe-area-inset-bottom));
+    grid-template-columns:min(100%,480px);grid-template-rows:auto auto;
+    grid-template-areas:"art" "form";justify-content:center;
+    padding:max(16px,env(safe-area-inset-top)) 14px max(16px,env(safe-area-inset-bottom));
   }
   #startupThread.cloud-signin .login-gallery{
+    width:calc(100% - 24px);aspect-ratio:8/3;margin:12px 0 0;
     grid-template:"front cabin" 1fr "front rear" 1fr / 2fr 1fr;
-    border-radius:16px;gap:4px;
+    border-radius:15px;gap:5px;
   }
-  #startupThread.cloud-signin form{margin-top:0;width:min(395px,100% - 26px);padding:clamp(22px,4.2svh,40px) 0 0;gap:15px}
+  #startupThread.cloud-signin form{margin-top:0;width:min(390px,100% - 44px);padding:clamp(22px,4svh,32px) 0 24px;gap:15px}
   #startupThread.cloud-signin form h1{margin-bottom:3px;font-size:29px}
   #startupThread.cloud-signin .login-system{font-size:14px;gap:11px;margin-bottom:4px}
   #startupThread.cloud-signin .login-system span{padding-inline-start:11px}
   #startupThread.cloud-signin .login-system::before{width:96px}
   #startupThread.cloud-signin form input:not([type=checkbox]){height:50px}
   #startupThread.cloud-signin form.staff-request{padding-top:24px}
-  html[data-starting] body > #startupThread.cloud-signin:has(form.staff-request){grid-template-rows:min(34vw,18svh) auto}
 }
-@media (max-width:599px) and (min-height:741px) and (max-aspect-ratio:3/5){
-  html[data-starting] body > #startupThread.cloud-signin:has(.staff-login){grid-template-rows:min(78vw,100svh - 514px) auto}
-  #startupThread.cloud-signin .staff-login ~ .login-gallery{grid-template:"front front" 2fr "cabin rear" 1fr / 1fr 1fr}
-}
-@media (min-width:600px) and (max-aspect-ratio:4/5){
-  html[data-starting] body > #startupThread.cloud-signin{grid-template-rows:min(49svh,77vw) auto}
-  #startupThread.cloud-signin .staff-login ~ .login-gallery{grid-template:"front front" 2fr "cabin rear" 1fr / 1fr 1fr;gap:7px}
-  html[data-starting] body > #startupThread.cloud-signin:has(form.staff-request){grid-template-rows:min(37vw,26svh) auto}
-  #startupThread.cloud-signin form{width:min(430px,100% - 70px);gap:16px;padding-top:clamp(32px,5svh,68px)}
-  #startupThread.cloud-signin form h1{font-size:34px}
+@media(max-width:500px){
+  html[data-starting] body > #startupThread.cloud-signin{background:#fff;padding-inline:18px}
+  #startupThread.cloud-signin:has(.login-gallery)::before{display:none}
+  #startupThread.cloud-signin .login-gallery{width:min(100%,416px);margin:0}
+  #startupThread.cloud-signin form{width:min(390px,100% - 8px);padding-bottom:0}
 }
 @media (max-width:480px) and (max-height:740px){
   #startupThread.cloud-signin form{padding-top:18px;gap:11px}
   #startupThread.cloud-signin form h1{font-size:26px;margin-bottom:0}
   #startupThread.cloud-signin .login-system{font-size:13px}
 }
-@media (max-height:560px) and (max-width:790px), (max-height:349px){
-  html[data-starting] body > #startupThread.cloud-signin,
-  html[data-starting] body > #startupThread.cloud-signin:has(form.staff-request){
-    grid-template-columns:100%;grid-template-rows:auto;grid-template-areas:"form";padding:12px 0;align-content:start;
+@media (max-height:600px) and (max-width:790px), (max-height:399px){
+  html[data-starting] body > #startupThread.cloud-signin{
+    grid-template-columns:100%;grid-template-rows:auto;grid-template-areas:"form";padding:12px 0;background:white;
   }
-  #startupThread.cloud-signin .login-gallery{display:none}
+  #startupThread.cloud-signin .login-gallery,#startupThread.cloud-signin:has(.login-gallery)::before{display:none}
 }
 @media (max-height:560px){
-  #startupThread.cloud-signin form{padding:0;gap:10px;width:min(390px,100% - 44px)}
+  #startupThread.cloud-signin form{padding:12px 0;gap:10px;width:min(366px,100% - 44px)}
   #startupThread.cloud-signin .login-system{display:none}
   #startupThread.cloud-signin form h1{font-size:26px;margin-bottom:0}
   #startupThread.cloud-signin form input:not([type=checkbox]),#startupThread.cloud-signin form button:not([data-eye]){min-height:42px;height:44px}
 }
 html[data-starting] body > #startupThread.cloud-signin:not(:has(.login-gallery)){
-  grid-template:"form" minmax(min-content,1fr)/100%;
+  grid-template:"form" auto/100%;
 }
 @media (prefers-reduced-motion:reduce){#startupThread.cloud-signin form *{transition:none!important}}
