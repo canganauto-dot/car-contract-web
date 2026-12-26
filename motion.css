@@ -66,7 +66,8 @@
     position:absolute; inset:auto; display:block; z-index:-1;
     pointer-events:none; transform-origin:0 0;
   }
-  #salesWorkspace .forms-register>.register-tabs[data-gliding] [aria-current=true]{border-bottom-color:transparent}
+  #salesWorkspace .forms-register>.register-tabs[data-gliding] [aria-current=true],
+  #bkShell .bk-bottom[data-gliding] .bk-link[aria-current]{background:transparent}
   .employee-account .person-brands[data-gliding] button[aria-pressed=true]{background:transparent;box-shadow:none}
   :root[data-palette] #salesWorkspace.bk-start .bk-main .dash-period[data-gliding] button[aria-pressed],
   :root[data-palette] #salesWorkspace.bk-register .forms-register .filter-fields [data-gliding] input[type=radio]:checked+span {

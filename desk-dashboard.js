@@ -274,6 +274,7 @@ const DeskDashboard={
     for(const [k,label] of [["today","اليوم"],["week","هذا الأسبوع"],["month","هذا الشهر"],["year","هذه السنة"],["range","فترة مخصصة"]]){
       const btn=this.action(label,k==="range"?"calendar":null,()=>this.chooseDate(k));
       btn.setAttribute("aria-pressed",String(k===key));
+      if(k==="range")btn.title=btn.ariaLabel=label;
       if(k==="week")btn.title="من السبت إلى الجمعة";
       dates.append(btn);
     }

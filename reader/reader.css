@@ -32,7 +32,7 @@
 .qr-view [data-field=vin] dd,.qr-view [data-field=number] dd{font-variant-numeric:tabular-nums;unicode-bidi:isolate}
 .qr-view .qr-result nav{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin-block-start:1em}
 .qr-view .qr-result nav:not(:has(button:not([hidden]))){display:none}
-.qr-view .qr-result nav button{margin:0;padding:.35em 1.3em;min-height:44px;border:0;border-radius:7px;background:var(--ui-button);color:var(--ui-ink,#1d232a);font:inherit;font-weight:700;cursor:pointer}
+.qr-view .qr-result nav button{margin:0;padding:.35em 1.3em;min-height:44px;border:0;border-radius:999px;background:var(--ui-button);color:var(--ui-ink,#1d232a);font:inherit;font-weight:700;cursor:pointer}
 .qr-view .qr-result nav button[data-next],.qr-view .qr-result nav button:only-of-type{background:var(--ui-primary,#384b60);color:var(--ui-accent-ink,#fff)}
 .qr-view .qr-result nav button:hover{text-decoration:underline;text-underline-offset:.16em}
 
@@ -45,7 +45,7 @@ body.agent-scan>main{height:auto;min-height:0}
 }
 .agent-scan-header nav{display:flex;gap:6px}
 .agent-scan-header :is(a,button){
-  display:grid;place-items:center;min-height:40px;padding:0 10px;border:0;border-radius:7px;
+  display:grid;place-items:center;min-height:40px;padding:0 10px;border:0;border-radius:999px;
   background:var(--ui-button);color:inherit;font:inherit;font-size:.86em;text-decoration:none;cursor:pointer;
 }
 .agent-scan-header :is(a,button):focus-visible{outline:2px solid var(--ui-focus);outline-offset:2px}

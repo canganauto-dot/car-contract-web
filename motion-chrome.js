@@ -101,22 +101,22 @@ const WorkspaceChrome = (() => {
     const zoom = box.width / group.offsetWidth;
     const dx = (from.left-end.left)/zoom, dy = (from.top-end.top)/zoom;
     if (Math.abs(dx)+Math.abs(dy)<.5) return;
-    const style = getComputedStyle(to), underline = group.classList.contains("register-tabs");
+    const style = getComputedStyle(to);
     const node = document.createElement("i");
     node.className = "motion-indicator";
     node.setAttribute("aria-hidden","true");
     Object.assign(node.style, {
       left:((end.left-box.left)/zoom-group.clientLeft)+"px",
-      top:(((underline?end.bottom:end.top)-box.top)/zoom-group.clientTop-(underline?parseFloat(style.borderBottomWidth):0))+"px",
-      width:end.width/zoom+"px", height:underline?style.borderBottomWidth:end.height/zoom+"px",
-      backgroundColor:underline?style.borderBottomColor:style.backgroundColor, borderRadius:style.borderRadius
+      top:((end.top-box.top)/zoom-group.clientTop)+"px",
+      width:end.width/zoom+"px", height:end.height/zoom+"px",
+      backgroundColor:style.backgroundColor, borderRadius:style.borderRadius
     });
     group.append(node);
     group.dataset.gliding = "";
     const duration = motion.timing.spring;
     const frames = motion.springFrames(t=>({
       transform:"translate3d("+dx*(1-t)+"px,"+dy*(1-t)+"px,0) scale("+
-        (1+(from.width/end.width-1)*(1-t))+","+(underline?1:1+(from.height/end.height-1)*(1-t))+")"
+        (1+(from.width/end.width-1)*(1-t))+","+(1+(from.height/end.height-1)*(1-t))+")"
     }), duration);
     const player = motion.animate(node,"glide",frames,{duration,easing:"linear"});
     const stop = ()=>{
@@ -136,12 +136,14 @@ const WorkspaceChrome = (() => {
     }
   }
 
-  // The dashboard and forms register rebuild their headers when data arrives.
+  // Dashboard periods, form tabs and mobile navigation rebuild on selection.
   function tabs(next) {
     const period=next.classList.contains("dash-period");
-    const previous = document.querySelector(period ? "#salesWorkspace .bk-main .dash-period" : "#salesWorkspace .register-tabs");
+    const bottom=next.classList.contains("bk-bottom");
+    const previous = document.querySelector(bottom ? "#bkShell .bk-bottom" :
+      period ? "#salesWorkspace .bk-main .dash-period" : "#salesWorkspace .register-tabs");
     if (!previous) return next;
-    const selected = group=>group.querySelector('button:is([aria-pressed="true"],[aria-current="true"])');
+    const selected = group=>group.querySelector('button:is([aria-pressed="true"],[aria-current="true"],[aria-current="page"])');
     const index = Array.from(previous.children).indexOf(selected(previous));
     if (index<0 || !selected(next)) return next;
     const restore = previous.contains(document.activeElement);

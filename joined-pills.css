@@ -1,0 +1,130 @@
+/* Screen controls only. Keep paper fields, table rows, cards and menu items intact. */
+@media screen {
+  :root {--pill-radius:999px}
+  :root[data-palette] :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader
+    :is(summary,.shell-back,.shell-utilities>button,.shell-commands>button,.workspace-navigation>button,
+        .bk-find,.bk-branch,.bk-search-toggle,.bk-lookup>select,.filter-select,.register-search input),
+  #bkShell .bk-rail :is(.bk-link,.bk-write-form,.bk-template,.bk-mode,.bk-collapse),
+  :root[data-palette] :is(#toolbar,#editorPanel,#settingsDrawer,#archiveViewer,#fillPanel,dialog)
+    :is(header,footer,.bar-group,.fill-tools,.preview-controls,.archive-view-actions,.staff-form,.dialog-actions,
+        .row-buttons,.design-settings-actions,.settings-option,.vs-line,.vs-filters,.vs-links,.trash-period)>button,
+  :root[data-palette] :is(#settingsTabs,.capture-rail,.bk-form-zoom)>button,
+  :root[data-palette] #salesWorkspace.bk-register>#workspaceHeader .bk-lookup>.filter-multi .filter-select,
+  :root[data-palette] #salesWorkspace.bk-register>#workspaceHeader .bk-lookup>select,
+  #toolbar>#workspaceHeader.bk-document-bar .design-tools button,
+  #toolbar>#workspaceHeader.bk-document-bar .preview-controls #zoom,
+  .motion-complete,
+  :root[data-palette] :is(.app-ui,dialog) button:is(.primary,.danger,.sales-primary,.person-primary,[type=submit]),
+  :root[data-palette] #salesWorkspace :is(.filter-select,.filter-reset,.filter-tags button,.register-range button,
+      .filter-fields>.sales-tool,.forms-actions>button,.agency-bar>button,.sales-primary,.sales-actions button),
+  .employee-account :is(.person-brands,.person-brands button) {
+    border-radius:var(--pill-radius)
+  }
+
+  /* Joined action pairs share a seam. Logical corners follow the writing direction. */
+  #salesWorkspace.bk-start .bk-main .dash-actions,
+  #toolbar>#workspaceHeader.bk-document-bar .preview-controls .document-output-actions {
+    gap:0;flex-wrap:nowrap;align-items:stretch;
+    & >:is(select,button) {margin:0;border-radius:0;flex:auto}
+    & >:is(.dash-edit,#printSides) {border-start-start-radius:var(--pill-radius);border-end-start-radius:var(--pill-radius);border-inline-end:0}
+    & >:is(.bk-drill,#printShortcut) {border-start-end-radius:var(--pill-radius);border-end-end-radius:var(--pill-radius)}
+    & >#printSides[hidden]+#printShortcut {border-radius:var(--pill-radius)}
+  }
+  #salesWorkspace>#workspaceHeader.bk-form-bar .bk-form-zoom {
+    gap:0;
+    & .form-publish-pinned {margin-inline-end:6px}
+    & button:not(.form-publish-pinned) {
+      background:var(--ui-zone);border-radius:0;box-shadow:inset -1px 0 var(--ui-divider)
+    }
+    & button:nth-last-of-type(3) {border-start-start-radius:var(--pill-radius);border-end-start-radius:var(--pill-radius)}
+    & button:last-of-type {border-start-end-radius:var(--pill-radius);border-end-end-radius:var(--pill-radius);box-shadow:none}
+  }
+  #toolbar>#workspaceHeader.bk-document-bar.bk-design-bar .design-tools {
+    gap:0;
+    & >button[data-action]:not([data-action=approve],[data-action=leave]) {
+      border-radius:0;box-shadow:inset 1px 0 var(--ui-divider)
+    }
+    & >button:is([data-action=text],[data-action=undo]) {
+      border-start-start-radius:var(--pill-radius);border-end-start-radius:var(--pill-radius)
+    }
+    & >button:is([data-action=qr],[data-action=delete]) {
+      border-start-end-radius:var(--pill-radius);border-end-end-radius:var(--pill-radius);box-shadow:none
+    }
+    & >:is(#layoutPrint,[data-action=approve]) {margin-inline-start:5px}
+  }
+
+  /* No overflow clipping on tracks. The moving layer, focus rings and popovers
+     stay visible even when a press or a spring interrupts a previous one. */
+  #salesWorkspace.bk-start .bk-main .dash-period,
+  #salesWorkspace .forms-register>.register-tabs {
+    width:fit-content;max-width:100%;border:0;border-radius:var(--pill-radius);padding:3px;
+    gap:0;flex-wrap:nowrap;background:var(--ui-zone);box-shadow:inset 0 0 0 1px var(--ui-divider);
+    & button {position:relative;margin:0;border:0;border-radius:var(--pill-radius);padding-inline:14px}
+  }
+  #salesWorkspace .forms-register>.register-tabs {
+    margin-block:10px;
+    & [aria-current=true] {color:var(--ui-accent);background:var(--ui-selection)}
+  }
+  #salesWorkspace.bk-register .forms-register .filter-fields fieldset {
+    & >div {border-radius:var(--pill-radius);gap:0}
+    & span {border-radius:var(--pill-radius)}
+  }
+  #salesWorkspace :is(.dash-period,.register-tabs)>button:not([aria-pressed=true],[aria-current=true])
+    + button:not([aria-pressed=true],[aria-current=true])::before,
+  #salesWorkspace .filter-fields fieldset label:not(:has(:checked)) + label:not(:has(:checked))::before {
+    content:"";position:absolute;inset-inline-start:0;inset-block:25%;width:1px;background:var(--ui-divider);pointer-events:none
+  }
+  @container dashboard (max-width:540px){
+    #salesWorkspace.bk-start .bk-main .dash-period {
+      width:100%;
+      & button {padding-inline:4px;flex:auto;min-width:0;line-height:1.35}
+      /* The travelling indicator is an extra sibling during the spring. */
+      & button:last-of-type {font-size:0;min-width:36px;gap:0}
+      & button:last-of-type svg {width:18px;height:18px}
+    }
+  }
+  @container workspace-shell (max-width:520px){
+    #salesWorkspace .forms-register>.register-tabs {
+      width:calc(100% - 16px);margin-inline:auto;align-items:stretch;
+      & button {padding-inline:4px;font-size:clamp(13px,3.7cqw,16px);white-space:normal}
+    }
+  }
+
+  /* The register moves the seller and refresh controls in and out of this
+     group at runtime. Round only its visible end, without wrapping the DOM. */
+  @container workspace-shell (min-width:316px) {
+    #salesWorkspace.bk-register:not(.bk-start)>#workspaceHeader .bk-lookup {
+      & .register-search:has(+.bk-filters:not(:empty)) input {
+        border-start-end-radius:0;border-end-end-radius:0;
+      }
+      & .register-search:focus-within {z-index:1}
+      & .register-search+.bk-filters {
+        margin-inline-start:-8px;gap:0;background:var(--ui-zone);
+        border-start-end-radius:var(--pill-radius);border-end-end-radius:var(--pill-radius);
+        & >:is(button,.filter-period-select),& .published-seller .filter-select {
+          border-radius:0;box-shadow:inset 1px 0 var(--ui-divider)
+        }
+        & >:nth-last-child(1 of :not(.filter-reset,[hidden])) {
+          border-start-end-radius:var(--pill-radius);border-end-end-radius:var(--pill-radius);box-shadow:none
+        }
+        & >:focus-within {position:relative;z-index:1}
+      }
+    }
+  }
+  @container workspace-shell (min-width:316px) and (max-width:760px) {
+    #salesWorkspace.bk-register:not(.bk-start)>#workspaceHeader .bk-lookup .bk-filters>:is(button,.filter-period-select) {
+      height:36px;min-height:36px;min-width:34px
+    }
+  }
+  @media (max-width:760px) {
+    #bkShell .bk-bottom {
+      gap:0;border:0;background:var(--ui-surface);padding:9px 9px calc(9px + env(safe-area-inset-bottom,0px));
+      &::before {
+        content:"";position:absolute;inset:6px 6px calc(6px + env(safe-area-inset-bottom,0px));z-index:-2;
+        border-radius:var(--pill-radius);background:var(--ui-zone);box-shadow:inset 0 0 0 1px var(--ui-divider)
+      }
+      & .bk-link {border-radius:var(--pill-radius);min-width:0;white-space:nowrap;font-size:clamp(11px,3.2vw,12px)}
+      & .bk-link[aria-current] {background:var(--ui-selection)}
+    }
+  }
+}

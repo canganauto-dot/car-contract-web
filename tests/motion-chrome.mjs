@@ -48,10 +48,23 @@ for(const mobile of [false,true])test("Workspace controls, "+(mobile?"phone":"de
     await page.keyboard.press("Escape");
   }
   const period=page.locator(".dash-period");
+  const range=period.getByRole("button",{name:"فترة مخصصة"});
+  const track=async locator=>assert(await locator.evaluate(group=>{
+    const box=group.getBoundingClientRect();
+    return parseFloat(getComputedStyle(group).borderRadius)>=box.height/2 &&
+      [...group.querySelectorAll("button")].every(b=>{
+        const r=b.getBoundingClientRect();
+        return r.left>=box.left-1 && r.right<=box.right+1 && r.top>=box.top-1 && r.bottom<=box.bottom+1;
+      });
+  }),"rounded track contains every choice");
+  await track(period);
+  assert(await range.isVisible());
+  const rangeFont=await range.evaluate(button=>getComputedStyle(button).fontSize);
   await hit(period.locator("button").first());
   await period.locator('button[aria-pressed=true]').first().waitFor();
   await page.waitForFunction(()=>!!document.querySelector(".dash-period [aria-pressed=true]:first-child"));
   assert(await period.locator(".motion-indicator").count(),"period transition");
+  assert.equal(await range.evaluate(button=>getComputedStyle(button).fontSize),rangeFont,"calendar stays compact during glide");
   await hit(period.locator("button").nth(1));
   await page.waitForFunction(()=>document.querySelector(".dash-period button:nth-child(2)")?.getAttribute("aria-pressed")==="true");
   await period.locator(".motion-indicator").waitFor({state:"detached"});
@@ -73,15 +86,29 @@ for(const mobile of [false,true])test("Workspace controls, "+(mobile?"phone":"de
   await menu.locator("summary").press("Enter");
   await menu.locator("summary").press("Escape");
   assert.equal(await menu.evaluate(el=>el.open),false);
-  await page.evaluate(()=>SalesForms.open("forms"));
+  if(mobile){
+    await hit(page.locator(".bk-bottom").getByRole("button",{name:"الفورمات",exact:true}));
+    await page.locator(".bk-bottom .motion-indicator").waitFor({timeout:2000});
+  }else await page.evaluate(()=>SalesForms.open("forms"));
   const tabs=page.locator(".forms-register .register-tabs");
   await tabs.waitFor();
+  await track(tabs);
   await hit(tabs.locator("button").nth(1));
   await page.waitForFunction(()=>document.querySelector('.register-tabs button:nth-child(2)[aria-current=true]'));
-  assert(await tabs.locator(".motion-indicator").count(),"form status underline");
+  assert(await tabs.evaluate(group=>{
+    const node=group.querySelector(".motion-indicator");
+    return node && node.offsetHeight===group.querySelector("[aria-current=true]").offsetHeight &&
+      parseFloat(getComputedStyle(node).borderRadius)>=node.offsetHeight/2;
+  }),"form status glides as a full-height pill");
   await tabs.locator(".motion-indicator").waitFor({state:"detached"});
   await page.evaluate(()=>{SalesForms.setArchiveCollection("contracts");return SalesForms.open("archive")});
   const filters=page.locator(".register-filter-toggle").first();
+  assert(await page.locator(".bk-lookup").evaluate(group=>{
+    const field=group.querySelector(".register-search input"), actions=group.querySelector(".bk-filters");
+    const a=field.getBoundingClientRect(),b=actions.getBoundingClientRect();
+    return Math.abs(a.left-b.right)<1 && Math.abs(a.height-b.height)<1 &&
+      parseFloat(getComputedStyle(field).borderTopRightRadius)>=a.height/2;
+  }),"RTL search and filter controls share one continuous edge");
   if(await filters.getAttribute("aria-expanded")==="false")await hit(filters);
   const choices=page.locator(".filter-fields fieldset").first();
   await choices.waitFor();

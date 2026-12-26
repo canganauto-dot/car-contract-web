@@ -104,7 +104,7 @@ html[data-starting] body > #startupThread.cloud-signin{
 #startupThread.cloud-signin form button{
   position:relative;display:flex;justify-content:center;align-items:center;gap:11px;
   color:white;background:linear-gradient(110deg,#831530,#a91b3b 52%,#c52241);
-  min-height:53px;border-radius:11px;
+  min-height:53px;border-radius:999px;
   font:700 16px/1.45 var(--bk-font);
   transition:background-color .16s,box-shadow .16s,filter .16s;
   box-shadow:0 5px 12px #85001826;
@@ -116,7 +116,7 @@ html[data-starting] body > #startupThread.cloud-signin{
 #startupThread.cloud-signin form button:disabled{cursor:wait;opacity:.74}
 #startupThread.cloud-signin form button[data-eye]{
   position:absolute;left:5px;inset-block:5px;min-height:0;width:42px;
-  border-radius:8px;color:var(--muted);padding:0;
+  border-radius:50%;color:var(--muted);padding:0;
 }
 #startupThread.cloud-signin form button[data-eye] .eye-slash{stroke:#7e1734;stroke-width:2.4}
 #startupThread.cloud-signin form button[data-request]{align-self:center;min-height:42px;gap:9px}
