@@ -683,6 +683,10 @@ const ArchiveOutput = {
         nominationCatalog??=await BankNominations.load();
         await BankNominations.verify(entry.data,nominationCatalog);
       }
+      if(printing&&BankDelivery.is(entry.data)){
+        nominationCatalog??=await BankNominations.load();
+        BankDelivery.applyPolicy(entry.data,nominationCatalog);
+      }
       if(printing&&Cloud.formsReady&&!PrintPlan.isBook(entry.data))SalesForms.publication(entry.data);
       else{const missing=SalesForms.sellerMessage(entry.data);if(missing)throw Error(missing);}
       entry.data.recordId ||= "contract-"+crypto.randomUUID();

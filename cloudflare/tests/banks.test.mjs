@@ -84,6 +84,30 @@ test("a manually repeated nomination number matches only its own record and revi
  assert.equal((await op("bank_history","demo",{record:"second-nomination"})).updates.length,1);
  assert.deepEqual((await read("banks")).rows.map(row=>row.data.number),["2","2"]);
 });
+test("nomination pages are frozen at issue while a new delivery uses the bank's current lien",async t=>{
+ const {db,print,save,read,op}=init(t);
+ const configured={...banks[0],requiresPreliminary:false,vehicleLien:true};
+ await save({banks:[configured]});
+ await assert.rejects(print(),{status:400});
+ const first=await print({...data,bookValues:{...data.bookValues,...BankTerms.policy(configured)}});
+ // A cached admin screen that only knows prices must not clear either setting.
+ const previous=await save({version:1});
+ assert.equal(previous.banks[0].requiresPreliminary,false);
+ assert.equal(previous.banks[0].vehicleLien,true);
+ await assert.rejects(save({version:2,banks:[{...configured,vehicleLien:"false"}]}),{status:400});
+ await save({version:2,banks:[{...configured,requiresPreliminary:true,vehicleLien:false}]});
+ const [saved]=(await read("banks")).rows;
+ assert.equal(saved.data.bookValues.nomPreliminary,false);
+ assert.equal(saved.data.bookValues.nomLien,true);
+ db.db.exec("INSERT INTO contract_private__reservations VALUES('delivery','test','br','demo','A',3,0,'3',0,2026)");
+ const send=extra=>print({...data,recordId:"delivery",number:"3",vin:"VIN-T",standaloneBook:String(BankTerms.delivery),
+   bookValues:{...data.bookValues,nomNumber:"2",nomRecord:"nomination",nomRevision:first.revision,...extra}},{record:"delivery"});
+ await assert.rejects(send({nomLien:true}),{status:400});
+ await assert.rejects(send({nomLien:false,nomBank:"مصرف آخر"}),{status:400});
+ assert.equal((await op("bank_history")).updates.length,0);
+ await send({nomLien:false});
+ assert.equal((await op("bank_history")).updates.length,1);
+});
 test("bank-specific quote, year, separators and invalid margin",()=>{
  const [bank]=BankTerms.normalize(banks);
  assert.equal(BankTerms.quote(bank,"سياره","٢٠٢٥").price,21000000);

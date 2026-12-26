@@ -8,6 +8,17 @@ const BankTerms = {
   delivered(status){return ["تم تسليم المركبة","بانتظار نقل الملكية","تم نقل الملكية"].includes(status);},
   statuses:["مرشّح","أُرسلت للمصرف","قيد المتابعة","مؤجّلة","توجد مشكلة","مقبولة","مرفوضة","ملغاة","تم تسليم المركبة","بانتظار نقل الملكية","تم نقل الملكية"],
   is(data){return this.isKey(data?.standaloneBook);},
+  // Catalog settings are copied into documents. Reprints must not consult today's catalog.
+  policy(bank){
+    return {nomPreliminary:bank?.requiresPreliminary!==false,nomLien:bank?.vehicleLien===true};
+  },
+  preliminarySheet(page){
+    return page.id===this.preliminary||page.sourcePage===this.preliminary||page.sheetCode==="office-book-"+this.preliminary;
+  },
+  policyMatches(values,bank){
+    const {nomPreliminary,nomLien}=this.policy(bank);
+    return (values?.nomPreliminary??true)===nomPreliminary&&(values?.nomLien??false)===nomLien;
+  },
   clean(s){return typeof s==="string"?s.trim().replace(/\s+/g," "):"";},
   key(s){return this.clean(s).normalize("NFKC").toLowerCase().replace(/[أإآ]/g,"ا").replace(/ة/g,"ه").replace(/[\sـ\u064b-\u065f]/g,"");},
   digits(v){return String(v??"").replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)&15));},
@@ -77,7 +88,9 @@ const BankTerms = {
         if(!branch||!name||branch.length>100||name.length>120||offices.has(branch))throw Error("تحقق من أسماء فروع المصرف.");
         offices.add(branch);return {branch,name};
       });
-      return {id,name,prices,branches};
+      for(const key of ["requiresPreliminary","vehicleLien"])
+        if(Object.hasOwn(b,key)&&typeof b[key]!=="boolean")throw Error("راجع إعدادات الترشيح والتسليم للمصرف.");
+      return {id,name,prices,branches,requiresPreliminary:b.requiresPreliminary??true,vehicleLien:b.vehicleLien??false};
     });
   },
 };

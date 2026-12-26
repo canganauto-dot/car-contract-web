@@ -21,6 +21,8 @@ const VariableWording = {
   scheduleRows:Symbol("schedule entry data"),
   transferLine:Symbol("automatic transfer note"),
   parts:{
+    bankPledgeFree:["مركبة حرّة","وأتعهّد بنقل ملكية المركبة إلى اسمي وتقديم نسخة من السنوية بعد التحويل إلى {{nomBank}}."],
+    bankPledgeHeld:["مركبة محجوزة","وأتعهّد بنقل ملكية المركبة وتحويل السنوية إلى اسمي، ووضع إشارة الحجز المروري لصالح {{nomBank}}، وتقديم نسخة من السنوية إلى المصرف."],
     swapIntro:["مبلغ الفرق والطرفان","يدفع {{payerTitle}} إلى {{payeeTitle}} مبلغ الفرق البالغ {{total}} د.ع. على الشكل الآتي:"],
     swapPaid:["الواصل عند التوقيع","حيث سدد مبلغ {{deposit}} د.ع. نقداً عند توقيع العقد."],
     swapExtras:["مقدمة الدفعات مع الأقساط","ويسدد المتبقي {{paymentList}} ."],
@@ -59,6 +61,7 @@ const VariableWording = {
     termHalf:["سنة أو أكثر ونصف","{{yearText}} ونصف"],termBoth:["سنوات وأشهر","{{yearText}} و{{monthText}}"],
   },
   groups:{
+    nomPledge:["bankPledgeFree","bankPledgeHeld"],
     exchangePaymentText:["swapIntro","swapPaid","swapExtras","swapCashExtras","swapPayment","swapRegular","swapPhases","swapFirstParty","swapSecondParty"],
     exchangeStageIntro:["swapIntro","swapPaid","swapExtras","swapCashExtras","swapPayment","swapFirstParty","swapSecondParty"],
     exchangeStageEnd:["swapFinal"],
@@ -78,6 +81,7 @@ const VariableWording = {
   isPart(key){return Object.hasOwn(this.parts,key);},
   applies(key,scope){
     if(!scope)return true;
+    if(key==="nomPledge")return scope==="book:"+BankTerms.delivery;
     if(key==="cashTransferNote")return !scope.startsWith("book:")&&!["contract:external","contract:installment"].includes(scope);
     if(["notes","externalBuyer","externalSeller"].includes(key))
       return !scope.startsWith("book:")&&!["contract:cash","contract:installment","contract:exchange"].includes(scope);
@@ -95,6 +99,7 @@ const VariableWording = {
     return this.isPart(key)?[...text.matchAll(/\{\{(\w+)\}\}/g)].map(m=>m[1]).filter(id=>this.isLocal(key,id)):[];
   },
   hint(owner,key){
+    if(owner==="nomPledge")return "تُختار صيغة التعهّد بحسب حالة المركبة عند التسليم في إعدادات المصرف.";
     if(key===owner&&owner!=="settlementSummary")return "تُطبّق هذه الصيغة على النتيجة النهائية. اختر إحدى الصيغ أعلاه لتعديل عبارتها.";
     if(/^scheduleLabel/.test(owner))return "تتكرّر الصيغة في كل صف من النوع المحدّد، في جميع صفحات الجدول.";
     if(owner==="bankName")return "يُستخدم هذا الاسم إذا لم يُكتب اسم مصرف آخر في الكتاب.";
@@ -131,6 +136,7 @@ const VariableWording = {
   // Sample bindings belong only to the editor. No customer data is ever used
   // to construct the editable source string.
   preferred(key,base,balance){
+    if(key==="nomPledge")return d.bookValues?.nomLien?"bankPledgeHeld":"bankPledgeFree";
     if(key==="bankName"&&Number(d.standaloneBook)===184102)return "closeBankName";
     if(key==="installmentFrequency"&&balance.interval>1)return "spacedFrequency";
     if(key==="day")return this.groups.day.find(id=>this.parts[id][1]===base.day);
@@ -185,6 +191,8 @@ const VariableWording = {
     return this.join(lines,"\n");
   },
   render(key,raw,base,r,part,plain){
+    if(key==="nomPledge")return BankDelivery.is(d)&&(typeof d.bookValues?.nomLien==="boolean"||App.mode==="design")
+      ?part(this.preferred(key,base,r)): [];
     if(key.endsWith("IdFrom")||key.startsWith("extraLabel")){
       const id=this.groups[key][0];
       return raw===this.parts[id][1]?part(id):plain(raw);

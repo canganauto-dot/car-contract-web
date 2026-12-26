@@ -635,7 +635,7 @@ const Workbench = {
     }
     const fields = [];
     for (const key of FieldStudio.sorted(keys)) {
-      if(BankTerms.is(d)&&Object.hasOwn(BankNominations.titles,key))continue;
+      if(key==="nomPledge"||BankTerms.is(d)&&Object.hasOwn(BankNominations.titles,key))continue;
       if(BookModels.settlementPart(key)||VariableWording.isPart(key))continue;
       if(SmartTables.variableLabel(key,pages))continue;
       if(key==="branch"){fields.push({key,label:"الفرع"});continue;}
@@ -656,8 +656,8 @@ const Workbench = {
     }
     const inputs=Cloud.formsReady&&App.mode==="fill"?fields.filter(f=>!["contractDate","contractTime"].includes(f.key)):fields;
     const groups=BookEntry.groups=BookEntry.arrange([{key:"companyId",label:"الشركة"},...inputs],page);
-    const schema = JSON.stringify([scope, d.bookTitle,
-      BankTerms.is(d)?[d.recordId,d.numberBranch,Cloud.account&&Cloud.accessScope()]:null,
+    const bankScope=BankTerms.is(d)?JSON.stringify([d.recordId,d.numberBranch,Cloud.account&&Cloud.accessScope()]):null;
+    const schema = JSON.stringify([scope, d.bookTitle,bankScope,
       BookModels.isSettlement(d)?[d.recordId,BookModels.mode(d),d.extraSlotsShown,d.contractDate]:null,cfg.companies.map(c => [c.id,c.name]),
       groups.map(g=>[g.id,g.fields.map(({key,label,spec,dynamic,wide})=>[key,label,spec?.source,dynamic,wide])])]);
     const fieldValue = ({key,spec,dynamic}) => key==="branch"?values.branch:key==="total"&&BookModels.isSettlement(d) ? (amount(d.total)>0?money(amount(d.total)):"") : (key==="number" && d.numberUnconfirmed ? d.numberRequest :
@@ -675,7 +675,9 @@ const Workbench = {
       if(BankTerms.is(d))BankNominations.sync();
       return;
     }
-    this.bookPanel=panel; this.bookSchema=schema;
+    // Switching the preliminary sheet can rebuild the form. Keep this editor's loaded catalog.
+    const prices=bankScope&&this.bankScope===bankScope&&BankNominations.mounted()?BankNominations.ui.banks:null;
+    this.bookPanel=panel; this.bookSchema=schema;this.bankScope=bankScope;
     panel.replaceChildren();
     const company = document.createElement("select");
     company.id="bookCompany";
@@ -701,7 +703,7 @@ const Workbench = {
     companyCaption.className="book-row-title";companyCaption.textContent="الشركة";companyLabel.append(companyCaption,company);panel.append(title);
     for(const group of groups){
       const grid=BookEntry.section(panel,group);
-      if(group.id==="bank"){BankNominations.mount(grid,group.fields);continue;}
+      if(group.id==="bank"){BankNominations.mount(grid,group.fields,prices);continue;}
 
       for (const field of group.fields) {
         const {key,spec,dynamic} = field;

@@ -1304,8 +1304,9 @@ test("bank handovers print the receipt and attachments per nomination and keep b
   `);
   const bank={id:"demo-bank",name:"مصرف النهرين",prices:[{car:"شانجان UNI-T",year:"",price:28000000}],
     branches:[{branch:"A",name:"A"},{branch:"B",name:"B"}]};
+  const other={...bank,id:"other-bank",name:"مصرف دجلة",requiresPreliminary:false,vehicleLien:true};
   const company="bakheet",nominees=new Map(),now=new Date();
-  await bankOperation(DB,"demo",{action:"bank_catalog_save",company,version:0,banks:[bank]});
+  await bankOperation(DB,"demo",{action:"bank_catalog_save",company,version:0,banks:[bank,other]});
   for(const [i,branch] of ["A","B"].entries()){
     const record=crypto.randomUUID(),number=String(11+i);
     DB.db.prepare("INSERT INTO contract_private__reservations VALUES(?,'test',?,'demo',?,?,0,?,0,?)")
@@ -1314,6 +1315,7 @@ test("bank handovers print the receipt and attachments per nomination and keep b
       contractDate:now.toISOString().slice(0,10),contractType:"installment",buyer:"ترشيح تجريبي "+i,car:"شانجان UNI-T",
       buyerPhone:"0770000000"+i,model:"2026",vin:"LS5A2DK7X7B03765"+i,total:"28000000",standaloneBook:String(BankTerms.id),bookTitle:"ترشيح مصرفي",
       bookValues:{nomBankId:bank.id,nomBank:bank.name,nomBranch:branch,nomPrice:"28000000",nomMargin:"2000000"}};
+    if(i)Object.assign(data.bookValues,{nomBankId:other.id,nomBank:other.name,...BankTerms.policy(other)});
     await issue(DB,"demo",{action:"issue",record,company,version:0,data,config:{design:{}},printRequest:crypto.randomUUID()});
     nominees.set(record,data);
   }
@@ -1327,12 +1329,12 @@ test("bank handovers print the receipt and attachments per nomination and keep b
     mode:"archive",collection:"banks",overview:true,bulk:true
   })).rows);
   assert.equal(summary.length,2);
-  assert.ok(summary.every(r=>r.data.bookValues.nomBank===bank.name&&!r.data.buyerPhone&&!r.data.buyer));
+  assert.ok(summary.every(r=>[bank.name,other.name].includes(r.data.bookValues.nomBank)&&!r.data.buyerPhone&&!r.data.buyer));
   const bankRows=await page.evaluate(async()=>{
     const rows=await SalesForms.reportRows(["banks"],[],"","",new AbortController().signal);
     return rows.map(r=>[r.buyerPhone,r.bank[0],r.bank[4]]).sort();
   });
-  assert.deepEqual(bankRows,[["07700000000",bank.name,26000000],["07700000001",bank.name,26000000]]);
+  assert.deepEqual(bankRows,[["07700000000",bank.name,26000000],["07700000001",other.name,26000000]]);
   const start=calls.length;
   const prints=await page.evaluate(async()=>{
     const print=ArchiveOutput.printFile,pages=[];
@@ -1345,7 +1347,8 @@ test("bank handovers print the receipt and attachments per nomination and keep b
       return pages;
     }finally{ArchiveOutput.printFile=print;$("archiveViewer").close();}
   });
-  assert.deepEqual(prints,[[BankTerms.id,BankTerms.id],[BankTerms.id,BankTerms.preliminary,BankTerms.id,BankTerms.preliminary]]);
+  assert.deepEqual(prints[0],[BankTerms.id,BankTerms.id]);
+  assert.deepEqual(prints[1].sort((a,b)=>a-b),[BankTerms.id,BankTerms.id,BankTerms.preliminary]);
   assert.deepEqual(calls.slice(start).filter(a=>["issue","confirm_archive_print","qr_issue","number","draft","bank_append"].includes(a)),[]);
   await page.locator(".bank-register .row-more").first().click();
   await page.locator("#registerRowActions").getByRole("button",{name:"تسليم",exact:true}).waitFor();
@@ -1359,6 +1362,9 @@ test("bank handovers print the receipt and attachments per nomination and keep b
   const preview=await page.evaluate(()=>{
     const papers=[...document.querySelectorAll("#pages .paper")];
     return {
+      pledge:papers[1].querySelector('[data-node="bank-delivery-pledge"]')?.textContent,
+      lien:d.bookValues.nomLien,bank:d.bookValues.nomBank,
+      duplicates:document.querySelectorAll('#pages [data-node="bank-delivery-pledge"]').length,
       brands:papers.slice(0,2).map(p=>p.transferValues.shortCompany),
       distinctLetterheads:papers[0].querySelector("img").src!==papers[1].querySelector("img").src,
       controls:document.querySelectorAll("#workspaceHeader .preview-controls").length,
@@ -1366,12 +1372,31 @@ test("bank handovers print the receipt and attachments per nomination and keep b
     };
   });
   assert.deepEqual(preview.brands,["لؤلؤة البخيت","عماد الأرض"]);
+  if(process.env.BANK_SCREENSHOTS)await page.locator('#pages [data-page="918410700"]').screenshot({path:resolve(process.env.BANK_SCREENSHOTS,"bank-receipt.png")});
+  assert.equal(preview.duplicates,1);
+  assert.ok(preview.pledge.includes(preview.bank),preview.pledge);
+  assert.equal(preview.pledge.includes("الحجز المروري"),preview.lien);
+  assert.deepEqual(await page.evaluate(async()=>{
+    const legacy=clone(d);
+    delete legacy.bookValues.nomLien;
+    const ordinary={...legacy,standaloneBook:"184103",pages:[184103],bookValues:{}};
+    const contains=async data=>{
+      const pages=await ArchiveOutput.readyPapers({kind:"printed",data,config:clone(cfg)},false);
+      return !!pages.querySelector('[data-node="bank-delivery-pledge"]')||pages.textContent.includes("إشارة الحجز المروري");
+    };
+    const hasField=scope=>SheetLibrary.pages(scope).some(p=>documentVariables(p).has("nomPledge"));
+    return [await contains(legacy),await contains(ordinary),hasField("book:"+BankDelivery.id),hasField("book:184103"),
+      !!document.querySelector("#bookInput-nomPledge")];
+  }),[false,false,true,false,false]);
   assert.ok(preview.distinctLetterheads);
   assert.equal(preview.controls,1);
   assert.equal(preview.extraBar,0);
   assert.equal(await page.locator("#workspaceHeader .workspace-navigation").isVisible(),false);
   await page.locator("#workspaceHeader .shell-back").click();
   await choices.first().waitFor();
+  // The two banks swap lien policies after the nominations were issued.
+  await bankOperation(DB,"demo",{action:"bank_catalog_save",company,version:1,
+    banks:[{...bank,vehicleLien:true},{...other,vehicleLien:false}]});
   await choices.first().check();
   await choices.last().check();
   await page.evaluate(()=>{
@@ -1385,18 +1410,25 @@ test("bank handovers print the receipt and attachments per nomination and keep b
     const papers=ArchiveOutput.printFrame.contentDocument.querySelectorAll(".paper[data-page]");
     const pages=Array.from(papers,p=>Number(p.dataset.page)).filter(Boolean);
     await ArchiveOutput.confirmJobs(jobs);
-    const printed=await Promise.all(data.map(async item=>{
+    const printed=[];
+    for(const item of data){
       const stored=await Cloud.getDocument(item.recordId,"printed");
       const history=await BankNominations.events({data:{recordId:item.bookValues.nomRecord,companyId:item.companyId}});
-      return {data:stored.data,note:history.updates[0].note};
-    }));
+      const copies=await ArchiveOutput.readyPapers(stored,false);
+      const pledge=copies.querySelector('[data-page="918410700"] [data-node="bank-delivery-pledge"]')?.textContent;
+      printed.push({data:stored.data,note:history.updates[0].note,pledge});
+    }
     return {pages,printed};
   });
   const packet=[BankTerms.delivery,918410700,918410701,918410702,918410703];
   assert.deepEqual(result.pages,packet.concat(packet));
   assert.equal(result.printed.length,2);
-  for(const {data,note} of result.printed){
+  for(const {data,note,pledge} of result.printed){
     const source=nominees.get(data.bookValues.nomRecord);
+    assert.equal(data.bookValues.nomLien,source.bookValues.nomBankId===bank.id);
+    assert.match(pledge,/السنوية/);
+    assert.ok(pledge.includes(source.bookValues.nomBank),pledge);
+    assert.equal(pledge.includes("الحجز المروري"),data.bookValues.nomLien);
     assert.equal(data.numberBranch,source.numberBranch);
     assert.equal(data.vin,source.vin);
     assert.equal(data.printCompanyId||data.companyId,source.printCompanyId);

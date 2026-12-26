@@ -321,6 +321,7 @@ const VariableRules = {
     // Ordinary values already have the correct text. Only rebuild them when
     // a phrase was changed, or when this variable has to assemble its content.
     const phrases=["installmentFrequency","externalBuyer","externalSeller","notes","cashTransferNote"];
+    if(BankDelivery.is(d))phrases.push("nomPledge");
     for(const [key,parts] of Object.entries(VariableWording.groups)){
       if(key.startsWith("exchange")&&d.contractType==="exchange"||Object.hasOwn(base,key)&&parts.some(id=>rules[id]))phrases.push(key);
     }

@@ -1240,8 +1240,8 @@ async function prepareDocumentOutput(issueOnly,printOnly=false){
       if (d.car && d.brand === "auto" && !detectBrand(d.car)) blockers.push("حدد تصنيف السيارة قبل الطباعة");
     }
     if (blockers.length) return Feedback.notice([reminder, blockers.join("\n")].filter(Boolean).join("\n\n"));
-    if(BankTerms.is(selected)){
-      try{await BankNominations.verify(selected);}
+    if(BankTerms.is(selected)||BankDelivery.is(selected)){
+      try{await (BankTerms.is(selected)?BankNominations:BankDelivery).verify(selected);}
       catch(error){if(current())await Feedback.notice(error.message);return;}
       if(!current())return;
     }

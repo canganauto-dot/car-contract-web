@@ -153,7 +153,9 @@ const SheetLibrary = {
       const t=ContractTemplates.find(key,scene);
       pages=t?t.pages.map(r=>ContractTemplates.resolve(scene,r)).filter(Boolean):ContractTemplates.catalog(scene,key);
     }
-    return [...pages.filter(p=>!p.addedFor),...scene.pages.filter(p=>p.addedFor===scope)];
+    const result=[...pages.filter(p=>!p.addedFor),...scene.pages.filter(p=>p.addedFor===scope)];
+    if(scope==="book:"+BankDelivery.id)for(const page of result)BankDelivery.addPledge(page);
+    return result;
   },
   identities(editor){
     const scope=ContractTemplates.scopeKey(),design=cfg.design;

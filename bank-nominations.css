@@ -11,6 +11,9 @@
 .bank-dialog details {padding:8px 12px;background:color-mix(in srgb,currentColor 5%,transparent);border-radius:10px}
 .bank-dialog summary {cursor:pointer}
 .bank-dialog summary+p {margin:6px 0}
+.bank-admin .bank-policy {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:8px 12px;padding:12px;border-radius:10px;background:color-mix(in srgb,var(--ui-accent,#136b57) 7%,transparent)}
+.bank-admin .bank-policy small {grid-column:1/-1;line-height:1.65}
+.bank-admin .bank-policy select {height:auto;min-height:40px;cursor:pointer}
 .bank-offices,.bank-price {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:8px}
 .bank-price {grid-template-columns:minmax(0,1.5fr) minmax(66px,.65fr) minmax(0,1fr) 32px}
 .bank-price strong {font-size:.94em}

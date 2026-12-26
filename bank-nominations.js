@@ -1,8 +1,8 @@
 const BankNominations = {
-  titles:{nomBank:"المصرف",nomBranch:"فرع المصرف",nomOffice:"فرع المصرف للطباعة",nomPrice:"سعر المصرف",nomMargin:"هامش الجدية",nomFinance:"مبلغ التمويل",nomFinanceWords:"التمويل كتابةً",nomNumber:"عدد الترشيح"},
+  titles:{nomBank:"المصرف",nomBranch:"فرع المصرف",nomOffice:"فرع المصرف للطباعة",nomPrice:"سعر المصرف",nomMargin:"هامش الجدية",nomFinance:"مبلغ التمويل",nomFinanceWords:"التمويل كتابةً",nomNumber:"عدد الترشيح",nomPledge:"تعهّد نقل الملكية للمصرف"},
   values(data){
     const v=data.bookValues||{},t=BankTerms.terms(data),branch=BankTerms.clean(v.nomBranch);
-    return {nomBank:v.nomBank||"",nomBranch:branch,nomNumber:v.nomNumber||"",nomPrice:money(t.price),
+    return {nomBank:v.nomBank||(BankDelivery.is(data)&&App.mode==="design"?"المصرف":""),nomBranch:branch,nomNumber:v.nomNumber||"",nomPrice:money(t.price),
       nomOffice:branch&&!/^(?:ال)?فرع(?:\s|$)/.test(branch)?"فرع "+branch:branch,
       nomMargin:String(v.nomMargin??"").trim()?money(t.margin):"",nomFinance:money(t.finance),nomFinanceWords:words(t.finance)};
   },
@@ -200,6 +200,22 @@ const BankNominations = {
       });
       name.maxLength=100;
       area.append(this.field("اسم المصرف",name));
+      const policy=this.el("div",null,"bank-policy"),description=this.el("small");
+      const explain=()=>description.textContent=bank.vehicleLien
+        ?"يتعهّد المستلم بنقل الملكية ووضع إشارة الحجز المروري لصالح المصرف وتقديم نسخة من السنوية."
+        :"يتعهّد المستلم بنقل الملكية وتقديم نسخة من السنوية إلى المصرف.";
+      const choice=(key,label,on,off,enabled)=>{
+        const input=this.el("select");
+        input.ariaLabel=label;
+        input.add(new Option(on,"yes"));input.add(new Option(off,"no"));
+        input.value=enabled?"yes":"no";
+        input.onchange=()=>{bank[key]=input.value==="yes";explain();};
+        policy.append(this.field(label,input));
+      };
+      const {nomPreliminary,nomLien}=BankTerms.policy(bank);
+      choice("requiresPreliminary","أوراق الترشيح","ترشيح مع عقد ابتدائي","ترشيح فقط",nomPreliminary);
+      choice("vehicleLien","المركبة عند التسليم","محجوزة لصالح المصرف","حرّة",nomLien);
+      explain();policy.append(description);area.append(policy);
       const offices=this.el("details");
       offices.append(this.el("summary","ربط فروع المصرف"),this.el("p","عند ترك الخانة فارغة يُستخدم اسم فرع الشركة."));
       const branches=new Set([...(Cloud.account?.companies||[]).flatMap(c=>c.branches.map(b=>b.name)),cfg.fixed.branch,...bank.branches.map(b=>b.branch)]);
@@ -240,7 +256,7 @@ const BankNominations = {
     const addBank=()=>{
       const incomplete=banks.findIndex(b=>!b.name.trim());
       if(incomplete!==-1){repaint(incomplete);return;}
-      banks.push({id:crypto.randomUUID(),name:"",branches:[],prices:[]});repaint(banks.length-1);
+      banks.push({id:crypto.randomUUID(),name:"",branches:[],prices:[],requiresPreliminary:true,vehicleLien:false});repaint(banks.length-1);
     };
     select.onchange=()=>repaint(Number(select.value));
     nav.append(select,this.button("+ مصرف",addBank));
@@ -285,7 +301,7 @@ const BankNominations = {
     second.parentElement.remove();
     row.append(title,first,second);
   },
-  mount(grid,fields){
+  mount(grid,fields,prices){
     const select=this.el("select"),office=this.input("","فرع المصرف"),price=this.input("","سعر المصرف",null,true),
       margin=this.input("","الهامش",null,true),finance=this.input("","مبلغ التمويل",null,true),
       info=this.el("small"),actions=this.el("div",null,"bank-tools book-wide");
@@ -296,7 +312,7 @@ const BankNominations = {
     select.onchange=()=>{
       const b=this.ui.banks.find(b=>b.id===select.value),branch=d.numberBranch||cfg.fixed.branch;
       Object.assign(d.bookValues||={}, {nomBankId:b?.id||"",nomBank:b?.name||"",
-        nomSource:branch,nomBranch:b?BankTerms.office(b,branch):""});
+        nomSource:branch,nomBranch:b?BankTerms.office(b,branch):"",...BankTerms.policy(b)});
       this.vehicleChanged();
     };
     office.onchange=()=>{(d.bookValues||={}).nomBranch=office.value.trim();updateInputPreview();};
@@ -319,7 +335,8 @@ const BankNominations = {
     if(BookEntry.draft){select.add(new Option("اختر المصرف",""));return;}
     grid.append(actions);
     this.ui={grid,select,office,price,margin,finance,info,retry,refresh,record:d.recordId};
-    this.fetchPrices();
+    if(prices)this.install({banks:prices});
+    else this.fetchPrices();
   },
   async fetchPrices(){
     const ui=this.ui;
@@ -337,6 +354,10 @@ const BankNominations = {
     ui.select.replaceChildren(new Option("اختر المصرف",""),...ui.banks.map(b=>new Option(b.name,b.id)));
     const current=ui.banks.find(b=>b.id===v.nomBankId),branch=d.numberBranch||cfg.fixed.branch;
     if(v.nomBankId&&!current)ui.select.add(new Option(v.nomBank+" (مؤرشف)",v.nomBankId));
+    if(current&&!d.rewriteRevision&&!BankTerms.policyMatches(v,current)){
+      Object.assign(v,BankTerms.policy(current));
+      updateInputPreview();
+    }
     if(current&&v.nomSource&&branch&&branch!==v.nomSource&&!d.rewriteRevision){
       v.nomBranch=BankTerms.office(current,branch);v.nomSource=branch;
       updateInputPreview();
@@ -348,7 +369,7 @@ const BankNominations = {
     if(!this.mounted())return;
     const v=d.bookValues||={},bank=this.ui.banks?.find(b=>b.id===v.nomBankId);
     const quote=BankTerms.quote(bank,d.car,d.model);
-    if(bank)v.nomBank=bank.name;
+    if(bank)Object.assign(v,{nomBank:bank.name},BankTerms.policy(bank));
     d.total=v.nomPrice=quote?String(quote.price):"";
     this.sync();updateInputPreview();
   },
@@ -368,7 +389,8 @@ const BankNominations = {
       !ui.banks.length?"لم تُضف مصارف بعد.":!v.nomBankId?"اختر المصرف ثم المركبة.":
       !bank?"هذا المصرف غير متاح لترشيح جديد.":!d.car?"اختر المركبة من قائمة أسعار المصرف.":
       !v.nomPrice?"لا توجد تسعيرة مطابقة. راجع المركبة والموديل.":stale?"التسعيرة المحفوظة تخص "+v.nomBank+" وتختلف عن القائمة الحالية.":
-      !Number.isFinite(t.finance)?"تحقّق من الهامش. يجب ألا يتجاوز السعر.":"");
+      !Number.isFinite(t.finance)?"تحقّق من الهامش. يجب ألا يتجاوز السعر.":
+      (v.nomPreliminary===false?"ترشيح فقط":"مع عقد ابتدائي")+" · "+(v.nomLien?"المركبة محجوزة":"المركبة حرّة"));
   },
   async verify(data,prices){
     if(data.rewriteRevision)return;
@@ -376,6 +398,14 @@ const BankNominations = {
     if(!BankTerms.current(data,catalog.banks)){
       if(data===d&&this.mounted())this.install(catalog);
       throw Error("تغيّرت التسعيرة. راجع سعر المصرف ومبلغ التمويل قبل الإصدار.");
+    }
+    const bank=catalog.banks.find(b=>b.id===data.bookValues.nomBankId);
+    if(!BankTerms.policyMatches(data.bookValues,bank)){
+      if(data===d&&this.mounted()){
+        this.install(catalog);
+        throw Error("تغيّرت إعدادات المصرف. راجع أوراق الترشيح المحدّثة ثم أعد المحاولة.");
+      }
+      Object.assign(data.bookValues,BankTerms.policy(bank));
     }
   },
   followButton(entry,changed){
@@ -454,6 +484,7 @@ const BankNominations = {
 // Delivery is issued separately. Never reuse the nomination's number, QR, dates or signed scan.
 const BankDelivery={
   id:BankTerms.delivery,
+  pledgeId:"bank-delivery-pledge",
   is(data){return Number(data?.standaloneBook)===this.id;},
   fixed(page){return (page.sourcePage??page.id)===this.id;},
   allowed(branch,company=d?.companyId){
@@ -499,6 +530,37 @@ const BankDelivery={
       scene.pages.push(sheet);
     }
   },
+  addPledge(page){
+    if((page.sourcePage??page.id)!==184103&&page.id!==918410700)return;
+    if(page.removedBindings?.includes("nomPledge")||documentVariables(page).has("nomPledge")||
+       page.nodes.some(n=>n.id===this.pledgeId))return;
+    // Keep the approved receipt, placing the bank-only paragraph in its existing
+    // gap between the vehicle table and signature. Never patch the shared head.
+    const vin=page.nodes.find(n=>n.id==="book-184103-vin");
+    const signature=page.nodes.find(n=>n.id==="book-184103-signature");
+    const top=(vin?vin.y+vin.h:174)+1;
+    const bottom=signature?.y??196;
+    const y=bottom-top>=17?top:bottom+(signature?.h??10)+2;
+    const h=bottom-top>=17?Math.min(22,bottom-top-1):18;
+    page.nodes.push(BookModels.text(this.pledgeId,BankNominations.titles.nomPledge,"{{nomPledge}}",19,y,172,h,20,
+      {align:"right",weight:"400",lineHeight:1.2}));
+  },
+  applyPolicy(data,catalog){
+    if(data.rewriteRevision)return false;
+    const v=data.bookValues,bank=catalog.banks.find(b=>b.id===v.nomBankId);
+    const lien=bank?BankTerms.policy(bank).nomLien:v.nomLien===true;
+    if(lien===v.nomLien)return false;
+    v.nomLien=lien;
+    return true;
+  },
+  async verify(data){
+    if(data.rewriteRevision)return;
+    const catalog=await BankNominations.load();
+    if(data===d&&this.applyPolicy(data,catalog)){
+      render();
+      throw Error("تغيّرت حالة المركبة لدى المصرف. راجع نص تعهّد الاستلام المحدّث ثم أعد المحاولة.");
+    }
+  },
   validateBatch(entries){
     for(const {data,kind} of entries){
       if(kind!=="draft"||!this.is(data))continue;
@@ -520,6 +582,7 @@ const BankDelivery={
       standaloneBook:String(this.id),pages:[this.id],bookTitle:BookModels.types().find(t=>t.id===this.id)?.name||"محضر تسليم مصرفي",
       bookValues:{nomNumber:String(source.number||""),nomRecord:source.recordId,nomRevision:entry.cloudRevision||""}});
     for(const key of ["nomBank","nomBranch","nomPrice","nomMargin","nomBankId"])data.bookValues[key]=String(v[key]??"");
+    data.bookValues.nomLien=v.nomLien===true;
     return {id:data.recordId,kind:"draft",data};
   },
   async prepare(ui,rows,{print=false}={}){
@@ -541,6 +604,8 @@ const BankDelivery={
     if(packets.length===1&&!print){
       const entry=packets[0];
       return ui.launchDocument("جارٍ إعداد محضر التسليم",async active=>{
+        this.applyPolicy(entry.data,await BankNominations.load());
+        if(!active())return;
         await BranchNumbers.begin(entry.data);
         if(active())return Services.openEntry(entry,active);
       });

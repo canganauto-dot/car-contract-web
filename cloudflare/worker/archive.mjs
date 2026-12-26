@@ -47,7 +47,7 @@ const summary = (data) => {
   );
   if (BankTerms.is(data)) result.buyerPhone = data.buyerPhone ?? "";
   if (BankTerms.is(data)) result.bookValues = Object.fromEntries(
-    ["nomBankId","nomBank","nomBranch","nomPrice","nomMargin"].map(k=>[k,data.bookValues?.[k]])
+    ["nomBankId","nomBank","nomBranch","nomPrice","nomMargin","nomPreliminary","nomLien"].map(k=>[k,data.bookValues?.[k]])
   );
   return result;
 };

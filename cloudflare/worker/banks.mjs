@@ -3,6 +3,7 @@ import { branchPolicy, bankReaders, canIssue } from "./access.mjs";
 import { AuthError } from "./auth.mjs";
 import { Conflict } from "./management.mjs";
 import { atomic, expect } from "./transaction.mjs";
+import { jsonObject } from "./data.mjs";
 
 function reject(message) {
   const error = new AuthError(400);
@@ -17,6 +18,10 @@ async function readCatalog(db, workspace) {
   return row ? {version:row.version,banks:JSON.parse(row.banks)} : {version:0,banks:[]};
 }
 
+function unchangedCatalog(db,workspace,version){
+  return expect(db,"coalesce((SELECT version FROM cf_bank_catalog WHERE workspace=?),0)=?",workspace,version);
+}
+
 export async function checkNomination(db, grant, data, old, jobs, actor, numberYear) {
   if(Number(data.standaloneBook)===BankTerms.delivery){
     const v=data.bookValues||{};
@@ -24,17 +29,31 @@ export async function checkNomination(db, grant, data, old, jobs, actor, numberY
     if(!v.nomRecord||!v.nomRevision||!v.nomNumber||!data.vin?.trim?.()||!data.buyer?.trim?.()||data.bookNoCompany)
       reject("أكمل بيانات محضر التسليم من الترشيح المؤرشف.");
     if(old){
-      if(old.bookValues?.nomRecord!==v.nomRecord||old.bookValues?.nomNumber!==v.nomNumber)
+      if(old.bookValues?.nomRecord!==v.nomRecord||old.bookValues?.nomNumber!==v.nomNumber||
+        old.bookValues?.nomBankId!==v.nomBankId||old.bookValues?.nomBank!==v.nomBank)
         reject("لا يمكن نقل محضر مؤرشف إلى ترشيح آخر.");
+      if(old.bookValues?.nomLien!==v.nomLien)reject("لا يمكن تغيير شرط الحجز في محضر سبق إصداره.");
       return;
     }
     // Record the print once in the same transaction. Physical handover is confirmed separately.
-    const source=await db.prepare(`SELECT id FROM app__contracts WHERE client_key=? AND company_id=?
+    const source=await db.prepare(`SELECT id,(SELECT fields FROM cf_revision_index WHERE revision_id=current_revision_id) AS indexed
+      FROM app__contracts WHERE client_key=? AND company_id=?
       AND branch_id=? AND coalesce(display_number,(SELECT label FROM contract_private__reservations
         WHERE client_key=app__contracts.client_key))=? AND current_revision_id=? AND ${active}`)
       .bind(v.nomRecord,grant.company,grant.branch,v.nomNumber,v.nomRevision).first();
     if(!source)reject("تغيّر الترشيح أو لم يعد متاحاً في هذا الفرع. افتح الترشيحات مجدداً.");
+    let original=JSON.parse(source.indexed||"{}").bookValues;
+    if(!original?.nomBankId){
+      const row=await db.prepare("SELECT custom_fields FROM app__revisions WHERE id=?").bind(v.nomRevision).first();
+      original=(await jsonObject(db,row?.custom_fields)).bookValues;
+    }
+    if(!original?.nomBankId||original.nomBankId!==v.nomBankId||original.nomBank!==v.nomBank)
+      reject("المصرف لا يطابق الترشيح المؤرشف.");
+    const catalog=await readCatalog(db,grant.workspace),bank=catalog.banks.find(b=>b.id===original.nomBankId);
+    const lien=bank?BankTerms.policy(bank).nomLien:original.nomLien===true;
+    if((v.nomLien??false)!==lien)reject("تغيّر شرط الحجز لدى المصرف. أعد فتح التسليم من الترشيح.");
     jobs.push(
+      unchangedCatalog(db,grant.workspace,catalog.version),
       expect(db,`EXISTS(SELECT 1 FROM app__contracts WHERE id=? AND current_revision_id=? AND ${active})`,source.id,v.nomRevision),
       db.prepare(`INSERT INTO cf_bank_updates(contract_id,request,actor,author,stamp,status,note)
         SELECT ?,?,id,display_name,?,coalesce((SELECT status FROM cf_bank_updates WHERE contract_id=? ORDER BY seq DESC LIMIT 1),?),?
@@ -49,10 +68,13 @@ export async function checkNomination(db, grant, data, old, jobs, actor, numberY
   if(problem) reject(problem);
   if (typeof v.nomBranch!=="string"||v.nomBranch.length>120 ||
       String(BankTerms.terms(data).price)!==String(data.total)) reject("راجع سعر المركبة وفرع المصرف.");
-  if (BankTerms.sameQuote(data,old)) return;
+  const sameQuote=BankTerms.sameQuote(data,old);
+  if(sameQuote&&v.nomPreliminary===old.bookValues.nomPreliminary&&v.nomLien===old.bookValues.nomLien)return;
   const catalog=await readCatalog(db,grant.workspace);
-  if(!BankTerms.current(data,catalog.banks))reject("تغيّرت التسعيرة. حدّث أسعار المصرف ثم راجع مبلغ التمويل.");
-  jobs.push(expect(db,"EXISTS(SELECT 1 FROM cf_bank_catalog WHERE workspace=? AND version=?)",grant.workspace,catalog.version));
+  const bank=catalog.banks.find(b=>b.id===v.nomBankId);
+  if(!bank||(!sameQuote&&!BankTerms.current(data,catalog.banks)))reject("تغيّرت التسعيرة. حدّث أسعار المصرف ثم راجع مبلغ التمويل.");
+  if(!BankTerms.policyMatches(v,bank))reject("تغيّرت إعدادات المصرف. حدّث بيانات الترشيح قبل الإصدار.");
+  jobs.push(unchangedCatalog(db,grant.workspace,catalog.version));
 }
 
 export async function bankOperation(db, actor, p) {
@@ -70,6 +92,13 @@ export async function bankOperation(db, actor, p) {
     if(!Number.isSafeInteger(p.version)||p.version<0)throw new AuthError(400);
     let banks;
     try{banks=BankTerms.normalize(p.banks);}catch(error){reject(error.message);}
+    // A cached version of the settings page may submit only prices and branches.
+    if(p.version&&p.banks.some(b=>b.requiresPreliminary===undefined||b.vehicleLien===undefined)){
+      const previous=new Map((await readCatalog(db,grant.workspace)).banks.map(b=>[b.id,b]));
+      for(const [index,bank] of banks.entries())for(const key of ["requiresPreliminary","vehicleLien"]){
+        if(p.banks[index][key]===undefined)bank[key]=previous.get(bank.id)?.[key]??bank[key];
+      }
+    }
     const text=JSON.stringify(banks);
     if(new TextEncoder().encode(text).length>900000)throw new AuthError(413);
     const result=await db.prepare(`INSERT INTO cf_bank_catalog(workspace,version,banks,modified,actor)

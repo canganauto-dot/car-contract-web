@@ -11,7 +11,7 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
       department:"contracts",role:"administrator",branches:[{id:"b-"+id,name:"الدورة"}],branchRoles:{}}));
     const account={userId:"office-staff",name:"منظّم الفحص",formsWorkspace:true,documentPages:true,companies:accounts};
     page.setDefaultTimeout(12000);
-    let next=30,catalog={version:0,banks:[]},updates=[],archived=null;
+    let next=30,catalog={version:0,banks:[]},catalogReads=0,updates=[],archived=null;
     await page.route(/\/(?:functions\/v1|api)\/contract-access$/,async route=>{
       const p=route.request().postDataJSON();
       if(p.action==="layouts"){
@@ -24,6 +24,7 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
         });
         return route.fulfill({json:{revision:"1",layouts:{"book:184106":transport}}});
       }
+      if(p.action==="bank_catalog")catalogReads++;
       if(p.action==="bank_catalog_save")catalog={version:catalog.version+1,banks:p.banks};
       if(p.action==="bank_append")updates.unshift({seq:updates.length+1,stamp:new Date().toISOString(),author:"منظّم الفحص",note:p.note,status:p.status??updates[0]?.status??"مرشّح"});
       const result={bank_catalog:catalog,bank_catalog_save:catalog,bank_history:{updates,canUpdate:true},bank_append:{updates,canUpdate:true},login:{account,sessionKey:"cookie."+"a".repeat(32),expires_at:Date.now()/1000+3600},
@@ -83,9 +84,18 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     await priceRow("شانجان UNI-T","2026","32000000");
     await settings.getByRole("button",{name:"+ مصرف"}).click();
     await settings.getByLabel("اسم المصرف",{exact:true}).fill("مصرف ثان");
+    const prelim=settings.getByRole("combobox",{name:"أوراق الترشيح",exact:true});
+    const lien=settings.getByRole("combobox",{name:"المركبة عند التسليم",exact:true});
+    assert.equal(await prelim.inputValue(),"yes");
+    assert.equal(await lien.inputValue(),"no");
+    await prelim.selectOption("no");
+    await lien.selectOption("yes");
+    assert.match(await settings.locator(".bank-policy small").innerText(),/الحجز المروري/);
     await priceRow("شانجان UNI-T","","34000000");
+    if(process.env.BANK_SCREENSHOTS)await settings.screenshot({path:path.join(process.env.BANK_SCREENSHOTS,"bank-settings.png")});
     await settings.getByRole("button",{name:"حفظ التغييرات"}).click();
     await settings.waitFor({state:"hidden"});
+    assert.deepEqual(catalog.banks.map(b=>[b.requiresPreliminary,b.vehicleLien]),[[true,false],[false,true]]);
     await fields.locator("#nomBank").selectOption({label:"مصرف الاختبار"});
     await set("buyer","محمود عادل صبحي محمد");
     const phones=fields.locator(".bank-phones");
@@ -202,11 +212,29 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     await enterMargin("");
     await page.waitForFunction(()=>ctx.nomFinance==="32,000,000");
     assert.equal(await page.evaluate(()=>ctx.nomMargin),"");
+    const beforeSwitch=catalogReads;
     await fields.locator("#nomBank").selectOption({label:"مصرف ثان"});
     await page.waitForFunction(()=>ctx.nomFinance==="34,000,000"&&ctx.nomBranch==="الدورة");
+    assert.deepEqual(await page.evaluate(async()=>{
+      const papers=await ArchiveOutput.readyPapers({kind:"printed",data:clone(d),config:clone(cfg)},false);
+      return [d.bookValues.nomPreliminary,d.bookValues.nomLien,App.displayPages.map(p=>p.id),
+        [...papers.children].map(p=>+p.dataset.page),document.querySelectorAll("#pages .scene-page").length];
+    }),[false,true,[BankTerms.id],[BankTerms.id],1]);
     await fields.locator("#nomBank").selectOption({label:"مصرف الاختبار"});
     await enterMargin("2000000");
     await page.waitForFunction(()=>ctx.nomFinance==="30,000,000");
+    assert.deepEqual(await page.evaluate(()=>[d.bookValues.nomPreliminary,d.bookValues.nomLien,d.buyerId,d.notes]),
+      [true,false,"110220333388","هذه ملاحظات العقد الابتدائي"]);
+    assert.equal(catalogReads,beforeSwitch);
+    assert.deepEqual(await page.evaluate(async()=>{
+      const bank=BankNominations.ui.banks.find(b=>b.id===d.bookValues.nomBankId);
+      const stale=clone(d);
+      const changes={banks:[{...bank,requiresPreliminary:false,vehicleLien:true}]};
+      await BankNominations.verify(stale,changes);
+      const copy={...clone(d),rewriteRevision:"printed"};
+      await BankNominations.verify(copy,changes);
+      return [stale.bookValues.nomPreliminary,stale.bookValues.nomLien,copy.bookValues.nomPreliminary,copy.bookValues.nomLien];
+    }),[false,true,true,false]);
     assert.deepEqual(await page.evaluate(()=>PrintPlan.arrange([...document.querySelectorAll("#pages .scene-page")],d,false,"duplex").map(x=>x.dataset.page).filter(Boolean)),[BankTerms.id,BankTerms.preliminary].map(String));
     archived=await page.evaluate(()=>({type:"printed",record:d.recordId,branch:"الدورة",company:d.companyId,changed:new Date().toISOString(),organizer:"منظّم الفحص",revision:"1",data:clone(d)}));
     catalog.banks[0].prices[1].price=36000000;
@@ -272,6 +300,12 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     await log.locator("time").first().waitFor();
     assert.ok(await log.evaluate(t=>t.scrollWidth<=t.clientWidth+2));
     await log.getByRole("button",{name:"إغلاق"}).click();
+    await page.evaluate(()=>BankNominations.settings());
+    await settings.getByLabel("المصرف المراد تعديله").selectOption("1");
+    assert.equal(await prelim.inputValue(),"no");
+    assert.equal(await lien.inputValue(),"yes");
+    assert.ok(await settings.evaluate(t=>t.scrollWidth<=t.clientWidth+2));
+    await settings.getByRole("button",{name:"إغلاق"}).click();
     assert.deepEqual(errors,[]);
     await page.setViewportSize({width:1366,height:768});
     for(const key of ["book:"+BankTerms.id,"book:"+BankTerms.delivery]){
@@ -298,7 +332,17 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
       await dlg.getByRole("button",{name:"رجوع",exact:true}).click();
       await page.waitForFunction(()=>!BookEntry.draft&&!WorkspaceShell.preview);
     }
+    await page.evaluate(()=>VariableStudio.open("nomPledge"));
+    const studio=page.locator("#variableStudio");
+    await studio.locator('[name="documentFilter"]').selectOption("book:"+BankTerms.delivery);
+    await studio.locator('[data-key="nomPledge"]').click();
+    const variant=studio.locator('[name="settlementPart"]'),text=studio.locator('[name="text"]');
+    await variant.selectOption("bankPledgeHeld");
+    assert.match(await text.inputValue(),/الحجز المروري لصالح \{\{nomBank\}\}/);
+    await variant.selectOption("bankPledgeFree");
+    assert.match(await text.inputValue(),/السنوية.*\{\{nomBank\}\}/);
+    assert.doesNotMatch(await text.inputValue(),/الحجز/);
     assert.deepEqual(errors,[]);
-    console.log("PASS bank price entry, office mapping, two-year quotes, optional margin, both pages, archive timeline, search and phone layout");
+    console.log("PASS bank price entry, office mapping, two-year quotes, optional margin, per-bank pages and lien, archive timeline, search and phone layout");
   }finally{await browser.close();await web.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -44,6 +44,7 @@ class DocumentSceneRenderer {
     displayPages.push(...scene.pages.filter(p=>p.addedFor===ContractTemplates.scopeKey()));
     if (!design) displayPages = displayPages.filter(p =>
       !Schedule.requiresGuarantor(p.id,d) &&
+      !(BankTerms.is(d)&&d.bookValues?.nomPreliminary===false&&BankTerms.preliminarySheet(p)) &&
       (p.id !== 0 || !paymentTransfer || showTransfer),
     );
     if(!archived){
@@ -58,6 +59,8 @@ class DocumentSceneRenderer {
       BookModels.upgradeWording(page);
       BookModels.nim(page);
     }
+    if(BankDelivery.is(d)&&(design||typeof d.bookValues?.nomLien==="boolean"))
+      for(const page of displayPages)BankDelivery.addPledge(page);
     if(BookModels.isSettlement(d))displayPages.splice(1,0,...BookModels.schedule(d,design,scene));
     Workbench.pages(displayPages, scene);
     SmartTables.prepare(displayPages,archived);
@@ -129,6 +132,7 @@ class DocumentSceneRenderer {
       )) {
         const n = original;
         if(n.tableSkip)continue;
+        if(n.id===BankDelivery.pledgeId&&(!BankDelivery.is(d)||(!design&&typeof d.bookValues?.nomLien!=="boolean")))continue;
         if (
           !design &&
           d.noWarranty &&
