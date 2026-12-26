@@ -139,6 +139,9 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
    const recovery=await context();
    try{
      const editor=await recovery.newPage(),offline=await local(recovery,file);
+     // The offline copy opened last. Drive the same foreground tab a user
+     // would see so the browser schedules animation frames for the menu.
+     await editor.bringToFront();
      const draft={recordId:"from-form",companyId:"bakheet",numberBranch:"الدورة",number:"327",
        // Compare snapshots of the same document, even across a minute boundary.
        contractTime:"10:00",manualContractTime:true,contractDate:"2026-12-16",manualContractDate:true,
@@ -197,6 +200,7 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
      await editor.locator("#workspaceHeader .workspace-menu > summary").click();
      const copy=await downloadFrom(editor.locator("#documentActions"));
      assert.equal(copy.data.buyer,"آخر تعديل دون اتصال");
+     await offline.bringToFront();
      const chooser=offline.waitForEvent("filechooser");
      await offline.locator("#offlineOpenJSON").click();
      await (await chooser).setFiles({name:"export.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(copy))});

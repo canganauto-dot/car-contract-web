@@ -99,6 +99,8 @@ const EmployeeAccount={
       const next={avatar:Object.hasOwn(this.cars,info.avatar)?info.avatar:"uni-t",tone:Object.hasOwn(this.tones,info.tone)?info.tone:"original"};
       const preview=el("div","person-preview"),cars=el("div","person-cars"),colors=el("div","person-tones");
       const brands=el("div","person-brands"),choices=new Map();
+      // The standalone scanner loads this panel without the workspace bundle.
+      const glide=typeof WorkspaceChrome!=="undefined" && WorkspaceChrome.segment(brands,"button[aria-pressed=true]");
       brands.setAttribute("role","group");brands.ariaLabel="العلامة التجارية";
       preview.setAttribute("role","img");
       cars.setAttribute("role","group");cars.ariaLabel="السيارة";
@@ -113,7 +115,8 @@ const EmployeeAccount={
         const [brand,model]=this.cars[next.avatar];
         preview.ariaLabel=brand+" "+model+"، لون الخلفية "+tone.textContent;
         choices.set(brand,next.avatar);
-        for(const b of brands.children)b.setAttribute("aria-pressed",String(b.value===brand));
+        for(const b of brands.querySelectorAll("button"))b.setAttribute("aria-pressed",String(b.value===brand));
+        if(glide)glide();
         for(const b of cars.children)b.setAttribute("aria-pressed",String(b.value===next.avatar));
         for(const b of colors.children)b.setAttribute("aria-pressed",String(b.value===next.tone));
         submit.disabled=next.avatar===info.avatar&&next.tone===info.tone;

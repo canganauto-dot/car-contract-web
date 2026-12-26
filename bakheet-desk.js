@@ -196,10 +196,8 @@ const BakheetDesk={
     menu.insertBefore(formLine,menu.querySelector(".bk-create-list"));
     if(!Cloud.hr)shortcuts.append(nav("قارئ الباركود","qr",()=>{this.drawer(false);WorkspaceShell.reader();}));
     const theme=()=>{
-      const dark=document.documentElement.dataset.theme==="dark";
-      const btn=this.action(dark?"المظهر الفاتح":"المظهر الداكن",dark?"sun":"moon",()=>{
-        UIPreferences.set("theme",dark?"cloud":"graphite");btn.replaceWith(theme());
-      },"bk-mode",true);
+      const btn=this.action("المظهر",null,()=>UIPreferences.set("theme",UIPreferences.nextTheme()),"bk-mode",true);
+      UIPreferences.syncSwitch(btn);
       return btn;
     };
     const user=Cloud.account?.name||"المستخدم";
@@ -327,7 +325,7 @@ const BakheetDesk={
   },
   revealSearch(){
     if(!this.search)return;
-    this.controls.classList.add("bk-search-open");this.search.focus();
+    WorkspaceChrome.search(this.controls,true);
   },
   homeSearch(controls){
     const ui=this.ui,el=this.el,branch=el("label","bk-branch");
@@ -347,7 +345,7 @@ const BakheetDesk={
     this.search=el("input");this.search.type="search";this.search.value=this.query;
     this.search.ariaLabel="البحث عن بائع";this.search.placeholder="بحث باسم البائع";
     this.search.oninput=()=>{this.query=this.search.value;this.paint("sellers");};
-    const close=()=>{this.controls?.classList.remove("bk-search-open");this.search?.blur();};
+    const close=()=>WorkspaceChrome.search(controls,false);
     this.search.onkeydown=e=>{if(e.key==="Escape")close();};
     const kbd=el("kbd",null,"Ctrl K");kbd.dir="ltr";
     label.append(this.icon("search"),this.search,kbd,this.action("إغلاق البحث","x",close,"bk-phone-only",true));

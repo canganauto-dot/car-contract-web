@@ -83,7 +83,7 @@ function arithmetic(expression, resolve) {
 }
 const Feedback = {
   queue: Promise.resolve(),
-  open(message, confirm, acceptLabel, action) {
+  open(message, confirm, acceptLabel, action, destructive = false) {
     const display = () =>
       new Promise((resolve) => {
         const dialog = $("feedbackDialog");
@@ -92,6 +92,7 @@ const Feedback = {
         $("feedbackAccept").textContent = acceptLabel || (confirm ? "تأكيد" : "موافق");
         $("feedbackCancel").hidden = !confirm;
         if(action)$("feedbackCancel").after(action);
+        if(destructive) DeleteMotion.bind(dialog, $("feedbackAccept"));
         dialog.returnValue = "";
         dialog.addEventListener(
           "close",
@@ -110,8 +111,11 @@ const Feedback = {
   notice(message) {
     return this.open(message, false);
   },
-  ask(message, acceptLabel) {
-    return this.open(message, true, acceptLabel);
+  ask(message, acceptLabel, {destructive = false} = {}) {
+    return this.open(message, true, acceptLabel, null, destructive);
+  },
+  askDelete(message, acceptLabel) {
+    return this.ask(message, acceptLabel, {destructive:true});
   },
 };
 class ContractServices {

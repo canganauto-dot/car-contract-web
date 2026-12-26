@@ -125,7 +125,7 @@ fs.mkdirSync(output, { recursive: true });
       await page.reload();
       await page.waitForFunction(() => startReady);
       const preferences = await page.evaluate(() => UIPreferences.value);
-      assert.deepEqual(preferences, {version:3, theme:selected, scale:120});
+      assert.deepEqual(preferences, {version:3, theme:selected, scale:120, pair:{light:"porcelain",dark:selected}});
     });
     await test("offline download preserves fill layout and light field interiors", async () => {
       const snapshot = p => p.evaluate(() => {

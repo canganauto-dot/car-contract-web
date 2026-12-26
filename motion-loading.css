@@ -1,0 +1,105 @@
+@media screen {
+  .motion-status,dialog.operation-wait[data-inline-progress] .loading-state {
+    position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap
+  }
+  /* Keep the native modal focus and input lock during archive downloads. */
+  dialog.operation-wait[data-inline-progress][open],dialog.operation-wait[data-inline-progress]::backdrop {
+    background:transparent!important;backdrop-filter:none!important;box-shadow:none!important;border:none!important
+  }
+  [data-palette] dialog.app-ui button.primary[data-motion-progress],button[data-motion-progress] {
+    position:relative;background:transparent!important;color:transparent!important;opacity:1!important;transition:none
+  }
+  .motion-meter,.motion-complete {
+    display:grid;place-items:center;pointer-events:none;direction:ltr;box-sizing:border-box;
+    font:700 12px/1.2 var(--bk-font,sans-serif)
+  }
+  .motion-meter {position:absolute;inset:0;color:var(--ui-ink);overflow:hidden}
+  .motion-meter::before,.motion-fill {
+    content:"";position:absolute;inset:10% 0 auto;height:6px;border-radius:5px;
+    background:var(--ui-primary);transform-origin:left
+  }
+  .motion-meter::before {opacity:.22}
+  .motion-fill {transform:scaleX(var(--done,.35))}
+  .motion-caption {position:absolute;bottom:10%}
+  .motion-caption:empty::before {content:"•••"}
+  .motion-complete {
+    position:fixed;z-index:2147483646;border-radius:8px;background:var(--ui-positive);color:var(--ui-surface)
+  }
+
+  .motion-skeleton {
+    position:relative;display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:0;
+    --placeholder:color-mix(in srgb,var(--ui-secondary) 19%,var(--ui-surface));
+  }
+  .motion-line {
+    display:block;border-radius:5px;max-width:100%;background:var(--placeholder);
+    height:.82em;width:min(74%,11em)
+  }
+  .motion-skeleton[data-skeleton=dashboard] {
+    grid-template-columns:minmax(0,1.32fr) minmax(0,1fr);gap:12px;align-items:start
+  }
+  .motion-skeleton .motion-totals {
+    display:grid;grid-column:1/-1;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);
+    padding-block:12px;border-block:1px solid var(--bk-line)
+  }
+  #salesWorkspace .bk-main .motion-totals .bk-metric {grid-column:auto;line-height:1.4}
+  .motion-totals .bk-metric .motion-line {height:1lh;background:linear-gradient(var(--placeholder) 0 0) center/100% 58% no-repeat}
+  .motion-totals .bk-metric strong.motion-line {font-size:clamp(17px,2cqw,25px);width:min(88%,9em)}
+  .motion-totals .bk-metric small.motion-line {width:6em}
+  .motion-skeleton :is([data-skeleton-card=branches],[data-skeleton-card=banks]:not(:has(+[data-skeleton-card=ownership]))) {grid-column:1/-1}
+  .motion-skeleton .dash-card {align-self:stretch}
+  .motion-skeleton .motion-line:is(h2) {height:1lh;width:7em;background:linear-gradient(var(--placeholder) 0 0) center/100% 60% no-repeat}
+  .motion-skeleton .dash-line > .motion-line:last-child {width:3.2em}
+  .motion-ownership-meter {display:grid;grid-template-columns:auto auto 1fr;gap:10px;align-items:center;margin:7px 0}
+  .motion-ownership-meter .motion-line,.motion-skeleton .motion-detail .motion-line,.motion-skeleton p.motion-line {
+    height:1lh;background:linear-gradient(var(--placeholder) 0 0) center/100% 58% no-repeat
+  }
+  .motion-skeleton .motion-detail {line-height:1.4}
+  .motion-skeleton .motion-detail small.motion-line {width:85%}
+  .motion-ownership-meter strong.motion-line {font-size:21px;width:2.3em}
+  .motion-ownership-meter span.motion-line {width:5em}
+  .motion-ownership-meter span.motion-line:last-child {width:100%;height:8px;background:var(--placeholder)}
+  .motion-skeleton[data-skeleton=ownership] {margin-block-start:-5px}
+  .motion-skeleton .motion-widget {width:100%}
+  .motion-skeleton[data-skeleton=register] {padding:14px clamp(16px,2vw,32px)}
+  .motion-row {
+    display:grid;grid-template-columns:1.35fr 1fr 1fr 1fr 1fr .8fr;gap:12px;
+    align-items:center;justify-items:center;min-height:57px;border-block-end:1px solid var(--bk-line)
+  }
+  .motion-row:first-of-type {min-height:42px;background:var(--bk-dim)}
+  .motion-row:nth-of-type(even) .motion-line {width:53%}
+  .motion-row .motion-line:last-child {width:45%;height:1.25em}
+  :is(.forms-register,.bk-analysis,.dash-card):has(> .motion-out) {position:relative}
+  .motion-skeleton.motion-out {
+    position:absolute;inset:0;max-height:100dvh;align-content:start;z-index:1;overflow:clip;pointer-events:none;
+    background:var(--ui-surface)
+  }
+  .motion-out:is([data-skeleton=ownership],[data-skeleton=banks]) {inset:43px 15px 12px}
+  #salesWorkspace .bk-analysis > [data-widget]:first-child:has(+ .motion-out) {grid-column:1/-1}
+  @container dashboard (max-width:959px) {
+    .motion-skeleton [data-skeleton-card=banks],.motion-skeleton [data-skeleton-card=ownership]{grid-column:1/-1}
+  }
+  @container dashboard (max-width:790px) {
+    .motion-skeleton[data-skeleton=dashboard]{grid-template-columns:minmax(0,1fr)}
+  }
+  @container workspace-shell (max-width:760px) {
+    .motion-row {grid-template-columns:repeat(3,minmax(0,1fr));min-height:72px;gap:6px}
+    .motion-row:first-of-type {display:none}
+  }
+}
+@media screen and (prefers-reduced-motion:no-preference) {
+  .motion-meter::before {animation:motion-meter-in var(--motion-morph) var(--motion-ease)}
+  .motion-fill {transition:transform var(--motion-standard) var(--motion-ease)}
+  .motion-meter:not([data-determinate]) .motion-fill {animation:motion-flow 1s ease-in-out infinite alternate}
+  .motion-caption {animation:motion-caption-in var(--motion-standard) var(--motion-ease)}
+  @keyframes motion-meter-in {
+    from {opacity:1;transform:translateY(140%) scaleY(5);border-radius:1px}
+  }
+  @keyframes motion-caption-in {from{opacity:0;transform:translateY(-3px)}}
+  @keyframes motion-flow {
+    from {transform:translateX(0) scaleX(.35)}
+    to {transform:translateX(65%) scaleX(.35)}
+  }
+}
+@media print {
+  .motion-skeleton,.motion-complete,.motion-meter,.motion-status {display:none!important}
+}

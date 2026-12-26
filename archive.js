@@ -470,7 +470,7 @@ const Archive = {
     if (
       this.busy ||
       entry.kind !== "draft" ||
-      !(await Feedback.ask("حذف العقد المعلّق " + entry.data.number + "؟"))
+      !(await Feedback.askDelete("حذف العقد المعلّق " + entry.data.number + "؟"))
     )
       return;
     await Services.flush();

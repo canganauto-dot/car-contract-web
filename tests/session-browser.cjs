@@ -247,7 +247,9 @@ const { chromium, firefox } = require("playwright");
       );
       const inbox = page.locator("#accountInbox");
       assert(!/secret-VIN|440,?000/.test(await inbox.innerText()));
-      assert.equal(await inbox.locator("nav button:visible").count(), 1);
+      // Ordinary tabs must not offer a second device subscription.
+      assert.equal(await inbox.locator("nav button").count(), 0);
+      assert.equal(await inbox.locator("nav").innerText(),"إشعارات الجهاز متاحة من التطبيق المثبّت فقط.");
       if (process.env.TEST_SCREENSHOTS)
         await inbox.screenshot({ path: "work/inbox-qa.png" });
       await inbox.locator(".inbox-more").click();

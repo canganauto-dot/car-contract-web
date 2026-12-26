@@ -44,10 +44,13 @@ const ArchiveDownloads = {
       }
     }
   },
-  async save(rows,resolve,mode,numbers,separate){
+  async save(rows,resolve,mode,numbers,separate,progress){
     await WebResources.pdf();
     const multiple=rows.length>1,files=Object.create(null);
     const combined=multiple&&!separate?await PDFLib.PDFDocument.create():null;
+    // Each completed document is one unit. Packaging and handing off the file is the last.
+    let complete=0;
+    if(multiple)progress?.(0,rows.length+1);
     for(const row of rows){
       const src=await resolve(row),name=this.filename(src.entry);
       const indices=Array.from({length:src.count},(_,i)=>i).filter(i=>mode==="full"||(mode==="first"?i===0:numbers.has(i+1)));
@@ -64,6 +67,7 @@ const ArchiveDownloads = {
         let unique=name,i=2;while(Object.hasOwn(files,unique))unique=name.slice(0,-4)+" ("+(i++)+").pdf";
         files[unique]=bytes;
       }
+      if(multiple)progress?.(++complete,rows.length+1);
     }
     if(combined)download("كشف.pdf",await combined.save(),"application/pdf");
     else download("كشف.zip",ExcelExport.zip(files,"application/zip"),"application/zip");
@@ -107,7 +111,8 @@ const ArchiveDownloads = {
       go.disabled=true;message.textContent="";
       try{
         const mode=modes.find(x=>x.checked).value;
-        await Activity.blocking("جارٍ تجهيز ملفات التنزيل",()=>this.save(rows,row=>preview?.row===row?preview.src:resolve(row),mode,chosen,packs[1].checked));
+        await Activity.blocking("جارٍ تجهيز ملفات التنزيل",(_,progress)=>
+          this.save(rows,row=>preview?.row===row?preview.src:resolve(row),mode,chosen,packs[1].checked,progress),go);
         dialog.close();
       }catch(error){message.textContent=error.message;}finally{go.disabled=false;}
     };

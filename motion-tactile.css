@@ -1,0 +1,21 @@
+@media screen {
+  /* Keep touch scrolling and taps on the rest of each row native. */
+  #salesWorkspace .dash-options > li > svg:first-child {
+    touch-action:none;user-select:none;-webkit-touch-callout:none;
+    box-sizing:content-box;padding:3px;margin:-3px;
+  }
+}
+@media screen and (prefers-reduced-motion:no-preference) {
+  [data-motion-lift] {
+    rotate:var(--drag-angle,0deg);
+    scale:var(--drag-scale,1.018);
+    translate:0 var(--drag-shift,-3px);
+    box-shadow:0 8px 22px rgb(0 0 0 / .2);
+    transition:rotate var(--motion-hover) var(--motion-ease), scale var(--motion-hover) var(--motion-ease);
+    z-index:1;
+  }
+  #salesWorkspace .dash-options > li[data-motion-lift] {
+    position:relative;
+    background:var(--bk-bg);
+  }
+}

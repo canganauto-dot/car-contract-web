@@ -193,9 +193,7 @@ class WorkspaceUI {
   closeChoices(input) {
     this.choiceEvents?.abort();
     const list = this.choiceList;
-    if (list?.matches(":popover-open")) list.hidePopover();
-    list?.remove();
-    list?.replaceChildren();
+    WorkspaceChrome.dismiss(list,()=>{list.remove();list.replaceChildren();});
     input.setAttribute("aria-expanded", "false");
     input.removeAttribute("aria-activedescendant");
     input.removeAttribute("aria-controls");
@@ -260,11 +258,11 @@ class WorkspaceUI {
       const r=input.getBoundingClientRect();
       const view=window.visualViewport,top=view?.offsetTop||0;
       if(!r.width||r.bottom<=top||r.top>=top+(view?.height||innerHeight))return this.closeChoices(input);
-      const zoom=list.getBoundingClientRect().width/list.offsetWidth||1;
+      const zoom=WorkspaceChrome.bounds(list).width/list.offsetWidth||1;
       const space=Math.max(r.top-top,top+(view?.height||innerHeight)-r.bottom);
       list.style.width=Math.min((view?.width||innerWidth)-16,Math.max(220*zoom,r.width))/zoom+"px";
       list.style.maxHeight=Math.min(270,Math.max(44,space-14)/zoom)+"px";
-      UIPreferences.placeOverlay(list,{left:r.right-list.getBoundingClientRect().width,top:r.top,bottom:r.bottom});
+      UIPreferences.placeOverlay(list,{left:r.right-WorkspaceChrome.bounds(list).width,top:r.top,bottom:r.bottom},input);
     };
     position();
     window.visualViewport?.addEventListener("resize",position,{signal});

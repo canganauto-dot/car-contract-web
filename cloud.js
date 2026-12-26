@@ -66,12 +66,20 @@ const Activity = {
     window.addEventListener("keydown",trap,true);
     document.body.append(dialog);dialog.showModal();
     const release=()=>{window.removeEventListener("keydown",trap,true);dialog.close();dialog.remove();};
+    release.dialog=dialog;
     release.update=text=>{indicator.lastChild.textContent=text;dialog.ariaLabel=text;};
     return release;
   },
-  async blocking(label,work){
+  async blocking(label,work,button){
     const release=this.lock(label);
-    try{await this.afterPaint();return await work(release.update);}finally{release();}
+    let progress;
+    try{
+      if(button)progress=WorkspaceLoading.progress(button,label,release.dialog);
+      await this.afterPaint();
+      const result=await work(release.update,progress?.update);
+      progress?.success();
+      return result;
+    }finally{progress?.end();release();}
   },
   async transition(scope,label,work){
     const navigates=["workspace","workbench","open-document","design","contract-type","conversion","home","settings"].includes(scope);

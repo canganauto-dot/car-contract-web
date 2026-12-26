@@ -69,7 +69,7 @@ const SheetLibrary = {
           button.setAttribute("aria-label",verb+" قالب "+name);
           button.onclick=async()=>{
             if(!await Feedback.ask(retired?"استعادة قالب «"+name+"» وإتاحته للمستندات الجديدة؟":
-              "حذف قالب «"+name+"» من خيارات الإضافة؟ "+(unlimited?"يمكنك استعادته لاحقاً.":"يمكن استعادته خلال ٣ أيام فقط.")+" تبقى المستندات المحفوظة قابلة للفتح والطباعة.",verb))return;
+              "حذف قالب «"+name+"» من خيارات الإضافة؟ "+(unlimited?"يمكنك استعادته لاحقاً.":"يمكن استعادته خلال ٣ أيام فقط.")+" تبقى المستندات المحفوظة قابلة للفتح والطباعة.",verb,{destructive:!retired}))return;
             try{
               await Activity.blocking(retired?"جارٍ استعادة القالب":"جارٍ حذف القالب",()=>this.setRetired(scope,!retired));
               draw(scope);

@@ -87,7 +87,7 @@ const FormPhotos={
     if(editable){
       footer.append(this.button("تبديل الصورة","camera",()=>{dlg.close();return this.capture(f,ref.kind,ref.id,refresh,label);}),
         this.button("حذف الصورة","trash",async()=>{
-          if(!await Feedback.ask("حذف هذه الصورة من الاستمارة؟")||SalesForms.active!==f)return;
+          if(!await Feedback.askDelete("حذف هذه الصورة من الاستمارة؟")||SalesForms.active!==f)return;
           f.data.formPhotos=f.data.formPhotos.filter(r=>r.id!==ref.id);if(f.photoData)delete f.photoData[ref.id];
           dlg.close();refresh();SalesForms.dirty();
         }));

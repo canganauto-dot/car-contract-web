@@ -1105,7 +1105,7 @@ function bindEvents() {
     if (cfg.companies.length === 1)
       return Feedback.notice("يجب الإبقاء على شركة واحدة");
     const id = $("settingsCompany").value;
-    if (!(await Feedback.ask("حذف الشركة من القائمة؟"))) return;
+    if (!(await Feedback.askDelete("حذف الشركة من القائمة؟"))) return;
     cfg.companies = cfg.companies.filter((c) => c.id !== id);
     if (d.companyId === id) d.companyId = cfg.companies[0].id;
     companyOptions();

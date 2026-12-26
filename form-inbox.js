@@ -174,9 +174,9 @@ const FormInbox={
     const abort=new AbortController(),events={signal:abort.signal};
     const place=()=>{const r=bell?.getBoundingClientRect(),z=UIPreferences.zoom,w=Math.min(innerWidth-16,420*z),y=Math.min((r?.bottom||42)+6,innerHeight-80);
       Object.assign(box.style,{width:w/z+"px",left:Math.max(8,Math.min(r?.left||8,innerWidth-w-8))/z+"px",top:y/z+"px",maxHeight:(innerHeight-y-8)/z+"px"});};
-    const dismiss=()=>{abort.abort();box.remove();bell?.setAttribute("aria-expanded","false");if(this.dismiss===dismiss){this.dismiss=null;this.redraw=null;}};
+    const dismiss=()=>{abort.abort();box.removeAttribute("id");WorkspaceChrome.dismiss(box);bell?.setAttribute("aria-expanded","false");if(this.dismiss===dismiss){this.dismiss=null;this.redraw=null;}};
     this.dismiss=dismiss;bell?.setAttribute("aria-expanded","true");place();
-    if(typeof box.showPopover==="function"){box.showPopover();box.addEventListener("toggle",e=>{if(e.newState==="closed")dismiss();},events);}
+    if(typeof box.showPopover==="function"){box.showPopover();WorkspaceChrome.menu(box,bell);box.addEventListener("toggle",e=>{if(e.newState==="closed")dismiss();},events);}
     document.addEventListener("pointerdown",e=>{if(!box.contains(e.target)&&!bell?.contains(e.target))dismiss();},events);
     document.addEventListener("keydown",e=>{if(e.key==="Escape"){dismiss();bell?.focus();}},events);
     window.addEventListener("resize",place,events);window.addEventListener("scroll",place,{...events,capture:true});

@@ -413,6 +413,7 @@ const AgencyRegister={
       await api.reload();
     });
     footer.append(cancel,remove);
+    DeleteMotion.bind(dlg,remove);
     const numbering=batch.releasesNumber
       ?"هذا آخر طلب صادر. سيأخذ الطلب الجديد في السنة نفسها العدد "+batch.number+"."
       :"لن يتغيّر تسلسل الأعداد بحذف هذا الطلب.";

@@ -75,7 +75,7 @@ const WorkspaceShell={
         const label=document.createElement("div");label.append(name,details);line.append(label);
         for(const [action,title] of [["trash_restore","استعادة"],...(row.can_purge?[["trash_purge","حذف نهائي"]]:[])]){
           line.append(SalesForms.button(title,async()=>{
-            if(!await Feedback.ask(title+" «"+row.caption+"»؟",title))return;
+            if(!await Feedback.ask(title+" «"+row.caption+"»؟",title,{destructive:action==="trash_purge"}))return;
             try{await Activity.blocking(title,()=>Cloud.call(action,{id:row.id,company:row.company}));}
             catch(error){await Feedback.error(error);return;}
             changed=true;await load();

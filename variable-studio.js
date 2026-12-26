@@ -592,7 +592,7 @@ const VariableStudio={
         if(index.some(item=>!item.pages&&FieldStudio.applies(rules[key],item.scope)))
           return status("تعذّر التحقق من جميع القوالب. أعد فتح الإعدادات قبل حذف المتغير.",true);
       }
-      if(!await Feedback.ask(reset?"استعادة القيمة والتنسيق الأصليين؟":"حذف المتغير «"+title(key)+"»؟"))return;
+      if(!await Feedback.ask(reset?"استعادة القيمة والتنسيق الأصليين؟":"حذف المتغير «"+title(key)+"»؟",null,{destructive:!reset}))return;
       const next={...rules};delete next[key];
       return persist(next,reset?key:"warrantyText",reset?"استُعيد الأصل":"حُذف المتغير");
     };

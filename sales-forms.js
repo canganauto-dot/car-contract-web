@@ -92,7 +92,11 @@ const SalesForms = {
       if(event.key==="/"&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&this.listing&&!this.active&&
         !event.target.closest?.("input,textarea,select,[contenteditable]")&&!this.bar.querySelector(":popover-open,details[open]")){
         const search=this.panel.querySelector(".register-search input, .bk-find input");
-        if(search){event.preventDefault();search.focus();search.select();}
+        if(search){
+          event.preventDefault();
+          if(search===BakheetDesk.search)BakheetDesk.revealSearch();
+          search.focus();search.select();
+        }
         return;
       }
       if(!(event.ctrlKey||event.metaKey)||event.key.toLowerCase()!=="p")return;
@@ -633,7 +637,7 @@ const SalesForms = {
         this.header(tab);this.selected.clear();this.printSelection=null;
         this.status.textContent="";
         this.registerView=null;
-        if(!cached)this.content.replaceChildren(Activity.indicator(label));
+        if(!cached)this.content.replaceChildren(WorkspaceLoading.skeleton(label,"register"));
       }
       const show=(page,at,unchanged=false)=>{
         const feed=page.next?this.archiveFeed(reader,ticket,page,slot,at):null;
@@ -694,9 +698,10 @@ const SalesForms = {
   },
   showContent(view,...nodes){
     this.registerView=null;
+    const pending=nodes[0]?.classList.contains("forms-register")&&this.content.querySelector(":scope > .motion-skeleton");
     this.content.replaceChildren(...nodes);
     if(this.panel.classList.contains("bk-register"))BakheetDesk.placeSearch(this.content.firstElementChild);
-    if(view!==this.contentView)Activity.reveal(this.content);
+    if(!WorkspaceLoading.handoff(pending,nodes[0])&&view!==this.contentView)Activity.reveal(this.content);
     this.contentView=view;
   },
   async leave(archive,current=()=>true){
@@ -725,7 +730,7 @@ const SalesForms = {
   tabs(items,current,change,label){
     const nav=this.el("nav");nav.className="register-tabs";nav.ariaLabel=label;
     for(const [key,title] of items){const btn=this.button(title,()=>change(key));btn.setAttribute("aria-current",String(current===key));nav.append(btn);}
-    return nav;
+    return WorkspaceChrome.tabs(nav);
   },
   header(tab){
     const archive={contracts:"أرشيف العقود",letters:"أرشيف الكتب",ownership:"أرشيف نقل الملكية",agencies:"أرشيف الوكالات",banks:"ترشيحات المصارف"};
@@ -1175,7 +1180,7 @@ const SalesForms = {
     search.oninput=find;
     const place=()=>{
       if(!menu.matches(":popover-open"))return;
-      const rect=button.getBoundingClientRect(),width=menu.getBoundingClientRect().width;
+      const rect=button.getBoundingClientRect(),width=WorkspaceChrome.bounds(menu).width;
       const view=window.visualViewport,top=view?.offsetTop||0,height=view?.height||innerHeight;
       const room=Math.max(rect.top-top,top+height-rect.bottom)-14;
       const scale=width/menu.offsetWidth||1;
@@ -1295,7 +1300,11 @@ const SalesForms = {
     };
     toggle.onclick=()=>expand(options.hidden);
     options.onkeydown=e=>{
-      if(e.key==="Escape"&&!e.defaultPrevented){e.preventDefault();expand(false);toggle.focus();}
+      // During a rapid reopen, focus may still be on the trigger. Escape belongs
+      // to the uppermost popover until the native light-dismiss has completed.
+      if(e.key==="Escape"&&!e.defaultPrevented&&!options.querySelector(":popover-open")){
+        e.preventDefault();expand(false);toggle.focus();
+      }
     };
     const refresh=async selector=>{
       try{
@@ -1330,13 +1339,14 @@ const SalesForms = {
         const option=this.el("label"),radio=this.el("input");
         radio.type="radio";radio.name="register-"+key;radio.value=value;
         radio.checked=value===(state[key]||"");
-        radio.onchange=()=>{state[key]=value;paint();};
+        radio.onchange=()=>{state[key]=value;moveIndicator();paint();};
         const caption=this.el("span",text);
         if(value)caption.prepend(this.filterIcon("check"));
         option.append(radio,caption);choices.append(option);
       }
+      const moveIndicator=WorkspaceChrome.segment(choices);
       controls.set(key,{label,entries:()=>items.filter(([value])=>value===state[key]),
-        clear:()=>{state[key]="";choices.querySelector("input").checked=true;}});
+        clear:()=>{state[key]="";choices.querySelector("input").checked=true;moveIndicator();}});
     };
     const banks=tab==="archive"&&state.collection==="banks";
     const nomBank=banks?selectFilter("nomBank","المصرف",[],"كل المصارف"):null;
@@ -1480,7 +1490,7 @@ const SalesForms = {
       menu.className="register-action-list";menu.id="registerRowActions";menu.dir="rtl";
       menu.setAttribute("role","group");menu.ariaLabel=trigger.ariaLabel;
       const close=(restore=false)=>{
-        events.abort();menu.remove();trigger.setAttribute("aria-expanded","false");
+        events.abort();menu.removeAttribute("id");WorkspaceChrome.dismiss(menu);trigger.setAttribute("aria-expanded","false");
         trigger.removeAttribute("aria-controls");this.closeRowMenu=null;
         if(restore&&trigger.isConnected)trigger.focus({preventScroll:true});
       };
@@ -1491,7 +1501,7 @@ const SalesForms = {
       }
       if(menu.showPopover)menu.setAttribute("popover","auto");
       trigger.after(menu);menu.showPopover?.();
-      const anchor=trigger.getBoundingClientRect(),size=menu.getBoundingClientRect();
+      const anchor=trigger.getBoundingClientRect(),size=WorkspaceChrome.bounds(menu);
       UIPreferences.placeOverlay(menu,{left:anchor.right-size.width,top:anchor.top,bottom:anchor.bottom});
       trigger.setAttribute("aria-expanded","true");trigger.setAttribute("aria-controls",menu.id);
       menu.firstElementChild.focus({preventScroll:true});
@@ -1800,6 +1810,7 @@ const SalesForms = {
       e.preventDefault();if(submit.disabled)return;
       const f={...state,query:searchKey(query.value),min:inputs.min.value,max:inputs.max.value};
       submit.disabled=reset.disabled=fields.inert=true;status.textContent="جارٍ جمع السجلات…";
+      const progress=WorkspaceLoading.progress(submit,status.textContent);
       try{
         const rows=(await records()).filter(row=>this.reportMatches(row,f));
         if(!dialog.open)return;
@@ -1808,9 +1819,10 @@ const SalesForms = {
         const columns=this.reportColumns(scopes(),brands).filter(([key])=>!f.columns.length||f.columns.includes(key));
         ExcelExport.write([columns.map(([,name])=>name),...rows.map(row=>
           columns.map(([key,,get])=>(get?get(row):row[key])??""))]);
+        progress.success();
         dialog.close();
       }catch(error){if(dialog.open&&error.name!=="AbortError")status.textContent=error.message;}
-      finally{submit.disabled=reset.disabled=fields.inert=false;}
+      finally{progress.end();submit.disabled=reset.disabled=fields.inert=false;}
     };
   },
   contractRow(entry){
@@ -2380,7 +2392,7 @@ const SalesForms = {
     catch(error){
       if(!Number.isSafeInteger(error.archiveDraftVersion))throw error;
       const subject=[row.buyer||entry.data.buyer,row.number||entry.data.number].filter(Boolean).join(" · ");
-      const confirmed=await Feedback.ask("توجد مسودة تعديل لموظف آخر على المستند "+subject+
+      const confirmed=await Feedback.askDelete("توجد مسودة تعديل لموظف آخر على المستند "+subject+
         ". هل تريد إغلاق المسودة وحذف المستند من الأرشيف؟ تُحفظ بيانات المسودة والنسخ الصادرة في السجل.","إغلاق المسودة وحذف المستند");
       if(!confirmed)return false;
       await remove(error.archiveDraftVersion);
@@ -2396,7 +2408,7 @@ const SalesForms = {
       :"تأكيد حذف "+rows.length+(archived
         ?" من الأرشيف؟ تُحفظ النسخ الصادرة في سجل التدقيق. يشمل الحذف مسودة التعديل الخاصة بك إن وجدت."
         :" من مسوداتك؟");
-    if(!await Feedback.ask(message))return;
+    if(!await Feedback.askDelete(message))return;
     let removed=0;
     try{
       for(const row of rows){

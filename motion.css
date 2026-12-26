@@ -1,0 +1,102 @@
+/* Keep transforms off the document canvas, editable fields and printed output. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  :where(#bkShell, #salesWorkspace .bk-main, #workspaceHeader, #settingsDrawer,
+         .bk-sheet, .forms-register, dialog.app-ui, .bk-dashboard-dialog)
+    :where(button:enabled):not(.paper *, .sales-paper *, [draggable=true]) {
+    transition: scale var(--motion-hover) var(--motion-ease),
+      background-color var(--motion-hover) var(--motion-ease), color var(--motion-hover) var(--motion-ease);
+    &:active {scale:.975}
+  }
+}
+/* A binary setting gets a travelling thumb. Selection lists retain plain checkboxes. */
+@media screen and (forced-colors: none) {
+  #salesWorkspace dialog.dash-sheet .dash-options label input[type=checkbox],
+  #settingsDrawer .document-permissions .permission-toggle input[type=checkbox] {
+    appearance:none; position:relative; box-sizing:border-box; flex:none;
+    width:28px; height:16px; min-height:0; padding:0; margin-block:1px;
+    border:0; border-radius:99px; cursor:pointer; background:var(--ui-control-edge);
+    &::before {
+      content:""; position:absolute; inset:2px auto auto 2px;
+      width:12px; height:12px; border-radius:50%; background:var(--ui-surface);
+    }
+    &:checked {background:var(--ui-action)}
+    &:checked::before {translate:12px 0; background:var(--ui-accent-ink)}
+    &:focus-visible {outline:2px solid var(--ui-focus);outline-offset:3px}
+    @media (prefers-reduced-motion: no-preference) {
+      transition:background-color var(--motion-standard) var(--motion-ease);
+      &::before {transition:translate 320ms var(--motion-response,var(--motion-ease)),background-color var(--motion-standard) var(--motion-ease)}
+      &[data-squash]::before {animation:motion-thumb 320ms var(--motion-ease)}
+    }
+  }
+  #salesWorkspace dialog.dash-sheet .dash-options label input[type=checkbox] {margin-inline:-2px}
+}
+@keyframes motion-thumb {
+  0%,100% {scale:1}
+  26% {scale:1.32 .87}
+  57% {scale:.89 1.08}
+  78% {scale:1.035 .985}
+}
+
+@media screen {
+  @media (max-width:760px) {
+    /* Keep the header menu out of the search close target and the tab order. */
+    #salesWorkspace.bk-start > #workspaceHeader:has(.bk-search-open) .shell-utilities,
+    .bk-controls.bk-search-open .bk-branch {visibility:hidden;pointer-events:none}
+    #salesWorkspace.bk-register>#workspaceHeader .bk-controls.bk-search-open .bk-find {border-radius:99px}
+  }
+  [data-gliding] {isolation:isolate;position:relative}
+  [data-gliding] > .motion-indicator {
+    position:absolute; inset:auto; display:block; z-index:-1;
+    pointer-events:none; transform-origin:0 0;
+  }
+  #salesWorkspace .forms-register>.register-tabs[data-gliding] [aria-current=true]{border-bottom-color:transparent}
+  .employee-account .person-brands[data-gliding] button[aria-pressed=true]{background:transparent;box-shadow:none}
+  :root[data-palette] #salesWorkspace.bk-start .bk-main .dash-period[data-gliding] button[aria-pressed],
+  :root[data-palette] #salesWorkspace.bk-register .forms-register .filter-fields [data-gliding] input[type=radio]:checked+span {
+    background:transparent!important;
+  }
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  /* Native light dismiss and focus restoration happen immediately. Only the visual layer lingers. */
+  [popover][data-motion-pop], .workspace-menu > div {
+    transition:opacity var(--motion-menu) var(--motion-ease),
+      scale var(--motion-menu) var(--motion-ease), filter var(--motion-menu) var(--motion-ease);
+  }
+  [popover][data-motion-pop] {
+    transition-property:opacity,scale,filter,display,overlay;
+    transition-duration:var(--motion-menu);
+    transition-behavior:allow-discrete;
+  }
+  #paperActions[popover]:popover-open {animation:none}
+  .filter-menu[popover][data-motion-pop] {flex-direction:column;gap:4px}
+  .workspace-menu > div {transform-origin:1.3rem 0}
+  .workspace-menu::details-content {transition:content-visibility var(--motion-menu) allow-discrete}
+  [popover][data-motion-pop]:not(:popover-open), .workspace-menu:not([open]) > div {
+    opacity:0;scale:.91;filter:blur(2px);pointer-events:none;
+  }
+  @starting-style {
+    [popover][data-motion-pop]:popover-open,.workspace-menu[open] > div {
+      opacity:0;scale:.91;filter:blur(2px);
+    }
+  }
+  @media(max-width:760px) {
+    #salesWorkspace.bk-register>#workspaceHeader .bk-controls.bk-search-open .bk-find {
+      &:has(.motion-search-surface) {background:transparent;box-shadow:none}
+      & .motion-search-surface {
+        position:absolute;inset:0;z-index:-1;pointer-events:none;
+        border-radius:inherit;background:var(--bk-bg);box-shadow:inset 0 0 0 2px var(--bk-accent);
+      }
+    }
+    .bk-controls > :is(.bk-branch,.bk-logo) {
+      transition:translate var(--motion-standard) var(--motion-ease),opacity var(--motion-hover) var(--motion-ease),
+        visibility var(--motion-hover);
+    }
+    .bk-controls.bk-search-open > :is(.bk-branch,.bk-logo) {translate:6px;opacity:0}
+  }
+}
+@media screen and (prefers-reduced-motion:reduce) {
+  [popover][data-motion-pop], .workspace-menu > div,
+  :is(#bkShell, #salesWorkspace, #workspaceHeader, .app-ui) :is(button,summary,.bk-find) {
+    animation:none!important;transition:none!important;
+  }
+}

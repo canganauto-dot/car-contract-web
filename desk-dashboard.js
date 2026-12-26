@@ -68,7 +68,7 @@ const DeskDashboard={
       this.root=this.el("section","bk-main");
       this.dashboard=null;
       this.period=period;
-      this.root.append(...this.dashHeader(),Activity.indicator("جارٍ تحميل لوحة المتابعة"));
+      this.root.append(...this.dashHeader(),WorkspaceLoading.skeleton("جارٍ تحميل لوحة المتابعة","dashboard",this.layout));
       ui.showContent("home",this.root);
     }
     const current=()=>!ticket.aborted&&ui.listTicket===ticket&&this.root?.isConnected&&ui.currentTab==="home";
@@ -171,10 +171,12 @@ const DeskDashboard={
       this.paint();
     },"dash-primary");
     const move=(key,index,control)=>{
+      const settle=WorkspaceTactile.reorder(list,key);
       order.splice(order.indexOf(key),1);order.splice(index,0,key);
       draw();
       const item=list.children[index];
       (item.querySelector("."+control+":enabled")||item.querySelector("input")).focus();
+      settle();
     };
     const draw=()=>{
       list.replaceChildren();
@@ -201,6 +203,7 @@ const DeskDashboard={
       save.disabled=hidden.length===order.length;
     };
     foot.append(save,this.action("استعادة الافتراضي",null,()=>{({order,hidden}=this.defaults());draw();}));
+    WorkspaceTactile.touchHandle(list,move);
     dialog.append(note,list,foot);draw();dialog.showModal();
   },
   chooseDate(key){
@@ -245,7 +248,7 @@ const DeskDashboard={
       if(k==="week")btn.title="من السبت إلى الجمعة";
       dates.append(btn);
     }
-    return [title,dates];
+    return [title,WorkspaceChrome.tabs(dates)];
   },
   paint(update){
     if(!this.root||!this.dashboard)return;
@@ -279,8 +282,8 @@ const DeskDashboard={
       button.ariaLabel=title+" · "+amount.textContent;
       button.append(caption,amount,this.icon("left"));parent.append(button);
     };
-    const unavailable=(parent,value)=>parent.append(value===undefined
-      ?Activity.indicator("جارٍ التحميل")
+    const unavailable=(parent,value,key)=>parent.append(value===undefined
+      ?WorkspaceLoading.skeleton("جارٍ التحميل",key)
       :this.action("تعذّر التحميل · إعادة المحاولة",null,()=>this.ui.open("home"),"dash-retry"));
     if(!update&&!this.layout.hidden.includes("metrics")){
       const metrics=panels.metrics=el("div","bk-metrics bk-sales-totals"),sales=sum(rows);
@@ -309,9 +312,9 @@ const DeskDashboard={
       line(attention,"مبيعات بدون بائع",rows.filter(r=>!r.seller?.trim()));
       line(attention,"عقود بدون نسخة موقعة",all.filter(r=>!r.signed));
       if(banks)line(attention,"ترشيحات مصرفية جارية",banks.filter(r=>this.bankStatus(r)==="active"),null,"banks");
+      else if(data.banks===undefined)attention.append(el("div","dash-line","جارٍ تحديث المصارف…"));
       line(attention,"مبيعات تحتاج مراجعة",rows.filter(r=>plans.get(r).review),null,scope,"بيانات ناقصة أو مبالغ أو جدول أقساط غير صالح");
       if(data.banks===null)unavailable(attention,null);
-      else if(!banks)attention.append(note("جارٍ تحديث المصارف…"));
     }
     const table=(card,columns)=>{
       const table=el("table","dash-table"),head=table.createTHead().insertRow(),body=table.createTBody();
@@ -333,7 +336,7 @@ const DeskDashboard={
     };
     if((!update||update==="banks")&&!this.layout.hidden.includes("banks")){
       const bankCard=block("banks","banks");
-      if(!banks)unavailable(bankCard,data.banks);
+      if(!banks)unavailable(bankCard,data.banks,"banks");
       else{
         const add=table(bankCard,["المصرف","الكل","المسلّمة","الجارية","الملغاة","المرفوضة"]);
         const bankRow=(name,items,total)=>add(name,[[items],...["delivered","active","cancelled","rejected"].map(key=>[items.filter(r=>this.bankStatus(r)===key)])],"banks",total);
@@ -344,7 +347,7 @@ const DeskDashboard={
     }
     if((!update||update==="ownership")&&!this.layout.hidden.includes("ownership")){
       const transfer=block("ownership","qr");
-      if(!transfers)unavailable(transfer,data.ownership);
+      if(!transfers)unavailable(transfer,data.ownership,"ownership");
       else{
         const scanned=transfers.filter(r=>r.scanned);
         const ratio=transfers.length?Math.round(scanned.length*100/transfers.length):null;
@@ -355,8 +358,8 @@ const DeskDashboard={
         line(transfer,"المعاملات المطبوعة",transfers,null,"ownership");
         line(transfer,"تم مسح الباركود",scanned,null,"ownership");
         line(transfer,"بدون مسح مسجّل",transfers.filter(r=>!r.scanned),null,"ownership");
-        transfer.append(note("تُحسب كل معاملة مطبوعة في الفترة مرة واحدة، حتى مع تكرار المسح."));
       }
+      if(data.ownership!==null)transfer.append(note("تُحسب كل معاملة مطبوعة في الفترة مرة واحدة، حتى مع تكرار المسح."));
     }
     if(update&&update!=="sellers"){
       for(const [key,panel] of Object.entries(panels)){
@@ -365,6 +368,7 @@ const DeskDashboard={
         const focused=previous.contains(document.activeElement)&&document.activeElement.title;
         panel.dataset.widget=key;
         previous.replaceWith(panel);
+        WorkspaceLoading.handoff(previous.querySelector(":scope > .loading-state"),panel);
         if(focused)Array.from(panel.querySelectorAll("button")).find(b=>b.title===focused)?.focus({preventScroll:true});
       }
       return;
@@ -421,6 +425,8 @@ const DeskDashboard={
       const panel=panels[key];
       if(panel){panel.dataset.widget=key;grid.append(panel);}
     }
+    const pending=this.root.querySelector(":scope > .motion-skeleton");
     this.root.replaceChildren(...this.dashHeader(),grid);
+    WorkspaceLoading.handoff(pending,grid);
   }
 };

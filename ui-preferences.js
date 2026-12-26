@@ -1,6 +1,6 @@
 const UIPreferences = {
   key: "contract-ui-v1",
-  defaults: {version:3, theme:"cloud", scale:100},
+  defaults: {version:3, theme:"cloud", scale:100, pair:{light:"cloud",dark:"graphite"}},
   themes: InterfaceTheme.palettes,
   luminance: InterfaceTheme.luminance,
   validate(raw, fallback = this.defaults) {
@@ -12,7 +12,14 @@ const UIPreferences = {
       scale=Number.isFinite(size)?100*size/18:fallback.scale;
     }
     scale=Number.isFinite(scale)?Math.min(130,Math.max(80,Math.round(scale/5)*5)):fallback.scale;
-    return {version:3,theme,scale};
+    // Older preferences only contain the active theme. Keep it in its own slot.
+    const pair={...fallback.pair};
+    for(const mode of ["light","dark"]){
+      const id=InterfaceTheme.resolve(raw?.pair?.[mode]);
+      if(this.themes[id]?.mode===mode)pair[mode]=id;
+    }
+    pair[this.themes[theme].mode]=theme;
+    return {version:3,theme,scale,pair};
   },
   read() {
     try {
@@ -33,8 +40,21 @@ const UIPreferences = {
       controls.querySelector("[data-smaller]").disabled=value.scale<=80;
       controls.querySelector("[data-larger]").disabled=value.scale>=130;
     }
+    for(const label of document.querySelectorAll("[data-pair-mode]")){
+      const text=this.pairLabel(value,label.dataset.pairMode);
+      if(label.textContent!==text)label.textContent=text;
+    }
+    for(const button of document.querySelectorAll("[data-theme-switch]"))
+      this.syncSwitch(button,value);
     if(root.dataset.palette===value.theme)return;
+    const switching=!!root.dataset.palette;
     InterfaceTheme.apply(value.theme);
+    // A light/dark swap must change ink and surface together. Interpolating
+    // opposite colours briefly makes labels disappear against their buttons.
+    if(switching)for(const transition of document.getAnimations()){
+      if(transition.transitionProperty==="color" || transition.transitionProperty==="background-color")
+        transition.finish();
+    }
     for(const choice of document.querySelectorAll(".theme-tile input")){
       choice.checked=choice.value===value.theme;
     }
@@ -52,16 +72,32 @@ const UIPreferences = {
     }
   },
 
+  pairLabel(value,mode){
+    return "للتبديل · "+this.themes[value.pair[mode]].name;
+  },
+  nextTheme(value=this.value){
+    return value.pair[this.themes[value.theme].mode==="dark"?"light":"dark"];
+  },
+  syncSwitch(button,value=this.value){
+    const id=this.nextTheme(value);
+    if(button.dataset.themeSwitch===id)return;
+    button.dataset.themeSwitch=id;
+    const target=this.themes[id];
+    const light=target.mode==="light";
+    button.title=button.ariaLabel=(light?"المظهر الفاتح":"المظهر الداكن")+" · "+target.name;
+    button.replaceChildren(DeskControls.icon(light?"sun":"moon"));
+  },
   controlId:0,
   get zoom(){return (this.value?.scale||100)/100;},
-  placeOverlay(el,anchor){
-    const box=el.getBoundingClientRect(),zoom=box.width/el.offsetWidth||this.zoom,pad=8;
+  placeOverlay(el,anchor,trigger=el.previousElementSibling){
+    const box=WorkspaceChrome.bounds(el),zoom=box.width/el.offsetWidth||this.zoom,pad=8;
     const view=window.visualViewport,left=view?.offsetLeft||0,top=view?.offsetTop||0;
     const right=left+(view?.width||innerWidth),bottom=top+(view?.height||innerHeight);
     const x=Math.max(left+pad,Math.min(anchor.left,right-box.width-pad));
     const below=anchor.bottom+5,above=anchor.top-box.height-5;
     const y=below+box.height<=bottom-pad?below:Math.max(top+pad,above);
     Object.assign(el.style,{left:x/zoom+"px",top:y/zoom+"px"});
+    WorkspaceChrome.menu(el,trigger);
   },
   controls() {
     const grid = document.createElement("div");
@@ -73,11 +109,18 @@ const UIPreferences = {
     const themeGroup = (mode, title) => {
       const group = document.createElement("div");
       const heading = document.createElement("div");
-      heading.id = groupId+"-"+mode;
       heading.className = "theme-group-title";
-      heading.textContent = title;
+      const caption=document.createElement("span");
+      caption.id=groupId+"-"+mode;
+      caption.textContent=title;
+      const selected=document.createElement("span");
+      selected.id=caption.id+"-selection";
+      selected.dataset.pairMode=mode;
+      selected.textContent=this.pairLabel(this.value,mode);
+      heading.append(caption,selected);
       group.setAttribute("role", "group");
-      group.setAttribute("aria-labelledby", heading.id);
+      group.setAttribute("aria-labelledby", caption.id);
+      group.setAttribute("aria-describedby",selected.id);
       const tiles = document.createElement("div");
       tiles.className = "theme-tiles";
       tiles.dataset.mode = mode;

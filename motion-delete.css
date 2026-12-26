@@ -1,0 +1,37 @@
+@media screen {
+  dialog:has(.delete-hold) :is(.row-buttons,footer) {flex-wrap:wrap}
+  :is(#feedbackDialog,.agency-dialog) button.delete-hold {
+    position:relative;
+    overflow:hidden;
+    background:var(--ui-button-fill);
+    color:var(--ui-ink);
+    white-space:nowrap;
+    touch-action:none;
+    user-select:none;
+    -webkit-touch-callout:none;
+  }
+  dialog button.delete-hold > span {
+    display:grid;
+    place-items:center;
+    position:absolute;
+    inset:0;
+    clip-path:inset(0 100% 0 0);
+    background:var(--ui-danger,#a4263c);
+    color:var(--ui-surface,#fff);
+    pointer-events:none;
+  }
+  :is(#feedbackDialog,.agency-dialog) button.delete-alternative {
+    color:var(--ui-danger,#a4263c);
+    background:transparent;
+    font-size:.9em;
+    text-decoration:underline;
+    text-underline-offset:.2em;
+  }
+  @media (prefers-reduced-motion:reduce) {
+    dialog button.delete-hold[data-holding] > span {clip-path:none}
+  }
+  @media (forced-colors:active) {
+    dialog button.delete-hold[data-holding] {outline:2px solid Highlight}
+    dialog button.delete-hold > span {background:Highlight;color:HighlightText;forced-color-adjust:none}
+  }
+}

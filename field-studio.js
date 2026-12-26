@@ -177,7 +177,7 @@ const FieldStudio = {
     const b=this.button($("draftCount").parentElement,"",async()=>{
       if(Archive.busy)return;
       const ids=new Set(Archive.selectedRows().filter(e=>e.kind==="draft").map(e=>e.id));
-      if(!ids.size || !await Feedback.ask("حذف المعلّقات المحددة ("+ids.size+")؟"))return;
+      if(!ids.size || !await Feedback.askDelete("حذف المعلّقات المحددة ("+ids.size+")؟"))return;
       await Services.flush();
       if(Cloud.enabled){try{for(const e of Services.library.entries.filter(e=>ids.has(e.id)))await Cloud.write("remove",e.data);}catch(error){Services.library=await Cloud.archive();Archive.refresh();await Feedback.error(error);return;}}
       if(ids.has("draft:"+d.recordId)){d=fresh();await putDB("draft",clone(d));}

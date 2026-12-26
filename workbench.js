@@ -237,9 +237,10 @@ const Workbench = {
     $("printShortcut").after(trigger,menu);
     const position=()=>{
       const rect=trigger.getBoundingClientRect();
-      const bounds=menu.getBoundingClientRect(),scale=bounds.width/menu.offsetWidth||1;
+      const bounds=WorkspaceChrome.bounds(menu),scale=bounds.width/menu.offsetWidth||1;
       menu.style.left=Math.max(6,Math.min(innerWidth-bounds.width-6,rect.right-bounds.width))/scale+"px";
       menu.style.top=Math.max(4,Math.min(innerHeight-bounds.height-4,rect.bottom+4))/scale+"px";
+      WorkspaceChrome.menu(menu,trigger);
     };
     menu.addEventListener("toggle",()=>{
       const open=menu.matches(":popover-open");

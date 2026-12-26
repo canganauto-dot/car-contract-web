@@ -304,11 +304,14 @@ const FillLayout = {
     const options = {signal:gesture.signal};
     const heading = item.box.querySelector(":scope > .card-heading");
     heading.setPointerCapture(pointerId);
+    const lift=WorkspaceTactile.lift(item.box,event);
+    gesture.signal.addEventListener("abort",()=>lift.release(),{once:true});
     const cards = this.flowCards(root).filter(([id])=>id!==key);
     let target, after;
     const clear = () => target?.[1].box.removeAttribute("data-card-drop");
     heading.addEventListener("pointermove", move => {
       if (move.pointerId !== pointerId || Math.abs(move.clientY-clientY)<5) return;
+      lift.track(move);
       clear();
       target = cards.find(([,card]) => move.clientY < card.box.getBoundingClientRect().bottom) || cards.at(-1);
       if (!target) return;

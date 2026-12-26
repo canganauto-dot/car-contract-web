@@ -18,7 +18,8 @@ SCRIPTS = [
     'bank-terms.js', 'bank-nominations.js', 'letters.js', 'appearance-originals.js', 'box-appearance.js',
     'editor-enhancements.js', 'directory-source.js', 'unified-directory.js',
     'company-sheet-data.js', 'camera-view.js', 'document-scan.js', 'contract-files.js', 'print-plan.js', 'company-sheets.js',
-    'app-state.js', 'archive-cleanup.js', 'legacy-templates.js', 'contract-core.js', 'bill-layout.js',
+    'app-state.js', 'motion.js', 'motion-chrome.js', 'motion-loading.js', 'motion-delete.js', 'motion-tactile.js',
+    'archive-cleanup.js', 'legacy-templates.js', 'contract-core.js', 'bill-layout.js',
     'payment-schedule.js', 'cash-contract.js', 'exchange-contract.js',
     'external-contract.js', 'transfer-letter.js', 'paper-layout.js',
     'image-library.js', 'workspace-ui.js', 'contract-services.js', 'variable-wording.js', 'variable-rules.js', 'variable-studio.js', 'archive.js',
@@ -140,7 +141,8 @@ def build(output):
     if hosted:
         theme_styles.extend(['sales-forms.css', 'workspace-header.css', 'reader/reader.css'])
     theme_styles.extend(['camera.css', 'variable-studio.css', 'agency.css', 'bank-nominations.css',
-                         'desk-font.css', 'bakheet-desk.css', 'desk-dashboard.css', 'employee-account.css', 'workspace-colors.css'])
+                         'desk-font.css', 'bakheet-desk.css', 'desk-dashboard.css', 'employee-account.css', 'workspace-colors.css',
+                         'motion.css', 'motion-loading.css', 'motion-delete.css', 'motion-tactile.css'])
     files = {
         'index.html': shell.encode('utf-8'),
         'assets/css/theme.css': '\n'.join(read(name) for name in theme_styles).encode('utf-8'),
