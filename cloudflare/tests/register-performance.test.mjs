@@ -201,7 +201,8 @@ test("home figures use the indexed sale and financial projection without reading
   }while(cursor);
   assert.equal(rows.size,8);
   assert.deepEqual(rows.get("bulk-1"),["sale",1000,0]);
-  assert.deepEqual(rows.get("bulk-3"),["sale",1000,1]);
+  // The first four instalments exceed the balance. A dashed fifth amount is allowed.
+  assert.deepEqual(rows.get("bulk-3"),["sale",1000,0]);
   assert.deepEqual(rows.get("bulk-5"),["sale",1000,0]);
   assert.deepEqual(rows.get("bulk-7"),["sale",2000,0]);
   assert.deepEqual(rows.get("bulk-9"),["purchase",null,0]);
