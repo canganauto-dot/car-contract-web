@@ -113,6 +113,24 @@ const AgencyRegister={
   make(tag,cls,text){
     const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;
   },
+  memoEditor(value=""){
+    const m=this.make,box=m("div","agency-memo"),picker=m("select"),area=m("textarea");
+    picker.ariaLabel="اختيار ملاحظة جاهزة";
+    picker.add(new Option("ملاحظة جاهزة","",true,true));
+    picker.options[0].disabled=true;
+    for(const note of ["يسدد عند الاستلام","نقص بالرسوم","إلا بأمر الإدارة","واصل بأمر الإدارة"])
+      picker.add(new Option(note,note));
+    area.name="memo";area.rows=2;area.maxLength=1000;area.value=value??"";
+    area.ariaLabel="ملاحظة المتابعة";area.placeholder="أو اكتب ملاحظة هنا";
+    // Only the editable text is saved. Choosing a phrase never changes receipt status.
+    picker.onchange=()=>{
+      if(!picker.value)return;
+      area.value=picker.value;picker.value="";
+      area.setSelectionRange(area.value.length,area.value.length);
+    };
+    box.append(picker,area);
+    return {box,picker,area};
+  },
   date(value){return String(value||"").slice(0,10).split("-").reverse().join("/");},
   async open(ui,ticket,quiet,slot=ui.registerSlot("archive","agencies")){
     const scope={workspace:Cloud.company.id};
@@ -301,8 +319,8 @@ const AgencyRegister={
       if(editable){
         open.type="button";open.ariaLabel="ملاحظة "+row.name;
         open.onclick=()=>{
-          const edit=m("form","agency-inline"),area=m("textarea"),accept=m("button","agency-primary","حفظ"),cancel=m("button","","إلغاء");
-          area.maxLength=1000;area.rows=2;area.value=row.memo||"";area.ariaLabel="ملاحظة المتابعة";
+          const edit=m("form","agency-inline"),accept=m("button","agency-primary","حفظ"),cancel=m("button","","إلغاء");
+          const {box,picker,area}=this.memoEditor(row.memo);
           cancel.type="button";cancel.onclick=()=>{display();api.updateToolbar();};
           edit.onsubmit=e=>{
             e.preventDefault();const memo=area.value.trim();
@@ -313,7 +331,7 @@ const AgencyRegister={
             if(e.key==="Escape"){e.stopPropagation();cancel.click();}
             if(e.key==="Enter"&&(e.ctrlKey||e.metaKey))edit.requestSubmit();
           };
-          edit.append(area,accept,cancel);note.replaceChildren(edit);api.updateToolbar();area.focus();
+          edit.append(box,accept,cancel);note.replaceChildren(edit);api.updateToolbar();picker.focus();
         };
       }
       note.replaceChildren(open);
@@ -353,9 +371,9 @@ const AgencyRegister={
       input.name=key;controls[key]=input;
       label.append(m("span","",title),input);form.append(label);
     };
-    const text=(name,title,wide=false)=>{
-      const field=m(wide?"textarea":"input");field.maxLength=wide?1000:180;
-      add(name,title,field,wide);
+    const text=(name,title)=>{
+      const field=m("input");field.maxLength=180;
+      add(name,title,field);
     };
     if(!row.id){
       const picker=api.ui.select("فرع الوكالة",api.writing.map(name=>[name,name]),branch);
@@ -368,8 +386,10 @@ const AgencyRegister={
     text("plate","اللوحة");Plate.bind(controls.plate);
     text("vin","الشاصي");controls.vin.dir="ltr";
     text("car","المركبة");text("model","الموديل");
+    const {box,area}=this.memoEditor(row.memo);
+    box.classList.add("agency-wide");
+    box.prepend(m("span","","ملاحظة المتابعة"));form.append(box);controls.memo=area;
     if(!row.id){
-      text("memo","ملاحظة المتابعة",true);
       const input=m("input");input.type="checkbox";add("received","واصل",input);
     }
     controls.vin.onchange=()=>{const value=VehicleYear.read(controls.vin.value);if(value)controls.model.value=value;};

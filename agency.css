@@ -46,8 +46,18 @@ body :is(#salesWorkspace,#contractPaper) select[data-key="agencyChoice"][data-re
 #salesWorkspace .agency-item span.agency-positive{color:var(--ui-ink)}
 #salesWorkspace .agency-item .agency-note-text{font-size:.96em;text-align:start;color:inherit;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;background:none}
 #salesWorkspace .agency-item button:hover{background:var(--ui-hover);color:var(--ui-ink);cursor:pointer}
-#salesWorkspace .agency-item .agency-inline{display:grid;gap:5px;grid-template-columns:1fr 1fr;margin:0}
-#salesWorkspace .agency-inline textarea{grid-column:1/-1;padding:6px;width:100%;min-width:0;box-sizing:border-box;font:inherit;min-height:60px;resize:vertical}
+#salesWorkspace .agency-item .agency-inline{display:grid;gap:5px;grid-template-columns:repeat(2,minmax(0,1fr));margin:0}
+.agency-memo{display:grid;grid-column:1/-1;gap:5px;min-width:0;align-items:center;grid-template-columns:minmax(0,1fr)}
+.agency-edit .agency-memo{grid-template-columns:1fr minmax(0,1.4fr)}
+.agency-memo textarea{grid-column:1/-1;min-height:60px;resize:vertical}
+#salesWorkspace .agency-memo :is(select,textarea),.agency-edit .agency-memo :is(select,textarea){
+ box-sizing:border-box;inline-size:100%;min-inline-size:0;block-size:auto;color:inherit;font:inherit;
+ border:0;border-radius:7px;padding:6px 8px;background-color:var(--ui-button,#e5ebf0)
+}
+#salesWorkspace .agency-memo select,.agency-edit .agency-memo select{cursor:pointer;min-height:34px}
+@media(pointer:coarse){
+ #salesWorkspace .agency-memo :is(select,textarea),.agency-edit .agency-memo :is(select,textarea){font-size:16px;min-height:44px}
+}
 #salesWorkspace .agency-item .agency-inline .agency-primary{background:#136b57;color:white}
 .agency-item[data-saving]{opacity:.55;cursor:progress}
 .agency-register[data-changing] .agency-item button:not(.agency-inline button){pointer-events:none;opacity:.78}
@@ -72,11 +82,13 @@ body :is(#salesWorkspace,#contractPaper) select[data-key="agencyChoice"][data-re
 .agency-dialog :disabled,#salesWorkspace .agency-bar :disabled{opacity:.65;cursor:default}
 .agency-dialog .agency-primary,#salesWorkspace .agency-register .agency-bar button.agency-primary{background:#136b57;color:white;font-weight:700}
 .agency-dialog .agency-primary:hover,#salesWorkspace .agency-register .agency-bar button.agency-primary:hover{background:#0b5847}
-.agency-edit{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.agency-edit{
+ --ui-field:color-mix(in srgb,var(--ui-button,#e5ebf0) 60%,var(--ui-surface,#fff));
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px
+}
 .agency-edit label{display:flex;flex-direction:column;gap:4px;min-width:0}
 .agency-edit label:has(input[type=checkbox]){flex-direction:row-reverse;align-items:center;justify-content:flex-end}
 .agency-wide{grid-column:1/-1}
-.agency-edit textarea{resize:vertical;min-height:56px}
 .agency-pick{overflow:auto;min-height:66px}
 .agency-pick label{display:flex;align-items:center;gap:8px;padding:10px 2px;cursor:pointer;overflow-wrap:anywhere;border-bottom:1px solid var(--ui-divider,#9995)}
 .agency-pick label span{font-size:.9em;margin-inline-start:auto}

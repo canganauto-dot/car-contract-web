@@ -1135,6 +1135,57 @@ test("brand and vehicle pictures sync across accounts and stay pinned to their p
   assert.deepEqual([...admin.errors,...staff.errors],[]);
 });
 
+test("agency notes support editable presets and free text without changing receipt status",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  const {page,calls,errors}=await signIn(t,DB,"demofixture",password);
+  await page.locator(".bk-rail").getByText("الوكالات",{exact:true}).click();
+  const register=page.locator(".agency-register"),dialog=page.locator(".agency-dialog[open]");
+  const save=scope=>scope.getByRole("button",{name:"حفظ",exact:true}).click();
+  const presets=["يسدد عند الاستلام","نقص بالرسوم","إلا بأمر الإدارة","واصل بأمر الإدارة"];
+  const picker=scope=>scope.getByRole("combobox",{name:"اختيار ملاحظة جاهزة"});
+  const text=scope=>scope.locator('textarea[name="memo"]');
+  await page.getByRole("button",{name:"+ وكالة",exact:true}).click();
+  await dialog.locator("[name=name]").fill("وكالة تجريبية");
+  await dialog.locator("[name=vin]").fill("TEST123");
+  assert.deepEqual((await picker(dialog).locator("option").allTextContents()).slice(1),presets);
+  await picker(dialog).selectOption(presets[3]);
+  assert.equal(await text(dialog).inputValue(),presets[3]);
+  assert.equal(await dialog.locator("[name=received]").isChecked(),false);
+  await save(dialog);
+  const row=register.locator(".agency-item"),note=row.locator(".agency-note-text");
+  await note.click();
+  assert.equal(await text(row).inputValue(),presets[3]);
+  await picker(row).selectOption(presets[2]);
+  await row.getByRole("button",{name:"إلغاء",exact:true}).click();
+  assert.equal(await note.textContent(),presets[3]);
+  assert.equal(calls.filter(k=>k==="agency_save").length,1);
+  await row.locator(".agency-details").click();
+  assert.equal(await text(dialog).inputValue(),presets[3]);
+  await text(dialog).fill("يراجع غداً");
+  await save(dialog);
+  await row.getByText("يراجع غداً",{exact:true}).waitFor();
+  await page.setViewportSize({width:390,height:844});
+  await note.click();
+  await picker(row).selectOption(presets[1]);
+  assert.equal(await text(row).inputValue(),presets[1]);
+  assert(await row.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+  const memo=presets[1]+" لدى الزبون";
+  await text(row).fill(memo);
+  await save(row);
+  await row.getByText(memo,{exact:true}).waitFor();
+  const stored=DB.db.prepare("SELECT memo,received FROM contract_private__agency_items").get();
+  assert.equal(stored.memo,memo);
+  assert.equal(stored.received,0);
+  await row.getByRole("button",{name:"غير واصل",exact:true}).click();
+  await row.getByText("واصل",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"إصدار طلب وكالات",exact:true}).click();
+  await page.getByRole("button",{name:"معاينة الطلب (1)"}).click();
+  const cell=page.locator(".agency-preview").frameLocator("iframe").locator("tbody tr td:last-child");
+  assert.equal(await cell.textContent(),memo);
+  assert.deepEqual(errors,[]);
+});
+
 test("admin can preview a revision of an older agency request without changing the printed revision",async t=>{
   const DB=staging(t),password=crypto.randomUUID();
   DB.db.exec("UPDATE app__company_memberships SET role='administrator' WHERE employee_id='demo'");
