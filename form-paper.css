@@ -150,13 +150,8 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
   overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;scroll-padding-block:12px 44px;
   padding:12px max(22px,calc((100% - 868px)/2)) max(44px,env(safe-area-inset-bottom));
 }
-.settings-screen #settingsTabs,.settings-screen [hidden]{display:none!important}
-.settings-group{margin-block:1rem}.settings-group>h3{font-size:1.2em}
-.settings-option{border-block-end:1px solid #8296a355;padding:6px 10px}
-.settings-option>summary{cursor:pointer;font-weight:700;padding:.5em 0}
+.settings-screen [hidden]{display:none!important}
 .settings-option>.settings-inner>summary{display:none}
-.settings-option>button,.settings-option>select{margin:.35em}
-.settings-option form>div>label{display:flex;justify-content:space-between;gap:1em}
 :is(#salesWorkspace,#contractPaper) .sales-paper label.paper-field{padding:0;border:0;border-radius:0;box-shadow:none;background:transparent}
 #salesWorkspace .inbox-toggle{display:inline-flex;gap:2px;align-items:center;justify-content:center}
 [data-alert-count]:empty{display:none}

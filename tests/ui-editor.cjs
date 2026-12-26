@@ -49,7 +49,7 @@ fs.mkdirSync(output, { recursive: true });
           getComputedStyle(paper).backgroundColor];
       });
       const before = await snapshot();
-      await page.locator("#settingsShortcut").click();await page.locator(".settings-option>summary").filter({hasText:"المظهر"}).click();
+      await page.locator("#settingsShortcut").click();await page.locator("#settingsTabs").getByRole("button",{name:"المظهر",exact:true}).click();
       const panel = page.locator("#appearanceSettings");
       const tiles = panel.locator(".theme-tile");
       const light = panel.getByRole("group", {name:"الثيمات الفاتحة"});

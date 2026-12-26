@@ -262,12 +262,12 @@ const { chromium, firefox } = require("playwright");
         .click();
       await page.locator("#settingsDrawer").waitFor({ state: "visible" });
       await page
-        .locator("#settingsContent .settings-option>summary:visible")
+        .locator("#settingsTabs .settings-link:visible")
         .first()
         .click();
       await page.evaluate(() => {
         const details = document.querySelector(
-          "#settingsContent .settings-option[open]",
+          "#settingsContent .settings-option:not([hidden])",
         );
         const block = document.createElement("div");
         block.style.height = "2400px";
@@ -280,7 +280,7 @@ const { chromium, firefox } = require("playwright");
       });
       const middleY = page.viewportSize().height / 2;
       const { left, right } = await page
-        .locator("#settingsContent .settings-group")
+        .locator("#settingsContent .settings-layout")
         .first()
         .evaluate((group) => {
           const { left, right } = group.getBoundingClientRect();
@@ -288,7 +288,7 @@ const { chromium, firefox } = require("playwright");
           return { left, right };
         });
       const screenWidth = page.viewportSize().width;
-      assert(left > 80 && right < screenWidth - 80, "settings stay centered");
+      assert(left > 0 && Math.abs(left - (screenWidth - right)) < 20, "settings stay centered with scrollable margins");
       await page.mouse.move(left / 2, middleY);
       await page.mouse.wheel(0, 600);
       await page.waitForFunction(() => $("settingsContent").scrollTop > 200);

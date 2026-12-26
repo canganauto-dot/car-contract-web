@@ -920,7 +920,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await priority.selectOption("bakheet");await page.waitForFunction(()=>Cloud.account.formBrandPriority==="bakheet");
   assert.equal(brandPriority,"bakheet");
   await page.evaluate(()=>Workspace.tab("device"));
-  const branchesSection=page.locator("#settingsDrawer .settings-option[open]").filter({hasText:"وكلاء الفروع"});
+  const branchesSection=page.locator("#settingsDrawer .settings-option:visible").filter({hasText:"وكلاء الفروع"});
   await branchesSection.getByText("صلاحيات الفرع",{exact:true}).click();
   const exchange=branchesSection.getByRole("checkbox",{name:"استبدال",exact:true});
   await exchange.waitFor();assert(await exchange.isChecked());

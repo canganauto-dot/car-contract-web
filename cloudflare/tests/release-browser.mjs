@@ -912,7 +912,7 @@ test("a saved profile loads only its car and hidden print previews wait for sett
   assert(await previews.count()>0);
   assert(await previews.evaluateAll(images=>images.every(img=>!img.naturalWidth)));
   await page.locator(".bk-rail").getByRole("button",{name:"الإعدادات",exact:true}).click();
-  await page.locator("#settingsDrawer summary:visible").filter({hasText:"المركبات والأسعار"}).click();
+  await page.locator("#settingsDrawer").getByRole("button",{name:"المركبات والأسعار",exact:true}).click();
   // Reading the shared settings can redraw the vehicle list after it opens.
   await page.waitForFunction(()=>{
     const image=document.querySelector("#vehicleImageValues img[src]");
@@ -956,7 +956,7 @@ test("a new employee can request another role and sign in only after an administ
   const admin=await signIn(t,DB,"profileadmin",password);
   await admin.page.locator(".bk-rail").getByRole("button",{name:"الإعدادات",exact:true}).click();
   const settings=admin.page.locator("#settingsDrawer");
-  await settings.locator("summary:visible").filter({hasText:"المستخدمون والصلاحيات"}).click();
+  await settings.getByRole("button",{name:"المستخدمون والصلاحيات",exact:true}).click();
   const review=admin.page.locator(".review-dialog[open]");
   const denied=settings.locator(".staff-directory li").filter({hasText:"rejected.request"});
   await denied.getByRole("button",{name:"مراجعة الطلب"}).click();
@@ -1008,7 +1008,7 @@ test("employee changes avatar and requests a new username from the account panel
   const admin=await signIn(t,DB,"profileadmin",password);
   await admin.page.locator(".bk-rail").getByRole("button",{name:"الإعدادات",exact:true}).click();
   const settings=admin.page.locator("#settingsDrawer");
-  await settings.locator("summary:visible").filter({hasText:"المستخدمون والصلاحيات"}).click();
+  await settings.getByRole("button",{name:"المستخدمون والصلاحيات",exact:true}).click();
   const row=settings.locator(".staff-table tr").filter({hasText:"demofixture"});
   await row.getByRole("button",{name:"تعديل",exact:true}).click();
   const editor=admin.page.locator(".staff-dialog[open]");
@@ -1177,54 +1177,154 @@ test("brand and vehicle pictures sync across accounts and stay pinned to their p
   assert.deepEqual([...admin.errors,...staff.errors],[]);
 });
 
-test("agency notes support editable presets and free text without changing receipt status",async t=>{
+test("one-column published schedules expand for installment and exchange sheets, including reprints",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  const results=await page.evaluate(async()=>{
+    await DocumentInk.ready();
+    const host=document.createElement("div");
+    host.style.cssText="position:fixed;top:0;left:0;pointer-events:none";
+    document.body.append(host);
+    const inspect=papers=>{
+      host.replaceChildren(...papers.querySelectorAll(".schedule-page"));
+      return [...host.children].map(sheet=>{
+        let right=Infinity;
+        return [...sheet.querySelectorAll('[data-type="table"]')].map(box=>{
+          const bounds=box.getBoundingClientRect();
+          if(bounds.right>right||box.querySelector("table").getBoundingClientRect().bottom>bounds.bottom+1)
+            throw Error("Schedule table overlaps or clips its last row");
+          right=bounds.left;
+          const rows=[...box.querySelectorAll("tbody tr")].filter(row=>row.textContent.trim());
+          if(rows.some(row=>row.cells.length!==4||row.cells[3].textContent.trim()))
+            throw Error("Payment check column must be blank");
+          return rows.length;
+        });
+      });
+    };
+    const out={};
+    for(const type of ["installment","exchange"]){
+      Object.assign(d,fresh(),{contractType:type,payment:"500000",firstDate:"2026-12-26",deposit:"0"});
+      const scene=ContractTemplates.scoped(cfg.design,"contract:"+type);
+      const sheet=Schedule.template(scene);
+      sheet.nodes=sheet.nodes.filter(n=>!/^schedule-col-[12]$/.test(n.id));
+      Object.assign(sheet.nodes.find(n=>n.id==="schedule-col-0"),{x:139.07,y:50.22,w:61.49,h:217.72});
+      sheet.sheetVersion=2;
+      const archived=clone(scene);
+      const counts=out[type]={};
+      for(const count of [36,37,72,73,108,109,120]){
+        d.count=String(count);d.total=String(count*500000);
+        counts[count]=inspect(App.documentPages(clone(scene),false,id=>id<0).papers);
+      }
+      counts.reprint=inspect(ArchiveOutput.papers({kind:"printed",data:clone(d),config:{design:archived}},false,true));
+    }
+    host.remove();
+    return out;
+  });
+  for(const counts of Object.values(results))assert.deepEqual(counts,{
+    36:[[36]],37:[[36,1]],72:[[36,36]],73:[[36,36,1]],108:[[36,36,36]],
+    109:[[36,36,36],[1]],120:[[36,36,36],[12]],reprint:[[36,36,36],[12]]
+  });
+  assert.deepEqual(errors,[]);
+});
+
+test("settings directory filters sections and keeps staged changes on navigation and resize",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.exec("UPDATE app__company_memberships SET role='administrator' WHERE employee_id='demo'");
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  await page.locator(".bk-rail").getByRole("button",{name:"الإعدادات",exact:true}).click();
+  const search=page.locator(".settings-find input"),links=page.locator("#settingsTabs .settings-link:visible");
+  await search.fill("سيارات");
+  assert.equal(await links.count(),1);
+  await search.press("Enter");
+  const rows=page.locator("#catalogRows tr"),cars=await rows.count();
+  assert(cars>1);
+  await rows.first().locator("[data-k=name]").fill("طراز تجريبي");
+  await page.locator("#addCar").click();
+  assert.equal(await rows.count(),cars+1);
+  await page.locator("#catalogSearch").fill("سيارة جديدة");
+  await page.locator("#catalogRows tr:visible [data-remove-car]").click();
+  assert.equal(await rows.count(),cars);
+  await page.locator("#catalogSearch").clear();
+  await page.locator("#tab-agencies").click();
+  await page.locator(".agency-settings [name=title]").fill("طلب اختبار");
+  await page.setViewportSize({width:375,height:710});
+  const back=page.locator(".settings-sections:visible");
+  await back.click();
+  await page.locator("#tab-vehicle").click();
+  assert.equal(await rows.first().locator("[data-k=name]").inputValue(),"طراز تجريبي");
+  assert.notEqual(await page.evaluate(()=>cfg.cars[0].name),"طراز تجريبي");
+  await back.click();
+  await page.locator("#tab-agencies").click();
+  assert.equal(await page.locator(".agency-settings [name=title]").inputValue(),"طلب اختبار");
+  assert.deepEqual(errors,[]);
+});
+
+test("agency notes use distinct presets or manual entry, independent of the request checkbox",async t=>{
   const DB=staging(t),password=crypto.randomUUID();
   DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
   const {page,calls,errors}=await signIn(t,DB,"demofixture",password);
   await page.locator(".bk-rail").getByText("الوكالات",{exact:true}).click();
   const register=page.locator(".agency-register"),dialog=page.locator(".agency-dialog[open]");
   const save=scope=>scope.getByRole("button",{name:"حفظ",exact:true}).click();
-  const presets=["يسدد عند الاستلام","نقص بالرسوم","إلا بأمر الإدارة","واصل بأمر الإدارة"];
-  const picker=scope=>scope.getByRole("combobox",{name:"اختيار ملاحظة جاهزة"});
+  const presets=["واصل","غير واصل","يسدد عند الاستلام","نقص بالرسوم","إلا بأمر الإدارة","واصل بأمر الإدارة","بدون ملاحظة","ملاحظة يدوية"];
+  const choose=(scope,name)=>scope.locator(".agency-memo-options").getByRole("button",{name,exact:true}).click();
   const text=scope=>scope.locator('textarea[name="memo"]');
   await page.getByRole("button",{name:"+ وكالة",exact:true}).click();
   await dialog.locator("[name=name]").fill("وكالة تجريبية");
   await dialog.locator("[name=vin]").fill("TEST123");
-  assert.deepEqual((await picker(dialog).locator("option").allTextContents()).slice(1),presets);
-  await picker(dialog).selectOption(presets[3]);
-  assert.equal(await text(dialog).inputValue(),presets[3]);
+  const options=dialog.locator(".agency-memo-options button");
+  assert.deepEqual(await options.allTextContents(),presets);
+  assert.equal(await options.evaluateAll(items=>new Set(items.map(b=>getComputedStyle(b).backgroundColor)).size),presets.length);
+  await choose(dialog,"واصل");
+  assert(await text(dialog).isHidden());
   assert.equal(await dialog.locator("[name=received]").isChecked(),false);
   await save(dialog);
   const row=register.locator(".agency-item"),note=row.locator(".agency-note-text");
+  const issue=page.getByRole("button",{name:"إصدار طلب وكالات",exact:true});
+  const included=row.locator(".agency-include input");
+  assert.equal(await note.textContent(),"واصل");
+  assert(await issue.isDisabled());
   await note.click();
-  assert.equal(await text(row).inputValue(),presets[3]);
-  await picker(row).selectOption(presets[2]);
+  assert(await text(row).isHidden());
+  await choose(row,"إلا بأمر الإدارة");
   await row.getByRole("button",{name:"إلغاء",exact:true}).click();
-  assert.equal(await note.textContent(),presets[3]);
+  assert.equal(await note.textContent(),"واصل");
   assert.equal(calls.filter(k=>k==="agency_save").length,1);
   await row.locator(".agency-details").click();
-  assert.equal(await text(dialog).inputValue(),presets[3]);
+  assert(await text(dialog).isHidden());
+  await choose(dialog,"ملاحظة يدوية");
   await text(dialog).fill("يراجع غداً");
   await save(dialog);
   await row.getByText("يراجع غداً",{exact:true}).waitFor();
   await page.setViewportSize({width:390,height:844});
   await note.click();
-  await picker(row).selectOption(presets[1]);
-  assert.equal(await text(row).inputValue(),presets[1]);
+  assert(await text(row).isHidden());
+  await choose(row,"ملاحظة يدوية");
+  assert.equal(await text(row).inputValue(),"يراجع غداً");
+  await choose(row,"غير واصل");
+  assert(await text(row).isHidden());
   assert(await row.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
-  const memo=presets[1]+" لدى الزبون";
-  await text(row).fill(memo);
+  const memo="غير واصل";
   await save(row);
   await row.getByText(memo,{exact:true}).waitFor();
   const stored=DB.db.prepare("SELECT memo,received FROM contract_private__agency_items").get();
   assert.equal(stored.memo,memo);
   assert.equal(stored.received,0);
-  await row.getByRole("button",{name:"غير واصل",exact:true}).click();
-  await row.getByText("واصل",{exact:true}).waitFor();
-  await page.getByRole("button",{name:"إصدار طلب وكالات",exact:true}).click();
+  await included.check();
+  await register.locator(".agency-item:not([data-saving]) .agency-include input:checked").waitFor();
+  assert(await issue.isEnabled());
+  await included.uncheck();
+  await register.locator(".agency-item:not([data-saving]) .agency-include input:not(:checked)").waitFor();
+  assert(await issue.isDisabled());
+  await included.check();
+  await issue.click();
   await page.getByRole("button",{name:"معاينة الطلب (1)"}).click();
-  const cell=page.locator(".agency-preview").frameLocator("iframe").locator("tbody tr td:last-child");
+  const cell=page.locator(".agency-preview").frameLocator("iframe").locator(".agency-row td:last-child");
   assert.equal(await cell.textContent(),memo);
+  assert.equal(await cell.evaluate(n=>getComputedStyle(n).fontSize),"14px");
+  assert.equal(DB.db.prepare("SELECT received FROM contract_private__agency_items").get().received,1);
   assert.deepEqual(errors,[]);
 });
 
@@ -1317,7 +1417,7 @@ test("agency requests can be cancelled or deleted as a whole from a filtered reg
   const printBody=preview.frameLocator("iframe").locator("body");
   await printBody.locator("tbody tr").first().waitFor();
   assert.match(await printBody.locator("header").innerText(),/العدد\s+3\s*\//);
-  assert.equal(await printBody.locator("tbody tr").count(),1);
+  assert.equal(await printBody.locator("tbody tr.agency-row").count(),1);
   await printBody.evaluate(el=>{el.ownerDocument.defaultView.print=()=>{};});
   await preview.getByRole("button",{name:"طباعة الطلب",exact:true}).click();
   await preview.getByRole("button",{name:"تمت الطباعة",exact:true}).click();

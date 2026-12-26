@@ -23,7 +23,7 @@ SCRIPTS = [
     'archive-cleanup.js', 'legacy-templates.js', 'entry-limits.js', 'contract-core.js', 'bill-layout.js',
     'payment-schedule.js', 'cash-contract.js', 'exchange-contract.js',
     'external-contract.js', 'transfer-letter.js', 'paper-layout.js',
-    'image-library.js', 'workspace-ui.js', 'contract-services.js', 'variable-wording.js', 'variable-rules.js', 'variable-studio.js', 'archive.js',
+    'image-library.js', 'settings-view.js', 'workspace-ui.js', 'contract-services.js', 'variable-wording.js', 'variable-rules.js', 'variable-studio.js', 'archive.js',
     'archive-viewport.js', 'archive-output.js', 'archive-downloads.js', 'ownership-output.js', 'blank-model.js', 'editor-settings.js', 'document-text.js', 'document-ink.js', 'document-renderer.js', 'document-scene.js', 'editor-clean.js', 'table-tools.js', 'ui-preferences.js', 'field-studio.js', 'fill-designer.js', 'fill-layout.js', 'review-dialog.js', 'staff-console.js', 'diagnostics.js', 'cloud.js', 'form-photos.js', 'agency.js', 'form-paper.js', 'form-inbox.js', 'sales-forms.js', 'workspace-shell.js', 'app.js',
 ]
 STYLES = ['document.css', 'editor-clean.css', 'features.css', 'workspace.css',
@@ -148,7 +148,7 @@ def build(output):
     theme_styles.extend(['camera.css', 'variable-studio.css', 'agency.css', 'bank-nominations.css',
                          'desk-font.css', 'bakheet-desk.css', 'desk-dashboard.css', 'employee-account.css', 'workspace-colors.css',
                          'motion.css', 'motion-loading.css', 'motion-delete.css', 'motion-tactile.css',
-                         'joined-pills.css'])
+                         'joined-pills.css', 'settings-view.css'])
     files = {
         'index.html': shell.encode('utf-8'),
         'assets/css/theme.css': '\n'.join(read(name) for name in theme_styles).encode('utf-8'),

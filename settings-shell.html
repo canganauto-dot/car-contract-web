@@ -68,20 +68,20 @@
     >
       <summary>الشركات والاستمارات</summary>
       <div class="section">
+        <div class="company-selectors">
+        <label>الشركة المراد تعديلها
+          <select data-build="" id="settingsCompany"></select>
+        </label>
         <label id="formBrandPriorityRow">الشركة ذات الأولوية عند إضافة استمارة
           <select id="formBrandPriority"></select>
         </label>
-        <select data-build="" id="settingsCompany"></select>
+        </div>
         <div class="grid" data-build="" id="companyInputs"></div>
         <div class="row-buttons">
           <button class="primary" id="saveCompany">حفظ الشركة</button
           ><button id="addCompany">إضافة شركة</button
           ><button class="danger" id="deleteCompany">حذف الشركة</button>
         </div>
-        <p class="mini">
-          العقد يعرض أعلى الاستمارة فقط. التخويل والكفالة يعرضان الاستمارة كاملة.
-          الصفحات 2 و3 و5 والكمبيالات بدون استمارة.
-        </p>
       </div>
     </details>
     <details
@@ -93,11 +93,19 @@
       <summary>قائمة السيارات وترتيبها</summary>
       <label id="plateRoutingRow" class="check"><input id="plateRouting" type="checkbox"> اختيار الشركة تلقائياً حسب اللوحة والموديل</label>
       <div class="section">
+        <div class="catalog-tools">
+          <input id="catalogSearch" type="search" maxlength="80" aria-label="بحث في المركبات" placeholder="ابحث عن مركبة أو علامة">
+          <output id="catalogCount" for="catalogSearch"></output>
+          <div class="row-buttons" id="catalogActions">
+            <button class="primary" id="saveCatalog">حفظ القائمة</button>
+            <button id="addCar">إضافة سيارة</button>
+          </div>
+        </div>
         <table class="table-editor">
           <thead>
             <tr>
-              <th>الرقم</th>
-              <th>الاسم</th>
+              <th>الترتيب</th>
+              <th>المركبة</th>
               <th>العلامة</th>
               <th>حمل</th>
               <th></th>
@@ -105,10 +113,7 @@
           </thead>
           <tbody data-build="" id="catalogRows"></tbody>
         </table>
-        <div class="row-buttons" id="catalogActions">
-          <button class="primary" id="saveCatalog">حفظ القائمة</button>
-          <button id="addCar">إضافة سيارة</button>
-        </div>
+        <p class="mini" id="catalogEmpty" hidden>لا توجد مركبات مطابقة.</p>
       </div>
     </details>
     <section
@@ -151,14 +156,14 @@
           <button id="exportHTML">تصدير الإعدادات والتصميم JSON</button>
         </div>
         <p class="mini" id="fileStatus"></p>
-        <p class="mini">تُحفظ آخر 10 نسخ للإعدادات في هذا المتصفح.</p>
-        <label for="backupList">النسخ الاحتياطية المحفوظة</label>
+        <h3>النسخ المحفوظة على هذا الجهاز</h3>
+        <label for="backupList">تاريخ النسخة</label>
         <select data-build="" id="backupList"></select>
         <div class="row-buttons">
           <button id="restoreBackup">استرجاع النسخة المختارة</button
           ><button id="downloadBackup">تنزيل النسخة المختارة JSON</button>
         </div>
-        <div class="mini" id="backupStatus"></div>
+        <div class="mini" id="backupStatus" role="status"></div>
       </div>
     </details>
   </div>

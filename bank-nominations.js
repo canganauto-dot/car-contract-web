@@ -177,17 +177,23 @@ const BankNominations = {
     return dlg;
   },
   settingsButton(){return this.button("إدارة المصارف والتسعيرات",()=>this.settings(),"bank-settings");},
-  async settings(){
+  async settings(host=null){
     if(!this.canManage())return;
-    const dlg=this.dialog("المصارف والتسعيرات"),msg=this.el("output","جارٍ تحميل التسعيرات…");
+    const dlg=host?this.el("div",null,"bank-dialog"):this.dialog("المصارف والتسعيرات"),msg=this.el("output","جارٍ تحميل التسعيرات…");
+    if(host)host.replaceChildren(dlg);
+    msg.setAttribute("role","status");
     dlg.classList.add("bank-admin");dlg.append(msg);
     let catalog;
-    try{catalog=await this.load();}catch(e){msg.textContent=e.message;return;}
-    if(!dlg.open)return;
+    try{catalog=await this.load();}catch(e){
+      msg.textContent=e.message;
+      if(host)dlg.append(this.button("إعادة المحاولة",()=>this.settings(host)));
+      return;
+    }
+    if(!dlg.isConnected||(!host&&!dlg.open))return;
     const banks=clone(catalog.banks),select=this.el("select"),nav=this.el("nav"),area=this.el("section"),
       foot=this.el("footer"),suggest=this.el("datalist");
     select.ariaLabel="المصرف المراد تعديله";
-    suggest.id="bank-cars";
+    suggest.id=host?"settings-bank-cars":"bank-cars";
     for(const car of cfg.cars)suggest.append(new Option(car.name,car.name));
     const repaint=index=>{
       select.replaceChildren(...banks.map((b,i)=>new Option(b.name||"مصرف جديد",String(i))));
@@ -230,13 +236,13 @@ const BankNominations = {
       }
       offices.append(grid);
       area.append(offices);
-      BankPrices.editor(bank,banks,area,msg,save);
+      BankPrices.editor(bank,banks,area,msg,save,suggest.id);
       area.append(this.button("حذف المصرف",()=>{
         if(confirm("حذف المصرف وتسعيراته من القائمة؟ ستبقى الترشيحات المؤرشفة كما هي.")){
           banks.splice(index,1);repaint(Math.max(0,index-1));
         }
       },"bank-remove"));
-      if(!bank.name)name.focus();
+      if(!bank.name&&(!host||host.contains(document.activeElement)))name.focus();
     };
     const addBank=()=>{
       const incomplete=banks.findIndex(b=>!b.name.trim());
@@ -260,7 +266,11 @@ const BankNominations = {
           catch(e){repaint(banks.indexOf(b));throw Error((b.name||"مصرف جديد")+" — "+e.message);}
         });
         const updated=await this.save(catalog.version,prepared);
-        dlg.close();
+        if(host){
+          catalog=updated;
+          save.disabled=false;area.inert=nav.inert=false;
+          msg.textContent="حُفظت تسعيرات المصارف.";
+        }else dlg.close();
         if(this.mounted())this.install(updated);
       }catch(e){
         msg.textContent=e.status===409?"عدّل مستخدم آخر الأسعار. أعد فتح القائمة لمراجعة آخر تسعيرة.":e.message;

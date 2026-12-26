@@ -271,7 +271,7 @@ const UIPreferences = {
       if (e.key !== "Tab") return;
       const controls = [
         ...drawer.querySelectorAll(
-          'button,input,select,textarea,[tabindex="0"]',
+          'button,input,select,textarea,summary,[tabindex="0"]',
         ),
       ].filter((n) => !n.disabled && n.getClientRects().length);
       const first = controls[0],

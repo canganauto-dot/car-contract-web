@@ -1,22 +1,23 @@
 /* Workspace arrangement and settings navigation; scene editing stays in ContractEditor. */
 class WorkspaceUI {
   requiredOptions() {
-    const options = Object.values(dataDefs)
-      .flat()
-      .filter((def) => def[2] !== "checkbox")
-      .map(([id, label]) => [id, label]);
-    return [
-      ...options,
-      ["companySelect", "الشركة"],
-      ["cashReceived", "الواصل · نقدي"],
-      ["cashDueDate", "تاريخ السداد النقدي"],
-      ["cashTransferNote", "ملاحظة نقل الملكية"],
-      ...Array.from({ length: 4 }, (_, i) => [
-        ["cash-amount-" + i, "مبلغ الدفعة النقدية " + (i + 1)],
-        ["cash-date-" + i, "تاريخ الدفعة النقدية " + (i + 1)],
-        ["extra-date-" + i, "تاريخ الدفعة الإضافية " + (i + 1)],
-      ]).flat(),
-    ];
+    return new Map([
+      ["المشتري", dataDefs.buyerInputs],
+      ["الكفيل", dataDefs.guarantorInputs],
+      ["المركبة", [["companySelect","الشركة"], ...dataDefs.carInputs, ...dataDefs.noteInputs]],
+      ["المركبة القديمة · استبدال", dataDefs.oldVehicleInputs],
+      ["المبالغ والأقساط", [...dataDefs.paymentInputs, ...dataDefs.installmentInputs, ...dataDefs.financialNotes]],
+      ["الدفعات والتواريخ", [
+        ["cashReceived", "الواصل · نقدي"],
+        ["cashDueDate", "تاريخ السداد النقدي"],
+        ["cashTransferNote", "ملاحظة نقل الملكية"],
+        ...Array.from({ length: 4 }, (_, i) => [
+          ["cash-amount-" + i, "مبلغ الدفعة النقدية " + (i + 1)],
+          ["cash-date-" + i, "تاريخ الدفعة النقدية " + (i + 1)],
+          ["extra-date-" + i, "تاريخ الدفعة الإضافية " + (i + 1)],
+        ]).flat(),
+      ]],
+    ]);
   }
   requiredSettings() {
     const defaults = [
@@ -45,20 +46,27 @@ class WorkspaceUI {
     const values = new Set(cfg.requiredFields || defaults),
       panel = $("requiredChoices");
     panel.replaceChildren();
-    for (const [key, title] of this.requiredOptions()) {
-      const label = document.createElement("label"),
-        input = document.createElement("input");
-      input.type = "checkbox";
-      input.checked = values.has(key);
-      input.onchange = () => {
-        if (input.checked) values.add(key);
-        else values.delete(key);
-        cfg.requiredFields = [...values];
-        this.markMissing(calculate(d));
-        scheduleConfig();
-      };
-      label.append(input, document.createTextNode(title));
-      panel.append(label);
+    for (const [group, options] of this.requiredOptions()) {
+      const fields = document.createElement("fieldset"), heading = document.createElement("legend");
+      heading.textContent = group;
+      fields.append(heading);
+      for (const [key, title, type] of options) {
+        if (type === "checkbox") continue;
+        const label = document.createElement("label"),
+          input = document.createElement("input");
+        input.type = "checkbox";
+        input.checked = values.has(key);
+        input.onchange = () => {
+          if (input.checked) values.add(key);
+          else values.delete(key);
+          cfg.requiredFields = [...values];
+          this.markMissing(calculate(d));
+          scheduleConfig();
+        };
+        label.append(input, document.createTextNode(title));
+        fields.append(label);
+      }
+      panel.append(fields);
     }
     $("resetRequired").onclick = () => {
       delete cfg.requiredFields;
@@ -408,6 +416,7 @@ class WorkspaceUI {
     $("notes").rows = 1;
   }
   tab(name) {
+    if (WorkspaceShell.settingsView) return WorkspaceShell.settingsView.show(name);
     if (name === "fill") this.requiredSettings();
     const tabs = [...document.querySelectorAll("[data-settings-tab]")];
     if (!tabs.some((b) => b.dataset.settingsTab === name)) name = "device";
@@ -427,10 +436,8 @@ class WorkspaceUI {
   open(name) {
     $("openSettings").click();
     if(Cloud.formsReady&&SalesForms.panel)SalesForms.settingsOpened();
-    if(name||!WorkspaceShell.options)this.tab(name||this.activeTab||"device");
-    else for(const section of WorkspaceShell.options.values())section.open=false;
-    if (name === "vehicle") Images.vehiclePanel();
-    if (name === "company") Services.companyPanel();
+    if(WorkspaceShell.settingsView) WorkspaceShell.settingsView.open(name);
+    else this.tab(name||this.activeTab||"device");
   }
   init() {
     $("buyerCard")

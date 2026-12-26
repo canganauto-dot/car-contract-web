@@ -7,8 +7,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js"),serve=require("./
 // An authenticated browser backed by the same migrated, temporary database.
 const agency = async (page,reg) => {
   const open=async()=>{
-    await reg.locator(".shell-archive-trigger").click();
-    await page.getByRole("button",{name:"الوكالات",exact:true}).click();
+    await page.locator(".bk-rail").getByRole("button",{name:"الوكالات",exact:true}).click();
     await reg.locator(".agency-bar").waitFor();
   };
   await open();
@@ -20,6 +19,7 @@ const agency = async (page,reg) => {
     await dialog.locator('[name="name"]').fill(name);
     await dialog.locator('[name="vin"]').fill(vin);
     await dialog.locator('[name="plate"]').fill("11A12345");
+    await dialog.getByRole("button",{name:"ملاحظة يدوية",exact:true}).click();
     await dialog.locator('[name="memo"]').fill("وكالة تجريبية");
     if(received)await dialog.locator('[name="received"]').check();
     await btn("حفظ").click();
@@ -28,13 +28,13 @@ const agency = async (page,reg) => {
   await add("عميل أول","LS5A2DKE7TA123456",true);
   await add("عميل ثان","LS5A2DKE7VA123457",false);
   await add("علي حمزة عبد الله","LS5A2DKE7RA123458",true,"البياع");
-  const branch=reg.locator('.agency-bar select[aria-label="الفرع"]');
+  const branch=reg.locator('#workspaceHeader select[aria-label="الفرع"]');
   assert.equal(await branch.inputValue(),"");
   await branch.selectOption("البياع");
   assert.equal(await reg.locator(".agency-item").count(),1);
   assert.equal(await reg.locator(".agency-item .agency-branch").textContent(),"البياع");
   await branch.selectOption("");
-  const search=reg.locator(".agency-bar input");
+  const search=reg.locator("#workspaceHeader .register-search input");
   for(const term of ["حمزه","عليحمزة","حَمْـزَه  عَبْدالله","عبد    الله","البيـاع"]){
     await search.fill(term);
     assert.equal(await reg.locator(".agency-item").count(),1,term);
@@ -49,7 +49,7 @@ const agency = async (page,reg) => {
   await btn("معاينة الطلب (2)").click();
   const frame=page.frameLocator(".agency-preview iframe");
   await frame.locator("tbody tr").first().waitFor();
-  assert.equal(await frame.locator("tbody tr").count(),2);
+  assert.equal(await frame.locator("tbody tr.agency-row").count(),2);
   assert.deepEqual((await frame.locator("tbody td:nth-child(3)").allTextContents()).sort(),["الدورة","البياع"].sort());
   assert.equal(await frame.locator("thead th").nth(2).textContent(),"الفرع");
   const print=btn("طباعة الطلب");
@@ -61,8 +61,8 @@ const agency = async (page,reg) => {
   await frame.locator("body").evaluate(el=>el.ownerDocument.defaultView.print=()=>{});
   await print.click();await btn("تمت الطباعة").click();
   await btn("تعديل الطلب").waitFor();
-  await reg.locator(".agency-item").filter({hasText:"عميل ثان"}).getByRole("button",{name:"غير واصل",exact:true}).click();
-  await reg.locator(".agency-item").filter({hasText:"عميل ثان"}).getByText("واصل",{exact:true}).waitFor();
+  await reg.locator(".agency-item").filter({hasText:"عميل ثان"}).getByRole("checkbox").check();
+  await reg.locator(".agency-include input:checked").nth(2).waitFor();
   await branch.selectOption("الدورة");
   await btn("تعديل الطلب").click();
   assert.equal(await dialog.locator("input:checked").count(),2);

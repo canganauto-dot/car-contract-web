@@ -142,9 +142,8 @@ const BookModels = {
     if(!count)return [];
     const template=this.scheduleTemplate(scene),{nodes,name}=template;
     return Array.from({length:count},(_,i)=>{
-      const cols=Math.ceil((rows.length-i*Schedule.capacity)/Schedule.rowsPerColumn);
       return {...template,id:-i-1,name:i?name+" · "+(i+1):name,
-        nodes:design?nodes:Schedule.layout(nodes,Math.min(3,Math.max(1,cols)))};
+        nodes:design?nodes:Schedule.layout(nodes,Schedule.visibleColumns(-i-1))};
     });
   },
   text(id,name,html,x,y,w,h,fontSize=22,style={}){

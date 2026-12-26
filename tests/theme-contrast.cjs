@@ -79,9 +79,9 @@ function measure(checks) {
   }
   try{
     const ctx=await browser.newContext({viewport:{width:1280,height:820},colorScheme:"dark",reducedMotion:"reduce",serviceWorkers:"block"});
-    await ctx.route("**/functions/v1/contract-access",route=>{
+    await ctx.route(/\/(?:functions\/v1|api)\/contract-access$/,route=>{
       const {action}=route.request().postDataJSON();
-      const fixtures={login:{access_token:"fixture",refresh_token:"fixture",expires_at:Date.now()/1000+3600,account},
+      const fixtures={login:{sessionKey:"cookie."+"a".repeat(32),access_token:"fixture",refresh_token:"fixture",expires_at:Date.now()/1000+3600,account},
         session:account,layout_revision:"0",layouts:{revision:"0",layouts:{}},diagnostic_report:true,diagnostic_list:[],paper_fields:{},
         list:records,document_permissions_get:{rules:{},defaults:{}},agent_directory:[],alerts:[],form_sellers:[],forms_list:[],qr_read:documentInfo,qr_verify:documentInfo};
       return route.fulfill({json:fixtures[action]??[]});
@@ -159,15 +159,14 @@ function measure(checks) {
     await drawer.getByText("الفروع",{exact:true}).click();
     await drawer.getByText("صلاحيات الفرع",{exact:true}).click();
     await drawer.locator(".document-permission-options summary").first().waitFor();
-    await assertCairo(app,["#settingsDrawer .settings-option>summary",".document-permission-options summary"]);
+    await assertCairo(app,["#settingsTabs .settings-link",".document-permission-options summary"]);
     for(const key of ids){
       await setTheme(key);
       verify(key,await app.evaluate(measure,[
         [".branch-option:not([open])>summary"],[".branch-option[open]>summary"],[".document-permission-options summary"]
       ]));
     }
-    const panel=app.locator("#settingsDrawer .settings-option").filter({has:app.getByText("المظهر",{exact:true})}).first();
-    if(!await panel.evaluate(el=>el.open))await panel.locator("summary").first().click();
+    await drawer.locator("#settingsTabs").getByRole("button",{name:"المظهر",exact:true}).click();
     const tiles=app.locator("#settingsDrawer .theme-tile");
     assert.equal(await tiles.count(),ids.length);
     await tiles.filter({hasText:"أسود وذهبي"}).click();

@@ -75,7 +75,7 @@ const WorkspacePosition={
     if(form?.revising&&form.correctionDirty){
       p.form.correction={data:form.data,photoData:form.photoData,sellerDisplay:form.sellerDisplay};
     }
-    if(settings)p.settings=[...(WorkspaceShell.options||[])].find(([,panel])=>panel.open)?.[0]||"";
+    if(settings)p.settings=WorkspaceShell.settingsView?.position()||"";
     const fields=document.querySelector("dialog[open][data-paper-scope]");
     if(fields)p.design={scope:fields.dataset.paperScope,fill:true};
     const archived=$("archiveViewer")?.open&&ArchiveOutput.entry;
@@ -230,7 +230,8 @@ const WorkspacePosition={
         if(p.doc)await this.openDocument(p.doc,library);
         if(p.settings!==undefined||p.design){
           if(hosted)await ui.settings(ui.panel.hidden?null:tab);else Workspace.open();
-          const option=WorkspaceShell.options?.get(["new-contract","new-book"].includes(p.settings)?"design":p.settings);if(option)option.open=true;
+          const key=["new-contract","new-book"].includes(p.settings)?"design":p.settings;
+          if(WorkspaceShell.options?.has(key))Workspace.tab(key);
           const scope=p.design?.scope,title=new Map(SheetLibrary.sources({drafts:true})).get(scope);
           if(!seed.offline&&title)await WorkspaceShell.startDesign(scope,title,p.page??null,!!p.design.fill);
         }

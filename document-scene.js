@@ -52,7 +52,13 @@ class DocumentSceneRenderer {
       for(const page of displayPages){
         const code=ContractTemplates.code(page,ContractTemplates.scopeKey(),External.active());
         const head=published.get(code);
-        if(head&&head.sheetVersion>(page.sheetVersion||0))ContractTemplates.applySheet(page,head);
+        if(head&&head.sheetVersion>(page.sheetVersion||0)){
+          ContractTemplates.applySheet(page,head);
+          if(page.id<0){
+            Schedule.prepareColumns(page);
+            if(!design)page.nodes=Schedule.layout(page.nodes,Schedule.visibleColumns(page.id));
+          }
+        }
       }
     }
     if(!archived)for(const page of displayPages){
@@ -277,6 +283,12 @@ class DocumentSceneRenderer {
           n.direction ||
           "rtl";
         TableTools.decorate(n, table);
+        if (pageId < 0 && /^schedule-col-[0-2]$/.test(n.id)) {
+          // Include the heading and leave room for collapsed borders even at
+          // small preview scales. A short final column keeps the same pitch.
+          const pitch = (n.h * MM - 4) / (Schedule.rowsPerColumn + 1);
+          el.style.setProperty("--schedule-pitch", Math.min(6 * MM, pitch) + "px");
+        }
       }
       if (n.letterGrid) el.classList.add("letter-grid");
       if (n.directory) el.classList.add("letter-directory");

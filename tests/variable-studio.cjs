@@ -18,7 +18,7 @@ const serve=require("./server.cjs");
       d.extras[0].amount="100000";render();
     });
     await page.locator("#settingsShortcut").click();
-    await page.locator(".settings-option > summary").filter({hasText:/^المتغيرات$/}).click();
+    await page.getByRole("button",{name:"المتغيرات",exact:true}).click();
     await page.getByRole("button",{name:"تحرير المتغيرات والمعادلات"}).click();
     const root=page.locator("#variableStudio"),field=name=>root.locator('[name="'+name+'"]');
     const output=root.locator('[data-place=output]');

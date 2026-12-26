@@ -168,7 +168,11 @@ const SalesForms = {
     this.utilities.className="shell-utilities";
     if(!this.utilities.childElementCount){
       if(!Cloud.agent&&!Cloud.hr)this.utilities.append(FormInbox.button(this));
-      if(!Cloud.restricted)this.utilities.append(this.tool("الأدوات والإعدادات","settings",()=>this.settings(this.panel.hidden?null:this.currentTab)));
+      if(!Cloud.restricted){
+        const settings=this.tool("الأدوات والإعدادات","settings",()=>this.settings(this.panel.hidden?null:this.currentTab));
+        settings.classList.add("shell-settings");
+        this.utilities.append(settings);
+      }
       this.utilities.append(WorkspaceShell.menu());
     }
     if(!this.center){
@@ -1640,7 +1644,7 @@ const SalesForms = {
       for(const item of result.items){
         const batch=batches.get(item.batch);
         add({...item,scope:"agencies",title:"وكالة",buyer:item.name,when:item.created,number:batch?.number,
-          requestYear:batch?.year,requestDate:batch?.date,received:item.received?"واصل":"غير واصل",
+          requestYear:batch?.year,requestDate:batch?.date,received:item.received?"نعم":"لا",
           completed:item.completed?"منجزة":"غير منجزة"});
       }
     }
@@ -1695,7 +1699,7 @@ const SalesForms = {
       ["payment","قيمة القسط"],["firstDate","أول قسط"],["guarantor","الكفيل"],["guarantorPhone","هاتف الكفيل"],
       ["warrantyYears","سنوات الضمان"],["oldCar","المركبة القديمة"],["oldVin","شاصي المركبة القديمة"],["oldPlate","لوحتها"],["oldModel","موديلها"],["oldColor","لونها"]);
     if(active.includes("ownership"))fields.push(["externalBuyer","المشتري السابق أو التاجر"],["lastReader","آخر قارئ"],["lastRead","وقت آخر مسح",r=>r.lastRead?this.time(r.lastRead):""]);
-    if(active.includes("agencies"))fields.push(["requestYear","سنة الطلب"],["requestDate","تاريخ طلب الوكالات"],["received","استلام الوكالة"],["completed","إنجاز الوكالة"],["memo","ملاحظة الوكالة"]);
+    if(active.includes("agencies"))fields.push(["requestYear","سنة الطلب"],["requestDate","تاريخ طلب الوكالات"],["received","محددة للطلب"],["completed","إنجاز الوكالة"],["memo","ملاحظة الوكالة"]);
     return fields.filter(([key])=>{
       if(key==="total"||key==="remaining")return sale;
       if(key==="approved")return active.includes("ownership")||active.includes("forms");

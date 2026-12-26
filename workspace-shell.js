@@ -176,25 +176,16 @@ const WorkspaceShell={
     this.settings();
   },
   settings(){
-    const drawer=$("settingsDrawer"),nav=$("settingsTabs"),content=$("settingsContent");
-    drawer.classList.add("settings-screen");nav.hidden=true;
-    const group=name=>{const g=document.createElement("section"),h=document.createElement("h3");h.textContent=name;g.className="settings-group";g.append(h);content.append(g);return g;};
-    const general=group("العامة"),templates=group("القوالب");
-    const section=(g,key,title,nodes,onOpen)=>{
-      const p=document.createElement("details"),summary=document.createElement("summary");p.className="settings-option";summary.textContent=title;
-      p.append(summary,...nodes.filter(Boolean));g.append(p);
-      for(const n of nodes.filter(Boolean)){n.hidden=false;n.removeAttribute("role");if(n.tagName==="DETAILS"){n.open=true;n.classList.add("settings-inner");}}
-      p.ontoggle=()=>{if(!p.open)return;for(const peer of content.querySelectorAll(".settings-option[open]"))if(peer!==p)peer.open=false;Workspace.activeTab=key;onOpen?.();};
-      return p;
-    };
-    this.options=new Map();
-    const add=(g,key,title,nodes,fn)=>this.options.set(key,section(g,key,title,nodes,fn));
-    add(general,"vehicle","المركبات والأسعار",[$("vehicleSettings")],()=>Images.vehiclePanel());
-    if(BankNominations.canManage())add(general,"bankPrices","المصارف والتسعيرات",[BankNominations.settingsButton()]);
-    add(general,"company","الشركات",[$("companySettings")],()=>Services.companyPanel());
+    const view=new SettingsView();
+    this.settingsView=view;
+    this.options=view.panels;
+    view.group("التفضيلات");
+    view.add("appearance","المظهر","sun","ألوان الواجهة وحجمها","ثيمات ثيم لون ألوان سمة حجم الخط تكبير تصغير",[$("appearanceSettings")]);
+    view.add("storage","الحفظ والنسخ السابقة","clock","النسخ الاحتياطية","استعادة استرجاع تنزيل تصدير تصميم JSON",[$("storageSettings")],()=>refreshBackups());
+    view.group("الإدارة");
+    view.add("staff","المستخدمون والصلاحيات","user","حسابات الموظفين","الموظفين موظف مستخدم حساب كلمة المرور طلبات الدخول",[$("staffSettings")],()=>StaffConsole.refresh());
     if(!Cloud.formsReady||SalesForms.managesBranches){
-      const branches=section(general,"device","الفروع",[]);
-      this.options.set("device",branches);
+      const branches=view.add("device","الفروع","pin","إدارة الفروع","وكلاء وكيل المحافظات صلاحيات الفرع",[]);
       const nested=title=>{
         const item=document.createElement("details"),summary=document.createElement("summary");
         item.className="branch-option";item.name="branch-settings";summary.textContent=title;
@@ -210,30 +201,33 @@ const WorkspaceShell={
         };
       }
     }
-    add(general,"staff","المستخدمون والصلاحيات",[content.querySelector('[data-settings-panel=staff]')],()=>StaffConsole.refresh());
+    view.add("company","الشركات","store","بيانات الشركة","اسم الشعار شعار الشركة صورة صور الأولوية المدير الهاتف",[$("companySettings")],()=>Services.companyPanel());
+    view.add("vehicle","المركبات والأسعار","car","دليل المركبات","سيارات سيارة صور الأسعار العلامة اللوحة الموديل",[$("vehicleSettings")],()=>Images.vehiclePanel());
+    if(BankNominations.canManage()){
+      const bankHost=document.createElement("div");
+      view.add("bankPrices","المصارف والتسعيرات","banks","التمويل المصرفي","الأسعار مصرف البنك البنوك الترشيح الحجز التسليم",[bankHost],()=>BankNominations.settings(bankHost));
+    }
+    view.group("العقود والكتب");
+    const variable=$("fieldActions")?.querySelector("button");
+    view.add("fill","المتغيرات","sliders","الخانات والمعادلات","متغير حقول الحقول الحسابات الخانات المطلوبة",[variable,$("requiredChoices")?.closest("details")],()=>Workspace.requiredSettings());
     if(Cloud.formsReady&&Cloud.company?.role==="administrator"){
       const host=document.createElement("div");
-      add(general,"agencies","الوكالات وطلب الإصدار",[host],()=>AgencyChoice.settings(host));
+      view.add("agencies","الوكالات وطلب الإصدار","agencies","إعدادات طلب الوكالات","الرسوم وكالة حد طلبات كليشة",[host],()=>AgencyChoice.settings(host));
     }
-    add(general,"appearance","المظهر",[$("appearanceSettings")]);
-    add(general,"storage","الحفظ والنسخ السابقة",[$("storageSettings")],()=>refreshBackups());
-    const variable=$("fieldActions")?.querySelector("button");
-    add(templates,"fill","المتغيرات",[variable,$("requiredChoices")?.closest("details")],()=>Workspace.requiredSettings());
     const action=(title,fn)=>{const b=document.createElement("button");b.textContent=title;b.onclick=()=>Promise.resolve().then(fn).catch(e=>Feedback.error(e));return b;};
     const designActions=document.createElement("div");designActions.className="design-settings-actions";
     designActions.append($("openDesign"),action("تعديل خانات الملء",()=>this.chooseDesign(true)),
       action("إضافة قالب عقد",()=>ContractTemplates.open()),action("إضافة قالب كتاب",()=>FieldStudio.book()));
     if(SheetLibrary.canManage())designActions.append(action("إدارة القوالب",()=>SheetLibrary.manage()));
-    add(templates,"design","التصاميم والملء",[designActions]);
+    view.add("design","التصاميم والملء","sheets","قوالب العقود والكتب","نموذج إضافة قالب كتاب عقد تصميم طباعة صفحات",[designActions]);
     for(const id of ["deviceSettings","designSettings","fillSettings"])$(id).hidden=true;
-    for(const panel of this.options.values())panel.name="workspace-settings-category";
-    Workspace.tab=name=>{const panel=this.options.get(name)||this.options.get("vehicle");panel.open=true;panel.scrollIntoView({block:"nearest"});};
+    view.finish();
     const close=$("closeSettings").onclick,button=$("closeSettings"),slot=document.createComment("settings exit");
     button.before(slot);
     const exit=()=>{
       close();
       for(const panel of this.options.get("device")?.querySelectorAll(".branch-option")||[]){
-        panel.open=false;panel.querySelector("form")?.remove();
+        panel.open=false;panel.querySelectorAll("form").forEach(form=>form.remove());
       }
       slot.after(button);
       if(Cloud.formsReady&&SalesForms.panel)return SalesForms.settingsClosed();

@@ -113,23 +113,35 @@ const AgencyRegister={
   make(tag,cls,text){
     const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;
   },
+  memoOptions:new Map([
+    ["واصل","paid"],["غير واصل","unpaid"],["يسدد عند الاستلام","later"],
+    ["نقص بالرسوم","fees"],["إلا بأمر الإدارة","hold"],["واصل بأمر الإدارة","approved"]
+  ]),
   memoEditor(value=""){
-    const m=this.make,box=m("div","agency-memo"),picker=m("select"),area=m("textarea");
-    picker.ariaLabel="اختيار ملاحظة جاهزة";
-    picker.add(new Option("ملاحظة جاهزة","",true,true));
-    picker.options[0].disabled=true;
-    for(const note of ["يسدد عند الاستلام","نقص بالرسوم","إلا بأمر الإدارة","واصل بأمر الإدارة"])
-      picker.add(new Option(note,note));
-    area.name="memo";area.rows=2;area.maxLength=1000;area.value=value??"";
-    area.ariaLabel="ملاحظة المتابعة";area.placeholder="أو اكتب ملاحظة هنا";
-    // Only the editable text is saved. Choosing a phrase never changes receipt status.
-    picker.onchange=()=>{
-      if(!picker.value)return;
-      area.value=picker.value;picker.value="";
-      area.setSelectionRange(area.value.length,area.value.length);
-    };
-    box.append(picker,area);
-    return {box,picker,area};
+    const m=this.make,box=m("div","agency-memo"),choices=m("div","agency-memo-options"),area=m("textarea");
+    choices.setAttribute("role","group");choices.ariaLabel="ملاحظة المتابعة";
+    const manual=value&&!this.memoOptions.has(value);
+    let selected=manual?null:value||"";
+    area.name="memo";area.rows=2;area.maxLength=1000;area.value=manual?value:"";
+    area.ariaLabel="نص الملاحظة";area.placeholder="اكتب الملاحظة";area.hidden=true;
+    const previous=m("span","agency-memo-previous",area.value);
+    previous.hidden=!manual;
+    const buttons=new Map();
+    for(const [note,tone] of [...this.memoOptions,["","empty"],[null,"manual"]]){
+      const button=m("button","",note===null?"ملاحظة يدوية":note||"بدون ملاحظة");
+      button.type="button";button.dataset.tone=tone;
+      button.ariaLabel=button.textContent;
+      button.setAttribute("aria-pressed",String(note===selected));
+      button.onclick=()=>{
+        buttons.get(selected).setAttribute("aria-pressed","false");
+        selected=note;button.setAttribute("aria-pressed","true");
+        previous.hidden=true;area.hidden=note!==null;
+        if(!area.hidden)area.focus();
+      };
+      choices.append(button);buttons.set(note,button);
+    }
+    box.append(choices,previous,area);
+    return {box,area,focus:()=>buttons.get(selected).focus(),get value(){return selected??area.value;}};
   },
   date(value){return String(value||"").slice(0,10).split("-").reverse().join("/");},
   async open(ui,ticket,quiet,slot=ui.registerSlot("archive","agencies")){
@@ -176,7 +188,7 @@ const AgencyRegister={
     const m=this.make,root=m("section","agency-register forms-register"),bar=m("div","agency-bar"),body=m("div","agency-body");
     const search=m("input");search.type="search";search.ariaLabel="بحث في الوكالات";
     search.placeholder="الاسم، اللوحة، الشاصي، المركبة أو رقم الطلب";
-    const filter=ui.select("تصنيف الوكالات",[["","كل الحالات"],["ready","جاهزة للطلب"],["pending","غير واصل"],["open","غير منجزة"],["done","منجزة"]],this.filter||"");
+    const filter=ui.select("تصنيف الوكالات",[["","كل الحالات"],["ready","جاهزة للطلب"],["pending","غير محددة للطلب"],["open","غير منجزة"],["done","منجزة"]],this.filter||"");
     const branches=ui.select("الفرع",[["","جميع الفروع"],...names.map(name=>[name,name])],this.branch);
     const print=ui.button("إصدار طلب وكالات",()=>this.pick(api));
     print.className="agency-primary";print.insertAdjacentHTML("afterbegin",Archive.icon("print"));
@@ -184,7 +196,7 @@ const AgencyRegister={
     bar.append(search,branches,filter);
     if(writing.length)bar.append(add,print);
     search.value=this.query||"";
-    const headings=["الاسم","الفرع","الشركة","اللوحة والشاصي","الاستلام","ملاحظة المتابعة","الإنجاز"];
+    const headings=["الاسم","الفرع","الشركة","اللوحة والشاصي","إدراج بالطلب","ملاحظة المتابعة","الإنجاز"];
     const grid=m("div","agency-grid agency-head");
     for(const title of headings)grid.append(m("span","",title));
     const count=m("span","agency-count");
@@ -215,7 +227,9 @@ const AgencyRegister={
       if(ready)ready.textContent=this.candidates(api).length+" جاهزة";
     };
     root.addEventListener("click",e=>{
-      if(root.hasAttribute("data-changing")&&e.target.closest(".agency-item button")&&!e.target.closest(".agency-inline"))e.stopPropagation();
+      if(root.hasAttribute("data-changing")&&e.target.closest(".agency-item :is(button,.agency-include)")&&!e.target.closest(".agency-inline")){
+        e.preventDefault();e.stopPropagation();
+      }
     },true);
     const paint=()=>{
       this.query=search.value;this.filter=filter.value;this.branch=branches.value;
@@ -311,33 +325,45 @@ const AgencyRegister={
       }else if(reason)badge.title=reason;
       item.append(badge);
     };
-    toggle("received","واصل","غير واصل",editable&&!row.completed,row.completed?"ألغِ الإنجاز أولاً":"الاستلام مقفل");
+    // Preserve existing selections. The saved inclusion flag is independent of the memo.
+    const include=m("label","agency-include"),check=m("input");
+    check.type="checkbox";check.name="received";check.checked=row.received;
+    check.disabled=!editable||row.completed;
+    check.ariaLabel="إدراج "+row.name+" في الطلب";
+    include.title=row.completed?"ألغِ الإنجاز أولاً":!editable?"لا يمكن تعديل هذا الطلب":
+      batch?"يُطبّق التغيير عند تعديل الطلب وإعادة طباعته":"حدّد لإدراج الاسم في الطلب";
+    check.onchange=async()=>{
+      await save({received:check.checked});
+      if(check.isConnected)check.checked=row.received;
+    };
+    include.append(check,m("span","","إدراج بالطلب"));item.append(include);
     const note=m("div","agency-note");item.append(note);
     const display=()=>{
       const open=m(editable?"button":"span","agency-note-text",row.memo||(editable?"＋ ملاحظة":"—"));
+      open.dataset.tone=this.memoOptions.get(row.memo)||(row.memo?"manual":"empty");
       open.title=row.memo||"ملاحظة المتابعة";
       if(editable){
         open.type="button";open.ariaLabel="ملاحظة "+row.name;
         open.onclick=()=>{
           const edit=m("form","agency-inline"),accept=m("button","agency-primary","حفظ"),cancel=m("button","","إلغاء");
-          const {box,picker,area}=this.memoEditor(row.memo);
+          const editor=this.memoEditor(row.memo);
           cancel.type="button";cancel.onclick=()=>{display();api.updateToolbar();};
           edit.onsubmit=e=>{
-            e.preventDefault();const memo=area.value.trim();
+            e.preventDefault();const memo=editor.value.trim();
             if(memo===(row.memo||""))return cancel.click();
             save({memo});
           };
-          area.onkeydown=e=>{
+          edit.onkeydown=e=>{
             if(e.key==="Escape"){e.stopPropagation();cancel.click();}
             if(e.key==="Enter"&&(e.ctrlKey||e.metaKey))edit.requestSubmit();
           };
-          edit.append(box,accept,cancel);note.replaceChildren(edit);api.updateToolbar();picker.focus();
+          edit.append(editor.box,accept,cancel);note.replaceChildren(edit);api.updateToolbar();editor.focus();
         };
       }
       note.replaceChildren(open);
     };
     display();
-    toggle("completed","منجزة","غير منجزة",write&&(batch||row.completed)&&row.received,"متاح بعد الاستلام وإصدار الطلب");
+    toggle("completed","منجزة","غير منجزة",write&&(batch||row.completed)&&row.received,"متاح بعد إدراج الاسم وإصدار الطلب");
     return item;
   },
   dialog(api,title){
@@ -386,11 +412,11 @@ const AgencyRegister={
     text("plate","اللوحة");Plate.bind(controls.plate);
     text("vin","الشاصي");controls.vin.dir="ltr";
     text("car","المركبة");text("model","الموديل");
-    const {box,area}=this.memoEditor(row.memo);
+    const editor=this.memoEditor(row.memo),{box}=editor;
     box.classList.add("agency-wide");
-    box.prepend(m("span","","ملاحظة المتابعة"));form.append(box);controls.memo=area;
+    box.prepend(m("span","","ملاحظة المتابعة"));form.append(box);controls.memo=editor;
     if(!row.id){
-      const input=m("input");input.type="checkbox";add("received","واصل",input);
+      const input=m("input");input.type="checkbox";add("received","إدراج الاسم في الطلب",input,true);
     }
     controls.vin.onchange=()=>{const value=VehicleYear.read(controls.vin.value);if(value)controls.model.value=value;};
     if(batch)form.append(m("small","agency-wide",api.records.unlimitedEdits
@@ -459,7 +485,7 @@ const AgencyRegister={
       list.append(line);
     }
     btn.onclick=()=>run(async()=>{await this.preview(api,batch,[...set],false);dlg.close();});
-    change();dlg.append(m("p","","الوكالات الواصلة فقط. غير المحددة تبقى بانتظار الطلب."),list,btn);
+    change();dlg.append(m("p","","تُدرج الأسماء المحددة بعلامة صح فقط. تبقى البقية بانتظار الطلب."),list,btn);
   },
   async preview(api,batch,ids,original){
     const m=this.make,choice={batch:batch?.id,ids,original};
@@ -515,19 +541,30 @@ const AgencyRegister={
     const font=el("link");font.rel="stylesheet";font.href=new URL("assets/css/contract-font.css",location.href).href;
     const loaded=new Promise((ok,fail)=>{font.onload=ok;font.onerror=fail;});
     const css=el("style",`
-      @page{size:A4 portrait;margin:13mm 12mm 14mm}
-      *{box-sizing:border-box}body{margin:0;color:#12283d;background:#fff;font:17px/1.45 Alyamama,serif}
-      main{max-width:186mm;margin:auto}header,footer{display:flex;align-items:center;justify-content:space-between}
-      header{border-bottom:1.1mm solid #193c57;padding:1mm 0 3mm;margin-bottom:4mm;position:relative}
-      header:after{content:"";position:absolute;bottom:-1.1mm;right:0;width:29%;height:1.1mm;background:#ae8744;print-color-adjust:exact}
-      img{width:43mm;height:13mm;object-fit:contain;filter:brightness(0) saturate(100%) invert(20%) sepia(25%) saturate(1026%) hue-rotate(163deg)}
-      small{font-size:15px}b{display:block}h1{font-size:23px;margin:2mm 0;text-align:center}
-      h1,p{overflow-wrap:anywhere;white-space:pre-line;break-after:avoid}p{margin:2mm 0 4mm}table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:16px}
-      th,td{border:.25mm solid #8297a5;padding:2mm 1.2mm;text-align:center;overflow-wrap:anywhere;white-space:pre-line}
-      th{background:#e4ecf1;font-weight:700;print-color-adjust:exact}thead{display:table-header-group}tr,footer{break-inside:avoid}
-      td bdi{display:block;unicode-bidi:isolate;font:inherit;overflow-wrap:anywhere}td:has(bdi){padding-inline:.4mm;font-size:15px}footer{margin:7mm 0 20mm;padding:3mm 6mm;border-top:.5mm solid #ae8744}
+      @page{size:A4 portrait;margin:8mm}
+      *{box-sizing:border-box}
+      body{margin:0;color:#102639;background:#fff;font:700 10.5pt/1.3 Alyamama,serif}
+      main{max-width:193mm;margin:auto}
+      header{display:grid;grid-template-columns:36mm minmax(0,1fr) 36mm;align-items:center;gap:2mm;
+        border-bottom:.6mm solid #193c57;padding-bottom:1.2mm;position:relative;break-after:avoid}
+      header:after{content:"";position:absolute;bottom:-.6mm;right:0;width:29%;height:.6mm;background:#ae8744;print-color-adjust:exact}
+      img{width:33mm;height:10mm;object-fit:contain;filter:brightness(0) saturate(100%) invert(20%) sepia(25%) saturate(1026%) hue-rotate(163deg)}
+      header>div{text-align:center;overflow-wrap:anywhere}header>div:last-child{text-align:end}
+      small{display:block;font-size:9.5pt}h1{font-size:14pt;line-height:1.18;margin:0}
+      h1,p{overflow-wrap:anywhere;white-space:pre-line;break-after:avoid}p{margin:1.2mm 0 1.5mm}
+      table{width:100%;border-collapse:collapse;table-layout:fixed;font:700 10.5pt/1.14 Alyamama,serif;
+        -webkit-print-color-adjust:exact;print-color-adjust:exact}
+      th,td{border:.2mm solid #788f9f;padding:.18mm .65mm;text-align:center;vertical-align:middle;
+        font:inherit;overflow-wrap:anywhere;white-space:pre-line}
+      th{padding-block:.55mm;background:#dce7ef}
+      .agency-row.shaded td{background:#eff4f8}
+      thead{display:table-header-group}tr,tbody:last-of-type{break-inside:avoid}
+      td bdi{display:block;unicode-bidi:isolate;font:inherit}
+      td[colspan]{border:none;padding:0;white-space:normal}
+      footer{display:flex;align-items:center;justify-content:space-between;
+        margin-top:2mm;padding:1mm 4mm 4mm;border-top:.35mm solid #ae8744}
       @media print{main{zoom:1!important}}
-      @media screen{body{background:#d7dde3;padding:10px}main{min-width:180mm;background:white;padding:7mm;min-height:254mm}}
+      @media screen{body{background:#d7dde3;padding:10px}main{width:210mm;max-width:none;background:white;padding:8mm 8.5mm;min-height:297mm}}
     `);
     doc.head.append(font,css);
     const main=el("main"),header=el("header"),logo=el("img"),meta=el("div");
@@ -535,15 +572,21 @@ const AgencyRegister={
     logo.alt="مجموعة البخيت";
     meta.append(el("b","العدد  "+view.number+" / "+view.year),el("small","التاريخ  "+this.date(view.date)));
     const branches=new Set(view.rows.map(row=>row.branch));
-    header.append(logo,el("b",branches.size===1?"فرع "+view.rows[0].branch:"طلب موحّد للفروع"),meta);
     const text=view.requestText||AgencyChoice.defaults;
-    main.append(header,el("h1",text.title),el("p",text.wording));
-    const table=el("table"),head=table.createTHead().insertRow(),body=table.createTBody();
-    for(const [name,width] of [["ت",4],["الاسم",19],["الفرع",11],["الشركة",13],["اللوحة",12],["رقم الشاصي",25],["الملاحظات",16]]){
+    const heading=el("div");
+    heading.append(el("h1",text.title),el("small",branches.size===1?"فرع "+view.rows[0].branch:"طلب موحّد للفروع"));
+    header.append(logo,heading,meta);
+    main.append(header,el("p",text.wording));
+    const table=el("table"),head=table.createTHead().insertRow();
+    for(const [name,width] of [["ت",4],["الاسم",25],["الفرع",9],["الشركة",12],["اللوحة",11],["رقم الشاصي",21],["الملاحظات",18]]){
       const th=el("th",name);th.style.width=width+"%";head.append(th);
     }
+    // A separate final row group keeps the signatures with the last entries
+    // even when a long request spans several sheets. The headings still repeat.
+    const body=table.createTBody(),closing=view.rows.length>2?table.createTBody():body;
     view.rows.forEach((r,i)=>{
-      const tr=body.insertRow();
+      const tr=(i<view.rows.length-2?body:closing).insertRow();
+      tr.className=i%2?"agency-row shaded":"agency-row";
       for(const value of [i+1,r.name,r.branch,this.company(r)])tr.insertCell().textContent=value||"—";
       const plate=el("bdi",Plate.printed(r.plate)||"—"),vin=el("bdi",r.vin||"—");
       plate.dir=Plate.direction(r.plate||"");vin.dir="ltr";
@@ -552,10 +595,13 @@ const AgencyRegister={
       tr.insertCell().textContent=r.memo||"—";
     });
     const footer=el("footer");footer.append(el("b","عدد الوكالات  "+view.rows.length),el("b","مسؤول العقود"),el("b","المصادقة"));
-    main.append(table,footer);doc.body.replaceChildren(main);
+    const signatures=closing.insertRow().insertCell();
+    signatures.colSpan=head.cells.length;signatures.append(footer);
+    main.append(table);doc.body.replaceChildren(main);
     await Promise.all([loaded,logo.decode()]);
-    await doc.fonts.load("700 17px Alyamama");await doc.fonts.ready;
-    const resize=()=>{main.style.zoom=String(Math.min(1,Math.max(.25,(frame.clientWidth-24)/702)));};
+    await doc.fonts.load("700 10.5pt Alyamama");await doc.fonts.ready;
+    // Fit the same A4 sheet used for printing without changing column widths.
+    const resize=()=>{main.style.zoom=String(Math.min(1,Math.max(.25,(doc.documentElement.clientWidth-22)/(210*96/25.4))));};
     resize();
     const observer=new ResizeObserver(resize);observer.observe(frame);
     frame.closest("dialog").addEventListener("close",()=>observer.disconnect(),{once:true});

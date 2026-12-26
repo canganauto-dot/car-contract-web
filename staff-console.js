@@ -401,7 +401,10 @@ const StaffConsole = {
         rights.textContent=Object.entries(staffRights).filter(([key])=>staffCan(c,key,branch.value)).map(([,right])=>right.label).join(" · ");
       };
       branch.onchange();
-      head.append(staffField("صلاحياتي في الفرع", branch), rights);
+      const access = staffElement("details");
+      access.className="staff-access";
+      access.append(staffElement("summary","صلاحياتي حسب الفرع"),staffField("صلاحياتي في الفرع", branch), rights);
+      head.append(access);
     }
     if (staffCan(c,"memberships")){
       this.directory(c,rows);

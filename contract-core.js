@@ -505,26 +505,41 @@ function fillCompany() {
     .join("");
   Services.companyPanel();
 }
-function renderCatalog() {
-  $("catalogRows").innerHTML = cfg.cars
+function renderCatalog(cars = cfg.cars) {
+  const rows = $("catalogRows");
+  rows.innerHTML = cars
     .map(
       (c, i) =>
         '<tr data-car-index="' +
         i +
-        '"><td><input data-k="order" type="number" min="1" value="' +
+        '"><td><input data-k="order" aria-label="ترتيب المركبة" type="number" min="1" value="' +
         c.order +
-        '" style="width:45px"></td><td><input data-k="name" value="' +
+        '"></td><td><input data-k="name" aria-label="اسم المركبة" value="' +
         esc(c.name) +
-        '"></td><td><select data-k="brand"><option value="changan" ' +
+        '"></td><td><select data-k="brand" aria-label="العلامة"><option value="changan" ' +
         (c.brand === "changan" ? "selected" : "") +
         '>شانجان</option><option value="deepal" ' +
         (c.brand === "deepal" ? "selected" : "") +
         '>ديبال</option></select></td><td><input data-k="cargo" type="checkbox" aria-label="مركبة حمل" ' +
-        (c.cargo ? "checked" : "") + '></td><td><button data-remove-car="' +
+        (c.cargo ? "checked" : "") + '></td><td><button aria-label="حذف المركبة" data-remove-car="' +
         i +
         '">×</button></td></tr>',
     )
     .join("");
+  for (const row of rows.rows) row.vehicle = cars[Number(row.dataset.carIndex)];
+  $("catalogSearch").oninput?.();
+}
+
+// Editing a filtered catalogue still works on the complete list. Add/remove
+// are staged along with field edits until the user explicitly saves the list.
+function catalogEdits() {
+  return Array.from($("catalogRows").rows, row => ({
+    ...row.vehicle,
+    order: Number(row.querySelector("[data-k=order]").value),
+    name: row.querySelector("[data-k=name]").value.trim(),
+    brand: row.querySelector("[data-k=brand]").value,
+    cargo: row.querySelector("[data-k=cargo]").checked,
+  }));
 }
 
 function normalizeConfig(c) {
@@ -844,7 +859,8 @@ async function refreshBackups() {
     $("backupList").add(
       new Option(new Date(b.time).toLocaleString("ar-IQ"), b.id),
     );
-  $("backupStatus").textContent = list.length + " نسخة محفوظة في هذا المتصفح";
+  for(const id of ["backupList","downloadBackup","restoreBackup"]) $(id).disabled = !list.length;
+  $("backupStatus").textContent = list.length ? "يحتفظ المتصفح بآخر 10 نسخ من إعداداتك." : "لا توجد نسخ محفوظة في هذا المتصفح.";
 }
 function readImage(file) {
   return new Promise((resolve, reject) => {
@@ -979,9 +995,12 @@ function bindEvents() {
     $("cards").hidden = false;
     $("settingsDrawer").hidden = false;
     $("shade").hidden = false;
+    $("catalogSearch").value = "";
     renderCatalog();
-    Images.vehiclePanel();
-    refreshBackups();
+    if (!WorkspaceShell.settingsView) {
+      Images.vehiclePanel();
+      refreshBackups();
+    }
   };
   $("closeSettings").onclick = $("shade").onclick = () => {
     $("settingsDrawer").hidden = true;
@@ -1113,32 +1132,28 @@ function bindEvents() {
     scheduleConfig();
   };
   $("addCar").onclick = () => {
-    cfg.cars.push({
-      order: Math.max(0, ...cfg.cars.map((c) => c.order)) + 1,
+    $("catalogSearch").value = "";
+    const cars = catalogEdits();
+    cars.push({
+      order: Math.max(0, ...cars.map((c) => c.order)) + 1,
       name: "سيارة جديدة",
       brand: "changan",
       aliases: [],
     });
-    renderCatalog();
+    renderCatalog(cars);
+    const name=$("catalogRows").lastElementChild.querySelector("[data-k=name]");
+    name.focus();name.select();
   };
   $("catalogRows").onclick = (e) => {
     const b = e.target.closest("[data-remove-car]");
     if (b) {
-      cfg.cars.splice(Number(b.dataset.removeCar), 1);
-      renderCatalog();
+      const cars = catalogEdits();
+      cars.splice(Number(b.dataset.removeCar), 1);
+      renderCatalog(cars);
     }
   };
   $("saveCatalog").onclick = () => {
-    const arr = [...$("catalogRows").querySelectorAll("tr")].map((tr) => {
-      const old = cfg.cars[Number(tr.dataset.carIndex)];
-      return {
-        ...old,
-        order: Number(tr.querySelector("[data-k=order]").value),
-        name: tr.querySelector("[data-k=name]").value.trim(),
-        brand: tr.querySelector("[data-k=brand]").value,
-        cargo: tr.querySelector("[data-k=cargo]").checked,
-      };
-    });
+    const arr = catalogEdits();
     if (
       arr.some((c) => !Number.isInteger(c.order) || c.order < 1 || !c.name) ||
       new Set(arr.map((c) => c.order)).size !== arr.length

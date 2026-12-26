@@ -210,7 +210,7 @@ const serve = require("./server.cjs");
       console.log("PASS branch choice before reservation, Dora default independent of archive and fixed single branch");
       await btn(owner.locator(".bk-rail"),"الإعدادات").click();
       const staffSettings=owner.locator("#settingsDrawer");
-      await staffSettings.locator("summary:visible").filter({hasText:"المستخدمون والصلاحيات"}).click();
+      await staffSettings.getByRole("button",{name:"المستخدمون والصلاحيات",exact:true}).click();
       const me=staffSettings.locator("tbody tr").filter({has:owner.getByText("admin",{exact:true})});
       const dialog=owner.locator("dialog.staff-dialog[open]");
       const pref=label(dialog,"الفرع الافتراضي للكتابة");
@@ -347,7 +347,7 @@ const serve = require("./server.cjs");
     }
     await assert.rejects(policy(peer,"document_permissions_save",{branch:main.id,employee:peer,version:0,rules:{"book:4":true}}),{code:"42501"});
     console.log("PASS a denied contract and book disappear in one branch only, prior issue stays readable, number reservations denied");
-    await settings.locator("summary:visible").filter({hasText:"المستخدمون والصلاحيات"}).click();
+    await settings.getByRole("button",{name:"المستخدمون والصلاحيات",exact:true}).click();
     const individual=async changes=>{
       await btn(settings,"صلاحيات موظف أول").click();
       const dialog=owner.getByRole("dialog",{name:"صلاحيات موظف أول"});

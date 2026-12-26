@@ -43,14 +43,23 @@ module.exports=async(page,insert)=>{
     await page.waitForFunction(()=>document.querySelector(".agency-preview footer button")?.disabled===false);
     const frame=preview.frameLocator("iframe");
     assert.equal(await frame.locator("h1").innerText(),"طلب تنظيم وكالات المركبات");
-    assert.equal(await frame.locator("tbody tr").count(),count);
-    assert.equal(await frame.locator("tbody tr").first().locator("td bdi").first().getAttribute("dir"),"ltr");
-    assert.equal(await frame.locator("tbody tr").first().locator("td bdi").count(),2);
+    const entries=frame.locator("tbody tr.agency-row");
+    assert.equal(await entries.count(),count);
+    assert.equal(await entries.first().locator("td bdi").first().getAttribute("dir"),"ltr");
+    assert.equal(await entries.first().locator("td bdi").count(),2);
     assert.deepEqual(await frame.locator("th").allTextContents(),["ت","الاسم","الفرع","الشركة","اللوحة","رقم الشاصي","الملاحظات"]);
-    assert(await frame.locator("tbody tr").evaluateAll(rows=>rows.every(({cells})=>
+    assert(await entries.evaluateAll(rows=>rows.every(({cells})=>
       cells.length===7&&cells[4].querySelector("bdi")&&cells[5].querySelector("bdi[dir=ltr]")&&
       /^\d\d/.test(cells[4].textContent.replace(/[\u2066-\u2069]/g,""))&&/^TEST\w{13}$/.test(cells[5].textContent))));
-    assert.equal(await frame.locator("tbody tr").first().locator("td bdi").last().evaluate(n=>getComputedStyle(n).fontFamily===getComputedStyle(n.closest("tr")).fontFamily),true);
+    assert.equal(await entries.first().locator("td bdi").last().evaluate(n=>getComputedStyle(n).fontFamily===getComputedStyle(n.closest("tr")).fontFamily),true);
+    assert(await frame.locator("th,.agency-row td,bdi").evaluateAll(cells=>cells.every(c=>Number(getComputedStyle(c).fontWeight)>=700)));
+    assert(await entries.evaluateAll(rows=>rows.every((row,i)=>{
+      const name=getComputedStyle(row.cells[1]);
+      return [...row.cells].every(c=>parseFloat(getComputedStyle(c).fontSize)===14)
+        && (name.backgroundColor==="rgb(239, 244, 248)")===(i%2===1);
+    })));
+    assert.equal(await frame.locator("tbody:last-of-type .agency-row").count(),Math.min(2,count));
+    assert.equal(await frame.locator("tbody:last-of-type footer").count(),1);
     assert(!/\bimad\b/.test(await frame.locator("tbody").innerText()));
     assert(!await frame.getByText("مثال غير واصل").count());
     if(out){
@@ -79,7 +88,7 @@ module.exports=async(page,insert)=>{
   const row=grid.locator(".agency-item").filter({hasText:sample[0][0]});
   await button("غير منجزة",row).click();
   await row.getByText("منجزة",{exact:true}).waitFor();
-  assert.equal(await button("واصل",row).count(),0);
+  assert(await row.locator(".agency-include input").isDisabled());
   assert.equal(await row.locator(".agency-vin").evaluate(el=>getComputedStyle(el).fontFamily===getComputedStyle(el.closest(".agency-item")).fontFamily),true);
   const stacked=()=>row.locator(".agency-identifiers").evaluate(n=>n.children.length===2&&
     n.firstElementChild.getBoundingClientRect().bottom<=n.lastElementChild.getBoundingClientRect().top+1);
@@ -87,11 +96,13 @@ module.exports=async(page,insert)=>{
   const pending=grid.locator(".agency-item").filter({hasText:sample[5][0]});
   assert.equal(await button("غير منجزة",pending).count(),0);
   await pending.locator(".agency-note-text").click();
+  await button("ملاحظة يدوية",pending).click();
   await pending.locator("textarea").fill("قيد المراجعة");
   if(out)await pending.screenshot({path:path.join(out,"agency-inline.png")});
   await button("حفظ",pending).click();
   await pending.getByText("قيد المراجعة").waitFor();
   await pending.locator(".agency-note-text").click();
+  await button("ملاحظة يدوية",pending).click();
   await pending.locator("textarea").fill("إلغاء التعديل");
   await button("إلغاء",pending).click();
   assert(await pending.getByText("قيد المراجعة").isVisible());

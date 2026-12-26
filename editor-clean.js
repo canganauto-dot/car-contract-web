@@ -208,7 +208,7 @@ class ContractEditor extends DocumentSceneRenderer {
     this.approving=true;
     try {
       await Activity.blocking("جارٍ اعتماد التصميم",()=>this.publishDesign());
-      WorkspaceShell.options?.get("design")?.querySelector("summary")?.focus({preventScroll:true});
+      $("openDesign")?.focus({preventScroll:true});
     } catch(error) {
       await Feedback.error(error);
     } finally {this.approving=false;}

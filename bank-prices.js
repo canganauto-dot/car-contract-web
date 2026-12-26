@@ -66,7 +66,7 @@ const BankPrices={
     dlg.append(summary,ui.el("small","المصدر "+source+(skipped?" · تم تجاهل "+skipped+" بلا سعر":"")),body,
       ui.el("small","تبقى الأسعار الأخرى كما هي. اضغط «حفظ التغييرات» في شاشة المصرف لاعتماد القائمة."),footer);
   },
-  editor(bank,banks,host,msg,save){
+  editor(bank,banks,host,msg,save,listId){
     const ui=BankNominations;
     bank.prices=this.complete(bank.prices);
     const title=ui.el("div",null,"bank-price-title"),counter=ui.el("small"),
@@ -97,7 +97,7 @@ const BankPrices={
       const line=ui.el("div",null,"bank-price");
       line.price=p;
       const car=ui.input(p.car,"المركبة",v=>p.car=v);
-      car.setAttribute("list","bank-cars");car.placeholder="اسم المركبة";car.maxLength=140;
+      car.setAttribute("list",listId);car.placeholder="اسم المركبة";car.maxLength=140;
       const year=ui.input(p.year,"الموديل",v=>p.year=v,true);year.placeholder="الكل";year.maxLength=4;
       const n=BankTerms.dinars(p.price);
       const price=ui.input(n>0?money(n):p.price,"السعر بالدينار",v=>p.price=v,true);
@@ -130,16 +130,16 @@ const BankPrices={
     file.onchange=async()=>{
       const chosen=file.files?.[0];
       if(!chosen)return;
-      const dialog=host.closest("dialog");
-      host.inert=dialog.querySelector("nav").inert=save.disabled=true;
+      const nav=host.closest(".bank-admin").querySelector("nav");
+      host.inert=nav.inert=save.disabled=true;
       msg.textContent="جارٍ قراءة ملف الأسعار…";
       try{
         const {prices,skipped}=await PriceWorkbook.read(chosen);
-        if(!dialog.open||!file.isConnected)return;
+        if(!file.isConnected||!host.getClientRects().length)return;
         msg.textContent="";
         this.review(bank,chosen.name,prices,skipped,applied);
       }catch(e){msg.textContent=e.message;}
-      finally{host.inert=dialog.querySelector("nav").inert=save.disabled=false;}
+      finally{host.inert=nav.inert=save.disabled=false;}
     };
     const append=ui.button("+ تسعيرة",()=>{
       const p={car:"",year:"",price:""};
