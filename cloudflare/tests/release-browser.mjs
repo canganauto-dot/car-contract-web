@@ -1347,17 +1347,68 @@ test("contract entry keeps one editable classification beside the vehicle",async
   assert.deepEqual(errors,[]);
 });
 
-test("contract print archives immediately, export replaces and a new number creates a separate record", async t => {
-  const {DB,password}=await printWorkspace(t);
-  const revisions=()=>new Map(DB.db.prepare("SELECT client_key,current_revision_id FROM app__contracts WHERE current_revision_id IS NOT NULL")
-    .all().map(row=>[row.client_key,row.current_revision_id]));
-  const existing=revisions();
+function addPrintSeller(DB){
   DB.db.exec(`
     INSERT INTO auth__users(id,is_sso_user,is_anonymous) VALUES('${seller}',0,0);
     INSERT INTO app__employees VALUES('${seller}','بائع تجريبي',1,CURRENT_TIMESTAMP);
     INSERT INTO app__company_memberships VALUES('test','${seller}','staff',1,1,'sales');
     INSERT INTO app__branch_memberships VALUES('test','br','${seller}','employee',1);
   `);
+}
+test("instalment overage warns before printing, keeps the final date and flags review",async t=>{
+  const {DB,password}=await printWorkspace(t);
+  addPrintSeller(DB);
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  await page.evaluate(async seller=>{
+    await SalesForms.directContract("installment","A");
+    Object.assign(d,{buyer:"تجربة أقساط",formSellerId:seller,car:"شانجان",vin:"TEST0002",plate:"11A45678",model:"2026",
+      total:"5500000",deposit:"1000000",payment:"2500000",count:"3",phaseEnabled:false,
+      firstDate:"2030-01-31",firstAuto:false,intervalMonths:1,extras:[]});
+    render();saveDraft();await Services.flush();
+    window.printCount=0;
+    window.print=()=>{
+      window.printCount++;
+      window.dispatchEvent(new Event("beforeprint"));
+      window.dispatchEvent(new Event("afterprint"));
+    };
+  },seller);
+  DB.db.prepare("UPDATE contract_private__print_layouts SET settings=? WHERE company_id='test' AND digest=X'01'")
+    .run(await page.evaluate(()=>JSON.stringify({design:cfg.design})));
+  assert.deepEqual(await page.evaluate(()=>{
+    const values=context(),rows=Schedule.rows(d);
+    const old=Schedule.entries;Schedule.entries=rows;
+    const grid=Schedule.values({id:-1});Schedule.entries=old;
+    return [values.last,values.lastWords,values.lastDate,grid.scheduleValue3,grid.scheduleDate3,
+      BakheetDesk.moneyPlan({...d,total:Number(d.total),kind:d.contractType}).review];
+  }),["—","—","31/03/2030","—","31/03/2030",true]);
+  const print=page.locator("#printShortcut"),notice=page.locator("#feedbackDialog[open]");
+  await print.click();await notice.waitFor();
+  assert.match(await notice.innerText(),/500,000.*31\/03\/2030/);
+  await notice.locator("#feedbackCancel").click();
+  assert.equal(await page.evaluate(()=>window.printCount),0);
+  await print.click();await notice.locator("#feedbackAccept").click();
+  await page.waitForFunction(()=>!!document.querySelector("#feedbackDialog[open]")||d.rewriteRevision&&!Services.printPending);
+  assert.deepEqual(await notice.allTextContents(),[]);
+  assert.equal(await page.evaluate(()=>window.printCount),1);
+  const revision=await page.evaluate(()=>d.rewriteRevision);
+  assert.deepEqual(DB.db.prepare("SELECT amount FROM app__payment_schedule WHERE revision_id=? ORDER BY ordinal").all(revision).map(r=>r.amount),[1000000,2500000,2500000]);
+  const {revisionData}=await import("../worker/archive.mjs");
+  const saved=await revisionData(DB,DB.db.prepare("SELECT * FROM app__revisions WHERE id=?").get(revision));
+  assert.deepEqual(await page.evaluate(raw=>{
+    const archived=normalizeData(raw,{archived:true});
+    const historical=normalizeData({...raw,omitFinalAmount:undefined},{archived:true});
+    const last=Schedule.rows(archived).at(-1);
+    return [last.date,last.value,calculate(historical).last];
+  },saved),["2030-03-31",null,2500000]);
+  assert.deepEqual(errors,[]);
+});
+
+test("contract print archives immediately, export replaces and a new number creates a separate record", async t => {
+  const {DB,password}=await printWorkspace(t);
+  const revisions=()=>new Map(DB.db.prepare("SELECT client_key,current_revision_id FROM app__contracts WHERE current_revision_id IS NOT NULL")
+    .all().map(row=>[row.client_key,row.current_revision_id]));
+  const existing=revisions();
+  addPrintSeller(DB);
   const {page,errors,calls}=await signIn(t,DB,"demofixture",password);
   await page.evaluate(async seller=>{
     await SalesForms.directContract("cash","A");

@@ -748,6 +748,8 @@ class ContractServices {
     const selected=(App.displayPages||[]).filter(page=>Schedule.enabled(page.id));
     const pages=ArchiveOutput.capturePages(d,selected,$("pages").querySelectorAll(".paper[data-page]"));
     const data=External.freezeWaiverDate(activeContractData(SmartTables.snapshot(d)));
+    if(!PrintPlan.isBook(d) && calculate(d).omitFinalAmount)data.omitFinalAmount=true;
+    else delete data.omitFinalAmount;
     return {data:TransferLetter.forIssue(data,pages.ownershipPages),confirmedPrint,settings:clone(cfg),...pages};
   }
   afterPrint() {

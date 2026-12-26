@@ -251,7 +251,8 @@ const VariableRules = {
         }
         const linked=changed.has(key)&&Object.hasOwn(this.outputs,key);
         const expression=spec?.expression||(linked?this.outputs[key]:null);
-        if(expression){
+        const dash=balance.omitFinalAmount && (key==="last" || key==="lastWords");
+        if(expression && !dash){
           n=arithmetic(expression,id=>{
             if(id==="value"&&spec?.source==="formula")throw Error("لا توجد قيمة أصلية للمعادلة الجديدة.");
             const item=id==="value"?{n,raw}:read(id);
@@ -287,7 +288,8 @@ const VariableRules = {
         // Each intermediate payment gets its own amount and date in the same template.
         let runs;
         const enabled=key==="exchangeLast"?d.contractType==="exchange"&&balance.count>0:!!originalValue;
-        if(variant)runs=phrase(key,key===previewKey?VariableWording.examples:{});
+        if(dash)runs=scalar("—");
+        else if(variant)runs=phrase(key,key===previewKey?VariableWording.examples:{});
         else if(conditional&&key!==previewKey&&!enabled)runs=[];
         else if(key==="settleRows"&&base[BookModels.settlementLines]?.length)
           runs=base[BookModels.settlementLines].flatMap(row=>[...compose(row),{text:" "}]);

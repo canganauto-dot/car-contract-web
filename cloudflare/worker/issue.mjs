@@ -266,6 +266,8 @@ function project(d) {
   }
   const f = projected.finance;
   if (f) {
+    const scheduled=f.rows.reduce((total, x) => total + x.amount, 0);
+    const excess=f.installmentReview?.excess ?? 0;
     if (
       f.total <= 0 ||
       !Number.isSafeInteger(f.total) ||
@@ -274,9 +276,7 @@ function project(d) {
         (x) =>
           !Number.isSafeInteger(x.amount) || x.amount <= 0 || !dateOK(x.date),
       ) ||
-      (f.mode === "installment" &&
-        f.rows.reduce((total, x) => total + x.amount, 0) !== f.total) ||
-      f.rows.reduce((total, x) => total + x.amount, 0) > f.total ||
+      (f.mode === "installment" ? scheduled !== f.total + excess : scheduled > f.total) ||
       (f.deposit > 0 && f.depositDate !== (d.depositDate || d.contractDate))
     )
       invalid("راجع المبالغ وتواريخ الدفعات والأقساط.");

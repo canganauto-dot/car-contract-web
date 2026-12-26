@@ -339,6 +339,16 @@ const { PGlite } = require("@electric-sql/pglite");
     console.log("PASS receipt dates follow contract date, in all modes");
     for (const value of ["5000000", "6000000"])
       assert.throws(() => projection({ ...loan, payment: value }), /للقسط الأخير/);
+    for(const phaseEnabled of [false,true])for(const payment of ["5000000","6000000"]){
+      const data={...loan,phaseEnabled,payment,phaseCount:"1",phasePayment:payment,phaseSecondCount:"1",omitFinalAmount:true};
+      const plan=ui.calculate(data);
+      assert(plan.omitFinalAmount && plan.installmentWarning);
+      assert.deepEqual(Array.from(plan.errors),[]);
+      const result=projection(data).finance;
+      assert.deepEqual(result.installmentReview,{date:plan.lastDate,excess:2*Number(payment)-Number(loan.total)});
+      assert.deepEqual(result.rows.map(x=>x.amount),[Number(payment),Number(payment)]);
+      assert.throws(()=>projection({...data,firstDate:""}),/تاريخ/);
+    }
     assert.throws(
       () =>
         projection({

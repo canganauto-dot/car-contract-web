@@ -21,6 +21,10 @@ export function projection(source:Record<string,any>){
  const f=calculate(d);if(f.errors.length)throw Error(f.errors.join(" · "));
  const cashRows="cashRows" in f?f.cashRows:[];
  const inst=d.contractType==="installment" || d.contractType==="exchange" && d.exchangeManual!=="1";
+ // Only the warned print/export path may omit a non-positive final amount.
+ // Recompute the discrepancy here. Never accept an excess amount from the client.
+ const review=inst && "omitFinalAmount" in f && f.omitFinalAmount;
+ if(review && d.omitFinalAmount!==true)throw Error("لا يبقى مبلغ موجب للقسط الأخير. أكّد تنبيه الأقساط قبل الإصدار.");
  const rows:Record<string,unknown>[]=[];
  const push=(kind:string,label:string,value:number,date:string)=>{if(value>0)rows.push({kind,label,amount:value,date:date||null})};
  const depositDate=receivedDate(d);
@@ -34,5 +38,6 @@ export function projection(source:Record<string,any>){
  }
  return {parties:parties.filter(x=>x.name),vehicles,finance:{mode:inst?"installment":d.contractType==="exchange"?"exchange_manual":d.contractType,
   total:f.total,deposit:f.deposit,depositDate,count:f.count,payment:f.payment,interval:f.interval,earlyCount:f.earlyCount,earlyPayment:f.earlyPayment,
+  ...(review?{installmentReview:{date:f.lastDate,excess:f.earlyCount*f.earlyPayment+f.secondCount*f.payment-f.remaining}}:{}),
   split:cashRows.length>0,rows}};
 }

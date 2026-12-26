@@ -150,8 +150,8 @@ function variableBase(r = calculate(d),compact=false,inputs=FieldStudio.inputVal
     depositWords: words(r.deposit),
     payment: money(r.payment),
     paymentWords: words(r.payment),
-    last: r.last < 0 ? "-" : money(r.last),
-    lastWords: r.last < 0 ? "-" : words(r.last),
+    last: r.omitFinalAmount ? "—" : r.last < 0 ? "-" : money(r.last),
+    lastWords: r.omitFinalAmount ? "—" : r.last < 0 ? "-" : words(r.last),
     remaining: money(r.remaining),
     remainingWords: words(r.remaining),
     duration: r.duration,
@@ -610,6 +610,7 @@ function normalizeData(raw, { archived = false } = {}) {
   if(typeof result.standaloneBook==="number")result.standaloneBook=String(result.standaloneBook);
   if (archived) {
     archivedCalculations.add(result);
+    if(raw.omitFinalAmount===true)result.omitFinalAmount=true;
     if(raw.depositDate)result.depositDate=raw.depositDate;
     if (raw.paymentPlanVersion === 2) result.paymentPlanVersion = 2;
   }
@@ -1255,6 +1256,7 @@ async function prepareDocumentOutput(issueOnly,printOnly=false){
       return Feedback.notice([reminder, overflow.join("\n")].filter(Boolean).join("\n\n"));
     }
     const missing = reminder ? [reminder] : [];
+    if(!PrintPlan.isBook(d) && r.installmentWarning)missing.unshift(r.installmentWarning);
     if(warning)missing.push(warning);
     if (!d.standaloneBook && Schedule.enabled(2) && !Images.source({ binding: "receipt" }))
       missing.push("صورة الصفحة الثانية لم تضف");

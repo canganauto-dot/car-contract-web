@@ -26,7 +26,7 @@ const Schedule = {
         add(
           last ? "الأخير · " + (i + 1) : "قسط " + (i + 1),
           last
-            ? r.last
+            ? (r.omitFinalAmount ? null : r.last)
             : r.phase && i < r.earlyCount
               ? r.earlyPayment
               : r.payment,
@@ -208,7 +208,7 @@ const Schedule = {
           row = rows[k];
         values["scheduleLabel" + k] = row?.label || "";
         values["scheduleDate" + k] = row ? dateLabel(row.date) : "";
-        values["scheduleValue" + k] = row ? (row.value < 0 ? "-" : money(row.value)) : "";
+        values["scheduleValue" + k] = row ? (row.value===null ? "—" : row.value < 0 ? "-" : money(row.value)) : "";
         values["scheduleCheck" + k] = "";
       }
     return values;

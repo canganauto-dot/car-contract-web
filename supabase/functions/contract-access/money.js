@@ -316,13 +316,12 @@ function calculate(d) {
         : 0,
     installmentsExceedBalance = remaining > 0 && count > 0 && balancingLast <= 0,
     legacy = archivedCalculations.has(d),
-    last = installmentsExceedBalance ? (legacy ? (payment > 0 ? payment : earlyPayment) : 0) : balancingLast;
+    omitFinalAmount = installmentsExceedBalance && (!legacy || d.omitFinalAmount === true),
+    last = omitFinalAmount ? 0 : installmentsExceedBalance ? (payment > 0 ? payment : earlyPayment) : balancingLast;
   // The archive counts the down payment and dated payments in the 1,200
   // schedule rows. Catch a plan over that limit before handing it to print.
   if (!legacy && count <= 1200 && count + Number(deposit > 0) + extraAmounts.filter(n => n > 0).length > 1200)
     errors.push("جدول السداد يتجاوز 1200 دفعة شاملة الواصل والدفعات الإضافية والأقساط. راجع عدد الأقساط قبل الطباعة.");
-  if (installmentsExceedBalance && !legacy)
-    errors.push("لا يبقى مبلغ موجب للقسط الأخير. راجع عدد الأقساط وقيمتها والدفعات حتى يطابق المجموع المبلغ الكلي.");
   if (remaining < 0)
     errors.push("المقدمة والدفعات الإضافية تتجاوز المبلغ الكلي.");
   if (remaining > 0 && count < 1)
@@ -363,6 +362,13 @@ function calculate(d) {
     remaining,
     last,
     installmentsExceedBalance,
+    omitFinalAmount,
+    installmentWarning: omitFinalAmount
+      ? (balancingLast < 0
+        ? "تنبيه: مجموع الأقساط السابقة يتجاوز الرصيد المتبقي بمقدار " + money(-balancingLast) + " د.ع."
+        : "تنبيه: الأقساط السابقة تغطي الرصيد المتبقي بالكامل.") +
+        " سيظهر مبلغ القسط الأخير كشرطة (—) مع بقاء تاريخ السداد " + dateLabel(lastDate) + "."
+      : "",
     errors,
     lastDate,
     secondDate,
