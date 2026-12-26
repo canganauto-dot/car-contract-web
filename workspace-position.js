@@ -206,12 +206,14 @@ const WorkspacePosition={
     const p=this.saved;if(!p)return;
     this.saved=null;this.restoring=true;
     if(p.tab==="home"&&!p.desk?.explicit&&!p.doc&&!p.form&&!p.design&&p.settings===undefined)p.tab="archive";
-    const ui=SalesForms,hosted=Cloud.formsReady,tab=Cloud.restricted&&!(p.tab==="home"&&BakheetDesk.formsDashboard())?"forms":(["home","archive","drafts","forms"].includes(p.tab)?p.tab:"archive");
+    const ui=SalesForms,hosted=Cloud.formsReady;
+    let tab=Cloud.restricted?"forms":(["home","archive","drafts","forms"].includes(p.tab)?p.tab:"archive");
     try{
       if(hosted&&!Cloud.agent){
         this.register(p);
         if(tab==="home"&&p.desk?.period)ui.restoredPeriod=p.desk.period;
         await ui.open(tab);
+        tab=ui.currentTab;
       }
       if(tab==="home"&&p.desk&&BakheetDesk.root?.isConnected){
         const view=p.desk;

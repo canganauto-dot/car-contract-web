@@ -128,13 +128,8 @@ export async function formsList(db, actor, p, detail = false) {
     "coalesce(s.published,s.created_at)",
     "s.id",
   );
-  // Cross-month dashboard ranges still use the register's authorized rows.
-  // Filter published dates before paging, including the Baghdad day bounds.
-  if (!detail && p.overview===true && p.from && p.until) {
-    const published=utcOrder("s.published");
-    page.where += ` AND s.published IS NOT NULL AND ${published}>=? AND ${published}<?`;
-    page.args.push(utcCursor(p.from),utcCursor(p.until));
-  }
+  // The management dashboard uses issued contracts, never the sales-form feed.
+  if (!detail && (p.overview===true || p.dashboard===true)) throw new AuthError(403);
   // Keep documents, photos and custom fields off the register path. The HR
   // detail endpoint needs the complete data of just the requested form.
   const columns = detail
@@ -260,9 +255,7 @@ export async function formsList(db, actor, p, detail = false) {
     } else {
       items.push({
         ...base,
-        ...(p.dashboard===true && r.published
-          ? {report:{deposit:data.deposit,cashReceived:data.cashReceived}}
-          : p.report===true && r.published ? {report:reportFields(data)} : {}),
+        ...(p.report===true && r.published ? {report:reportFields(data)} : {}),
         mine,
         approval_note: r.approval_note,
         removed_at: null,

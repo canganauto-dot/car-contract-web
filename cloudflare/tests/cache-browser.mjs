@@ -138,7 +138,7 @@ test("late and aborted reads cannot overwrite a newer snapshot, branch and date 
 });
 
 test("transfer-only agent reuses a search without inheriting other archive access",async t=>{
-  const {DB,password}=await seed(t);
+  const {DB,password}=await seed(t,false,false);
   DB.db.exec("UPDATE app__company_memberships SET department='agent'");
   const {page,calls,errors}=await signIn(t,DB,"demofixture",password,{agentArchive:true});
   assert.ok(await page.evaluate(()=>Cloud.agent&&SalesForms.agentRows.length===25));

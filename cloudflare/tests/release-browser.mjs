@@ -414,8 +414,10 @@ test("كتب filters by one or more document types including those beyond the fi
   });
   const visit=async label=>{
     const rail=page.locator(".bk-rail");
-    if(!await rail.getByRole("button",{name:"ال"+label,exact:true}).isVisible())await page.locator(".bk-bottom").getByRole("button",{name:"الأرشيف",exact:true}).click();
-    await rail.getByRole("button",{name:"ال"+label,exact:true}).click();
+    const mobile=await page.locator(".bk-bottom").isVisible();
+    if(mobile)await page.locator(".bk-bottom").getByRole("button",{name:"الأرشيف",exact:true}).click();
+    const menu=mobile?page.getByRole("dialog",{name:"الأرشيف"}):rail;
+    await menu.getByRole("button",{name:"ال"+label,exact:true}).click();
     // Both archives use the same filter label. Wait for the requested table.
     if(label==="كتب")await button("مستفيد 0").waitFor();
     else await panel.locator(".document-register:not(.vehicle-register)").waitFor({state:"attached"});
@@ -471,7 +473,7 @@ test("كتب filters by one or more document types including those beyond the fi
 test("the monthly dashboard counts issued sales once and keeps search and branch filters across device sizes", async t=>{
   const DB=staging(t),password=crypto.randomUUID();
   DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
-  DB.db.exec("INSERT INTO app__branch_memberships VALUES('test','br2','demo','employee',1)");
+  DB.db.exec("UPDATE app__company_memberships SET role='administrator' WHERE employee_id='demo'");
   for(const [i,branch,name,model] of [[0,"br","الاختبار الأول","شانجان UNI-T"],[1,"br2","الاختبار الثاني","شانجان CS95 Plus"]]){
     DB.db.prepare("INSERT INTO contract_private__sales_forms(id,company_id,branch_id,author,data,version,changed,created_at,published,editor_origin) VALUES(?,'test',?,'demo',?,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,0)")
       .run(crypto.randomUUID(),branch,JSON.stringify({contractType:"cash",buyer:name,car:model,vin:"TEST-VIN-"+i}));
@@ -712,6 +714,7 @@ test("Excel report filters select exact sellers across pages and share one snaps
 
 async function checkTransferScan(t, flagged) {
   const DB = staging(t), password = crypto.randomUUID(), id = crypto.randomUUID();
+  DB.db.exec("UPDATE app__branch_memberships SET role='branch_manager' WHERE employee_id='demo'");
   DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'")
     .run(bcrypt.hashSync(password, 4));
   DB.db.exec(`
@@ -1629,6 +1632,7 @@ test("editing archived transfer data preserves its printed code, while a separat
 
 test("dashboard uses original installment terms and keeps report-only details out of the summary",async t=>{
   const DB=staging(t),password=crypto.randomUUID();
+  DB.db.exec("UPDATE app__branch_memberships SET role='branch_manager' WHERE employee_id='demo'");
   DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
   DB.db.exec(`
     INSERT INTO contract_private__reservations VALUES('archived','test','br','demo','A',1,0,'1',1,2026);
@@ -1662,7 +1666,94 @@ test("dashboard uses original installment terms and keeps report-only details ou
   assert.deepEqual(errors,[]);
 });
 
-for(const department of ["sales","finance"])test("dashboard for "+department+" uses only permitted published forms",async t=>{
+test("phone archive picker switches collections without opening the full drawer or a staff dashboard",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  assert.equal(await page.locator("#bkShell button[title=الرئيسية]").count(),0);
+  await page.setViewportSize({width:390,height:780});
+  const bar=page.locator(".bk-bottom"),picker=page.getByRole("dialog",{name:"الأرشيف",exact:true});
+  const trigger=bar.getByRole("button",{name:"الأرشيف",exact:true});
+  const names=["العقود","نقل الملكية","الكتب","المصارف","الوكالات"];
+  const keys=["contracts","ownership","letters","banks","agencies"];
+  for(const index of [1,2,3,4,0]){
+    if(index===4)await page.setViewportSize({width:654,height:320});
+    await trigger.click();
+    await picker.waitFor();
+    assert.deepEqual(await picker.locator(".bk-quick-option").allTextContents(),names);
+    assert.ok(await picker.evaluate(el=>el.scrollHeight<=el.clientHeight));
+    assert.equal(await page.locator(".bk-rail").isVisible(),false);
+    assert.equal(await picker.locator('[aria-current="page"]').count(),1);
+    await picker.getByRole("button",{name:names[index],exact:true}).click();
+    await page.waitForFunction(key=>SalesForms.registerLocation?.collection===key&&SalesForms.listing,keys[index]);
+    assert.equal(await picker.count(),0);
+  }
+  await trigger.click();await page.keyboard.press("Escape");await picker.waitFor({state:"hidden"});
+  await bar.getByRole("button",{name:"المزيد"}).click();
+  await page.locator(".bk-rail").waitFor();
+  await page.keyboard.press("Escape");
+  await trigger.click();await page.setViewportSize({width:1180,height:800});
+  await picker.waitFor({state:"hidden"});
+  await page.evaluate(async()=>{
+    SalesForms.setArchiveCollection("banks");
+    WorkspacePosition.saved={tab:"home",desk:{explicit:true}};
+    await WorkspacePosition.restore();
+  });
+  assert.deepEqual(await page.evaluate(()=>[SalesForms.currentTab,SalesForms.registerLocation.collection,!!BakheetDesk.dashboard]),["archive","contracts",false]);
+  assert.deepEqual(errors,[]);
+});
+
+test("phone sales staff pick a form type before creation and keep its seller and writing branch",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  DB.db.exec("UPDATE app__company_memberships SET department='sales' WHERE employee_id='demo'");
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  await page.setViewportSize({width:375,height:740});
+  const create=page.locator(".bk-bottom").getByRole("button",{name:"فورمة جديدة",exact:true});
+  const menu=page.getByRole("dialog",{name:"فورمة جديدة",exact:true});
+  const types={"كاش":"cash","أقساط":"installment","استبدال":"exchange","شراء":"external"};
+  await create.click();await menu.locator(".bk-quick-option").first().waitFor();
+  assert.deepEqual(await menu.locator(".bk-quick-option").allTextContents(),Object.keys(types));
+  await menu.getByRole("button",{name:"إغلاق"}).click();
+  assert.ok(await page.evaluate(()=>!SalesForms.active));
+  for(const [name,type] of Object.entries(types)){
+    await create.click();
+    await menu.getByRole("button",{name,exact:true}).click();
+    const input=page.locator('form-paper-viewer select[data-key="contractType"]');
+    await input.waitFor({state:"attached"});
+    assert.equal(await input.inputValue(),type);
+    assert.deepEqual(await page.evaluate(()=>[SalesForms.active.data.contractType,SalesForms.active.branch,SalesForms.active.data.formSellerId]),[type,"A","demo"]);
+    await page.locator("#workspaceHeader .shell-back").click();
+    await create.waitFor();
+  }
+  assert.deepEqual(errors,[]);
+});
+
+test("dashboard is scoped to managed branches even when the archive grants more branches",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  DB.db.exec("UPDATE app__branch_memberships SET role='branch_manager'; INSERT INTO app__branch_memberships VALUES('test','br2','demo','employee',1)");
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  const scopes=[];
+  page.on("request",req=>{
+    if(req.method()!=="POST")return;
+    const p=req.postDataJSON();
+    if(p?.overview)scopes.push([p.action,p.branches??[p.branch]]);
+  });
+  await page.locator(".bk-rail").getByRole("button",{name:"الرئيسية",exact:true}).click();
+  await page.waitForFunction(()=>SalesForms.listing&&BakheetDesk.dashboard?.ownership&&BakheetDesk.dashboard?.banks);
+  assert.deepEqual(await page.evaluate(()=>[SalesForms.registerBranches("archive"),SalesForms.registerBranches("home")]),[["A","B"],["A"]]);
+  assert.deepEqual(await page.locator(".bk-branch option").allTextContents(),["A"]);
+  assert.equal(scopes.length,3);
+  assert.ok(scopes.every(([,branches])=>branches?.join()==="A"));
+  DB.db.exec("UPDATE app__branch_memberships SET role='employee'");
+  await page.evaluate(()=>Cloud.refreshStaffSession());
+  await page.waitForFunction(()=>SalesForms.listing&&SalesForms.currentTab==="archive");
+  assert.equal(await page.locator(".bk-metrics,#bkShell button[title=الرئيسية]").count(),0);
+  assert.deepEqual(errors,[]);
+});
+
+for(const department of ["sales","finance"])test("ordinary "+department+" staff return to forms instead of the management dashboard",async t=>{
   const DB=staging(t),password=crypto.randomUUID();
   DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
   DB.db.prepare("UPDATE app__company_memberships SET department=? WHERE employee_id='demo'").run(department);
@@ -1670,13 +1761,9 @@ for(const department of ["sales","finance"])test("dashboard for "+department+" u
     .run(crypto.randomUUID(),JSON.stringify({buyer:"زبون",total:"8000",cashReceived:"5000",contractType:"cash",vin:"TEST"}));
   const {page,errors,calls}=await signIn(t,DB,"demofixture",password);
   const at=calls.length;
-  await page.locator(".bk-rail").getByRole("button",{name:"الرئيسية"}).click();
-  await page.locator(".bk-metrics").waitFor();
-  assert.deepEqual(await page.locator(".bk-metrics strong").allTextContents(),["8,000","1","8,000"]);
-  assert.equal(await page.locator('[data-widget="finance"]').count(),department==="finance"?1:0);
-  if(department==="finance")assert.deepEqual(await page.locator('[data-widget="finance"] .dash-num').allTextContents(),["5,000 د.ع","3,000 د.ع"]);
-  assert.equal(await page.locator('[data-widget="ownership"],[data-widget="banks"]').count(),0);
-  await page.locator(".dash-attention").getByRole("button",{name:/بانتظار الاعتماد/}).click();
+  await page.evaluate(()=>SalesForms.open("home"));
+  assert.equal(await page.evaluate(()=>SalesForms.currentTab),"forms");
+  assert.equal(await page.locator("#bkShell button[title=الرئيسية],.bk-metrics").count(),0);
   await page.locator(".forms-lists tbody tr").first().waitFor();
   assert.ok(!calls.slice(at).some(k=>["document_page","ownership_list"].includes(k)));
   assert.deepEqual(errors,[]);
@@ -1684,6 +1771,7 @@ for(const department of ["sales","finance"])test("dashboard for "+department+" u
 
 test("dashboard bank outcomes, scan counts, date ranges, saved layout and archive drill-down",async t=>{
   const DB=staging(t),password=crypto.randomUUID();
+  DB.db.exec("UPDATE app__branch_memberships SET role='branch_manager' WHERE employee_id='demo'");
   DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
   const {page,errors}=await signIn(t,DB,"demofixture",password);
   const changed=new Date().toISOString(),vin="WBA8D9G5X12345678";
@@ -1777,6 +1865,7 @@ test("dashboard bank outcomes, scan counts, date ranges, saved layout and archiv
 
 test("dashboard shows sales without waiting for transfers and ignores a late response after navigation",async t=>{
   const DB=staging(t),password=crypto.randomUUID();
+  DB.db.exec("UPDATE app__branch_memberships SET role='branch_manager' WHERE employee_id='demo'");
   DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
   const {page,errors}=await signIn(t,DB,"demofixture",password);
   await page.evaluate(()=>{

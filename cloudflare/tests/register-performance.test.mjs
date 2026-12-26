@@ -88,6 +88,7 @@ function seed(t, size) {
 
 test("archive windows keep exact cursor ordering, limit the first page and intersect branch access", async (t) => {
   const db = seed(t, 263);
+  db.db.exec("UPDATE app__branch_memberships SET role='branch_manager' WHERE employee_id='demo'");
   const read = (p) =>
     documents(db, "demo", { company: "bakheet", mode: "archive", ...p });
   const changes = db.db.prepare("SELECT total_changes() n").get().n;
@@ -134,6 +135,23 @@ test("archive windows keep exact cursor ordering, limit the first page and inter
     "UPDATE app__branch_memberships SET active=0 WHERE branch_id='br2'",
   );
   assert.deepEqual(await read(next), { scopeChanged: true });
+});
+
+test("dashboard scopes intersect managed branches without narrowing the normal archive or reports", async t=>{
+  const db=seed(t,11), q=db.db;
+  const read=(p={})=>documents(db,"demo",{company:"bakheet",mode:"archive",collection:"contracts",...p});
+  const summary={overview:true,bulk:true,branches:["A","B"]};
+  assert.equal((await read()).rows.length,10);
+  await assert.rejects(read(summary),{status:403});
+  await assert.rejects(read({dashboard:true}),{status:403});
+  q.exec("UPDATE app__branch_memberships SET role='branch_manager' WHERE branch_id='br'");
+  assert.deepEqual((await read(summary)).rows.map(r=>r.branch),Array(5).fill("A"));
+  assert.equal((await read({...summary,branches:["B"]})).rows.length,0);
+  assert.equal((await read({report:true})).rows.length,10);
+  assert.equal((await read({branch:"B"})).rows.length,5);
+  q.exec("INSERT INTO contract_private__branch_document_defaults VALUES('br','{\"archive\":false}',1)");
+  await assert.rejects(read(summary),{status:403});
+  assert.equal((await read()).rows.length,5);
 });
 
 test("combined ownership page preserves links, date boundaries, grants, legacy responses and cursor revocation", async (t) => {

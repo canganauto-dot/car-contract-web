@@ -348,6 +348,7 @@ test("a two-page transfer retains both reads in one archive unit and paginates w
   assert.equal(rows.length, 1);
   assert.equal(rows[0].unit_id, "letter");
   assert.equal(rows[0].last_scan.actor, "وكيل تجريبي");
+  db.exec("UPDATE app__branch_memberships SET role='branch_manager' WHERE employee_id='demo'");
   const summary=await run("ownership_list",{overview:true,bulk:true,includeLinks:true});
   assert.deepEqual(summary.items.map(r=>[r.id,r.scanned]),[[rows[0].id,true]]);
   const one = await run("ownership_scans", { id: "letter" });
@@ -431,6 +432,8 @@ test("separate attachment, book and contract codes cannot borrow each other's sc
 test("dashboard transfer summaries page without links, suppress details and honor access changes",async t=>{
   const {db,run,make,agent}=await setup(t);
   const options={overview:true,bulk:true,includeLinks:true};
+  await assert.rejects(run("ownership_list",options),{status:403});
+  db.exec("UPDATE app__branch_memberships SET role='branch_manager' WHERE employee_id='demo'");
   const first=make();
   await run("qr_read",{id:first});
   for(let i=0;i<500;i++)make({record:"legacy-"+i});
@@ -449,5 +452,7 @@ test("dashboard transfer summaries page without links, suppress details and hono
   assert.deepEqual(Object.keys(all[0]).sort(),["branch","id","issued_at","scanned"]);
   await assert.rejects(run("ownership_list",options,agent),{status:403});
   db.exec("INSERT INTO app__branch_memberships VALUES('test','br2','demo','employee',1)");
+  assert.deepEqual((await run("ownership_list",next)).items.map(row=>row.id),more.items.map(row=>row.id));
+  db.exec("UPDATE app__branch_memberships SET role='branch_manager' WHERE branch_id='br2' AND employee_id='demo'");
   assert.deepEqual(await run("ownership_list",next),{scopeChanged:true});
 });

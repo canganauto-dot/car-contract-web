@@ -44,9 +44,53 @@ const BakheetDesk={
   },
   async go(tab,target){
     this.drawer(false);
-    if(tab==="home"){this.query="";if(this.search)this.search.value="";}
-    if(tab==="home"&&this.ui.currentTab==="home"&&this.root?.isConnected){this.paint();return;}
+    if(tab==="home"&&this.ui.canViewDashboard){
+      this.query="";if(this.search)this.search.value="";
+      if(this.ui.currentTab==="home"&&this.root?.isConnected){this.paint();return;}
+    }
     await this.ui.visit(tab,target);
+  },
+  dialog(title,kind="dash-sheet"){
+    const el=this.el,box=el("dialog","bk-sheet "+kind),head=el("header");
+    box.dir="rtl";box.ariaLabel=title;
+    head.append(el("h2",null,title),this.action("إغلاق","x",()=>box.close(),"",true));
+    box.append(head);box.onclose=()=>box.remove();
+    this.ui.panel.append(box);
+    return box;
+  },
+  async quickChoices(title,choices){
+    if(this.quickSheet?.open)return;
+    const box=this.quickSheet=this.dialog(title,"bk-quick-sheet");
+    const body=this.el("div","bk-quick-options");
+    box.append(body);
+    box.onclick=e=>{
+      if(e.target!==box)return;
+      const r=box.getBoundingClientRect();
+      if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)box.close();
+    };
+    box.addEventListener("close",()=>{if(this.quickSheet===box)this.quickSheet=null;},{once:true});
+    box.showModal();
+    try{
+      const pending=choices();
+      if(pending?.then)body.append(Activity.indicator("جارٍ تحميل الخيارات"));
+      const items=await pending;
+      if(!box.open)return;
+      body.replaceChildren();
+      if(!items.length)body.append(this.el("p",null,"لا توجد خيارات متاحة."));
+      for(const [name,run,current,,icon] of items){
+        const button=this.action(name,icon,()=>{
+          if(!box.open)return;
+          box.close();
+          return run();
+        },"bk-quick-option");
+        if(current)button.setAttribute("aria-current","page");
+        button.append(this.icon(current?"check":"left"));
+        body.append(button);
+      }
+    }catch(error){
+      if(!box.open)return;
+      box.close();throw error;
+    }
   },
   writingBranch(member){
     const writable=Cloud.writingBranches(member);
@@ -115,10 +159,12 @@ const BakheetDesk={
     const mini=document.body.classList.contains("bk-mini");
     this.collapse=this.action(mini?"توسيع القائمة":"طي القائمة","panel",()=>this.compact(),"bk-collapse",true);
     brand.append(this.logo(),this.collapse,this.action("إغلاق القائمة","x",()=>this.drawer(false),"bk-phone-only",true));
-    const home=()=>this.go("home"),forms=()=>this.go("forms");
+    const home=()=>this.go("home"),forms=()=>this.go("forms"),dashboard=ui.canViewDashboard;
+    const archiveChoices=()=>ui.archiveOptions().map(([key,name,,icon])=>
+      [name,()=>this.go("archive",key),selected===key,null,icon]);
     const shortcuts=el("nav","bk-shortcuts");shortcuts.ariaLabel="اختصارات";
     const tail=el("div","bk-footer");
-    if(browse||this.formsDashboard())menu.append(nav("الرئيسية","home",home,tab==="home"));
+    if(dashboard)menu.append(nav("الرئيسية","home",home,tab==="home"));
     if(!Cloud.restricted){
       if(browse){
         const section=el("div","bk-archive");
@@ -131,10 +177,7 @@ const BakheetDesk={
         const update=()=>{entries.hidden=!!this.archiveClosed;header.setAttribute("aria-expanded",String(!entries.hidden));};
         if(archive)this.archiveClosed=false;
         update();
-        for(const [key,title,icon] of [["contracts","العقود","doc"],["ownership","نقل الملكية","transfer"],["letters","الكتب","letter"],["banks","المصارف","banks"],["agencies","الوكالات","agencies"]]){
-          if(key==="agencies"&&!AgencyRegister.allowed())continue;
-          entries.append(nav(title,icon,()=>this.go("archive",key),selected===key));
-        }
+        for(const [title,run,current,,icon] of archiveChoices())entries.append(nav(title,icon,run,current));
         section.append(header,entries);menu.append(section);
       }
       menu.append(this.addSection(ui));
@@ -144,7 +187,11 @@ const BakheetDesk={
     }
     const formLine=el("div","bk-form-line");
     formLine.append(nav(Cloud.hr?"كشف المبيعات":"الفورمات","forms",forms,tab==="forms"));
-    const newForm=()=>{this.drawer(false);return ui.startNewForm();};
+    const newForm=()=>{
+      this.drawer(false);
+      if(this.mobile.matches&&ui.ownSalesForms)return this.quickChoices("فورمة جديدة",()=>ui.newFormChoices());
+      return ui.startNewForm();
+    };
     if(ui.canCreateForm)formLine.append(this.action("فورمة جديدة","drafts",newForm,"bk-write-form"));
     menu.insertBefore(formLine,menu.querySelector(".bk-create-list"));
     if(!Cloud.hr)shortcuts.append(nav("قارئ الباركود","qr",()=>{this.drawer(false);WorkspaceShell.reader();}));
@@ -165,11 +212,14 @@ const BakheetDesk={
     if(!Cloud.restricted)tail.append(this.action("الإعدادات","settings",()=>{this.drawer(false);return ui.settings(tab);},"bk-mode",true));
     rail.append(brand,menu,shortcuts,tail);
     const bar=el("nav","bk-bottom");bar.ariaLabel="التنقل السريع";
-    if(browse||this.formsDashboard())bar.append(nav("الرئيسية","home",home,tab==="home"));
-    if(browse)bar.append(nav("الأرشيف","archive",()=>{
-      this.drawer(true);if(this.archiveClosed)menu.querySelector(".bk-archive>.bk-link").click();
-    },archive));
-    if(ui.canCreateForm&&tab==="forms")bar.append(nav("فورمة جديدة","drafts",newForm));
+    if(dashboard)bar.append(nav("الرئيسية","home",home,tab==="home"));
+    const picker=(label,icon,open,current)=>{
+      const btn=nav(label,icon,open,current);
+      btn.setAttribute("aria-haspopup","dialog");
+      return btn;
+    };
+    if(browse)bar.append(picker("الأرشيف","archive",()=>this.quickChoices("الأرشيف",archiveChoices),archive));
+    if(ui.canCreateForm&&tab==="forms")bar.append((ui.ownSalesForms?picker:nav)("فورمة جديدة","drafts",newForm));
     bar.append(nav("الفورمات","forms",forms,tab==="forms"));
     this.railToggle=nav("المزيد","menu",()=>this.drawer(true));this.railToggle.setAttribute("aria-expanded","false");
     bar.append(this.railToggle);
@@ -234,6 +284,7 @@ const BakheetDesk={
   },
   detach(ui){
     if(!this.ui)return;
+    this.quickSheet?.close();
     this.filterObserver?.disconnect();
     this.drawer(false);
     this.controls?.remove();this.controls=null;this.lookup=null;
@@ -251,7 +302,10 @@ const BakheetDesk={
     const resize=()=>{
       if(this.shell.hidden)return;
       const compact=this.mobile.matches||ui.panel.clientWidth<675;
-      if(!this.mobile.matches&&document.body.classList.contains("bk-drawer"))this.drawer(false);
+      if(!this.mobile.matches){
+        this.quickSheet?.close();
+        if(document.body.classList.contains("bk-drawer"))this.drawer(false);
+      }
       if(compact===this.compactView)return;
       this.compactView=compact;
       ui.panel.classList.toggle("bk-compact-view",compact);
@@ -301,6 +355,7 @@ const BakheetDesk={
   },
   header(ui,tab){
     if(!this.ui)this.init(ui);
+    this.quickSheet?.close();
     const scope=Cloud.accessScope();
     if(scope!==this.scope){this.scope=scope;this.clearScope();}
     const home=tab==="home",el=this.el;

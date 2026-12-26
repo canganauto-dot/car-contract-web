@@ -180,7 +180,7 @@ const SalesForms = {
         if(!Cloud.restricted){
           this.archiveTab=this.dropdown("الأرشيف",()=>{
             const selected=this.mainSection==="archive"&&(this.filterState("archive").collection||"contracts");
-            return this.archiveSections.filter(([key])=>key!=="agencies"||AgencyRegister.allowed()).map(([key,label,icon])=>[label,()=>this.visit("archive",key),selected===key,null,icon]);
+            return this.archiveOptions(true).map(([key,label,icon])=>[label,()=>this.visit("archive",key),selected===key,null,icon]);
           },"shell-archive-trigger","archiveBox");
           nav.append(this.archiveTab);
         }
@@ -200,7 +200,17 @@ const SalesForms = {
       this.center.append(this.commands);
     }
   },
-  archiveSections:[["contracts","عقود","face"],["ownership","نقل ملكية","transfer"],["letters","كتب","sheets"],["banks","المصارف","sheets"],["agencies","الوكالات","clipboard"]],
+  archiveOptions(compact=false){
+    if(Cloud.restricted||!Cloud.canBrowseArchive())return [];
+    const items=[
+      ["contracts",compact?"عقود":"العقود","face","doc"],
+      ["ownership",compact?"نقل ملكية":"نقل الملكية","transfer","transfer"],
+      ["letters",compact?"كتب":"الكتب","sheets","letter"],
+      ["banks","المصارف","sheets","banks"]
+    ];
+    if(AgencyRegister.allowed())items.push(["agencies","الوكالات","clipboard","agencies"]);
+    return items;
+  },
   unassignedSeller:":unassigned-sale",
   setArchiveCollection(target){
     const state=this.filterState("archive");
@@ -318,25 +328,29 @@ const SalesForms = {
     if(nomination)contracts.push(["ترشيح",nomination[1],false,nomination[3]]);
     return {contracts,book:books.filter(item=>![BankTerms.id,BankDelivery.id].includes(item[5]))};
   },
-  async startNewForm(){
-    if(!this.canCreateForm)return;
+  newFormChoices(){
+    if(!this.canCreateForm)return [];
     const member=Cloud.brands.find(m=>m.id===d?.companyId&&this.canWriteForm(m))||this.formBrands.find(m=>this.canWriteForm(m));
     const selected=BakheetDesk.writingBranch(member);
-    const choices=await this.typeChoices(type=>this.create(type,selected));
-    const preferred=this.types[fresh().contractType];
-    const item=choices.find(([name])=>name===preferred)||choices[0];
+    return this.typeChoices(type=>this.create(type,selected));
+  },
+  async startNewForm(){
+    if(!this.canCreateForm)return;
+    const choices=await this.newFormChoices();
+    const preferred=fresh().contractType;
+    const item=choices.find(choice=>choice[5]===preferred)||choices[0];
     if(!item)throw Error("لا يوجد نوع فورمة متاح.");
     return item[1]();
   },
   typeChoices(action,includeCustom=false,branch){
     const choices=()=>{
-      const types=[["cash","كاش","cash"],["installment","أقساط","calendar"],["exchange","استبدال","transfer"],["external","خارجي","face"]];
+      const types=[["cash","كاش","cash"],["installment","أقساط","calendar"],["exchange","استبدال","transfer"],["external",includeCustom?"خارجي":"شراء","car"]];
       if(includeCustom)types.push(...(cfg.design.contractTemplates||[]).map(template=>[template.id,template.name]));
       return types.filter(([type])=>{
         if(SheetLibrary.retired("contract:"+type)||SheetLibrary.pending("contract:"+type))return false;
         const template=ContractTemplates.find(type);
         return !includeCustom||Cloud.canCreateDocument({companyId:d?.companyId,numberBranch:branch,contractType:template?.baseType||type,templateId:template?.id});
-      }).map(([type,name,icon])=>[name,()=>action(type),false,null,icon||"face"]);
+      }).map(([type,name,icon])=>[name,()=>action(type),false,null,icon||"face",type]);
     };
     if(Cloud.restricted)return SheetLibrary.loadCatalog().then(choices);
     return SharedDefaults.initialHost?SharedDefaults.ready().then(choices):choices();
@@ -536,7 +550,16 @@ const SalesForms = {
       this.listUpdated=Date.now();
       return AgencyRegister.open(this,this.listTicket,true);
     }
-    if(Cloud.restricted&&tab==="home"&&!BakheetDesk.formsDashboard())tab="forms";
+    if(tab==="home"&&!this.canViewDashboard){
+      delete this.restoredPeriod;
+      if(Cloud.restricted)tab="forms";
+      else{
+        this.setArchiveCollection("contracts");
+        delete this.filterState("archive").desk;
+        tab="archive";
+      }
+      quiet=false;
+    }
     if(Cloud.hr){tab="forms";this.formTab="published";}
     if(tab==="archive"&&!Cloud.canBrowseArchive())tab=Cloud.restricted?"forms":"drafts";
     this.historyTabs??=[];
@@ -1236,10 +1259,16 @@ const SalesForms = {
   selectedBranches:[],
   // The API accepts one branch. Intersect multiple choices with the authorized, paged register.
   get registerBranch(){return this.selectedBranches.length===1?this.selectedBranches[0]:"";},
+  get canViewDashboard(){return !Cloud.restricted&&this.registerBranches("home").length>0;},
   registerBranches(tab,collection=tab==="archive"?this.filterState("archive").collection:null){
     if(Cloud.formsReady&&tab==="archive"&&collection==="banks")return Cloud.bankBranches;
-    const names=new Set(Cloud.brands.flatMap(c=>c.branches.map(b=>b.name)));
-    return [...names].filter(name=>!["archive","home"].includes(tab)||tab==="home"&&BakheetDesk.formsDashboard()||Cloud.canBrowseArchive(undefined,name)).sort((a,b)=>a.localeCompare(b,"ar"));
+    const names=new Set();
+    for(const c of Cloud.brands)for(const b of c.branches){
+      if(tab==="home"&&c.role!=="administrator"&&c.branchRoles?.[b.id]!=="branch_manager")continue;
+      if((tab==="archive"||tab==="home")&&!Cloud.canBrowseArchive(c.id,b.name))continue;
+      names.add(b.name);
+    }
+    return [...names].sort((a,b)=>a.localeCompare(b,"ar"));
   },
   get ownSalesForms(){return Cloud.restricted&&Cloud.company?.department==="sales";},
   filters(state,reload,paint,tab,salesReport,contractArchive){
@@ -1586,7 +1615,7 @@ const SalesForms = {
     if(scopes.includes("forms")&&Cloud.formsReady){
       const month=from&&to&&from.slice(0,7)===to.slice(0,7)?from.slice(0,7):undefined;
       const forms=await this.collectPages(async cursor=>{
-        const batch=await Cloud.request("forms_list",{scope:"active",month,report:!stats,dashboard:stats==="dashboard"||undefined,...(stats?{overview:true,...dates}:{}),...cursor},true,signal),last=batch.at(-1);
+        const batch=await Cloud.request("forms_list",{scope:"active",month,report:true,...cursor},true,signal),last=batch.at(-1);
         return {rows:batch,next:batch.length===100?{before:last.changed,cursor:last.id}:null};
       },signal);
       for(const r of forms)if(r.published&&!r.removed_at&&!r.history_only)add({

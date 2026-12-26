@@ -48,6 +48,11 @@ export async function branchPolicy(db, actor, brand) {
   return decodeGrants(db, results);
 }
 
+// Archive access and the wider bank-reader scope do not confer management.
+export function dashboardBranch(grant) {
+  return grant.manager && grant.contracts && grant.archive;
+}
+
 // This projection is read-only. Never widen branch membership, writing or the main archive.
 export async function bankReaders(db, policies) {
   const readers=new Map([...policies].filter(([,g])=>g.contracts && g.archive));

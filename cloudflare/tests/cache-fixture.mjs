@@ -2,8 +2,9 @@ import bcrypt from "bcryptjs";
 import BankTerms from "../../bank-terms.js";
 import {staging} from "./db.mjs";
 
-export async function seed(t,before=false){
+export async function seed(t,before=false,manager=true){
   const DB=staging(t),db=DB.db,password=crypto.randomUUID();
+  if(manager)db.exec("UPDATE app__branch_memberships SET role='branch_manager' WHERE employee_id='demo'");
   db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
   const data=(i,book)=>JSON.stringify({contractType:"cash",buyer:"عميل "+i,number:String(i),vin:"TEST"+i,
     car:"Test",cashReceived:10000000,total:16500000,formSellerName:"موظف تجريبي",

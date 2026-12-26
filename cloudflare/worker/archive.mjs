@@ -2,7 +2,7 @@ import { attachLastScans, scanTarget } from "./qr-scans.mjs";
 import BankTerms from "../../bank-terms.js";
 import { AuthError } from "./auth.mjs";
 import { utcOrder, utcCursor } from "./list-time.mjs";
-import { bankReaders, readWithPolicies } from "./access.mjs";
+import { bankReaders, dashboardBranch, readWithPolicies } from "./access.mjs";
 import { jsonObject, sha256 } from "./data.mjs";
 
 const fields =
@@ -94,19 +94,21 @@ async function scopesFor(db, id, p) {
   ]);
   if (!results.length) throw new AuthError(403);
   const grants = new Map();
+  const dashboard=p.mode==="archive" && p.report!==true && (p.overview===true || p.dashboard===true);
   for (const r of results) {
     const policies = await policy(r.code);
-    if(p.mode==="entry" || (p.mode==="archive" && p.collection==="banks")){
+    if(!dashboard && (p.mode==="entry" || (p.mode==="archive" && p.collection==="banks"))){
       for (const [key,value] of await bankReaders(db,policies))
         if(value.bankOnly) grants.set(key,{...value,brand:r.code});
     }
     for (const [key, value] of policies)
       if (
-        value.contracts ||
+        (dashboard ? dashboardBranch(value) : value.contracts) ||
         (p.mode === "picker" && value.member && value.department === "sales")
       )
         grants.set(key, { ...value, brand: r.code });
   }
+  if (dashboard && !grants.size) throw new AuthError(403);
   return grants;
 }
 function timestamp(value) {
@@ -267,8 +269,8 @@ export async function documents(db, id, p, linkLimit = 25) {
   const report = (mode==="archive" || mode==="links") && p.report===true;
   // Only issued contracts need the original installment terms. Never expose
   // the report's contact details, notes or identity fields on the dashboard.
-  const dashboard = mode==="archive" && p.collection==="contracts" && p.dashboard===true;
-  const overview = mode==="archive" && p.overview===true && (nominations || p.collection==="contracts");
+  const dashboard = mode==="archive" && !report && p.collection==="contracts" && p.dashboard===true;
+  const overview = mode==="archive" && !report && p.overview===true && (nominations || p.collection==="contracts");
   const args = [branchKeys];
   if (mode === "drafts" || mode === "picker")
     filters.push("w.draft IS NOT NULL");

@@ -1,7 +1,7 @@
 import { attachLastScans, markScanned, scanHistory, scanTarget } from "./qr-scans.mjs";
 import { AuthError } from "./auth.mjs";
 import { utcOrder, utcCursor } from "./list-time.mjs";
-import { readWithPolicies } from "./access.mjs";
+import { dashboardBranch, readWithPolicies } from "./access.mjs";
 import { jsonObject, unpack, sha256 } from "./data.mjs";
 import { documents, revisionData } from "./archive.mjs";
 import { mergeFields, savedField } from "./transfer-values.mjs";
@@ -108,7 +108,8 @@ export async function transfers(db, actor, p) {
   const pageSize = overview ? 500 : linked && p.bulk === true && !p.search ? 100 : 25;
   let scope;
   if (overview) {
-    if ([...grants.values()].some(g=>!g.archive)) throw new AuthError(403);
+    for (const [branch,grant] of grants) if (!dashboardBranch(grant)) grants.delete(branch);
+    if (!grants.size) throw new AuthError(403);
     scope = await sha256(new TextEncoder().encode(JSON.stringify([actor,p.company,[...grants]])));
     if (p.scope != null && p.scope !== scope) return {scopeChanged:true};
   }
