@@ -470,6 +470,48 @@ test("كتب filters by one or more document types including those beyond the fi
   assert.deepEqual(errors,[]);
 });
 
+test("dashboard seller links follow the published contracts when both live forms show the same name", async t=>{
+  const DB=staging(t),q=DB.db,password=crypto.randomUUID();
+  q.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  q.exec(`
+    UPDATE app__branch_memberships SET role='branch_manager' WHERE employee_id='demo';
+    INSERT INTO app__contracts(id,company_id,branch_id,kind,created_by,created_at,client_key)
+      VALUES('second','test','br','cash','demo',CURRENT_TIMESTAMP,'second');
+    INSERT INTO app__revisions(id,contract_id,company_id,branch_id,revision_no,state,lock_version,template_version_id,
+      contract_date,contract_time,date_manually_set,time_manually_set,timezone,company_snapshot,organizer_snapshot,
+      notes,transfer_note,no_warranty,custom_fields,print_options,calculation_version,finalized_by,finalized_at)
+      SELECT 'rev2','second',company_id,branch_id,revision_no,state,lock_version,template_version_id,contract_date,
+      contract_time,date_manually_set,time_manually_set,timezone,company_snapshot,organizer_snapshot,notes,transfer_note,
+      no_warranty,custom_fields,print_options,calculation_version,finalized_by,finalized_at FROM app__revisions WHERE id='rev';
+    UPDATE app__contracts SET current_revision_id='rev2' WHERE id='second';
+  `);
+  const names=["البائع الأول","البائع الثاني"];
+  for(const [i,record] of ["archived","second"].entries()){
+    q.prepare("INSERT INTO contract_private__reservations VALUES(?,'test','br','demo','A',?,0,?,1,2026)")
+      .run(record,i+1,String(i+1));
+    q.prepare("INSERT INTO contract_private__workspace_records(client_key,version,modified) VALUES(?,1,CURRENT_TIMESTAMP)").run(record);
+    q.prepare("INSERT INTO cf_revision_index(revision_id,fields) VALUES(?,?)").run(i?"rev2":"rev",JSON.stringify({
+      contractType:"cash",buyer:"عميل "+record,number:String(i+1),total:2000-i*1000,formSellerId:"seller"+i,formSellerName:names[i]}));
+    q.prepare(`INSERT INTO contract_private__sales_forms
+      (id,company_id,branch_id,author,data,version,changed,contract_key,author_label,created_at,editor_origin)
+      VALUES(?,'test','br','demo','{"formSellerId":"seller1"}',1,CURRENT_TIMESTAMP,?,?,CURRENT_TIMESTAMP,0)`)
+      .run("form-"+i,record,names[1]);
+  }
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  for(const [i,record] of ["archived","second"].entries()){
+    await page.locator(".bk-rail").getByRole("button",{name:"الرئيسية",exact:true}).click();
+    const rows=page.locator('[data-widget="sellers"] li');
+    await rows.first().waitFor();
+    assert.deepEqual(await rows.locator("strong").allTextContents(),names);
+    await rows.nth(i).getByRole("button",{name:names[i]}).click();
+    const list=page.locator("#salesWorkspace .forms-lists tbody tr");
+    await list.first().waitFor();
+    assert.equal(await list.count(),1);
+    assert.ok((await list.innerText()).includes("عميل "+record));
+  }
+  assert.deepEqual(errors,[]);
+});
+
 test("the monthly dashboard counts issued sales once and keeps search and branch filters across device sizes", async t=>{
   const DB=staging(t),password=crypto.randomUUID();
   DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));

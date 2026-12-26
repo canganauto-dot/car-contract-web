@@ -79,8 +79,8 @@ const DeskDashboard={
     let recheck=false;
     const read=async(scope,stats)=>{
       const parts=[stats,period.from,period.to,branches];
-      // Older cached figures flagged a dashed final instalment for review.
-      if(scope==="contracts")parts.push(this.brandNames(),"review-v2");
+      // Discard older figures that paired a published seller ID with a live form label.
+      if(scope==="contracts")parts.push(this.brandNames(),"published-seller-v3");
       const slot=Cloud.documentPages&&ui.registerCache.open("home-"+scope,parts);
       if(slot&&!slot.value)await slot.restore(ticket);
       ticket.throwIfAborted();

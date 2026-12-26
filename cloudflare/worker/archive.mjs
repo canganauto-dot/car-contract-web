@@ -524,14 +524,17 @@ export async function documents(db, id, p, linkLimit = 25) {
         bankUpdate:row.bank_status ? {status:row.bank_status} : undefined});
       continue;
     }
-    // When both the frozen seller and the current label agree, looking
-    // inside the linked form (possibly a packed photo) cannot change either.
-    const source = figures && data.formSellerId && data.formSellerName && row.author_label===data.formSellerName
-      ? data : await jsonObject(db, row.form_data);
-    const sellerId =
-      source.formSellerId ||
-      (row.form_department === "sales" ? row.form_author : null);
-    const seller = sellerId ? row.author_label : null;
+    // Keep the dashboard's ID and label from the same published revision.
+    // Only fall back to the linked form for legacy sales without either field.
+    let sellerId, seller;
+    if ((overview || dashboard) && (data.formSellerId || data.formSellerName)) {
+      sellerId = data.formSellerId;
+      seller = data.formSellerName;
+    } else {
+      const source = await jsonObject(db, row.form_data);
+      sellerId = source.formSellerId || (row.form_department === "sales" ? row.form_author : null);
+      seller = sellerId ? row.author_label : null;
+    }
     if (!seller && sellerId) {
       if (!missingNames.has(sellerId)) missingNames.set(sellerId, []);
       missingNames.get(sellerId).push(rows.length);

@@ -154,6 +154,36 @@ test("dashboard scopes intersect managed branches without narrowing the normal a
   assert.equal((await read()).rows.length,5);
 });
 
+test("dashboard keeps the published seller identity even when a linked form names another seller", async t=>{
+  const db=seed(t,10),q=db.db;
+  q.exec("UPDATE app__branch_memberships SET role='branch_manager' WHERE branch_id='br'");
+  const add=(n,fields)=>{
+    q.prepare("UPDATE cf_revision_index SET fields=? WHERE revision_id=?")
+      .run(JSON.stringify({contractType:"cash",total:1000,...fields}),"rev-"+n);
+    q.prepare(`INSERT INTO contract_private__sales_forms
+      (id,company_id,branch_id,author,data,version,changed,contract_key,author_label,created_at,editor_origin)
+      VALUES(?,'test','br','demo','{"formSellerId":"other"}',1,CURRENT_TIMESTAMP,?,'Other',CURRENT_TIMESTAMP,0)`)
+      .run("form-"+n,"bulk-"+n);
+  };
+  add(9,{formSellerId:"seller",formSellerName:"Published"});
+  add(7,{formSellerId:"other",formSellerName:"Other"});
+  add(5,{formSellerId:"demo"});
+  add(3,{formSellerName:"Name only"});
+  add(1,{});
+  const changes=q.prepare("SELECT total_changes() n").get().n;
+  for(const dashboard of [true,false]){
+    const {figures}=await documents(db,"demo",{company:"bakheet",mode:"archive",collection:"contracts",
+      overview:true,figures:true,dashboard,branches:["A"]});
+    const sellers=new Map(figures.flatMap(g=>g.items.map(([id])=>[id,[g.sellerId,g.seller]])));
+    assert.deepEqual(sellers.get("bulk-9"),["seller","Published"]);
+    assert.deepEqual(sellers.get("bulk-7"),["other","Other"]);
+    assert.deepEqual(sellers.get("bulk-5"),["demo","موظف تجريبي"]);
+    assert.deepEqual(sellers.get("bulk-3"),[undefined,"Name only"]);
+    assert.deepEqual(sellers.get("bulk-1"),["other","Other"]);
+  }
+  assert.equal(q.prepare("SELECT total_changes() n").get().n,changes);
+});
+
 test("home figures use the indexed sale and financial projection without reading photos or exposing buyers",async t=>{
   const db=seed(t,16),q=db.db;
   const read=(p={})=>documents(db,"demo",{company:"bakheet",mode:"archive",collection:"contracts",
