@@ -1,5 +1,14 @@
 .bank-dialog[open] {width:min(600px,96vw);gap:12px;overscroll-behavior:contain}
-.bank-dialog[open].bank-admin {width:min(690px,96vw)}
+.bank-dialog[open].bank-admin {
+  width:min(780px,96vw);max-width:96vw;display:grid;grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto auto minmax(0,1fr) auto;overflow:hidden;gap:9px
+}
+.bank-dialog[open].bank-admin>section {
+  min-height:0;overflow:auto;grid-auto-rows:max-content;gap:10px;scrollbar-width:thin;
+  scroll-padding-top:40px;padding:1px 2px 6px 6px;overscroll-behavior:contain
+}
+.bank-dialog.bank-admin>footer {position:static;padding:1px 0 0}
+.bank-dialog.bank-admin>footer button {flex:none}
 .bank-dialog>*,.bank-dialog nav>* {flex-shrink:0}
 .bank-dialog nav,.bank-tools,.bank-timeline li>div:first-child {display:flex;align-items:center;justify-content:space-between;gap:8px}
 .bank-dialog nav select,.bank-tools small,.bank-dialog footer output {flex:1;min-width:0}
@@ -18,6 +27,33 @@
 .bank-price {grid-template-columns:minmax(0,1.5fr) minmax(66px,.65fr) minmax(0,1fr) 32px}
 .bank-price strong {font-size:.94em}
 .bank-price button {padding-inline:0;line-height:1.3}
+.bank-admin .bank-price-title,.bank-admin .bank-price-source,.bank-admin .bank-price-tools {display:flex;align-items:center;gap:8px}
+.bank-admin .bank-price-title {justify-content:space-between;margin-top:3px}
+.bank-admin .bank-price-source select,.bank-admin .bank-price-tools input[type=search] {flex:1;min-width:0}
+.bank-admin .bank-price-source :is(button,span),.bank-admin .bank-price-tools button {flex:none;white-space:nowrap}
+.bank-admin .bank-price-tools button,.bank-admin .bank-price button {display:inline-flex;justify-content:center;align-items:center;gap:5px;min-height:34px}
+.bank-admin .bank-price-tools button {font-weight:600}
+.bank-admin .bank-price-tools button:last-of-type {background:#17635f;color:#fff}
+.bank-admin .bank-price-box {min-width:0}
+.bank-admin .bank-price-box>.bank-price {position:sticky;top:0;z-index:1;padding-block:8px;background:var(--ui-surface,#fff)}
+.bank-admin .bank-price-box .bank-price input {height:36px;min-width:0}
+.bank-admin .bank-price label {display:contents}
+.bank-admin .bank-price label>span {display:none}
+.bank-admin :is(.bank-price[hidden],input[type=file][hidden]) {display:none!important}
+.bank-admin .bank-price button {background:transparent;color:var(--ui-secondary)}
+.bank-admin button.bank-remove {justify-self:start;font-size:.92em}
+.bank-admin button:is(:hover,:focus-visible) {filter:brightness(.92)}
+.bank-admin .bank-price button:is(:hover,:focus-visible) {background:#ad392e22;color:var(--ui-ink)}
+.bank-dialog.bank-review .bank-change-list {max-height:50dvh;overflow:auto}
+.bank-review table {width:100%;border-collapse:collapse;font:inherit}
+.bank-review :is(td,th) {text-align:start;padding:9px 6px;border-bottom:1px solid color-mix(in srgb,currentColor 13%,transparent)}
+.bank-review th {background:var(--ui-surface,#fff);position:sticky;top:0}
+.bank-review td:first-child {overflow-wrap:anywhere}
+.bank-review td:last-child {font-weight:700;background:#28877819}
+.bank-review td:nth-child(n+3) {font-variant-numeric:tabular-nums;direction:ltr;text-align:right}
+.bank-dialog.bank-review footer {justify-content:flex-end}
+.bank-dialog.bank-review footer button {margin-inline-start:0}
+.bank-dialog footer output {overflow-wrap:anywhere}
 .bank-dialog footer {position:sticky;bottom:-18px;background:var(--ui-surface,#fff);padding-block:9px}
 .bank-dialog footer button {margin-inline-start:auto}
 .bank-dialog button.bank-remove {color:inherit;background:color-mix(in srgb,#c03939 22%,var(--ui-surface))}
@@ -85,9 +121,32 @@
 }
 @media(max-width:520px){
  .bank-dialog[open]{font-size:16px}
- .bank-dialog .bank-price {gap:4px;grid-template-columns:minmax(0,1fr) 55px minmax(0,1fr) 29px}
- .bank-dialog .bank-price input{padding-inline:4px}
  .bank-dialog footer{bottom:-12px}
+}
+@media(max-width:635px){
+ .bank-dialog[open].bank-admin,.bank-dialog[open].bank-review {padding:12px}
+ .bank-admin .bank-price-tools {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+ .bank-admin .bank-price-tools input[type=search] {grid-column:1/-1}
+ .bank-admin .bank-price-tools button {padding:7px 3px;font-size:13px}
+ .bank-admin .bank-price-tools button svg {width:15px}
+ .bank-admin .bank-price-box>.bank-price {display:none}
+ .bank-admin .bank-price-box .bank-prices {gap:10px}
+ .bank-admin .bank-price-box .bank-prices .bank-price {
+   grid-template-columns:minmax(0,2fr) minmax(0,3fr) 30px;gap:5px 7px;
+   padding-bottom:10px;border-bottom:1px solid color-mix(in srgb,currentColor 13%,transparent)
+ }
+ .bank-admin .bank-price-box .bank-price input {font-size:16px;padding-inline:6px}
+ .bank-admin .bank-price-box .bank-price>input {grid-column:1/3}
+ .bank-admin .bank-price-box .bank-price button {grid-area:1/3/3/4;height:100%}
+ .bank-admin .bank-price-box .bank-price label {display:flex;gap:5px;align-items:center}
+ .bank-admin .bank-price-box .bank-price label>span {display:inline;font-size:13px;color:var(--ui-secondary)}
+ .bank-admin .bank-price-source {font-size:14px}
+ .bank-admin footer:not(:has(output:empty)) output {min-width:100%}
+ .bank-review :is(td,th) {font-size:13px;padding:8px 3px}
+ .bank-dialog.bank-admin .bank-policy {padding:8px;gap:6px}
+ .bank-dialog.bank-admin .bank-policy label {gap:4px}
+ .bank-dialog.bank-admin .bank-policy select {min-height:35px}
+ .bank-admin .bank-price-tools button {min-width:0}
 }
 @media screen {
   #bookFields:has(#bookSection-bank) #bookSection-parties .book-row-title {background:#254767}

@@ -1,20 +1,23 @@
 const ExcelExport = {
+  checksum(bytes) {
+    const table=this.crcTable??=Uint32Array.from({length:256},(_,byte)=>{
+      let v=byte;for(let bit=0;bit<8;bit++)v=(v>>>1)^((v&1)?0xedb88320:0);return v>>>0;
+    });
+    let crc = 0xffffffff;
+    for (const byte of bytes) crc=(crc>>>8)^table[(crc^byte)&255];
+    return (crc ^ 0xffffffff) >>> 0;
+  },
   zip(files,type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") {
     const enc = new TextEncoder(),
       local = [],
       central = [];
     let offset = 0;
-    const crcTable=this.crcTable??=Uint32Array.from({length:256},(_,byte)=>{
-      let v=byte;for(let bit=0;bit<8;bit++)v=(v>>>1)^((v&1)?0xedb88320:0);return v>>>0;
-    });
     const u16 = (v, n, x) => v.setUint16(n, x, true),
       u32 = (v, n, x) => v.setUint32(n, x >>> 0, true);
     for (const [name, text] of Object.entries(files)) {
       const bytes = text instanceof Uint8Array ? text : enc.encode(text),
         filename = enc.encode(name);
-      let crc = 0xffffffff;
-      for (const byte of bytes) crc=(crc>>>8)^crcTable[(crc^byte)&255];
-      crc = (crc ^ 0xffffffff) >>> 0;
+      const crc=this.checksum(bytes);
       const h = new Uint8Array(30 + filename.length),
         v = new DataView(h.buffer);
       u32(v, 0, 0x04034b50);
@@ -84,7 +87,7 @@ const ExcelExport = {
     ];
     this.write(rows);
   },
-  write(rows,filename="كشف.xlsx"){
+  write(rows,filename="كشف.xlsx",layout=null){
     const xml = (s) =>
       String(s ?? "").replace(
         /[<>&"']/g,
@@ -97,14 +100,16 @@ const ExcelExport = {
             "'": "&apos;",
           })[c],
       );
+    const columns=layout?layout.widths.map((width,i)=>`<col min="${i+1}" max="${i+1}" width="${width}" customWidth="1"/>`).join(""):'<col min="1" max="9" width="24" customWidth="1"/>';
+    const pane=layout?'<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>':'';
     const sheet =
-      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0" rightToLeft="1"/></sheetViews><cols><col min="1" max="9" width="24" customWidth="1"/></cols><sheetData>' +
+      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0" rightToLeft="1">'+pane+'</sheetView></sheetViews><cols>'+columns+'</cols><sheetData>' +
       rows
         .map(
           (row, i) =>
             '<row r="' +
             (i + 1) +
-            '">' +
+            (layout?'" ht="'+(i?21:28)+'" customHeight="1">':'">') +
             row
               .map(
                 (value, j) =>
@@ -112,6 +117,7 @@ const ExcelExport = {
                   String.fromCharCode(65 + j) +
                   (i + 1) +
                   '" ' +
+                  (layout?'s="'+(i===0?1:j===layout.moneyColumn?2:0)+'" ':'')+
                   (Number.isFinite(value)
                     ? 't="n"><v>' + value + "</v>"
                     : 't="inlineStr"><is><t>' + xml(typeof value === "number" ? "" : value) + "</t></is>") +
@@ -130,11 +136,26 @@ const ExcelExport = {
       "_rels/.rels":
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
       "xl/workbook.xml":
-        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="الكشف" sheetId="1" r:id="rId1"/></sheets></workbook>',
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="'+xml(layout?.title||"الكشف")+'" sheetId="1" r:id="rId1"/></sheets></workbook>',
       "xl/_rels/workbook.xml.rels":
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
       "xl/worksheets/sheet1.xml": sheet,
     };
+    if(layout){
+      files["[Content_Types].xml"]=files["[Content_Types].xml"].replace("</Types>",'<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>');
+      files["xl/_rels/workbook.xml.rels"]=files["xl/_rels/workbook.xml.rels"].replace("</Relationships>",'<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
+      files["xl/styles.xml"]=`<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+        <fonts count="2"><font><sz val="12"/><name val="Arial"/></font><font><b/><sz val="12"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts>
+        <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF195B59"/><bgColor indexed="64"/></patternFill></fill></fills>
+        <borders count="1"><border/></borders>
+        <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+        <cellXfs count="3">
+          <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="center" horizontal="center"/></xf>
+          <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyAlignment="1" applyFont="1" applyFill="1"><alignment vertical="center" horizontal="center"/></xf>
+          <xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment vertical="center" horizontal="center"/></xf>
+        </cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+      </styleSheet>`;
+    }
     const url = URL.createObjectURL(this.zip(files)),
       a = document.createElement("a");
     a.href = url;

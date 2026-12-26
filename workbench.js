@@ -726,6 +726,10 @@ const Workbench = {
         EntryLimits.apply(input,dynamic?"bookValues."+key:key);
         if(key==="plate"||key==="oldPlate")Plate.bind(input);
         if(key==="car"&&BankTerms.is(d))Workspace.bindChoices(input,query=>BankNominations.cars(query));
+        else if(key==="model"&&BankTerms.is(d)){
+          input.inputMode="numeric";input.maxLength=4;
+          Workspace.bindChoices(input,query=>BankNominations.years(query));
+        }
         else if(key==="car"||key==="oldCar")Workspace.bindCar(input);
         if(key==="buyerAddress"||key==="guarantorAddress")input.oninput=()=>{
           if(copyPartyAddress(key,d,input,k=>$("bookInput-"+k)))updateInputPreview();

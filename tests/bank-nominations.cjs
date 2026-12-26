@@ -80,8 +80,26 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
       await line.locator("input").nth(1).fill(year);
       await line.locator("input").nth(2).fill(price);
     };
-    await priceRow("شانجان UNI-T","","٣٠٬٠٠٠٬٠٠٠");
+    const priceList=settings.locator(".bank-prices .bank-price");
+    const searchPrice=settings.getByLabel("البحث في التسعيرات");
+    assert.equal(await priceList.count(),await page.evaluate(()=>new Set(cfg.cars.map(c=>BankTerms.key(c.name))).size));
+    await searchPrice.fill("UNI-T");
+    await settings.locator(".bank-price:visible input[aria-label='السعر بالدينار']").fill("٣٠٬٠٠٠٬٠٠٠");
     await priceRow("شانجان UNI-T","2026","32000000");
+    const downloading=page.waitForEvent("download");
+    await settings.getByRole("button",{name:"تنزيل Excel"}).click();
+    const download=await downloading;
+    assert.equal(download.suggestedFilename(),"أسعار مصرف الاختبار.xlsx");
+    if(process.env.BANK_SCREENSHOTS)await download.saveAs(path.join(process.env.BANK_SCREENSHOTS,"test-prices.xlsx"));
+    const badRows=await page.evaluate(()=>{
+      const item={car:"UNI-T",year:"2026",price:"٣٢٬٠٠٠٬٠٠٠",row:2};
+      const problems=[[item,{...item,car:"uni-t ",year:"٢٠٢٦",row:3}],[{...item,year:"26"}],
+        [{...item,price:"0"}],[{...item,price:"-10"}],[{...item,price:"32,00,000"}]];
+      return problems.map(rows=>{try{BankPrices.rows(rows);return "";}catch(e){return e.message;}});
+    });
+    assert.match(badRows[0],/مكررة.*2.*3/);
+    assert.match(badRows[1],/الموديل/);
+    for(const problem of badRows.slice(2))assert.match(problem,/سعراً صحيحاً/);
     await settings.getByRole("button",{name:"+ مصرف"}).click();
     await settings.getByLabel("اسم المصرف",{exact:true}).fill("مصرف ثان");
     const prelim=settings.getByRole("combobox",{name:"أوراق الترشيح",exact:true});
@@ -91,11 +109,40 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     await prelim.selectOption("no");
     await lien.selectOption("yes");
     assert.match(await settings.locator(".bank-policy small").innerText(),/الحجز المروري/);
-    await priceRow("شانجان UNI-T","","34000000");
+    const firstPrice=priceList.first().getByLabel("السعر بالدينار"),secondPrice=priceList.nth(1).getByLabel("السعر بالدينار");
+    assert.equal(await firstPrice.inputValue(),"30,000,000");
+    assert.equal(await secondPrice.inputValue(),"32,000,000");
+    await firstPrice.fill("34000000");
+    await priceList.nth(1).getByRole("button",{name:"حذف التسعيرة"}).click();
+    const review=page.locator(".bank-review[open]");
+    await settings.getByRole("button",{name:"نسخ الأسعار"}).click();
+    assert.equal(await review.locator("tbody tr").count(),2);
+    await review.getByRole("button",{name:"إلغاء"}).click();
+    assert.equal(await firstPrice.inputValue(),"34,000,000");
+    await settings.locator('input[type="file"]').setInputFiles({name:"broken.xlsx",mimeType:"application/octet-stream",buffer:Buffer.from("invalid")});
+    await settings.locator("output").filter({hasText:"تعذّرت قراءة ملف Excel"}).waitFor();
+    assert.equal(await firstPrice.inputValue(),"34,000,000");
+    assert.equal(await review.count(),0);
+    assert.equal(catalog.version,0);
+    const chooser=page.waitForEvent("filechooser");
+    await settings.getByRole("button",{name:"رفع Excel"}).click();
+    await (await chooser).setFiles({name:download.suggestedFilename(),mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      buffer:require("node:fs").readFileSync(await download.path())});
+    await review.waitFor();
+    assert.equal(await review.locator("tbody tr").count(),2);
+    if(process.env.BANK_SCREENSHOTS)await review.screenshot({path:path.join(process.env.BANK_SCREENSHOTS,"price-review.png")});
+    await review.getByRole("button",{name:"تطبيق التغييرات"}).click();
+    assert.equal(catalog.version,0);
+    assert.equal(await firstPrice.inputValue(),"30,000,000");
+    assert.equal(await secondPrice.inputValue(),"32,000,000");
+    await secondPrice.fill("34000000");
+    await secondPrice.press("Tab");
     if(process.env.BANK_SCREENSHOTS)await settings.screenshot({path:path.join(process.env.BANK_SCREENSHOTS,"bank-settings.png")});
     await settings.getByRole("button",{name:"حفظ التغييرات"}).click();
     await settings.waitFor({state:"hidden"});
     assert.deepEqual(catalog.banks.map(b=>[b.requiresPreliminary,b.vehicleLien]),[[true,false],[false,true]]);
+    assert.deepEqual(catalog.banks.map(b=>b.prices.map(p=>[p.year,p.price])),[
+      [["",30000000],["2026",32000000]],[["",30000000],["2026",34000000]]]);
     await fields.locator("#nomBank").selectOption({label:"مصرف الاختبار"});
     await set("buyer","محمود عادل صبحي محمد");
     const phones=fields.locator(".bank-phones");
@@ -117,7 +164,10 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     await vehicle.click();
     await page.getByRole("option",{name:/شانجان UNI-T/}).first().click();
     await page.waitForFunction(()=>d.bookValues.nomPrice==="30000000");
-    await set("model","2026");
+    await set("model","2025");
+    await page.waitForFunction(()=>ctx.nomFinance==="30,000,000"&&ctx.model==="2025");
+    await fields.locator("#bookInput-model").click();
+    await page.getByRole("option",{name:"2026",exact:true}).click();
     const margin=fields.locator("#nomMargin");
     const enterMargin=async v=>{await margin.fill(v);await margin.press("Tab");};
     await enterMargin("٢٬٠٠٠٬٠٠٠");
@@ -132,6 +182,12 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     assert.deepEqual(await page.evaluate(()=>[ctx.nomBank,ctx.nomBranch,ctx.nomPrice,ctx.nomMargin,ctx.nomFinance,BookModels.errors(d),overflowIssues()]),["مصرف الاختبار","بغداد الجديدة","32,000,000","2,000,000","30,000,000",[],[]]);
     assert.deepEqual(await page.evaluate(()=>App.displayPages.map(p=>[p.id,Schedule.enabled(p.id)])),[[BankTerms.id,true],[BankTerms.preliminary,true]]);
     assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll("#pages .scene-page")].map(p=>p.transferValues?.nomFinance)),["30,000,000","30,000,000"]);
+    for(const id of [BankTerms.id,BankTerms.preliminary]){
+      const paper=page.locator('#pages .paper[data-page="'+id+'"]');
+      assert.equal(await paper.locator('[data-node="book-'+id+'-model"]').textContent(),"2026");
+      assert.equal(await paper.locator('[data-node="book-'+id+'-car"]').textContent(),"شانجان UNI-T");
+      if(process.env.BANK_SCREENSHOTS)await paper.screenshot({path:path.join(process.env.BANK_SCREENSHOTS,"bank-model-"+id+".png")});
+    }
     const printed=await page.evaluate(()=>{
       const originals={...d,companyId:"imad",printCompanyId:"imad",bookNoCompany:true};
       const draft=normalizeData(originals),history=normalizeData(originals,{archived:true});
@@ -174,7 +230,7 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
       const groups={
         seller:["firstParty","representative","address"],
         purchaser:["buyer","buyerId","buyerIdFrom","buyerPhone","buyerAddress","house","street","district"],
-        vehicle:["car","color","vin","plate","nomPrice","nomFinance","notes"]
+        vehicle:["car","model","color","vin","plate","nomPrice","nomFinance","notes"]
       };
       let bottom=0;
       for(const [section,keys] of Object.entries(groups)){
@@ -194,6 +250,7 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     });
     assert.deepEqual(layoutErrors,[]);
     for(const sheet of printed.papers){
+      assert.match(sheet,/الموديل/);
       for(const value of ["محمود عادل صبحي محمد","07701234567","07801234567","مصرف الاختبار","فرع بغداد الجديدة","32,000,000","30,000,000","UNI-T","2026","رصاصي","LS5A2DKE7TA001234","61460"])
         assert.ok(sheet.includes(value),"Missing bank field: "+value);
       assert.doesNotMatch(sheet,/\{\{|عماد الأرض|الهاتف الثاني/);
@@ -305,6 +362,9 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     assert.equal(await prelim.inputValue(),"no");
     assert.equal(await lien.inputValue(),"yes");
     assert.ok(await settings.evaluate(t=>t.scrollWidth<=t.clientWidth+2));
+    await settings.locator(".bank-price-title").evaluate(el=>el.scrollIntoView({block:"start"}));
+    assert.ok(await settings.getByRole("button",{name:"حفظ التغييرات"}).evaluate(el=>el.getBoundingClientRect().bottom<innerHeight));
+    if(process.env.BANK_SCREENSHOTS)await settings.screenshot({path:path.join(process.env.BANK_SCREENSHOTS,"price-phone.png")});
     await settings.getByRole("button",{name:"إغلاق"}).click();
     assert.deepEqual(errors,[]);
     await page.setViewportSize({width:1366,height:768});

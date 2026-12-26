@@ -33,11 +33,12 @@ const BankNominations = {
       row("nomPrice","مبلغ المركبة",finance,135,"{{nomPrice}} د.ع.");
       row("nomMargin","هامش الجدية",finance,145);
       row("nomFinance","مبلغ التمويل",finance,155,"{{nomFinance}} د.ع.",21);
-      row("car","نوع المركبة",vehicle,168,"{{car}} {{model}}");
-      row("color","اللون",vehicle,178);
-      row("plate","اللوحة",vehicle,188);
-      row("vin","الشاصي",vehicle,198);
-      text("regards","الختام","مع التقدير...",32,212,146,10,22);
+      row("car","نوع المركبة",vehicle,168);
+      row("model","الموديل",vehicle,178);
+      row("color","اللون",vehicle,188);
+      row("plate","اللوحة",vehicle,198);
+      row("vin","الشاصي",vehicle,208);
+      text("regards","الختام","مع التقدير...",32,219,146,10,22);
       text("manager","توقيع المدير","المدير المفوض<br>{{manager}}",21,233,73,20,20);
       text("organizer","المنظّم","المنظّم: {{organizer}}",116,243,73,10,18);
       return sheet;
@@ -97,19 +98,19 @@ const BankNominations = {
 
     frame("vehicle","المركبة","والتمويل",150,46,vehicle,"#629b96");
     // One shared frame, with a single recessed strip for both amounts.
-    const carField=(key,label,right,y,html="{{"+key+"}}",size=18,amount=false)=>{
-      const x=right?109:22;
-      text(key+"-label",label,label,x+56,y,23,8,17,{align:"right",color:vehicle});
-      text(key,label+" · القيمة",html,x,y,55,8,size,{color:amount?vehicle:ink});
+    const carField=(key,label,x,y,w,caption=23,size=18,amount=false)=>{
+      text(key+"-label",label,label,x+w-caption,y,caption,8,17,{align:"right",color:vehicle});
+      text(key,label+" · القيمة","{{"+key+"}}"+(amount?" د.ع.":""),x,y,w-caption-1,8,size,{color:amount?vehicle:ink});
     };
-    carField("car","نوع السيارة",true,155,"{{car}} {{model}}",17);
-    carField("plate","رقم اللوحة",false,155);
-    carField("vin","الشاصي",true,164,"{{vin}}",17);
-    carField("color","اللون",false,164);
+    carField("car","نوع السيارة",109,155,79,23,17);
+    carField("model","الموديل",64,155,37,16);
+    carField("color","اللون",22,155,40,12);
+    carField("vin","الشاصي",109,164,79,23,17);
+    carField("plate","رقم اللوحة",22,164,79);
     shape("amounts","خلفية المبالغ",19,173,172,10,"#eaf4f2",{shape:"round",radius:1.6});
     shape("car-divider","فاصل بيانات المركبة",104.8,156,.35,25,"#a2c4c0");
-    carField("nomPrice","مبلغ السيارة",true,174,"{{nomPrice}} د.ع.",19,true);
-    carField("nomFinance","مبلغ القرض",false,174,"{{nomFinance}} د.ع.",19,true);
+    carField("nomPrice","مبلغ السيارة",109,174,79,23,19,true);
+    carField("nomFinance","مبلغ القرض",22,174,79,23,19,true);
     text("notes-label","عنوان الملاحظات","الملاحظات",165,183,23,10,17,{align:"right",color:vehicle});
     text("notes","الملاحظات","{{notes}}",22,183,142,10,16,{align:"right",weight:"400",lineHeight:1.1,color:ink});
 
@@ -228,42 +229,37 @@ const BankNominations = {
         office.maxLength=120;office.placeholder=branch;grid.append(this.field(branch,office));
       }
       offices.append(grid);
-      const rows=this.el("div",null,"bank-prices");
-      const row=p=>{
-        const line=this.el("div",null,"bank-price");
-        const car=this.input(p.car,"المركبة",v=>p.car=v);
-        car.setAttribute("list",suggest.id);car.placeholder="اسم المركبة";car.maxLength=140;
-        const year=this.input(p.year,"الموديل",v=>p.year=v,true);year.placeholder="الكل";year.maxLength=4;
-        const price=this.input(p.price?money(p.price):"","السعر بالدينار",v=>p.price=v,true);
-        price.onchange=()=>{const n=BankTerms.dinars(p.price);if(n>0){p.price=n;price.value=money(n);}};
-        const remove=this.button("×",()=>{bank.prices.splice(bank.prices.indexOf(p),1);line.remove();});
-        remove.ariaLabel="حذف التسعيرة";
-        line.append(car,year,price,remove);rows.append(line);return car;
-      };
-      const heading=this.el("div",null,"bank-price");
-      for(const label of ["المركبة","الموديل","السعر بالدينار"])heading.append(this.el("strong",label));
-      const addPrice=()=>{const p={car:"",year:"",price:""};bank.prices.push(p);row(p).focus();};
-      for(const p of bank.prices)row(p);
-      const actions=this.el("nav");
-      actions.append(this.button("+ تسعيرة",addPrice),this.button("حذف المصرف",()=>{
+      area.append(offices);
+      BankPrices.editor(bank,banks,area,msg,save);
+      area.append(this.button("حذف المصرف",()=>{
         if(confirm("حذف المصرف وتسعيراته من القائمة؟ ستبقى الترشيحات المؤرشفة كما هي.")){
           banks.splice(index,1);repaint(Math.max(0,index-1));
         }
       },"bank-remove"));
-      area.append(offices,this.el("small","اترك الموديل فارغاً لتطبيق السعر على كل السنوات. لسعر خاص أضف سطراً بسنة الموديل."),heading,rows,actions);
       if(!bank.name)name.focus();
     };
     const addBank=()=>{
       const incomplete=banks.findIndex(b=>!b.name.trim());
       if(incomplete!==-1){repaint(incomplete);return;}
-      banks.push({id:crypto.randomUUID(),name:"",branches:[],prices:[],requiresPreliminary:true,vehicleLien:false});repaint(banks.length-1);
+      const available=banks.filter(b=>b.prices.some(p=>BankTerms.dinars(p.price)>0));
+      const source=available.find(b=>b===banks[Number(select.value)])||(available.length===1?available[0]:null);
+      let prices=[];
+      try{if(source)prices=BankPrices.rows(source.prices);}
+      catch(e){msg.textContent=e.message;return;}
+      banks.push({id:crypto.randomUUID(),name:"",branches:[],prices,copiedFrom:source?.id,requiresPreliminary:true,vehicleLien:false});
+      repaint(banks.length-1);
+      if(source)msg.textContent="نُسخت تسعيرات "+source.name+" للمصرف الجديد. يمكنك تعديلها قبل الحفظ.";
     };
     select.onchange=()=>repaint(Number(select.value));
     nav.append(select,this.button("+ مصرف",addBank));
     const save=this.button("حفظ التغييرات",async()=>{
       save.disabled=true;msg.textContent="جارٍ الحفظ…";area.inert=nav.inert=true;
       try{
-        const updated=await this.save(catalog.version,banks);
+        const prepared=banks.map(b=>{
+          try{return {...b,prices:BankPrices.rows(b.prices)};}
+          catch(e){repaint(banks.indexOf(b));throw Error((b.name||"مصرف جديد")+" — "+e.message);}
+        });
+        const updated=await this.save(catalog.version,prepared);
         dlg.close();
         if(this.mounted())this.install(updated);
       }catch(e){
@@ -283,8 +279,16 @@ const BankNominations = {
     if(!bank)return Workspace.carOptions(query);
     const cars=new Map(Workspace.carOptions("").map(c=>[BankTerms.key(c.value),c.car]));
     const q=BankTerms.key(query);
-    return [...new Set(bank.prices.map(p=>p.car))].map(value=>({value,car:cars.get(BankTerms.key(value))}))
+    const names=new Map(bank.prices.map(p=>[BankTerms.key(p.car),p.car]));
+    return [...names].map(([key,value])=>({value,car:cars.get(key)}))
       .filter(r=>[r.value,...(r.car?.aliases||[])].some(name=>BankTerms.key(name).includes(q)));
+  },
+  years(query=""){
+    const bank=this.ui?.banks?.find(b=>b.id===d.bookValues?.nomBankId);
+    if(!bank||!d.car)return [];
+    const car=BankTerms.key(d.car),prefix=BankTerms.digits(query).trim();
+    return bank.prices.filter(p=>p.year&&BankTerms.key(p.car)===car&&p.year.startsWith(prefix))
+      .map(p=>({value:p.year})).sort((a,b)=>Number(b.value)-Number(a.value));
   },
   entryKeys:["nomBank","nomBranch","nomPrice","nomMargin","nomFinance"],
   groupPhones(grid){
@@ -388,6 +392,7 @@ const BankNominations = {
     ui.info.textContent=ui.error||(!ui.banks?"جارٍ تحميل الأسعار…":
       !ui.banks.length?"لم تُضف مصارف بعد.":!v.nomBankId?"اختر المصرف ثم المركبة.":
       !bank?"هذا المصرف غير متاح لترشيح جديد.":!d.car?"اختر المركبة من قائمة أسعار المصرف.":
+      !v.nomPrice&&!d.model&&this.years().length?"اختر موديل المركبة لعرض تسعيرة المصرف.":
       !v.nomPrice?"لا توجد تسعيرة مطابقة. راجع المركبة والموديل.":stale?"التسعيرة المحفوظة تخص "+v.nomBank+" وتختلف عن القائمة الحالية.":
       !Number.isFinite(t.finance)?"تحقّق من الهامش. يجب ألا يتجاوز السعر.":
       (v.nomPreliminary===false?"ترشيح فقط":"مع عقد ابتدائي")+" · "+(v.nomLien?"المركبة محجوزة":"المركبة حرّة"));
