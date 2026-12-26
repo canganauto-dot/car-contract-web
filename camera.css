@@ -27,11 +27,12 @@
   }
   .capture-studio .capture-stage {position:relative;display:grid;place-items:center;background:#0b1013;padding:12px;isolation:isolate}
   .capture-studio .capture-frame {
-    width:min(100%,396px,max(150px,calc(100dvh - 245px)));aspect-ratio:1;position:relative;
+    width:min(100%,396px,max(150px,calc(100dvh - 245px)));aspect-ratio:var(--capture-ratio,1);position:relative;
     overflow:hidden;background:radial-gradient(ellipse at center,#263439,#121b20 74%);border-radius:4px;
   }
-  #signedFrame.capture-frame {width:min(100%,315px,max(110px,calc(70.707dvh - 191px)));aspect-ratio:210 / 297}
-  .capture-frame video {display:block;width:100%;height:100%;object-fit:cover;object-position:center;transform-origin:center}
+  #signedFrame.capture-frame {width:min(100%,315px,max(110px,calc((100dvh - 270px) * var(--capture-ratio))))}
+  #formPhotoCamera .capture-frame {width:min(100%,440px,55dvh)}
+  .capture-frame video {position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover;object-position:center;transform-origin:center}
   .capture-studio:not([data-camera-state="live"]) .capture-frame video {visibility:hidden}
   .capture-studio .capture-rail {position:absolute;inset:10px 12px auto;display:flex;align-items:center;gap:5px;pointer-events:none}
   .capture-rail button {pointer-events:auto}
@@ -44,14 +45,15 @@
   [data-camera-state="live"] .capture-ratio::before {content:"";width:6px;height:6px;border-radius:50%;background:var(--camera-accent)}
   .capture-studio .capture-guides,.capture-studio .capture-grid,.capture-frame::after {position:absolute;pointer-events:none}
   .capture-studio .capture-guides {
-    inset:6%;color:#f5fffdc9;--corner:linear-gradient(currentColor,currentColor);
+    inset:0;color:#f5fffdc9;--corner:linear-gradient(currentColor,currentColor);
     background:var(--corner) left top / 18px 2px,var(--corner) left top / 2px 18px,
       var(--corner) right top / 18px 2px,var(--corner) right top / 2px 18px,
       var(--corner) left bottom / 18px 2px,var(--corner) left bottom / 2px 18px,
       var(--corner) right bottom / 18px 2px,var(--corner) right bottom / 2px 18px;
     background-repeat:no-repeat;filter:drop-shadow(0 1px 1px #0008);
   }
-  .capture-studio #signedFrame .capture-guides {inset:0;color:var(--camera-accent)}
+  #cameraFrame .capture-guides {inset:6%}
+  #signedFrame .capture-guides {color:var(--camera-accent)}
   .capture-studio .capture-grid {display:none;inset:0;background:
     linear-gradient(90deg,transparent calc(33.333% - 1px),#ffffff5c 33.333%,transparent calc(33.333% + 1px),transparent calc(66.666% - 1px),#ffffff5c 66.666%,transparent calc(66.666% + 1px)),
     linear-gradient(0deg,transparent calc(33.333% - 1px),#ffffff5c 33.333%,transparent calc(33.333% + 1px),transparent calc(66.666% - 1px),#ffffff5c 66.666%,transparent calc(66.666% + 1px))}
@@ -85,7 +87,7 @@
   #customerPhotoPreview {width:30px;height:30px;object-fit:cover;border-radius:5px}
   .capture-thumb:has(img:not([hidden])) span {position:absolute;bottom:-2px;left:-5px;background:#20282d;border-radius:3px}
   .capture-thumb:has(img:not([hidden])) svg {width:14px;height:14px}
-  #cameraDialog[data-camera-state="review"] :is(.capture-rail,.capture-guides,.capture-grid,.capture-dock,.capture-zoom,video) {display:none}
+  :is(#cameraDialog,#formPhotoCamera)[data-camera-state="review"] :is(.capture-rail,.capture-guides,.capture-grid,.capture-dock,.capture-zoom,video) {display:none}
   #cameraDialog .capture-still {display:block;width:100%;height:100%;object-fit:contain}
   .portrait-review-actions {display:flex;flex-wrap:wrap;justify-content:center;gap:10px;padding:14px}
   #cameraDialog .portrait-review-actions button,.scan-review button {display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:7px 15px;min-height:42px;border:1px solid #46575e;border-radius:8px;color:#f4f7f8;background:#27353a;font:inherit;cursor:pointer}
@@ -134,16 +136,13 @@
     }
     .capture-studio .capture-head {grid-column:1/-1}
     .capture-studio .capture-stage:not([hidden]) {grid-column:1;grid-row:2/span 5}
-    .capture-studio .capture-frame {width:min(100%,calc(100dvh - 108px))}
-    #signedFrame.capture-frame {width:min(100%,calc(70.707dvh - 76px))}
+    :is(#cameraDialog,#signedDialog,#formPhotoCamera) .capture-frame {width:min(100%,calc((100dvh - 108px) * var(--capture-ratio)))}
     .capture-studio .capture-dock {gap:3px;padding:8px 3px}
     :is(#signedDialog,#cameraDialog,#formPhotoCamera) .capture-shutter {width:49px;height:49px}
   }
 }
 
-#formPhotoCamera .capture-frame{width:min(100%,440px,55dvh);overflow:hidden}
 #formPhotoCamera .capture-dock{display:flex;justify-content:center}
-#formPhotoCamera[data-camera-state="review"] .capture-dock{display:none}
 #formPhotoCamera .capture-still{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 #formPhotoCamera .photo-review:not([hidden]){display:flex;gap:10px;justify-content:center;padding:12px}
 #formPhotoCamera .photo-review button{min-height:40px;padding:4px 16px;border-radius:8px;color:white;background:#34464d}

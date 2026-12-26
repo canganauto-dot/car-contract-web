@@ -53,7 +53,7 @@
     <img class="login-cabin" src="assets/login/uni-t-cabin.webp" alt="" loading="lazy" decoding="async">
     <img class="login-rear" src="assets/login/uni-t-rear.webp" alt="" loading="lazy" decoding="async">
   </div>
-  <link rel="stylesheet" href="assets/css/login.css" media="screen">
+  <style media="screen">/* LOGIN_STYLES */</style>
 </template>
 <script data-hosted-entry>
 (() => {
@@ -72,7 +72,9 @@
   const query = new URLSearchParams(location.search);
   if (query.has("verify") || query.has("offline-upload")) return;
   try { if (sessionStorage.getItem("contract-auth") || localStorage.getItem("contract-auth")) return; } catch { return; }
-  const form = document.getElementById("staffLogin").content.firstElementChild.cloneNode(true);
+  const template = document.getElementById("staffLogin").content;
+  const form = template.querySelector(".staff-login").cloneNode(true);
+  document.head.append(template.querySelector("style"));
   function queue(action) {
     form.dataset.pending = action;
     form.querySelector("output").textContent = "جارٍ تحميل ملفات الموقع…";
@@ -81,7 +83,8 @@
   form.onsubmit = event => { event.preventDefault(); queue("login"); };
   form.querySelector("[data-request]").onclick = () => queue("request");
   host.classList.add("cloud-signin");
-  host.append(form);
+  // Reserve the photo grid without downloading any photos during a queued login.
+  host.append(form,template.querySelector(".login-gallery").cloneNode(false));
   document.body.inert = false;
 })();
 </script>

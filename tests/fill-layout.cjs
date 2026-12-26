@@ -67,21 +67,25 @@ const serve = require("./server.cjs");
     for(const customer of info)assert.deepEqual(customer,["المشتري الحالي","07700000002","","","",""]);
     console.log("PASS active parties only after external, installment and cash transitions, print and JSON");
     const historical=await page.evaluate(async()=>{
-      const invalid={...fresh(),contractType:"installment",total:"10000000",deposit:"0",count:"3",payment:"5000000",
+      const covered={...fresh(),contractType:"installment",total:"10000000",deposit:"0",count:"3",payment:"5000000",
          contractDate:"2026-12-17",firstDate:"2027-01-17",firstAuto:false};
-      const old=normalizeData(invalid,{archived:true}),freshCopy=normalizeData(old);
+      const old=normalizeData(covered,{archived:true}),freshCopy=normalizeData(old);
       const archived=calculate(old),edited=calculate(freshCopy);
+      // Prior instalments covering the balance now trigger a warning. Missing
+      // the actual payment amount must still block a new draft before printing.
+      const invalid={...covered,payment:"0"};
       let blocked=false;
-      try{await ArchiveOutput.verifyDrafts([{kind:"draft",data:invalid}],true);}catch(e){blocked=e.message.includes("للقسط الأخير");}
+      try{await ArchiveOutput.verifyDrafts([{kind:"draft",data:invalid}],true);}catch(e){blocked=e.message.includes("قيمة الأقساط");}
       const previous={...d};
       d.contractDate="2026-10-01";
       Services.dateChanged("2026-10-02");
       const retained=receivedDate(d);
       Object.assign(d,previous);
-      const imported=normalizeData({...invalid,depositDate:"2026-12-16",depositAuto:undefined});
-      return [archived.last,edited.last,edited.errors.length,blocked,retained,"depositDate" in imported];
+      const imported=normalizeData({...covered,depositDate:"2026-12-16",depositAuto:undefined});
+      return [archived.last,edited.last,edited.errors.length,edited.omitFinalAmount,edited.lastDate,
+        edited.installmentWarning.includes("17/03/2027"),blocked,retained,"depositDate" in imported];
     });
-    assert.deepEqual(historical,[5000000,0,1,true,"2026-10-02",false]);
+    assert.deepEqual(historical,[5000000,0,0,true,"2027-03-17",true,true,"2026-10-02",false]);
     console.log("PASS historical overage retained, invalid new schedule blocked, legacy receipts preserved and obsolete receipt dates stripped from active drafts");
     const switchResult=await page.evaluate(async()=>{
       const select=$("archiveContractType");

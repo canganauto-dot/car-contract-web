@@ -1,10 +1,11 @@
 // Each dialog owns its stream. A late permission or lens-switch response cannot
 // replace a newer session, even if the same dialog has already reopened.
 class CaptureView {
-  constructor(dialog, constraints) {
+  constructor(dialog, constraints, ratio=1) {
     this.dialog = dialog;
     this.constraints = constraints;
     this.frame = dialog.querySelector(".capture-frame");
+    this.setRatio(ratio);
     const portrait=dialog.id==="cameraDialog";
     this.frame.insertAdjacentHTML("beforeend",`
       <div class="capture-grid" aria-hidden="true"></div><div class="capture-guides" aria-hidden="true"></div>
@@ -14,6 +15,17 @@ class CaptureView {
       <button type="button" class="capture-tool" data-camera-grid aria-label="شبكة المحاذاة" title="شبكة المحاذاة" aria-pressed="false">${Archive.icon("grid")}</button>
       <button type="button" class="capture-tool" data-camera-switch aria-label="تبديل الكاميرا" title="تبديل الكاميرا" hidden>${Archive.icon("switchCamera")}</button></div>`);
     this.video = this.frame.querySelector("video");
+    // Only the customer camera owns a zoom control. Use the same scale for
+    // its live video and saved pixels, independent of the workspace scale.
+    if(portrait){
+      const slider=this.zoomControl=dialog.querySelector("#cameraZoom");
+      slider.oninput=()=>this.setPortraitZoom(slider.valueAsNumber);
+      this.frame.onwheel=e=>{
+        if(dialog.dataset.cameraState!=="live"||!e.deltaY)return;
+        e.preventDefault();
+        this.setPortraitZoom(slider.valueAsNumber-Math.sign(e.deltaY)*Number(slider.step));
+      };
+    }
     this.status = this.frame.querySelector('[role="status"]');
     this.shutter = dialog.querySelector(".capture-shutter");
     this.retry = dialog.querySelector("[data-camera-retry]");
@@ -36,6 +48,20 @@ class CaptureView {
     dialog.addEventListener("close", () => { if(!dialog.open)this.stop(); });
     window.addEventListener("pagehide", () => {this.stop();if(dialog.open)dialog.close();});
   }
+  setRatio(ratio) {
+    this.ratio=ratio;
+    this.frame.style.setProperty("--capture-ratio",ratio);
+  }
+  get zoom() {
+    return this.zoomControl ? this.zoomControl.valueAsNumber/100 : 1;
+  }
+  setPortraitZoom(percent) {
+    const slider=this.zoomControl;
+    if(!slider)return;
+    slider.value=percent??slider.defaultValue;
+    this.video.style.transform="scale("+this.zoom+")";
+    this.dialog.querySelector("#cameraZoomValue").textContent=slider.value+"%";
+  }
   stop() {
     this.session = null;
     this.feedbackId = null;
@@ -55,19 +81,18 @@ class CaptureView {
     this.dialog.dataset.cameraState = "loading";
     this.status.textContent = "جارٍ فتح الكاميرا…";
     try {
-      const video = {...this.constraints};
+      // Prefer the lens's native frame. Crop to the target shape only once.
+      const video = {resizeMode:{ideal:"none"},...this.constraints};
       if(deviceId){delete video.facingMode;video.deviceId={exact:deviceId};}
       const stream = await navigator.mediaDevices.getUserMedia({video,audio:false});
       if(!current()){stream.getTracks().forEach(track => track.stop());return;}
       this.stream = this.video.srcObject = stream;
       await this.video.play();
-      if(this.dialog.id==="formPhotoCamera"){
-        // Some mobile cameras report a 2×2 placeholder before their first usable frame.
-        const deadline=performance.now()+6000;
-        while(current()&&(this.video.videoWidth<160||this.video.videoHeight<120||this.video.readyState<2)){
-          if(performance.now()>=deadline){this.fail("تعذّر الحصول على صورة واضحة. أعد تشغيل الكاميرا.");return;}
-          await new Promise(resolve=>setTimeout(resolve,80));
-        }
+      // Some mobile cameras report a 2×2 placeholder before their first usable frame.
+      const deadline=performance.now()+6000;
+      while(current()&&!this.hasFrame()){
+        if(performance.now()>=deadline){this.fail("تعذّر الحصول على صورة واضحة. أعد تشغيل الكاميرا.");return;}
+        await new Promise(resolve=>setTimeout(resolve,80));
       }
       if(!current())return;
       const track=stream.getVideoTracks()[0];
@@ -91,10 +116,13 @@ class CaptureView {
     this.status.textContent = message;
     this.retry.hidden = false;
   }
-  capture(ratio,zoom,maxWidth,maxHeight) {
-    if(this.dialog.dataset.cameraState!=="live" || this.shutter.disabled)return null;
+  hasFrame() {
+    return this.video.videoWidth>=160 && this.video.videoHeight>=120 && this.video.readyState>=2;
+  }
+  capture(maxWidth,maxHeight) {
+    if(this.dialog.dataset.cameraState!=="live" || this.shutter.disabled || !this.hasFrame())return null;
     const {videoWidth:w,videoHeight:h}=this.video;
-    if(!w||!h)return null;
+    const {ratio,zoom}=this;
     const width=Math.min(w,h*ratio),height=width/ratio;
     const scale=Math.min(1,maxWidth/width,maxHeight/height);
     const canvas=document.createElement("canvas");

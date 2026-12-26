@@ -141,17 +141,15 @@ const ContractFiles = {
       else await this.attach([...this.shots,...files]);
     };
     this.camera=new CaptureView($("signedDialog"),{
-      facingMode:{ideal:"environment"},width:{ideal:2560},height:{ideal:2560},aspectRatio:{ideal:210/297}
-    });
+      facingMode:{ideal:"environment"},width:{ideal:2560},height:{ideal:2560}
+    },210/297);
     const camera=this.camera;
     $("signedCapture").onclick = async () => {
       if(this.uploading||this.capturing||camera.shutter.disabled)return;
-      const video=this.camera.video;
-      if(video.readyState<2||!video.videoWidth||!video.videoHeight)return;
       const session=camera.session;
       const current=()=>camera.dialog.open&&camera.session===session;
       // Capture the visible A4 frame once. Printed borders never affect the crop.
-      const canvas=camera.capture(210/297,1,2340,2340);
+      const canvas=camera.capture(2340,2340);
       if(!canvas)return;
       const capture=this.capturing=Symbol();
       const flash=camera.feedback("التُقطت الصفحة "+(this.shots.length+1));

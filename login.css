@@ -56,6 +56,8 @@ html[data-starting] body > #startupThread.cloud-signin{
 }
 #startupThread.cloud-signin .login-system::before{
   content:"";width:clamp(98px,9vw,116px);aspect-ratio:5.1;flex:none;
+}
+#startupThread.cloud-signin:has(.login-gallery img) .login-system::before{
   background:url("../desk/bakheet.png") 50% 14% / cover no-repeat;
 }
 #startupThread.cloud-signin .login-system span{border-inline-start:1px solid #c3c7d0;padding-inline-start:14px}
@@ -71,8 +73,10 @@ html[data-starting] body > #startupThread.cloud-signin{
   color:var(--ink);font:inherit;font-weight:620;margin:0;
 }
 #startupThread.cloud-signin .login-field>span:not(.login-username){
-  display:flex;position:relative;color:#656d80;
+  display:flex;align-items:center;position:relative;color:#656d80;
 }
+#startupThread.cloud-signin svg{flex:none;vertical-align:middle;stroke-linecap:round;stroke-linejoin:round}
+#startupThread [data-eye][aria-pressed=false] .eye-slash{display:none}
 #startupThread.cloud-signin .login-field>span>svg{
   position:absolute;right:16px;pointer-events:none;
 }
@@ -129,6 +133,12 @@ html[data-starting] body > #startupThread.cloud-signin{
 #startupThread.cloud-signin form button[aria-busy=true] svg{display:none}
 #startupThread.cloud-signin form output:not(:empty){
   color:#932e24;background:#fff1ed;padding:9px 13px;border-radius:8px;font-size:14px;
+}
+/* A slow login can return after the user has started typing again. Keep
+   the fields and submit button still for a one-line message, allow wrapping. */
+#startupThread.cloud-signin form.staff-login output{
+  display:block;box-sizing:border-box;min-height:26px;margin-block:-10px;
+  padding:2px 8px;font:inherit;font-size:14px;line-height:1.5;overflow-wrap:anywhere;
 }
 #startupThread.cloud-signin form output[data-state=success]:not(:empty),
 #startupThread.cloud-signin form[data-pending] output:not(:empty){

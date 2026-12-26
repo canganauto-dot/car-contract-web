@@ -354,29 +354,17 @@ class ContractServices {
     this.photoPreview();
     if(this.portraitChanged)this.portraitChanged();else if(target===d){render();saveDraft();}
   }
+  get cameraZoom(){return this.portraitCamera?.zoom??1;}
   async openCamera(target=d,changed=null) {
     this.initPortrait();this.portraitTarget=target;this.portraitChanged=changed;
-    const zoom = (value) => {
-      this.cameraZoom = Math.max(1, Math.min(3, Math.round(value*20)/20));
-      $("cameraVideo").style.transform = "scale(" + this.cameraZoom + ")";
-      $("cameraZoom").value = Math.round(this.cameraZoom * 100);
-      $("cameraZoomValue").textContent =
-        Math.round(this.cameraZoom * 100) + "%";
-    };
-    zoom(1.1);
-    $("cameraZoom").oninput = (e) => zoom(Number(e.target.value) / 100);
-    $("cameraFrame").onwheel = (e) => {
-      if(this.portraitCamera.dialog.dataset.cameraState!=="live")return;
-      e.preventDefault();
-      zoom(this.cameraZoom + (e.deltaY < 0 ? 0.05 : -0.05));
-    };
+    this.portraitCamera.setPortraitZoom();
     this.clearPortraitReview();
     this.photoPreview();
     $("cameraDialog").showModal();
     await this.portraitCamera.start();
   }
   takePhoto() {
-    const camera=this.portraitCamera,canvas=camera.capture(1,this.cameraZoom,1280,1280);
+    const camera=this.portraitCamera,canvas=camera.capture(1280,1280);
     if(!canvas)return;
     camera.stop();
     canvas.className="capture-still";

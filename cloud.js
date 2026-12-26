@@ -628,11 +628,17 @@ const Cloud = {
       }
     }
     this.clearLogin();
-    const host=document.getElementById("startupThread"),early=host.querySelector("form"),old=[...host.childNodes].filter(node=>node!==early);
+    const host=document.getElementById("startupThread"),early=host.querySelector("form"),slot=host.querySelector(".login-gallery");
+    const old=[...host.childNodes].filter(node=>node!==early&&node!==slot);
     document.body.inert=false;host.classList.add("cloud-signin");
     const template=document.getElementById("staffLogin").content;
     const form=early||template.querySelector(".staff-login").cloneNode(true);
-    if(!early)host.replaceChildren(form);
+    if(!early){
+      // A saved session expired. The early sign-in script left its styles in the template.
+      const style=template.querySelector("style");
+      if(style)document.head.append(style);
+      host.replaceChildren(form);
+    }
     const request=form.querySelector("[data-request]"),pending=form.dataset.pending;
     const password=form.elements.password,eye=form.querySelector("[data-eye]");
     const setVisible=visible=>{
@@ -647,11 +653,9 @@ const Cloud = {
     // A remembered session or an already queued login can go straight to the scanner.
     let photoSizes;
     const decorate=()=>{
-      const css=template.querySelector("link");
-      if(css)document.head.append(css);
-      if(host.querySelector(".login-gallery"))return;
+      if(host.querySelector(".login-gallery img"))return;
       const gallery=template.querySelector(".login-gallery").cloneNode(true);
-      host.append(gallery);
+      if(slot)slot.replaceWith(gallery);else host.append(gallery);
       // Some browsers alias thin lines at large reductions. Smooth only small
       // thumbnails at the screen's actual pixel density, using the decoded photo.
       if(!window.ResizeObserver)return;

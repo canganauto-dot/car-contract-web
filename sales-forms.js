@@ -690,10 +690,14 @@ const SalesForms = {
       const loading=update().catch(failed).finally(finish);
       if(!cached||sameView)return loading;
     };
-    return quiet||tab==="home"||Cloud.registerCache?load():Activity.transition("workspace",label,load);
+    // There is no outgoing view to fade on first entry.
+    return !previous||quiet||tab==="home"||Cloud.registerCache?load():Activity.transition("workspace",label,load);
   },
   mountRegister(){
     this.contentView=null;
+    // A cached list may take a frame to restore. Use the saved rail width
+    // before exposing the panel, even while the header is still empty.
+    if(!Cloud.agent)BakheetDesk.reserveRail(this);
     this.panel.prepend(this.bar);
     this.hiddenNodes=[...document.body.children].filter(e=>e!==this.panel&&!["startupThread","taskProgress","bkShell"].includes(e.id)&&!e.inert&&!["DIALOG","SCRIPT","STYLE","LINK"].includes(e.tagName));
     for(const e of this.hiddenNodes)e.inert=true;

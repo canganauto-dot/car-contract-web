@@ -63,7 +63,7 @@
   #bkShell {
     zoom:var(--ui-scale,1);
     & .bk-rail {position:fixed;inset:0 0 0 auto;width:var(--bk-rail);background:var(--bk-side);border-left:1px solid var(--bk-line);
-      z-index:10002;display:flex;flex-direction:column;padding:0 15px;transition:width .16s ease}
+      z-index:10002;display:flex;flex-direction:column;padding:0 15px}
     & .bk-brand {display:flex;align-items:center;justify-content:space-between;flex:none;height:var(--bk-h);padding-inline:9px 1px}
     & .bk-brand::after {position:static;order:1}
     & .bk-brand button {order:2}
@@ -136,6 +136,9 @@
     #bkShell .bk-links {flex:none;overflow:visible}
   }
   @media (min-width:761px) {
+    /* Reserve the rail on first paint. Only an explicit toggle should resize a visible register. */
+    body.bk-rail-changing #bkShell .bk-rail {transition:width .16s ease}
+    body.bk-rail-changing #salesWorkspace.bk-register {transition:right .16s ease}
     body.bk-mini {--bk-rail:72px}
     body.bk-mini #bkShell {
       & .bk-rail .bk-create-list {display:none}
@@ -149,7 +152,7 @@
     }
   }
   #salesWorkspace.bk-register{
-    right:var(--bk-rail);left:0;width:auto;padding:0;scrollbar-gutter:auto;transition:right .16s ease;
+    right:var(--bk-rail);left:0;width:auto;padding:0;scrollbar-gutter:auto;
     background:var(--bk-side);font:400 15px/1.5 var(--bk-font);--reg-line:var(--bk-line);--register-size:15px;
   }
   #salesWorkspace.bk-register>#workspaceHeader{

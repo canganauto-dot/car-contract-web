@@ -104,7 +104,7 @@ const FormPhotos={
     dialog.querySelector("[data-retake]").onclick=()=>{clear();this.camera.start();};
     this.camera.shutter.onclick=()=>{
       const s=this.session;if(!s)return;
-      const still=this.camera.capture(s.ratio,1,1600,1400);if(!still)return;
+      const still=this.camera.capture(1600,1400);if(!still)return;
       if(still.width<120||still.height<100){this.camera.fail("انقطع بث الكاميرا. أعد المحاولة.");return;}
       this.camera.stop();still.className="capture-still";still.ariaLabel=s.label;this.camera.frame.prepend(still);
       dialog.dataset.cameraState="review";dialog.querySelector(".photo-review").hidden=false;
@@ -136,10 +136,9 @@ const FormPhotos={
     if(SalesForms.active!==f||f.published&&!f.revising)return;
     if(!previous&&(f.data.formPhotos?.length||0)>=24)throw Error("وصلت إلى الحد الأقصى وهو ٢٤ صورة للاستمارة.");
     this.initCamera();const camera=this.camera,dlg=camera.dialog;
-    const ratio=kind==="identity"?85.6/53.98:1;
     dlg.querySelector(".capture-still")?.remove();dlg.querySelector(".photo-review").hidden=true;
-    this.session={f,kind,previous,refresh,ratio,label};
-    camera.frame.style.aspectRatio=String(ratio);dlg.querySelector("h2").textContent=label;
+    this.session={f,kind,previous,refresh,label};
+    camera.setRatio(kind==="identity"?85.6/53.98:1);dlg.querySelector("h2").textContent=label;
     const tag=dlg.querySelector(".capture-ratio");tag.textContent=kind==="identity"?"ID":"1:1";tag.ariaLabel=label;
     dlg.showModal();await camera.start();
   }

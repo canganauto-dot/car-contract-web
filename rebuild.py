@@ -27,7 +27,7 @@ SCRIPTS = [
     'archive-viewport.js', 'archive-output.js', 'archive-downloads.js', 'ownership-output.js', 'blank-model.js', 'editor-settings.js', 'document-text.js', 'document-ink.js', 'document-renderer.js', 'document-scene.js', 'editor-clean.js', 'table-tools.js', 'ui-preferences.js', 'field-studio.js', 'fill-designer.js', 'fill-layout.js', 'review-dialog.js', 'staff-console.js', 'diagnostics.js', 'cloud.js', 'form-photos.js', 'agency.js', 'form-paper.js', 'form-inbox.js', 'sales-forms.js', 'workspace-shell.js', 'app.js',
 ]
 STYLES = ['document.css', 'editor-clean.css', 'features.css', 'workspace.css',
-          'archive.css', 'box-appearance.css', 'workbench.css', 'smart-tables.css', 'ui-refinements.css', 'fill-fields.css']
+          'archive.css', 'box-appearance.css', 'workbench.css', 'smart-tables.css']
 
 
 def read(name):
@@ -140,7 +140,9 @@ def build(output):
     # The body contains static controls. Strip indentation before their tags only.
     body = '\n'.join(line.lstrip() if line.lstrip().startswith('<') else line for line in body.split('\n'))
     shell = '\n'.join(line.lstrip() for line in head.split('\n')) + end_head + body
-    theme_styles = ['interface-colors.css', 'table-editor.css', 'theme.css', 'form-paper.css']
+    # Screen-only controls belong to the deferred workspace. Keep the cascade
+    # order immediately after document styles, without delaying the login form.
+    theme_styles = ['ui-refinements.css', 'fill-fields.css', 'interface-colors.css', 'table-editor.css', 'theme.css', 'form-paper.css']
     if hosted:
         theme_styles.extend(['sales-forms.css', 'workspace-header.css', 'reader/reader.css'])
     theme_styles.extend(['camera.css', 'variable-studio.css', 'agency.css', 'bank-nominations.css',
@@ -192,15 +194,16 @@ def build(output):
     for name, members in bundles.items():
         files['assets/js/'+name] = b'\n;\n'.join(files['assets/js/'+part] for part in members)
     if hosted:
-        # Keep sign-in assets separate from the printable document and offline pack.
-        login_css = read('desk-font.css') + '\n' + read('login.css')
+        # Keep the full sign-in layout in its inert template. It must fit before
+        # auth or photos arrive, and is removed with the template in offline packs.
+        login_css = (read('desk-font.css') + '\n' + read('login.css')).replace('../desk/', 'assets/desk/')
+        shell = shell.replace('/* LOGIN_STYLES */', '\n'.join(line.strip() for line in login_css.splitlines()))
         for name in ('uni-t.webp','uni-t-cabin.webp','uni-t-rear.webp'):
             asset = SOURCE / 'assets' / 'login' / name
             content = asset.read_bytes()
             asset_path = 'assets/login/' + asset.name
             files[asset_path] = content
             shell = shell.replace(f'"{asset_path}"', f'"{asset_path}?v={hashlib.sha256(content).hexdigest()[:12]}"')
-        files['assets/css/login.css'] = login_css.encode('utf-8')
         files['assets/js/agent-account.js'] = (read('desk-icons.js') + '\n' + account_script).encode('utf-8')
         files['assets/css/agent-account.css'] = read('employee-account.css').encode('utf-8')
         files['assets/js/hosted-entry.js'] = files['assets/js/hosted-auth.js'] + b'\n;\n' + read('hosted-entry.js').encode('utf-8')

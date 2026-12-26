@@ -850,3 +850,22 @@ body.design-mode .fill-tools {
   stroke: currentColor !important;
 }
 @media print { body > .paper[aria-hidden="true"] {display:none!important} }
+
+/* Standalone document previews and print frames also need these rules. */
+body, body :where(button, input, select, textarea, dialog) { font-family: var(--bk-font, "Alyamama", serif); }
+.paper .scene-node,
+.paper .scene-node * {
+  font-family: "Alyamama", serif !important;
+}
+.scene-node.field-underlined::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  border-bottom: var(--field-underline-width, 1px) solid
+    var(--field-underline, currentColor);
+  pointer-events: none;
+}
+@media print {
+  .fill-layout-panel, .table-editor-control {display:none!important}
+}

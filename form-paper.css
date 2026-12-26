@@ -340,9 +340,11 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
 @media screen and (prefers-reduced-motion:no-preference){:root[data-animate-scale]{transition:--ui-scale 140ms ease-out}}
 /* Scale interface panels once. Document canvases and print pages keep their own geometry. */
 @media screen{
-  :where(body>.app-ui,body>dialog,#salesWorkspace,#startupThread,#accountInbox,#shapePicker,#boxColorPalette,#tokenSuggestions,.workspace>#fillPanel,.workspace>#editorPanel,.workspace>#pageRail,#canvas>.preview-controls){zoom:var(--ui-scale,1)}
+  /* Capture frames use the physical viewport. Scaling the dialog again can
+     put the edges of the image and even the close button off screen. */
+  :where(body>.app-ui,body>dialog,#salesWorkspace,#startupThread,#accountInbox,#shapePicker,#boxColorPalette,#tokenSuggestions,.workspace>#fillPanel,.workspace>#editorPanel,.workspace>#pageRail,#canvas>.preview-controls):not(:where(.capture-studio,.reader-window)){zoom:var(--ui-scale,1)}
 
-  body>dialog{max-inline-size:calc((100vw - 16px) / var(--ui-scale,1));max-block-size:calc((100dvh - 16px) / var(--ui-scale,1))}
+  body>dialog:not(:where(.capture-studio,.reader-window)){max-inline-size:calc((100vw - 16px) / var(--ui-scale,1));max-block-size:calc((100dvh - 16px) / var(--ui-scale,1))}
 }
 .forms-register .register-detail{display:block;font-size:.82em;line-height:1.3;font-weight:400;opacity:.78;margin-block-start:2px}
 .sales-paper button.form-portrait{position:absolute;left:50%;transform:translateX(-50%);display:grid;place-items:center;min-width:0;min-height:0;padding:0;border:1px dashed #9cb2c0;border-radius:6px;background:#eff4f7;color:#224a60;cursor:pointer}

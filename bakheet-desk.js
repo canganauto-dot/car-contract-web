@@ -38,7 +38,15 @@ const BakheetDesk={
     if(show)this.rail.querySelector(".bk-phone-only")?.focus({preventScroll:true});
   },
   compact(){
+    document.body.classList.add("bk-rail-changing");
     const mini=document.body.classList.toggle("bk-mini");
+    const slide=this.railSlide=this.ui.panel.getAnimations?.().find(a=>a.transitionProperty==="right");
+    const done=()=>{
+      if(this.railSlide!==slide)return;
+      this.railSlide=null;
+      document.body.classList.remove("bk-rail-changing");
+    };
+    if(slide)slide.finished.then(done,done);else done();
     this.collapse.ariaLabel=this.collapse.title=mini?"توسيع القائمة":"طي القائمة";
     try{localStorage.setItem("bk-compact",String(mini));}catch{}
   },
@@ -350,14 +358,18 @@ const BakheetDesk={
     label.append(this.icon("search"),this.search,kbd,this.action("إغلاق البحث","x",close,"bk-phone-only",true));
     controls.append(label,this.action("بحث","search",()=>this.revealSearch(),"bk-phone-only",true));
   },
-  header(ui,tab){
+  reserveRail(ui){
     if(!this.ui)this.init(ui);
+    ui.panel.classList.add("bk-register");
+  },
+  header(ui,tab){
+    this.reserveRail(ui);
     this.quickSheet?.close();
     const scope=Cloud.accessScope();
     if(scope!==this.scope){this.scope=scope;this.clearScope();}
     const home=tab==="home",el=this.el;
     this.shell.hidden=false;
-    ui.panel.classList.add("bk-register");ui.panel.classList.toggle("bk-start",home);
+    ui.panel.classList.toggle("bk-start",home);
     this.compactView=this.mobile.matches||ui.panel.clientWidth<675;
     ui.panel.classList.toggle("bk-compact-view",this.compactView);
     const controls=this.controls=el("div","bk-controls");
