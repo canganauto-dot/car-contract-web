@@ -30,7 +30,7 @@
       .workspace > :not(#canvas),
       #canvas > :not(#pages),
       #pages > :not(.paper),
-      #startupThread, #taskProgress, .loading-state, .wait-dots,
+      #startupThread, #taskProgress, .loading-state, .wait-bar,
       dialog::backdrop {display:none!important}
     </style>
     <style media="screen">
@@ -80,14 +80,16 @@
       }
       @keyframes boot-glow{0%,100%{opacity:.12}50%{opacity:.85}}
       #startupThread button{pointer-events:auto}
-      .wait-dots{display:inline-flex;align-items:center;justify-content:center;gap:.25em;color:inherit}
-      .wait-dots i{display:block;width:.45em;height:.45em;background:currentColor;border-radius:50%;animation:dot-pulse 1s ease-in-out infinite alternate}
-      .wait-dots i:nth-child(2){animation-delay:.18s}.wait-dots i:nth-child(3){animation-delay:.36s}
-      #startupThread .wait-dots{font-size:1.65rem}
+      /* Sign-in can start before the workspace stylesheet arrives. */
+      .wait-bar{display:inline-block;vertical-align:middle;flex:none;width:3.5em;height:5px;overflow:hidden;border-radius:999px;background:color-mix(in srgb,currentColor 22%,transparent)}
+      .wait-bar::before{content:"";display:block;height:100%;border-radius:inherit;background:currentColor;transform-origin:left;transform:scaleX(.35)}
+      @media screen and (prefers-reduced-motion:no-preference){
+        .wait-bar::before,.motion-meter:not([data-determinate]) .motion-fill{animation:motion-flow 1s ease-in-out infinite alternate}
+        @keyframes motion-flow{from{transform:translateX(0) scaleX(.35)}to{transform:translateX(65%) scaleX(.35)}}
+      }
       button[aria-busy=true]{cursor:progress}
       #taskProgress{display:none;position:fixed;bottom:1rem;left:1rem;padding:.55rem .8rem;border-radius:2rem;background:#24445a;color:#fff;z-index:2147483600;pointer-events:none}
       html[data-working]:not([data-starting]) #taskProgress{display:flex;visibility:visible!important}
-      @keyframes dot-pulse{0%,20%{opacity:.25}70%,100%{opacity:1}}
     </style>
     <!--STYLES-->
   </head>
@@ -111,7 +113,7 @@
       </div>
     </div>
     <!--LOGIN-->
-    <div id="taskProgress" role="status" aria-label="جارٍ تنفيذ الطلب"><span class="wait-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
+    <div id="taskProgress" role="progressbar" aria-label="جارٍ تنفيذ الطلب"><span class="wait-bar" aria-hidden="true"></span></div>
     <header id="toolbar">
       <nav class="bar-group" aria-label="التنقل">
         <button

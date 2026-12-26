@@ -302,13 +302,7 @@
 
 #salesWorkspace .is-rejected{background:color-mix(in srgb,var(--ui-danger) 8%,var(--ui-surface));color:var(--ui-danger)}
 #salesWorkspace .form-history{width:min(92vw,860px);max-height:92vh;overflow:auto}
-.form-alert-dialog{max-width:min(94vw,34rem);max-height:85vh;overflow:auto;padding:1rem;border-radius:10px;background:var(--ui-surface,#fff);color:var(--ui-ink,#172f43)}
-.form-alert-dialog button{margin:.18em}.form-alert-dialog>output{display:block}
-.form-alert-dialog>div>*{display:block;width:100%;text-align:start;padding:.4em}.alert-unread{font-weight:bold}
-
-@media screen {
-}
-.form-alert-dialog header,.form-alert-dialog nav{display:flex;align-items:center;gap:.35rem}.form-alert-dialog header{justify-content:space-between;flex-wrap:wrap}.form-alert-dialog nav button,.inbox-toggle{display:inline-flex;align-items:center;justify-content:center}.form-alert-dialog>div>button{border-radius:.6rem;margin:.25rem 0;padding:.6rem .8rem}.form-alert-dialog small{display:block;line-height:1.5}.form-alert-dialog .alert-unread{border-inline-start:3px solid var(--ui-accent,#328699)}
+.inbox-toggle{display:inline-flex;align-items:center;justify-content:center}
 
 #salesWorkspace .sales-paper .paper-field :is(input,select,textarea){background:transparent!important;border:0!important;box-shadow:none!important}
 #salesWorkspace .sales-paper label.paper-field{padding:0;box-shadow:none;border:0}

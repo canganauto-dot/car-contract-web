@@ -127,7 +127,6 @@ html[data-starting] body > #startupThread.cloud-signin{
   mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='9' cy='7' r='4'/%3E%3Cpath d='M2 21v-2q0-5 7-5t7 5v2m3-14v6m-3-3h6'/%3E%3C/svg%3E") center/contain no-repeat;
 }
 #startupThread.cloud-signin form button[aria-busy=true] svg{display:none}
-#startupThread.cloud-signin form button .wait-dots{font-size:12px}
 #startupThread.cloud-signin form output:not(:empty){
   color:#932e24;background:#fff1ed;padding:9px 13px;border-radius:8px;font-size:14px;
 }

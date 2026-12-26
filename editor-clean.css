@@ -605,8 +605,7 @@ body.design-mode .fill-tools {
 #fontSize {
   width: 50px;
 }
-#fontColor,
-#highlightColor {
+#fontColor {
   width: 28px;
 }
 #emptySelection {

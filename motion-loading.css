@@ -21,7 +21,13 @@
   .motion-meter::before {opacity:.22}
   .motion-fill {transform:scaleX(var(--done,.35))}
   .motion-caption {position:absolute;bottom:10%}
-  .motion-caption:empty::before {content:"•••"}
+  .motion-meter:not([data-determinate])::before,.motion-meter:not([data-determinate]) .motion-fill {top:calc(50% - 3px)}
+  #taskProgress[data-transition] {
+    flex-direction:column-reverse;gap:10px;box-sizing:border-box;width:min(18rem,88vw);
+    background:var(--ui-surface);color:var(--ui-ink);border:1px solid var(--ui-divider);
+    border-radius:18px;padding:14px 20px;text-align:center;
+  }
+  #taskProgress[data-transition] > .wait-bar {width:100%;height:6px;color:var(--ui-accent)}
   .motion-complete {
     position:fixed;z-index:2147483646;border-radius:8px;background:var(--ui-positive);color:var(--ui-surface)
   }
@@ -61,6 +67,26 @@
   .motion-skeleton[data-skeleton=ownership] {margin-block-start:-5px}
   .motion-skeleton .motion-widget {width:100%}
   .motion-skeleton[data-skeleton=register] {padding:14px clamp(16px,2vw,32px)}
+  .motion-skeleton[data-skeleton=agencies] {
+    width:min(100%,1400px);margin-inline:auto;box-sizing:border-box;
+    padding-inline:clamp(16px,2vw,32px);align-content:start;
+  }
+  .motion-skeleton .agency-bar .motion-line {width:6em;max-width:29%;height:2.25em;border-radius:999px}
+  .motion-skeleton .agency-head {min-height:42px;background:var(--ui-zone)}
+  .motion-agency-row {min-height:70px;border-block-end:1px solid var(--ui-divider);padding:12px 14px}
+  .motion-agency-row .motion-line:nth-child(even) {width:58%}
+  .motion-agency-row .motion-line:nth-child(5),.motion-agency-row .motion-line:last-child {
+    height:1.7em;border-radius:999px
+  }
+  @media(max-width:950px) {
+    .motion-agency-row {min-height:155px;padding:11px 14px}
+    .motion-agency-row .motion-line:first-child,.motion-agency-row .motion-line:nth-child(6) {grid-column:1/-1}
+    .motion-agency-row .motion-line:nth-child(4) {grid-area:2/2/4/3}
+    .motion-agency-row .motion-line:nth-child(6) {grid-row:5}
+  }
+  @container workspace-shell (max-width:760px) {
+    .motion-skeleton[data-skeleton=agencies] {padding-inline:0}
+  }
   .motion-row {
     display:grid;grid-template-columns:1.35fr 1fr 1fr 1fr 1fr .8fr;gap:12px;
     align-items:center;justify-items:center;min-height:57px;border-block-end:1px solid var(--bk-line)
@@ -87,18 +113,16 @@
   }
 }
 @media screen and (prefers-reduced-motion:no-preference) {
+  #taskProgress[data-transition] {
+    animation:workspace-arrival var(--motion-hover) var(--motion-ease) calc(var(--motion-hover) / 2) backwards
+  }
   .motion-meter::before {animation:motion-meter-in var(--motion-morph) var(--motion-ease)}
   .motion-fill {transition:transform var(--motion-standard) var(--motion-ease)}
-  .motion-meter:not([data-determinate]) .motion-fill {animation:motion-flow 1s ease-in-out infinite alternate}
   .motion-caption {animation:motion-caption-in var(--motion-standard) var(--motion-ease)}
   @keyframes motion-meter-in {
     from {opacity:1;transform:translateY(140%) scaleY(5);border-radius:1px}
   }
   @keyframes motion-caption-in {from{opacity:0;transform:translateY(-3px)}}
-  @keyframes motion-flow {
-    from {transform:translateX(0) scaleX(.35)}
-    to {transform:translateX(65%) scaleX(.35)}
-  }
 }
 @media print {
   .motion-skeleton,.motion-complete,.motion-meter,.motion-status {display:none!important}

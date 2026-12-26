@@ -102,6 +102,17 @@ const WorkspaceLoading = (() => {
       for(const key of layout.order)if(!layout.hidden.includes(key))box.append(card(key));
     }else if(view==="ownership"||view==="banks"){
       box.append(card(view,true));
+    }else if(view==="agencies"){
+      const tools=node("div","agency-bar");
+      tools.setAttribute("aria-hidden","true");
+      for(let i=0;i<3;i++)tools.append(node("i","motion-line"));
+      box.append(tools);
+      for(let i=0;i<7;i++){
+        const row=node("div",i?"agency-grid motion-agency-row":"agency-grid agency-head");
+        row.setAttribute("aria-hidden","true");
+        for(let j=0;j<7;j++)row.append(node("i","motion-line"));
+        box.append(row);
+      }
     }else{
       for(let i=0;i<8;i++){
         const row=node("div","motion-row");

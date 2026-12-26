@@ -18,7 +18,7 @@
     width:max-content; max-width:94%; min-height:0; padding:.3rem .75rem;
     border-radius:1rem; color:#193749; background:#fff; box-shadow:0 2px 10px #10253422;
   }
-  .review-dialog output .loading-state,.form-alert-dialog output .loading-state {min-height:2rem}
+  .review-dialog output .loading-state {min-height:2rem}
   @media (prefers-reduced-motion:no-preference){
     @keyframes workspace-arrival{from{opacity:0}to{opacity:1}}
     html:not([data-opening-document]):not([data-restoring-position]):not([data-starting]) body:not(.home-mode):not(.forms-workspace)>.workspace,
@@ -67,7 +67,7 @@
   }
 
   [data-palette] body :is(#toolbar, #settingsDrawer, #settingsTabs, #settingsDrawer > header,
-    #editorPanel, #workbench, .fill-layout-panel, #tokenSuggestions, #shapePicker, .app-menu,
+    #editorPanel, .fill-layout-panel, #tokenSuggestions, #shapePicker, .app-menu,
     .preview-controls, #archiveFilters, #boxColorPalette, #archiveViewer, dialog) {
     background: var(--ui-panel);
     color: var(--ui-ink);
@@ -116,23 +116,23 @@
     color: var(--ui-field-ink);
   }
 
-  [data-palette] .app-ui :is(#settingsCompany,#letterCompany)
+  [data-palette] .app-ui #settingsCompany
     :is(option[value="bakheet"], option[value="imad"]) {
     color: var(--ui-company-ink, var(--ui-field-ink));
   }
 
-  [data-palette] .app-ui :is(#settingsCompany,#letterCompany):has(option[value="bakheet"]:checked),
-  [data-palette] .app-ui :is(#settingsCompany,#letterCompany) option[value="bakheet"] {
+  [data-palette] .app-ui #settingsCompany:has(option[value="bakheet"]:checked),
+  [data-palette] .app-ui #settingsCompany option[value="bakheet"] {
     --ui-company-ink: var(--ui-bakheet);
   }
 
-  [data-palette] .app-ui :is(#settingsCompany,#letterCompany):has(option[value="imad"]:checked),
-  [data-palette] .app-ui :is(#settingsCompany,#letterCompany) option[value="imad"] {
+  [data-palette] .app-ui #settingsCompany:has(option[value="imad"]:checked),
+  [data-palette] .app-ui #settingsCompany option[value="imad"] {
     --ui-company-ink: var(--ui-imad);
   }
 
   [data-palette] :is(#settingsDrawer,dialog)
-    :is(#settingsCompany,#letterCompany):has(:is(option[value="bakheet"],option[value="imad"]):checked) {
+    #settingsCompany:has(:is(option[value="bakheet"],option[value="imad"]):checked) {
     background: color-mix(in srgb, var(--ui-company-ink) 8%, var(--ui-field)) !important;
     color: var(--ui-company-ink) !important;
   }
@@ -198,30 +198,27 @@
   }
 
   [data-palette] :is(.app-ui, .fill-layout-panel) button.danger,
-  [data-palette] #workbench .work-actions button:last-child,
   [data-palette] #fillPanel .payment-with-remove .remove-payment {
     color: var(--ui-danger);
     background: var(--ui-danger-wash);
     border-color: var(--ui-border);
   }
 
-  [data-palette] :is(#workbench > button, .work-tile, .layer-item, .fill-layout-panel section,
-    .image-library-card, .formula-row, #settingsContent .section, .preference-group) {
+  [data-palette] :is(.layer-item, .fill-layout-panel section,
+    .image-library-card, #settingsContent .section, .preference-group) {
     background: var(--ui-surface);
     border-color: var(--ui-border);
     color: var(--ui-ink);
   }
 
-  [data-palette] :is(.work-tile.active, .layer-item.active, #carChoices button.active) {
+  [data-palette] :is(.layer-item.active, #carChoices button.active) {
     background: var(--ui-hover);
     color: var(--ui-ink);
     outline-color: var(--ui-focus);
   }
 
-  [data-palette] #workbench .work-name:not(:hover,:focus-visible) {background:transparent}
-  [data-palette] #workbench .work-actions button {border:0;background:var(--ui-button)}
   [data-palette] :is(#tokenSuggestions, .preview-controls, .fill-layout-panel, dialog.app-ui) {box-shadow: var(--ui-shadow)}
-  [data-palette] :is(.app-ui .mini, .app-ui .hint, .app-ui .archive-empty, .app-ui .muted, #formulaMessage) {color: var(--ui-muted)}
+  [data-palette] .app-ui :is(.mini, .hint, .archive-empty, .muted) {color: var(--ui-muted)}
   [data-palette] :is(#settingsContent, #editorPanel, .studio-dialog, .fill-layout-panel) section {border-color: var(--ui-border)}
 
   [data-palette] #cards > .card {
@@ -302,7 +299,7 @@
   }
   .theme-font-size output {direction: ltr; font-variant-numeric: tabular-nums}
 
-  [data-palette] :where(.app-ui,#toolbar,#workbench,#homeScreen,#settingsDrawer,#editorPanel,dialog,.preview-controls,.fill-layout-panel)
+  [data-palette] :where(.app-ui,#toolbar,#homeScreen,#settingsDrawer,#editorPanel,dialog,.preview-controls,.fill-layout-panel)
     :where(button):not(:where(.paper *,.sales-paper *,.qr-view *,.capture-studio *,.palette-swatch,#boxColorPalette *)) {
     border:0;background:var(--ui-button);color:var(--ui-ink);
   }
@@ -322,7 +319,7 @@
   [data-palette] #homeScreen .archive-query #archiveSearch {appearance:none;flex:1 1 0;min-width:0;width:0;height:24px;min-height:0;
     max-height:100%;box-sizing:border-box;margin:0;padding:0 3px;font-size:15px;line-height:1;background:transparent!important;box-shadow:none}
   [data-palette] #homeScreen .archive-query:focus-within {outline:2px solid var(--ui-focus);outline-offset:1px;background:linear-gradient(145deg,var(--ui-field),var(--ui-subtle) 48%,var(--ui-hover))}
-  [data-palette] :is(#homeScreen,#workbench,#settingsDrawer,#editorPanel,dialog) :is(.work-tile,.layer-item,.section,.preference-group,.archive-columns>section,.archive-panel,fieldset,legend) {border:0;box-shadow:none}
+  [data-palette] :is(#homeScreen,#settingsDrawer,#editorPanel,dialog) :is(.layer-item,.section,.preference-group,.archive-columns>section,fieldset,legend) {border:0;box-shadow:none}
   [data-palette] #fillPanel :is(#cards,#bookFields) label.entry-field > .entry-caption {
     border:0;background:linear-gradient(135deg,var(--entry-edge),color-mix(in srgb,var(--entry-edge) 94%,var(--ui-zone)) 48%,color-mix(in srgb,var(--entry-edge) 84%,var(--ui-zone)));
     border-radius:5px 5px 0 0;
@@ -335,15 +332,14 @@
   #staffSettings { min-width: 0; padding: .65rem; }
   #staffSettings :is(h3,p), .staff-dialog :is(h3,p) { margin: 0; }
   #staffSettings > div, .staff-form, .staff-directory { display: grid; gap: .65rem; }
-  .staff-head, .staff-controls, .staff-form fieldset { display: flex; flex-wrap: wrap; align-items: end; gap: .45rem; }
+  .staff-head, .staff-form fieldset { display: flex; flex-wrap: wrap; align-items: end; gap: .45rem; }
   .staff-head {
     border-radius: .65rem; padding: .65rem;
     background: linear-gradient(130deg, var(--ui-hover), var(--ui-subtle) 52%, var(--ui-field));
   }
   .staff-head :is(h3,small,p) { flex-basis: 100%; }
   .staff-head label, .staff-form > label { display: grid; gap: .12rem; min-width: 0; }
-  .staff-head label, .staff-controls > * { flex: 1 1 7rem; }
-  .staff-controls input { flex: 2 1 11rem; }
+  .staff-head label { flex: 1 1 7rem; }
   #staffSettings :is(select,input), .staff-form :is(select,input:not([type=checkbox])) { width: 100%; min-width: 0; }
   .staff-directory ul { display: grid; gap: .25rem; padding: 0; margin: 0; list-style: none; }
   .staff-directory li { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; background: var(--ui-subtle); border-radius: .4rem; padding: .4rem .5rem; }

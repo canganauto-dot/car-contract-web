@@ -18,7 +18,7 @@
 /* Keep transforms off the document canvas, editable fields and printed output. */
 @media screen and (prefers-reduced-motion: no-preference) {
   :where(#bkShell, #salesWorkspace .bk-main, #workspaceHeader, #settingsDrawer,
-         .bk-sheet, .forms-register, dialog.app-ui, .bk-dashboard-dialog)
+         .bk-sheet, .forms-register, dialog.app-ui)
     :where(button:enabled):not(.paper *, .sales-paper *, [draggable=true]) {
     transition: scale var(--motion-hover) var(--motion-ease),
       background-color var(--motion-hover) var(--motion-ease), color var(--motion-hover) var(--motion-ease);
@@ -85,7 +85,6 @@
     transition-duration:var(--motion-menu);
     transition-behavior:allow-discrete;
   }
-  #paperActions[popover]:popover-open {animation:none}
   .filter-menu[popover][data-motion-pop] {flex-direction:column;gap:4px}
   .workspace-menu > div {transform-origin:1.3rem 0}
   .workspace-menu::details-content {transition:content-visibility var(--motion-menu) allow-discrete}

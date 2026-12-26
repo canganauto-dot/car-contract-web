@@ -3,10 +3,10 @@
   :root {--pill-radius:999px}
   :root[data-palette] :is(#toolbar,#settingsDrawer,#salesWorkspace)>#workspaceHeader
     :is(summary,.shell-back,.shell-utilities>button,.shell-commands>button,.workspace-navigation>button,
-        .bk-find,.bk-branch,.bk-search-toggle,.bk-lookup>select,.filter-select,.register-search input),
+        .bk-find,.bk-branch,.bk-lookup>select,.filter-select,.register-search input),
   #bkShell .bk-rail :is(.bk-link,.bk-write-form,.bk-template,.bk-mode,.bk-collapse),
   :root[data-palette] :is(#toolbar,#editorPanel,#settingsDrawer,#archiveViewer,#fillPanel,dialog)
-    :is(header,footer,.bar-group,.fill-tools,.preview-controls,.archive-view-actions,.staff-form,.dialog-actions,
+    :is(header,footer,.bar-group,.fill-tools,.preview-controls,.archive-view-actions,.staff-form,
         .row-buttons,.design-settings-actions,.settings-option,.vs-line,.vs-filters,.vs-links,.trash-period)>button,
   :root[data-palette] :is(#settingsTabs,.capture-rail,.bk-form-zoom)>button,
   :root[data-palette] #salesWorkspace.bk-register>#workspaceHeader .bk-lookup>.filter-multi .filter-select,
@@ -16,7 +16,7 @@
   .motion-complete,
   :root[data-palette] :is(.app-ui,dialog) button:is(.primary,.danger,.sales-primary,.person-primary,[type=submit]),
   :root[data-palette] #salesWorkspace :is(.filter-select,.filter-reset,.filter-tags button,.register-range button,
-      .filter-fields>.sales-tool,.forms-actions>button,.agency-bar>button,.sales-primary,.sales-actions button),
+      .filter-fields>.sales-tool,.forms-actions>button,.agency-bar>button,.sales-primary),
   .employee-account :is(.person-brands,.person-brands button) {
     border-radius:var(--pill-radius)
   }

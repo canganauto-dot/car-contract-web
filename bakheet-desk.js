@@ -173,7 +173,6 @@ const BakheetDesk={
           if(!this.mobile.matches&&document.body.classList.contains("bk-mini"))this.compact();
           this.archiveClosed=!this.archiveClosed;update();
         });
-        header.append(this.icon("down"));
         const update=()=>{entries.hidden=!!this.archiveClosed;header.setAttribute("aria-expanded",String(!entries.hidden));};
         if(archive)this.archiveClosed=false;
         update();

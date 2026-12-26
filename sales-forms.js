@@ -630,19 +630,18 @@ const SalesForms = {
         if(ticket.aborted||ticket!==this.listTicket)return;
         if(!slot.current())slot=this.registerSlot(tab,collection);
       }
-      if(tab==="archive"&&collection==="agencies"&&AgencyRegister.allowed()){
-        if(!quiet){this.header(tab);this.selected.clear();this.printSelection=null;this.status.textContent="";}
-        await AgencyRegister.open(this,ticket,quiet,slot);
-        return;
-      }
+      const agencies=tab==="archive"&&collection==="agencies"&&AgencyRegister.allowed();
       const cached=slot?.value;
-      const reader=tab==="archive"&&Cloud.documentPages?this.archiveReader(ticket):null;
       if(!quiet){
         this.header(tab);this.selected.clear();this.printSelection=null;
         this.status.textContent="";
         this.registerView=null;
-        if(!cached)this.content.replaceChildren(WorkspaceLoading.skeleton(label,"register"));
+        if(!cached)this.content.replaceChildren(agencies
+          ?WorkspaceLoading.skeleton("جارٍ تحميل الوكالات","agencies")
+          :WorkspaceLoading.skeleton(label,"register"));
       }
+      if(agencies)return AgencyRegister.open(this,ticket,quiet,slot);
+      const reader=tab==="archive"&&Cloud.documentPages?this.archiveReader(ticket):null;
       const show=(page,at,unchanged=false)=>{
         const feed=page.next?this.archiveFeed(reader,ticket,page,slot,at):null;
         if(unchanged&&this.registerView?.element.isConnected&&!this.registerView.partial){

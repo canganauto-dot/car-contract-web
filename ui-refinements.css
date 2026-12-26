@@ -14,7 +14,6 @@
     --ui-font: 14px;
     --ui-gap: 2px;
     --ui-radius: 8px;
-    --work-width: 292px;
     --ui-preview: 48vw;
   }
   :root {
@@ -176,54 +175,6 @@
   #canvas::-webkit-scrollbar-thumb {
     background: var(--ui-border);
     border-radius: 8px;
-  }
-  body.workbench-closed {--work-width:0px}
-  body.has-workbench {
-    padding-left: 0 !important;
-    padding-right: var(--work-width) !important;
-  }
-  #workbench {
-    left: auto;
-    right: 0;
-    width: var(--work-width);
-    padding: 8px;
-    background: var(--ui-surface);
-    color: var(--ui-ink);
-    border-left: 1px solid var(--ui-border);
-    gap: 6px;
-    z-index: 200;
-  }
-  #workbench[hidden] {
-    display: none;
-  }
-  #workbench > button {
-    min-height: 34px;
-    height: auto;
-    text-align: right;
-    padding: 6px 10px;
-    white-space: normal;
-  }
-  #workbench .work-tile {
-    background: var(--ui-subtle);
-    border: 1px solid transparent;
-    border-radius: var(--ui-radius);
-    margin: 6px 0;
-  }
-  #workbench .work-tile.active {
-    outline: 0;
-    border-color: var(--ui-accent);
-  }
-  #workbench .work-tile button {
-    background: transparent;
-    border: 0;
-    color: var(--ui-ink);
-    font-size: 0.92em;
-    white-space: normal;
-    line-height: 1.5;
-    min-height: 34px;
-  }
-  #workbench .work-tile button:last-child {
-    min-width: 30px;
   }
   body:not(.design-mode) .workspace {
     grid-template-columns:
@@ -542,31 +493,6 @@
     }
   }
   @media (max-width: 850px) {
-    body.has-workbench {
-      padding-right: 0 !important;
-    }
-    #workbench {
-      position: relative;
-      inset: auto;
-      width: 100%;
-      max-height: 160px;
-      min-height: 44px;
-      order: 2;
-      flex-direction: row;
-      flex-wrap: wrap;
-      border: 0;
-      border-top: 1px solid var(--ui-border);
-    }
-    #workItems {
-      display: flex;
-      gap: 5px;
-      flex: 1;
-      overflow: auto;
-    }
-    #workbench .work-tile {
-      flex: none;
-      max-width: 220px;
-    }
     body:not(.design-mode) .workspace,
     body.design-mode .workspace {
       display: grid;
@@ -685,42 +611,6 @@
   #cards #cashFields .grid > label {
     grid-column: 1/-1 !important;
   }
-  #workbench .work-tile {
-    flex-wrap: wrap;
-  }
-  @media (min-width: 851px) {
-    body.has-workbench {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) var(--work-width);
-      grid-template-rows: auto minmax(0, 1fr);
-      direction: ltr;
-      padding: 0 !important;
-    }
-    body.has-workbench > * {
-      direction: rtl;
-    }
-    body.has-workbench #toolbar {
-      grid-column: 1/-1;
-      grid-row: 1;
-      position: relative;
-      inset: auto;
-      width: 100%;
-    }
-    body.has-workbench :is(#homeScreen, .workspace) {
-      grid-column: 1;
-      grid-row: 2;
-      min-width: 0;
-    }
-    body.has-workbench #workbench {
-      grid-column: 2;
-      grid-row: 2;
-      position: relative;
-      inset: auto;
-      height: 100%;
-      width: 100%;
-      min-height: 0;
-    }
-  }
   #cards :is(#buyerInputs, #guarantorInputs, #paymentInputs, #installmentInputs, #financialNotes),
   #cards :is(#carInputs,#oldVehicleInputs) {
     grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -732,9 +622,7 @@
 
 }
 @media screen {
-  #toolbar .bar-group,
-  #workbench .work-create,
-  #workbench .work-actions {
+  #toolbar .bar-group {
     display: flex;
     align-items: center;
     gap: 4px;
@@ -749,47 +637,8 @@
   #toolbar .bar-files #printShortcut {
     margin-inline-start: 0;
   }
-  body.has-workbench:not(.workbench-closed):not(.design-mode)
-    #toolbar
-    .bar-files
-    :is(#printShortcut, #exportShortcut) {
-    display: none;
-  }
   #toolbar .fill-tools {
     min-width: 0;
-  }
-  #workbench .work-create > button {
-    flex: 1;
-    padding: 5px 3px;
-  }
-  #workbench #workNew {
-    color: var(--ui-accent-ink);
-    background: var(--ui-primary);
-  }
-  #workListTitle {
-    font: inherit;
-    margin: 5px 0 0;
-    padding-block-start: 9px;
-    border-block-start: 1px solid var(--ui-border);
-  }
-  #workbench .work-tile {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    padding: 3px;
-    gap: 2px;
-  }
-  #workbench .work-actions {
-    grid-column: 1/-1;
-    border-block-start: 1px solid var(--ui-border);
-    padding-block-start: 3px;
-  }
-  #workbench .work-actions button {
-    flex: 1;
-    min-height: 27px;
-  }
-  #workbench .work-name {
-    text-align: start;
-    overflow-wrap: anywhere;
   }
   #pageRail .rail-heading {
     display: flex;
@@ -815,40 +664,13 @@
   #priceCatalogButton {
     margin-block-start: 8px;
   }
-  @media (max-width: 850px) {
-    #workListTitle {
-      display: none;
-    }
-    #workItems {
-      min-width: 100%;
-    }
-    #workbench .work-tile {
-      min-width: 150px;
-    }
-    #workbench .work-create {
-      flex: 1;
-    }
-  }
 }
 
 @media screen {
-  #workbench .work-tile { position:relative; display:block; min-width:0; }
-  #workbench .work-name { width:100%; display:block; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
-  #workbench .work-actions {
-    display:flex; position:absolute; inset-inline-end:2px; top:50%; transform:translateY(-50%);
-    gap:2px; padding:2px; border:0; border-radius:var(--ui-radius); background:var(--ui-surface);
-    opacity:0; pointer-events:none;
-  }
-  #workbench .work-tile:is(:hover,:focus-within) .work-actions { opacity:1; pointer-events:auto; }
-  #workbench .work-actions button, .app-ui button:has(>svg:only-child) {
+  .app-ui button:has(>svg:only-child) {
     display:inline-grid; place-items:center; line-height:1; padding:3px;
   }
-  #workbench .work-actions button { width:27px; min-width:27px; height:27px; border:1px solid var(--ui-border); }
-  #workbench .work-actions button:last-child {color:#b93c48}
   .app-ui button > svg:only-child {display:block; margin:auto; pointer-events:none}
-  @media (hover:none) {
-    #workbench .work-actions {opacity:1; pointer-events:auto;position:static;transform:none;justify-content:flex-end}
-  }
   .entry-date {position:relative;display:block;min-width:0;width:100%;direction:ltr}
   #toolbar .entry-date {width:10em}
   #fillPanel #cards .entry-date > .date-text,#fillPanel #bookFields .entry-date > .date-text,#toolbar .entry-date > .date-text {
@@ -873,7 +695,6 @@
   body.offline-edition:not(.home-mode) #toolbar .bar-files :is(#printShortcut,#exportShortcut) {display:inline-grid!important}
 }
 @media screen {
-  body.has-workbench #toolbar {z-index:1600;overflow:visible}
   .home-search {align-items:center}
   .home-search :is(.archive-query,#filterToggle) {height:36px;min-height:36px;box-sizing:border-box}
   .studio-dialog {width:min(34rem,90vw);max-height:84vh;overflow:auto}
@@ -1000,8 +821,8 @@
 
 @media screen {
   #fillPanel :is(input, select, textarea) {font-weight:700!important}
-  #toolbar, #workbench, #homeScreen, #settingsDrawer, dialog {font-family:var(--bk-font);font-size:14px;line-height:var(--bk-leading)}
-  #toolbar :is(button,input,select), #workbench :is(button,input,select) {font-family:inherit!important;font-size:14px}
+  #toolbar, #homeScreen, #settingsDrawer, dialog {font-family:var(--bk-font);font-size:14px;line-height:var(--bk-leading)}
+  #toolbar :is(button,input,select) {font-family:inherit!important;font-size:14px}
 }
 
 @media screen {
@@ -1065,8 +886,7 @@
   #fillPanel #cards :is(#buyerInputs,#guarantorInputs) > label:has(:is(#buyerIdDate,#guarantorIdDate)) {--entry-span:span 2!important}
   #fillPanel #cards :is(#buyerInputs,#guarantorInputs) > label:has(:is(#buyerIdFrom,#guarantorIdFrom)) {--entry-span:span 4!important}
   #fillPanel #cards :is(#buyerInputs,#guarantorInputs) .entry-date:has(:is(#buyerIdDate,#guarantorIdDate)) .date-text {padding-inline:1px!important;font-variant-numeric:tabular-nums}
-  #paymentCard .metrics, #installmentSummaryOptions {display:flex;align-items:center;flex-wrap:wrap;gap:3px 8px}
-  #installmentSummaryOptions[hidden] {display:none!important}
+  #paymentCard .metrics {display:flex;align-items:center;flex-wrap:wrap;gap:3px 8px}
 }
 @media screen {
   #pageRail {box-sizing:border-box;padding:4px;scrollbar-width:thin;min-width:0}

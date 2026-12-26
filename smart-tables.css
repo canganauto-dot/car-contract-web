@@ -1,46 +1,5 @@
-/* Compact workbench and a single, stationary toolbar. */
-body.has-workbench {
-  padding-left: 236px !important;
-}
-#workbench {
-  box-sizing: border-box;
-  width: 228px;
-  left: 0;
-  right: auto;
-  padding: 9px;
-  gap: 7px;
-  top: 0;
-}
-#workbench > button {
-  min-height: 32px;
-  height: 32px;
-  flex: none;
-  padding: 4px 9px;
-  font-size: 12px;
-  text-align: right;
-}
-.work-tile {
-  margin: 5px 0;
-  min-height: 30px;
-  align-items: center;
-}
-.work-tile button {
-  font-size: 11px;
-  padding: 5px 7px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.work-tile button:first-child {
-  text-align: right;
-  min-width: 0;
-}
-.work-tile button:last-child {
-  flex: 0 0 25px;
-}
 #homeCreate,
-.home-heading,
-#workbench > b {
+.home-heading {
   display: none !important;
 }
 .home-mode #toolbar {
@@ -181,9 +140,6 @@ body.has-workbench {
   display: none !important;
 }
 @media print {
-  body.has-workbench {
-    padding-left: 0 !important;
-  }
   #smartTableInputs,
   .smart-dialog {
     display: none !important;
@@ -193,12 +149,6 @@ body.has-workbench {
   }
 }
 @media (max-width: 1050px) {
-  body.has-workbench {
-    padding-left: 192px !important;
-  }
-  #workbench {
-    width: 184px;
-  }
   .column-options {
     grid-template-columns: repeat(2, 1fr);
   }

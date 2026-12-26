@@ -39,9 +39,10 @@ const Activity = {
       function finish(){clearTimeout(fallback);cancelAnimationFrame(frame);resolve();}
     });
   },
+  bar(){return document.querySelector("#taskProgress .wait-bar").cloneNode(true);},
   indicator(label){
     const box=document.createElement("div");box.className="loading-state";box.setAttribute("role","status");
-    box.append(document.querySelector("#taskProgress .wait-dots").cloneNode(true),document.createTextNode(label));
+    box.append(this.bar(),document.createTextNode(label));
     return box;
   },
   sync(){
@@ -735,7 +736,7 @@ const Cloud = {
       inform("");setVisible(false);
       request.disabled=eye.disabled=button.disabled=true;
       button.setAttribute("aria-busy","true");
-      const dots=document.querySelector("#taskProgress .wait-dots").cloneNode(true);button.append(dots);
+      const bar=Activity.bar();button.append(bar);
       try{
         this.remember=form.elements.remember.checked;
         const username=form.elements.username.value,current=form.elements.password.value;
@@ -758,7 +759,7 @@ const Cloud = {
         this.accept(session);form.elements.password.value="";resolve();
       }
       catch(error){decorate();inform(error.message);form.elements.password.select();}
-      finally{dots.remove();request.disabled=eye.disabled=button.disabled=false;button.removeAttribute("aria-busy");}
+      finally{bar.remove();request.disabled=eye.disabled=button.disabled=false;button.removeAttribute("aria-busy");}
     };
       if(pending==="login")form.requestSubmit();else if(pending==="request")request.click();
     });

@@ -105,11 +105,14 @@ async function check(browser,site,tag){
     await form.locator("[name=remember]").check();
     await submit.click();
     await form.locator("[aria-busy=true]").waitFor();
+    assert(await submit.locator(".wait-bar").isVisible());
+    assert.equal(await submit.locator(".wait-bar").evaluate(el=>getComputedStyle(el,"::before").animationName),"motion-flow");
     assert(await submit.isDisabled());
     assert.equal(await password.getAttribute("type"),"password");
     release();
     await form.locator("output[data-state=error]:not(:empty)").waitFor();
     assert(await submit.isEnabled());
+    assert.equal(await submit.locator(".wait-bar").count(),0);
     assert.deepEqual(operations,["request_access","login"]);
     assert.equal(await page.evaluate(()=>localStorage.getItem("contract-auth")||sessionStorage.getItem("contract-auth")),null);
     assert.deepEqual(errors,[]);

@@ -272,12 +272,6 @@ body.home-mode {
   color: inherit;
   font-weight: 650;
 }
-.archive-list .remove-draft {
-  border: 0;
-  background: transparent;
-  color: #ad554d;
-  padding: 4px;
-}
 .archive-empty {
   color: var(--archive-muted);
   padding: 34px 12px;

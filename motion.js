@@ -45,5 +45,5 @@ const WorkspaceMotion = (() => {
   media.addEventListener("change",()=>{if (media.matches) stop();});
   document.addEventListener("visibilitychange",()=>{if (document.hidden) stop();});
   window.addEventListener("beforeprint",stop);
-  return {get reduced(){return reduced();}, ease, timing, spring, springFrames, animate, cancel};
+  return {get reduced(){return reduced();}, timing, spring, springFrames, animate, cancel};
 })();
