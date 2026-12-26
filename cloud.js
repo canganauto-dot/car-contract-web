@@ -135,6 +135,11 @@ document.addEventListener("click",event=>{
   tracked.tracksActivity=true;button.onclick=tracked;
 },true);
 const Cloud = {
+  // Request labels are shown to the reviewer. Membership is assigned separately.
+  accessRoles:Object.freeze({
+    sales:"المبيعات",contracts:"العقود",finance:"المالية",hr:"الموارد البشرية",
+    agent:"وكيل نقل الملكية",branch_manager:"مسؤول فرع",administrator:"مدير الشركة",other:"أخرى"
+  }),
   registerPrefix:"bk-register-v2:",
   dropStoredRegisters(groups=[]){
     try{
@@ -170,7 +175,7 @@ const Cloud = {
   },
   call(action,data={},authenticated=true,signal){return Activity.run(()=>this.request(action,data,authenticated,signal));},
   requestTimeout(action){
-    return ["issue","draft","confirm_archive_print","form_save","form_publish","form_correct"].includes(action)?180000:30000;
+    return ["issue","draft","form_save","form_publish","form_correct"].includes(action)?180000:30000;
   },
   readTimeout(signal,ms){
     if(typeof AbortSignal.timeout!=="function")return signal;
@@ -208,7 +213,7 @@ const Cloud = {
       data={...data,registerClock:true,encryptedRegisters:true};
     const body=JSON.stringify({...data,company:data.company || this.company?.id,action});
     if(token&&["list","forms_list","document_page","ownership_list","alerts"].includes(action))return this.sharedList(body,token,signal,action);
-    const changes=/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|assign_form_seller|repeat_create|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|confirm_archive_print|update|move_contract|qr_change|qr_read|bank_append|agency_(?:save|confirm|delete|cancel|settings)|trash_(?:restore|purge|staff_draft)|document_permissions_save|logout)$/.test(action);
+    const changes=/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|assign_form_seller|repeat_create|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|update|move_contract|qr_change|qr_read|bank_append|agency_(?:save|confirm|delete|cancel|settings)|trash_(?:restore|purge|staff_draft)|document_permissions_save|logout)$/.test(action);
     if(changes||action==="alerts_seen")this.pendingLists.clear();
     let result;
     try{result=await this.send(body,token,authenticated,signal,action);}
@@ -494,13 +499,13 @@ const Cloud = {
     account.registerClock=r.registerClock;
     if(typeof SalesForms!=="undefined"&&SalesForms.panel)SalesForms.registerCache?.verify(r.registerClock);
   },
-  askNewPassword(host,login,username,current){
+  askNewPassword(login,username,current){
     const form=document.createElement("form");
     form.innerHTML='<h1>تغيير كلمة المرور</h1><p>اختر كلمة مرور جديدة من ٨ أحرف على الأقل، تتضمن حرفاً ورقماً.</p><label>كلمة المرور الجديدة<input name="next" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label><label>تأكيد كلمة المرور<input name="repeat" type="password" autocomplete="new-password" required maxlength="128"></label><button>حفظ ومتابعة</button><button type="button">رجوع</button><output role="status"></output>';
-    host.replaceChildren(form);form.elements.next.focus();
+    login.replaceWith(form);form.elements.next.focus();
     return new Promise(resolve=>{
       const back=form.querySelector('[type="button"]'),save=form.querySelector("button"),note=form.querySelector("output");
-      const finish=result=>{form.reset();host.replaceChildren(login);resolve(result);};
+      const finish=result=>{form.reset();form.replaceWith(login);resolve(result);};
       back.onclick=()=>finish(null);
       form.onsubmit=async e=>{e.preventDefault();const next=form.elements.next.value;
         if([...next].length<8||!(/\p{L}/u.test(next)&&/\p{Nd}/u.test(next))||next===current){note.textContent="اختر كلمة مختلفة تتضمن حرفاً ورقماً وطولها ٨ على الأقل.";return;}
@@ -624,7 +629,9 @@ const Cloud = {
     this.clearLogin();
     const host=document.getElementById("startupThread"),early=host.querySelector("form"),old=[...host.childNodes].filter(node=>node!==early);
     document.body.inert=false;host.classList.add("cloud-signin");
-    const form=early||document.getElementById("staffLogin").content.firstElementChild.cloneNode(true);
+    const template=document.getElementById("staffLogin").content;
+    const form=early||template.querySelector(".staff-login").cloneNode(true);
+    if(!early)host.replaceChildren(form);
     const request=form.querySelector("[data-request]"),pending=form.dataset.pending;
     const password=form.elements.password,eye=form.querySelector("[data-eye]");
     const setVisible=visible=>{
@@ -638,8 +645,9 @@ const Cloud = {
     delete form.dataset.pending;
     // A remembered session or an already queued login can go straight to the scanner.
     const decorate=()=>{
-      const css=document.getElementById("staffLogin").content.querySelector("link");
+      const css=template.querySelector("link");
       if(css)document.head.append(css);
+      if(!host.querySelector(".login-gallery"))host.append(template.querySelector(".login-gallery").cloneNode(true));
     };
     if(pending!=="login")decorate();
     for(const button of form.querySelectorAll("button"))button.disabled=false;
@@ -651,20 +659,51 @@ const Cloud = {
       setVisible(false);
       password.value="";
       inform("");
-      const apply=document.createElement("form");apply.innerHTML='<h1>طلب حساب موظف</h1><label>الاسم الكامل<input name="name" required maxlength="120"></label><label>اسم المستخدم<input name="username" dir="ltr" required maxlength="40" autocomplete="username"></label><label>رقم الهاتف<input name="phone" type="tel" dir="ltr" autocomplete="tel" inputmode="tel" required maxlength="24" placeholder="07xx xxx xxxx"></label><input type="hidden" name="company" value="bakheet"><button>إرسال للمدير</button><button type="button">العودة للدخول</button><output role="status"></output>';
-      apply.method="post";
-      const back=apply.querySelector('[type="button"]');
-      back.onclick=()=>{host.replaceChildren(form);request.focus();};
-      apply.onsubmit=async ev=>{ev.preventDefault();const submit=apply.querySelector("button");if(submit.disabled)return;
-        apply.querySelector("output").textContent="";
+      const apply=template.querySelector(".staff-request").cloneNode(true);
+      const {requestedRole,roleNote,username}=apply.elements;
+      const back=apply.querySelector('[type="button"]'),submit=apply.querySelector('[type="submit"]');
+      const status=apply.querySelector("output");
+      for(const [key,title] of Object.entries(this.accessRoles))requestedRole.add(new Option(title,key));
+      requestedRole.onchange=()=>{
+        roleNote.disabled=roleNote.closest("label").hidden=requestedRole.value!=="other";
+      };
+      requestedRole.onchange();
+      back.onclick=()=>{apply.replaceWith(form);request.focus();};
+      apply.onsubmit=async ev=>{
+        ev.preventDefault();
+        if(submit.disabled)return;
+        status.textContent="";
+        username.value=username.value.trim().toLowerCase();
+        if(!/^[a-z0-9][a-z0-9_.-]{2,39}$/.test(username.value)){
+          status.textContent="استخدم ٣ إلى ٤٠ حرفاً إنجليزياً أو رقماً. يمكن إضافة نقطة أو شرطة أو شرطة سفلية بعد الحرف الأول.";
+          username.focus();return;
+        }
+        const fields=Object.fromEntries(new FormData(apply));
+        if(!fields.name.trim()){
+          status.textContent="أدخل اسمك الكامل.";
+          apply.elements.name.focus();return;
+        }
+        if(["sales","branch_manager","administrator"].includes(fields.requestedRole)&&
+          !/^[^\s0-9٠-٩]+(?:\s+[^\s0-9٠-٩]+)+$/u.test(fields.name.trim())){
+          status.textContent="أدخل الاسم الأول واسم الأب أو العائلة.";
+          apply.elements.name.focus();return;
+        }
         submit.disabled=back.disabled=true;submit.setAttribute("aria-busy","true");
-        try{await this.call("request_access",Object.fromEntries(new FormData(apply)),false);host.replaceChildren(form);inform("وصل طلبك. بعد الموافقة، يسلّمك المدير كلمة المرور.","success");}
-        catch(e){apply.querySelector("output").textContent=e.message;}finally{submit.disabled=back.disabled=false;submit.removeAttribute("aria-busy");}};
-      host.replaceChildren(apply);apply.elements.name.focus();
+        try{
+          await this.call("request_access",fields,false);
+          apply.replaceWith(form);
+          form.elements.username.value=fields.username;
+          inform("إذا كان اسم المستخدم متاحاً، يراجع المدير طلبك ويسلّمك كلمة المرور بعد الموافقة.","success");
+        }catch(e){status.textContent=e.message;}
+        finally{submit.disabled=back.disabled=false;submit.removeAttribute("aria-busy");}
+      };
+      form.replaceWith(apply);apply.elements.name.focus({preventScroll:true});host.scrollTop=0;
     };
-    if(!early)host.replaceChildren(form);
     if(!form.contains(document.activeElement)&&!pending&&matchMedia("(pointer:fine)").matches)form.elements.username.focus({preventScroll:true});
     await new Promise(resolve=>{form.onsubmit=async e=>{e.preventDefault();const button=form.querySelector('[type="submit"]');if(button.disabled)return;
+      for(const input of [form.elements.username,password])if(input.value.length>input.maxLength){
+        inform("تجاوزت الخانة الحدّ المسموح به وهو "+input.maxLength+" حرفاً.");input.focus();return;
+      }
       inform("");setVisible(false);
       request.disabled=eye.disabled=button.disabled=true;
       button.setAttribute("aria-busy","true");
@@ -676,7 +715,7 @@ const Cloud = {
         if(session.passwordChangeRequired){
           decorate();
           form.elements.password.value="";
-          const next=await this.askNewPassword(host,form,username,current);
+          const next=await this.askNewPassword(form,username,current);
           if(!next){form.elements.password.focus();return;}
           inform("تم تغيير كلمة المرور.","success");
           session=await this.call("login",{username,password:next},false);
@@ -789,6 +828,7 @@ const Cloud = {
     const result=await this.request("document_page",{...filters,...cursor},true,signal);
     signal?.throwIfAborted();
     if(result.scopeChanged)throw Object.assign(Error("تغيّرت صلاحيات السجل. حدّث القائمة."),{status:403});
+    if(result.figures)return result;
     const end=result.rows.at(-1);
     return {...result,next:result.more&&end?{before:end.changed,cursor:end.record,cursorKind:end.type,scope:result.scope}:null};
   },

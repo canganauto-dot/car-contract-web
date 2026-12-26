@@ -348,6 +348,7 @@
   .staff-directory ul { display: grid; gap: .25rem; padding: 0; margin: 0; list-style: none; }
   .staff-directory li { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; background: var(--ui-subtle); border-radius: .4rem; padding: .4rem .5rem; }
   .staff-directory li > div { display: grid; flex: 1 1 9rem; min-width: 0; overflow-wrap: anywhere; }
+  .staff-directory li > div > span, .staff-dialog .staff-form > p, .review-dialog form > p { white-space: pre-line; overflow-wrap: anywhere; }
   .staff-directory li small { direction: ltr; text-align: start; color: var(--ui-muted); unicode-bidi: plaintext; }
   #staffSettings details { overflow-x: auto; }
   #staffSettings table { width: 100%; border-collapse: collapse; margin-block: .4rem; }

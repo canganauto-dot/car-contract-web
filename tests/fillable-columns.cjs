@@ -45,6 +45,14 @@ const serve=require("./server.cjs");
     },[text,html]);
     await paste(cell("رقم الشاصي",1),"V01\tأبيض\r\nV02\tأسود\r\nV03\tأحمر\r\n");
     assert.equal(await cell("اللون",3).inputValue(),"أحمر");
+    await page.evaluate(()=>{
+      const clipboard=text=>({getData:type=>type==="text/plain"?text:""});
+      for(const sample of ["x".repeat(2000001),"a\t"+"b".repeat(501),"a\tb\tc","a\nb\nc\nd"]){
+        let rejected=false;
+        try{SmartTables.clipboardRows(clipboard(sample),2,2);}catch{rejected=true;}
+        if(!rejected)throw Error("oversized table was accepted");
+      }
+    });
     if(process.env.AGENCY_SAMPLES)await page.locator(".table-entry").screenshot({path:process.env.AGENCY_SAMPLES+"/entry.png"});
     assert.deepEqual(await page.evaluate(()=>[ctx.VIN,ctx.VIN1,ctx.PAINT2]),["V01","V02","أحمر"]);
     await paste(cell("رقم الشاصي",2),"V22\nV33");

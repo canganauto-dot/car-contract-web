@@ -78,6 +78,7 @@ const FieldStudio = {
         const span=document.createElement("span"), input=document.createElement("input");
         input.id=key; input.dataset.field=key; label.dataset.field=key;
         input.type=f.source==="toggle"?"checkbox":"text";
+        EntryLimits.apply(input,"bookValues."+key);
         input.value=d.bookValues?.[key]??f.value??""; input.checked=!!d.bookValues?.[key];
         input.onchange=()=>{(d.bookValues ||= {})[key]=input.type==="checkbox"?input.checked:input.value; render();saveDraft();};
         if(key==="number"){input.type="text";input.value=d.number;BranchNumbers.bind(input);}

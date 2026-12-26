@@ -168,11 +168,24 @@ async function rootCompany(db, code) {
   if (!row) deny();
   return row;
 }
+// The applicant's job is context for a reviewer, never a grant or membership.
+const requestedRoles = new Set(["sales","contracts","finance","hr","agent","branch_manager","administrator","other"]);
 export async function requestAccess(db, p) {
   const { root } = await rootCompany(db, p.company);
   const handle = username(p.username),
     name = String(p.name ?? "").trim();
   if (!name || name.length > 120) throw invalid();
+  const payload = { name, phone:employeePhone(p.phone,true) };
+  // Older pages can still submit a request without a job.
+  if (p.requestedRole !== undefined) {
+    if (!requestedRoles.has(p.requestedRole)) throw invalid("اختر دوراً وظيفياً من القائمة.");
+    payload.requestedRole = p.requestedRole;
+    if (p.requestedRole === "other" && p.roleNote !== undefined) {
+      if (typeof p.roleNote !== "string" || p.roleNote.length > 240) throw invalid("الملاحظات لا تتجاوز ٢٤٠ حرفاً.");
+      const note = p.roleNote.trim();
+      if (note) payload.roleNote = note;
+    }
+  }
   await stmt(
     db,
     `INSERT OR IGNORE INTO contract_private__approvals(id,company_id,kind,subject,payload,created_at,state)
@@ -182,7 +195,7 @@ export async function requestAccess(db, p) {
     uuid(),
     root,
     handle,
-    text({ name, phone:employeePhone(p.phone,true) }),
+    text(payload),
     timestampUTC(),
     handle,
     root,
@@ -381,7 +394,11 @@ export async function review(db, id, p) {
           subject: row.subject,
           kind: row.kind,
           name: payload.name ?? row.display_name,
-          ...(row.kind==="access"?{phone:payload.phone||""}:{}),
+          ...(row.kind==="access"?{
+            phone:payload.phone||"",
+            requestedRole:payload.requestedRole||"",
+            roleNote:payload.requestedRole==="other"?payload.roleNote||"":""
+          }:{}),
           created: row.created_at.replace(" ", "T").replace(/\+00$/, "+00:00"),
           pages: payload.layout?.pages?.length ?? 0,
         };

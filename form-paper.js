@@ -15,7 +15,7 @@ const FormPaper = {
   },
   formattedNumber(value){
     const digits=this.rawNumber(value);
-    return /^\d+$/.test(digits)?digits.replace(/\B(?=(\d{3})+(?!\d))/g,","):digits;
+    return /^\d{1,15}$/.test(digits)?digits.replace(/\B(?=(\d{3})+(?!\d))/g,","):digits;
   },
   rawNumber(value){
     const original=String(value??"").trim(),digits=normalizeDigits(original).replace(/[,،٬\s]/g,"");
@@ -603,6 +603,7 @@ const FormPaper = {
         if(readOnly){const val=s.options?s.options.find(([k])=>k===s.value)?.[1]:s.value;const item=document.createElement("span");item.className="paper-sr";item.textContent=s.label+" "+(val??"");input.disabled=true;input.className="paper-sr";input.value=s.value;page.append(input,item);continue;}
         if(s.type==="checkbox"||s.type==="manual"){input.type="checkbox";input.checked=s.type==="manual"?s.value==="1":!!s.value;}
         else{if(["date","tel"].includes(s.type))input.type=s.type;if(["money","number"].includes(s.type))input.inputMode="numeric";input.value=s.value;}
+        EntryLimits.apply(input,s.key,s.type);
         if(input.tagName==="INPUT"&&input.type!=="checkbox")this.prepareNumber(input,s);
         if(s.type==="plate")Plate.bind(input);
         if(s.key==="agencyChoice")AgencyChoice.paint(input,f.data);

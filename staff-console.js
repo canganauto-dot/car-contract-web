@@ -38,6 +38,11 @@ function staffElement(tag, text) {
   if (text != null) el.textContent = text;
   return el;
 }
+function staffRequestInfo(request) {
+  const role=request?.requestedRole;
+  if(!role||!Object.hasOwn(Cloud.accessRoles,role))return "";
+  return "الدور المطلوب · "+Cloud.accessRoles[role]+(role==="other"&&request.roleNote?"\n"+request.roleNote:"");
+}
 function staffSelect(label, options, selected) {
   const select = staffElement("select");
   select.setAttribute("aria-label", label);
@@ -293,8 +298,10 @@ const StaffConsole = {
     const email = staffElement("input"),
       pass = staffElement("input");
     email.type = "email";
+    email.maxLength = 254;
     email.autocomplete = "username";
     pass.type = "password";
+    pass.maxLength = 128;
     pass.autocomplete = "current-password";
     email.required = pass.required = true;
     const go = staffElement("button", "تسجيل الدخول");
@@ -428,9 +435,16 @@ const StaffConsole = {
   },
   async approvals(c){
     const section=staffElement("section"),list=staffElement("ul");section.className="staff-directory";
-    section.append(staffElement("h3","طلبات الحسابات والتصاميم"),list);this.body.append(section);
+    const title=staffElement("h3","طلبات الحسابات والتصاميم");
+    section.append(title,list);this.body.append(section);
     try{
       const [rows,accounts]=await Promise.all([Cloud.call("pending",{company:c.id}),Cloud.call("account_pending",{company:c.id})]);
+      if(!section.isConnected)return;
+      const count=rows.length+(accounts?.length||0);
+      if(count){
+        title.textContent+=" ("+count+")";
+        this.body.insertBefore(section,this.body.querySelector(".staff-members"));
+      }
       for(const q of accounts||[]){
         const row=staffElement("li");
         row.append(staffElement("b",EmployeeAccount.title(q)),staffElement("span",q.name+" · "+q.username+(q.handle?" ← "+q.handle:"")),
@@ -438,15 +452,25 @@ const StaffConsole = {
         list.append(row);
       }
       for(const q of rows){
-        const row=staffElement("li");
-        row.append(staffElement("b",q.kind==="access"?"طلب دخول":"تعديل تصميم"),staffElement("span",q.name+" · "+q.subject+(q.phone?" · "+q.phone:"")+(q.kind==="design"?" · "+q.pages+" صفحة":"")));
-        const decision=action=>Cloud.call(action,{company:c.id,requestId:q.id});
+        const row=staffElement("li"),info=staffElement("div");
+        const identity=[q.name,q.subject,q.phone].filter(Boolean).join(" · ");
+        const requested=staffRequestInfo(q);
+        info.append(staffElement("span",identity+(q.kind==="design"?" · "+q.pages+" صفحة":"")));
+        if(requested)info.append(staffElement("span",requested));
+        row.append(staffElement("b",q.kind==="access"?"طلب حساب":"تعديل تصميم"),info);
+        let decisionSaved=false;
+        const decision=async action=>{
+          await Cloud.call(action,{company:c.id,requestId:q.id});
+          decisionSaved=true;
+        };
         if(q.kind==="design")row.append(staffButton("تنزيل التصميم للمراجعة",async()=>{try{download("design.json",JSON.stringify(await Cloud.call("inspect",{company:c.id,requestId:q.id}),null,2),"application/json");}catch(error){this.notice.textContent=error.message;}}));
         row.append(staffButton("مراجعة الطلب",()=>ReviewDialog.open({
-          title:q.kind==="access"?"مراجعة طلب الدخول":"مراجعة التصميم",subject:q.name+" · "+q.subject+(q.phone?" · "+q.phone:""),
-          choices:[{name:q.kind==="access"?"تحديد صلاحيات الموظف":"اعتماد التصميم",apply:()=>q.kind==="access"?this.edit(c,null,q):decision("approve_design")},
-                   {name:"رفض الطلب",apply:()=>decision("reject")}],
-          after:()=>this.body.isConnected&&this.refresh()
+          title:q.kind==="access"?"مراجعة طلب الحساب":"مراجعة التصميم",subject:[identity,requested].filter(Boolean).join("\n"),
+          choices:[q.kind==="access"
+            ? {name:"الموافقة على الطلب",confirm:"تحديد الصلاحيات وكلمة المرور",apply:()=>this.edit(c,null,q)}
+            : {name:"اعتماد التصميم",apply:()=>decision("approve_design")},
+            {name:"رفض الطلب",confirm:"تأكيد الرفض",apply:()=>decision("reject")}],
+          after:()=>decisionSaved&&this.body.isConnected&&this.refresh()
         })));
         list.append(row);
       }
@@ -693,14 +717,23 @@ const StaffConsole = {
     phone.maxLength=24;phone.value=member?.phone||request?.phone||"";phone.required=Cloud.enabled&&!member;
     const phoneField=staffField("رقم الهاتف",phone);
     const pass=staffElement("input");
-    if(Cloud.enabled){email.type="text";email.readOnly=!!request||self;
+    if(Cloud.enabled){email.type="text";email.maxLength=40;email.readOnly=!!request||self;
       pass.type="password";pass.autocomplete="new-password";pass.minLength=8;pass.maxLength=128;pass.required=!member;}
     const role = staffSelect(
       "الدور",
       Object.entries(staffRoles),
       member?.role || "employee",
     );
-    const department=staffSelect("القسم",[["contracts","العقود"],["sales","المبيعات"],["finance","المالية"],["hr","الموارد البشرية"],["agent","وكيل نقل الملكية"]],member?.department||"contracts");
+    const departments=[["contracts","العقود"],["sales","المبيعات"],["finance","المالية"],["hr","الموارد البشرية"],["agent","وكيل نقل الملكية"]];
+    const department=staffSelect("القسم",departments,member?.department||"contracts");
+    const requested=staffRequestInfo(request);
+    if(request){
+      // Suggest an ordinary department only. Manager rights always require an explicit decision.
+      const suggestion=departments.find(([key])=>key===request.requestedRole);
+      department.add(new Option("اختر القسم",""),0);
+      department.value=suggestion?.[0]||"";
+      department.required=true;
+    }
     const nameCaption=staffField("الاسم",name);
     const updateNameCaption=()=>{
       const full=department.value==="sales"||["administrator","branch_manager"].includes(role.value);
@@ -808,7 +841,7 @@ const StaffConsole = {
     role.onchange();
     const msg = staffElement("p");
     msg.setAttribute("role", "alert");
-    const save = staffElement("button", "حفظ"),
+    const save = staffElement("button", request?"اعتماد وإنشاء الحساب":"حفظ"),
       cancel = staffButton("إلغاء", () => dialog.close());
     const actions = staffElement("div");
     actions.className = "row-buttons";
@@ -816,11 +849,13 @@ const StaffConsole = {
     form.append(
       staffElement(
         "h3",
-        (member ? "تعديل عضوية" : "إضافة مستخدم") + " · " + c.name,
+        (member ? "تعديل عضوية" : request?"اعتماد طلب حساب":"إضافة مستخدم") + " · " + c.name,
       ),
+      ...(requested?[staffElement("p",requested)]:[]),
       nameCaption,
       staffField(Cloud.enabled ? "اسم المستخدم" : "البريد الإلكتروني", email),
       ...(Cloud.enabled ? [phoneField,staffField(member?"كلمة مرور جديدة (اختياري)":"كلمة المرور",pass)] : []),
+      ...(request?[staffElement("small","اختر كلمة مرور من ٨ رموز على الأقل وسلّمها للموظف مباشرة بعد الاعتماد. لا تُرسل إليه تلقائياً.")]:[]),
       staffField("الدور", role),
       ...(Cloud.formsReady ? [staffField("القسم",department),...(c.sharedBrand?[]:[scopes])] : []),
       staffField("حالة العضوية", status),
@@ -889,6 +924,10 @@ const StaffConsole = {
           }
           dialog.close();await this.refresh(branchOnly?"حُفظ فرع الكتابة.":"حُفظت بيانات الحساب.");cfg.fixed.organizer=Cloud.account.name;return;
         }
+        if(Cloud.enabled&&!member&&([...pass.value].length<8||new TextEncoder().encode(pass.value).length>72)){
+          msg.textContent="كلمة المرور تحتاج إلى ٨ رموز على الأقل ولا تتجاوز ٧٢ بايت.";
+          pass.focus();return;
+        }
         await this.api.save(c, member, {
           name: name.value.trim(),
           email: email.value.trim(),
@@ -901,7 +940,7 @@ const StaffConsole = {
           active: status.value === "active",
         });
         dialog.close();
-        await this.refresh("حُفظت العضوية.");
+        await this.refresh(request?"اعتُمد طلب الحساب. سلّم كلمة المرور للموظف مباشرة.":"حُفظت العضوية.");
       } catch (error) {
         msg.textContent = error.message;
         if (error.status === 401 || error.status === 403) {

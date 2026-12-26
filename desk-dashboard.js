@@ -1,5 +1,8 @@
 // Navigation intersects the authorized register with the selected figure's IDs.
 const DeskDashboard={
+  brandNames(){
+    return cfg.companies.flatMap(c=>[c.name,c.fullName]).filter(Boolean);
+  },
   companyBuyer(){
     const key=name=>searchKey(name).replace(/^شركه/,"");
     const names=new Map();
@@ -57,7 +60,7 @@ const DeskDashboard={
   needsRegister(scope,visible){
     return visible(scope)||scope==="banks"&&visible("attention");
   },
-  async open(ui,ticket,quiet,force=false){
+  async open(ui,ticket,quiet){
     const branches=ui.registerBranches("home");
     // An empty list means "all" to the register API. Never send it for a revoked role.
     if(!branches.length||Cloud.restricted)return ui.open(Cloud.restricted?"forms":"archive");
@@ -73,13 +76,28 @@ const DeskDashboard={
     }
     const current=()=>!ticket.aborted&&ui.listTicket===ticket&&this.root?.isConnected&&ui.currentTab==="home";
     const visible=k=>!this.layout.hidden.includes(k);
+    let recheck=false;
     const read=async(scope,stats)=>{
-      const slot=Cloud.documentPages&&ui.registerCache.open("home-"+scope,[stats,period.from,period.to,branches]);
+      const parts=[stats,period.from,period.to,branches];
+      if(scope==="contracts")parts.push(this.brandNames());
+      const slot=Cloud.documentPages&&ui.registerCache.open("home-"+scope,parts);
       if(slot&&!slot.value)await slot.restore(ticket);
       ticket.throwIfAborted();
       if(slot?.fresh)return slot.value;
+      // The session, permissions, branch set, period and data version still
+      // match. Paint immediately and check one clock instead of reloading all
+      // three registers whenever the short freshness window expires.
+      if(slot?.value&&slot.current()&&Cloud.registerCache?.clock){
+        recheck=true;
+        return slot.value;
+      }
       const rows=await ui.reportRows([scope],branches,period.from,period.to,ticket,stats);
-      if(slot&&current())slot.put(rows);
+      if(slot&&current()){
+        // A write or an authorization update won the race with this read.
+        // A later clock check alone cannot make the obsolete rows current.
+        if(!slot.current())return read(scope,stats);
+        slot.put(rows);
+      }
       return rows;
     };
     const withTerms=visible("attention");
@@ -92,12 +110,17 @@ const DeskDashboard={
     const core=async()=>{
       const docs=await read("contracts",withTerms?"dashboard":true);
       if(!current())return;
+      // Let immediately available secondary tiles join the first paint.
+      // This yields one microtask, never a wait for the network.
+      await Promise.resolve();
+      if(!current())return;
       const sale=this.saleMatcher(),buyer=this.companyBuyer();
       data.contracts=docs.filter(r=>r.scope==="contracts");
-      data.purchases=data.contracts.filter(r=>buyer(r,r.kind));
-      data.rows=data.contracts.filter(r=>sale(r,r.kind));
+      data.purchases=data.contracts.filter(r=>r.category?r.category==="purchase":buyer(r,r.kind));
+      data.rows=data.contracts.filter(r=>r.category?r.category==="sale":sale(r,r.kind));
       this.period=period;
       this.dashboard=data;
+      ui.listing=true;
       ui.status.textContent="";
       this.paint();
     };
@@ -111,8 +134,13 @@ const DeskDashboard={
       if(current()&&this.dashboard===data)this.paint(scope);
     };
     await Promise.all([core(),secondary("banks"),secondary("ownership")]);
+    return recheck;
   },
   moneyPlan(row){
+    if(row.category){
+      const {paid,total,review}=row,remaining=total-paid;
+      return {paid,remaining,review,valid:total>0&&Number.isFinite(paid)&&remaining>=0};
+    }
     const scheduled=row.kind==="installment"||row.kind==="exchange"&&row.exchangeManual!=="1";
     const data={...row,...row.plan,contractType:row.kind};
     const upfront=["cash","external"].includes(row.kind)?cashTerms(data).cashReceived:data.deposit;

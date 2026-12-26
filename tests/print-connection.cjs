@@ -15,7 +15,7 @@ const {randomUUID}=require("node:crypto");
     const attempts=id=>calls.filter(c=>c.record===id);
     const revisions={slow:randomUUID(),lost:randomUUID(),partial:randomUUID(),fallback:randomUUID()};
     for(const id of ["letter","transfer","sale"])revisions[id]=randomUUID();
-    await page.route("**/functions/v1/contract-access",async route=>{
+    await page.route(/\/(?:functions\/v1|api)\/contract-access$/,async route=>{
       const p=route.request().postDataJSON();
       let result={};
       if(p.action==="login")result={account,access_token:"fixture",refresh_token:"fixture",expires_at:Date.now()/1000+150};
@@ -49,7 +49,7 @@ const {randomUUID}=require("node:crypto");
         settings:{sharedRevision:"b".repeat(64)+":0",fixed:{organizer:"منظّم تجريبي"},
           provinceAgents:[{branch:"الدورة",name:"local"},{branch:"النجف",name:"other"}],design:{fixture:"x".repeat(100000)}}});
       const jobs=["slow","lost","partial"].map(id=>({draft:printFixture(id),entry:{kind:"draft"},printRequest:crypto.randomUUID()}));
-      ArchiveOutput.printJobs=jobs.slice();
+      ArchiveOutput.printJobs=jobs;
       Services.printCandidate={archiveJobs:jobs};Services.afterPrint();
     });
     const wait=page.locator(".operation-wait:modal");
@@ -75,7 +75,7 @@ const {randomUUID}=require("node:crypto");
         draft.ownershipPages=id==="letter"?[]:[{id:0,name:"نقل ملكية"}];
         return {draft,entry:{kind:"draft"},printRequest:crypto.randomUUID()};
       });
-      ArchiveOutput.printJobs=jobs.slice();
+      ArchiveOutput.printJobs=jobs;
       Services.printCandidate={archiveJobs:jobs};
       Services.afterPrint();
     });
@@ -86,7 +86,7 @@ const {randomUUID}=require("node:crypto");
     assert.deepEqual(calls.slice(5).map(x=>x.record),["letter","transfer","transfer","sale"]);
     assert.deepEqual(calls[6],calls[7]);
     assert(!calls[5].confirmedPrint&&!calls[6].confirmedPrint&&calls[8].confirmedPrint);
-    assert.deepEqual(await page.evaluate(()=>ArchiveOutput.printJobs.map(j=>j.archive?.record)),["sale"]);
+    assert.equal(await page.evaluate(()=>ArchiveOutput.printJobs.length),0);
     console.log("PASS mixed book, transfer and sale auto-archive in order, retaining the print ID on retry");
     const send=id=>page.evaluate(async id=>{
       const {data,settings}=printFixture(id);

@@ -42,6 +42,7 @@ const Cash = {
         if (key === "date") el.type = "date";
         else {
           el.inputMode = "numeric";
+          EntryLimits.apply(el,key,"money");
           el.placeholder = "المبلغ";
         }
         el.value = row[key];

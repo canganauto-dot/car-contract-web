@@ -123,7 +123,7 @@ const serve = require("./server.cjs");
     page.setDefaultTimeout(15_000);
     page.on("pageerror",error=>console.error("Browser:",error.message));
     const failures = [];
-    await page.route("**/functions/v1/contract-access", async (route) => {
+    await page.route(/\/(?:functions\/v1|api)\/contract-access$/, async (route) => {
       const p = route.request().postDataJSON();
       try {
         if(p.action==="diagnostic_report")return route.fulfill({json:true});
@@ -154,11 +154,7 @@ const serve = require("./server.cjs");
           p.issuedFormData={contractType,buyer,formSellerId,total,cashReceived,contractDate};
           p.finance={mode:"cash",total:500,deposit:0,count:0,payment:0,interval:1,earlyCount:0,earlyPayment:0,split:false,rows:[]};
         }
-        if(p.action==="confirm_archive_print"){
-          const {rows:[{v}]}=await db.query("select public.workspace_documents($1,$2) v",[actor,{...p,mode:"entry",kind:"printed"}]);
-          const d=v.rows[0].data;
-          p.issuedFormData={contractType:d.contractType,externalBuyer:d.externalBuyer,externalSeller:d.externalSeller};
-        }
+        assert.notEqual(p.action,"confirm_archive_print","archive reprints must be read-only");
         const sql={document_page:"select public.workspace_documents($1,$2) v",number:"select public.contract_number($1,$2) v",
           forms_list:"select public.sales_forms($1,'forms_list',$2) v",
           archive_edit_check:"select public.workspace_tools($1,'archive_edit_check',$2) v"};
@@ -222,7 +218,7 @@ const serve = require("./server.cjs");
       parseFloat(getComputedStyle(detail).fontSize)<parseFloat(getComputedStyle(detail.parentElement).fontSize)));
     await page.setViewportSize(viewport);
     // Only the native print dialogue is simulated. The application renders
-    // the archived pages and handles confirmation against the migrated database.
+    // the archived pages without any publication or confirmation.
     await page.evaluate(()=>{
       const print=ArchiveOutput.printFile;
       ArchiveOutput.printFile=function(){
@@ -236,18 +232,13 @@ const serve = require("./server.cjs");
     await row.getByRole("button",{name:"إجراءات "+names[0]}).click();
     await row.getByRole("button",{name:"طباعة",exact:true}).click();
     await page.waitForFunction(()=>ArchiveOutput.printFrame?.isConnected&&!Services.printPending);
-    const [published]=await formState();assert.equal(published.id,privateForm.id);assert(published.published);
+    assert.deepEqual(await formState(),[privateForm]);
     await page.locator("#viewPrint").click();
     await page.evaluate(()=>Services.printPending);
-    assert.deepEqual(await formState(),[published]);
+    assert.deepEqual(await formState(),[privateForm]);
     await page.locator("#viewClose").click();
     const openShortcut=async name=>(await serve.rail(page)).getByRole("button",{name,exact:true}).click();
-    await openShortcut("الفورمات");
-    const publishedRow=register.getByRole("table",{name:"سجل الاستمارات"}).getByRole("row").filter({hasText:"بانتظار الاعتماد"});
-    await publishedRow.waitFor();assert.equal(await publishedRow.count(),1);
-    assert((await publishedRow.innerText()).includes("مدير تجريبي")||(await publishedRow.innerText()).includes(names[0]));
-    await serve.collection(register,"عقود");
-    console.log("PASS archive reprint publishes a private form once and later prints leave it unchanged");
+    console.log("PASS archive reprints leave the private form and version unchanged");
     await row.getByRole("button",{name:"إجراءات "+names[0]}).click();
     await row.getByRole("button", { name: "حذف من الأرشيف" }).click();
     const reply = page.waitForResponse(
@@ -361,6 +352,12 @@ const serve = require("./server.cjs");
     await draftRow.locator(".row-more").click();await draftRow.getByRole("button",{name:"طباعة",exact:true}).click();
     await page.waitForFunction(()=>!Services.printPending&&Services.library.entries.some(e=>e.kind==="printed"&&e.data.recordId==="draft-print"));
     assert.deepEqual((await db.query("select c.current_revision_id is not null issued,f.published is not null published from app.contracts c join contract_private.sales_forms f on f.contract_key=c.client_key where c.client_key='draft-print'")).rows,[{issued:true,published:true}]);
+    const printedState=async()=>(await db.query("select c.current_revision_id,f.version,f.published from app.contracts c join contract_private.sales_forms f on f.contract_key=c.client_key where c.client_key='draft-print'")).rows;
+    const printedOnce=await printedState();
+    assert.equal(await page.evaluate(()=>ArchiveOutput.printJobs.length),0);
+    await page.locator("#viewPrint").click();
+    await page.evaluate(()=>Services.printPending);
+    assert.deepEqual(await printedState(),printedOnce);
     await page.locator("#viewClose").click();
     const bookRecord="draft-book-print",bookBuyer="تخويل تجريبي من المسودات";
     const bookNumber=(await db.query("select public.contract_number($1,$2) as r",

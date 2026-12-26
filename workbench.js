@@ -721,6 +721,7 @@ const Workbench = {
           l.append(input);grid.append(l);continue;
         }
         if (/Date$/.test(key)) input.type = "date";
+        EntryLimits.apply(input,dynamic?"bookValues."+key:key);
         if(key==="plate"||key==="oldPlate")Plate.bind(input);
         if(key==="car"&&BankTerms.is(d))Workspace.bindChoices(input,query=>BankNominations.cars(query));
         else if(key==="car"||key==="oldCar")Workspace.bindCar(input);
@@ -787,8 +788,9 @@ const Workbench = {
     const lines=make("div");lines.className="settlement-inputs";section.append(lines);
     const field=(parent,title,value,onChange,type="text")=>{
       const label=make("label"),heading=make("span",title),input=make(type==="textarea"?"textarea":"input");
-      if(type!=="textarea")input.type=type==="money"?"text":type;
-      if(type==="money")input.inputMode="numeric";
+      if(type!=="textarea")input.type=["money","count"].includes(type)?"text":type;
+      if(type==="money"||type==="count")input.inputMode="numeric";
+      EntryLimits.apply(input,type,type);
       heading.className="book-row-title";label.append(heading,input);parent.append(label);
       input.value=type==="money"&&amount(value)>0?money(amount(value)):value||"";
       input.onchange=()=>{onChange(input.value);if(type==="money"&&amount(input.value)>0)input.value=money(amount(input.value));updateInputPreview();};
@@ -796,7 +798,7 @@ const Workbench = {
     };
     if(mode==="installments"){
       field(lines,"قيمة القسط الاعتيادي",d.payment,value=>{d.payment=value;},"money");
-      field(lines,"عدد الأقساط مع الأخير",d.count,value=>{d.count=normalizeDigits(value);});
+      field(lines,"عدد الأقساط مع الأخير",d.count,value=>{d.count=normalizeDigits(value);},"count");
       const first=field(lines,"تاريخ أول قسط",d.firstDate,value=>{
         first.querySelector("input").value=syncInstallmentStart(d,value);
       },"date");

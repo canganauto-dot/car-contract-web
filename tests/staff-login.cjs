@@ -6,7 +6,7 @@ const serve=require("./server.cjs");
 
 async function check(browser,site,tag){
   const session=await browser.newContext({viewport:{width:1366,height:800},serviceWorkers:"block"});
-  const operations=[],errors=[];
+  const operations=[],requests=[],errors=[];
   let release;
   const hold=new Promise(resolve=>{release=resolve;});
   await session.route(/\/(?:functions\/v1|api)\/contract-access$/,async route=>{
@@ -14,7 +14,7 @@ async function check(browser,site,tag){
     if(req.method()==="OPTIONS")return route.fulfill({status:204,headers:{"access-control-allow-origin":new URL(site).origin,"access-control-allow-headers":"content-type"}});
     const p=req.postDataJSON();
     operations.push(p.action);
-    if(p.action==="request_access")return route.fulfill({json:true});
+    if(p.action==="request_access"){requests.push(p);return route.fulfill({json:true});}
     if(p.action==="login")await hold;
     return route.fulfill({status:401,json:{error:"تعذر تسجيل الدخول بالحساب التجريبي"}});
   });
@@ -26,7 +26,20 @@ async function check(browser,site,tag){
     await page.goto(site,{waitUntil:"networkidle"});
     assert(await page.evaluate(async()=> (await document.fonts.load('600 16px "Cairo"', 'تسجيل الدخول')).some(face=>face.status==="loaded")));
     assert.match(await form.evaluate(f=>getComputedStyle(f).fontFamily),/Cairo/);
-    for(const filename of ["login/uni-t.webp","login/uni-v.webp","desk/bakheet.png","desk/cairo.woff2"]){
+    assert.equal(await form.locator("select").count(),0);
+    const pasteOverflow=locator=>locator.evaluate(el=>{
+      const data=new DataTransfer();data.setData("text/plain","Z".repeat(100000));
+      const event=new Event("paste",{bubbles:true,cancelable:true});
+      Object.defineProperty(event,"clipboardData",{value:data});
+      return !el.dispatchEvent(event);
+    });
+    assert.equal(await form.locator("[name=username]").getAttribute("maxlength"),"40");
+    assert.equal(await password.getAttribute("maxlength"),"128");
+    assert(await pasteOverflow(password));
+    assert.equal(await password.inputValue(),"");
+    await form.locator("output").evaluate(el=>el.textContent="");
+    await form.getByLabel("اسم المستخدم | Username",{exact:true}).waitFor();
+    for(const filename of ["login/uni-t.webp","login/uni-t-cabin.webp","login/uni-t-rear.webp","desk/bakheet.png","desk/cairo.woff2"]){
       assert(await page.evaluate(name=>performance.getEntriesByType("resource")
         .some(item=>new URL(item.name).pathname.endsWith("/assets/"+name)&&item.decodedBodySize>0),filename),tag+" missing "+filename);
     }
@@ -52,8 +65,23 @@ async function check(browser,site,tag){
     await form.locator("input[name=name]").fill("موظف تجريبي");
     await form.locator("input[name=username]").fill("test");
     await form.locator("input[name=phone]").fill("0770 123 4567");
+    const role=form.locator('[name=requestedRole]'),note=form.locator('[name=roleNote]');
+    assert.equal(await note.isVisible(),false);
+    assert.equal(await role.evaluate(el=>el.validity.valueMissing),true);
+    await role.selectOption("other");
+    assert(await pasteOverflow(note));
+    assert.equal(await note.inputValue(),"");
+    await form.locator("output").evaluate(el=>el.textContent="");
+    await note.fill("قسم التسليم");
+    await note.waitFor();
+    if(process.env.LOGIN_SCREENSHOTS)await page.screenshot({path:path.join(process.env.LOGIN_SCREENSHOTS,tag+"-request.png")});
+    await role.selectOption("sales");
+    assert.equal(await note.isVisible(),false);
     await form.getByRole("button",{name:"إرسال للمدير"}).click();
     await form.locator("output[data-state=success]").waitFor();
+    assert.equal(requests[0].requestedRole,"sales");
+    assert.equal(Object.hasOwn(requests[0],"roleNote"),false);
+    assert.equal(Object.hasOwn(requests[0],"password"),false);
     assert.equal(await password.getAttribute("type"),"password");
     assert.equal(await password.inputValue(),"");
     await password.fill("dummy123");
@@ -76,6 +104,7 @@ async function check(browser,site,tag){
   const server=await serve(process.env.CONTRACT_TEST_BUILD||path.resolve("dist"),{staticHost:true});
   try{
     for(const [engine,opts,name] of [[chromium,{channel:process.env.TEST_BROWSER_CHANNEL||"msedge"},"edge"],[firefox,{},"firefox"]]){
+      if(process.env.LOGIN_ENGINE&&process.env.LOGIN_ENGINE!==name)continue;
       const browser=await engine.launch(opts);
       try{await check(browser,server.url,name);}finally{await browser.close();}
     }

@@ -7,7 +7,7 @@ import { upload } from "../worker/upload.mjs";
 const root = resolve(process.env.CONTRACT_TEST_BUILD || "work/cf-demo");
 const origin = "https://bakheet-contracts.pages.dev";
 
-export async function signIn(t, DB, username, password, {delay=0,agentArchive=false}={}) {
+export async function openLogin(t, DB, {delay=0,agentArchive=false}={}) {
   const objects=new Map();
   const env = { DB, WRITE_MODE: "enabled",ARCHIVE:{
     async put(key,bytes){if(objects.has(key))return null;objects.set(key,bytes);return {size:bytes.byteLength};},
@@ -88,10 +88,16 @@ export async function signIn(t, DB, username, password, {delay=0,agentArchive=fa
         (SalesForms.listing||Cloud.agent&&SalesForms.agentRows?.length>0),
     );
   await page.goto(agentArchive?origin+"/?agent-archive":origin);
+  return {page, ready, errors, calls,objects,carImages};
+}
+
+export async function signIn(t, DB, username, password, options) {
+  const session = await openLogin(t,DB,options);
+  const {page,ready}=session;
   await page.locator("[name=username]").fill(username);
   await page.locator("[name=password]").fill(password);
   await page.locator("[name=remember]").check({ force: true });
   await page.getByRole("button", { name: "تسجيل الدخول", exact: true }).click();
   await ready();
-  return {page, ready, errors, calls,objects,carImages};
+  return session;
 }

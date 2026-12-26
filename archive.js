@@ -489,6 +489,7 @@ const Archive = {
   },
   handlePrintShortcut() {
     if ($("archiveViewer").open) {
+      if ($("archiveViewer").dataset.readOnly || $("viewPrint").disabled || Cloud.agent) return true;
       if (ArchiveOutput.printFrame) ArchiveOutput.printFile();
       else if (ArchiveOutput.rows.length)
         this.run(ArchiveOutput.rows, ArchiveOutput.face ? "face" : "print");

@@ -105,7 +105,7 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
    assert(await paper.locator('[data-key="formSellerName"]').isEditable());
    assert.equal(await paper.locator('[data-key="exchangeTransferLetter"]').count(),0);
    await paper.locator('[data-key="formInstallmentNote"]').blur();
-   const form=await send(other);await approve(form);await form.getByLabel("اسم المستخدم",{exact:true}).waitFor();assert.equal(writes.size,1);
+   const form=await send(other);await approve(form);await form.getByLabel("اسم المستخدم | Username",{exact:true}).waitFor();assert.equal(writes.size,1);
    await form.reload();await login(form,true);await success(form);await form.close();assert.equal(logins,2);
    const sale=[...writes.values()].find(x=>x.action==="form_save");assert.equal(sale.data.buyer,"استمارة تجريبية");assert.equal(sale.branch,"الدورة");assert.equal(sale.data.contractType,"exchange");assert.equal(sale.data.exchangeOldDebt,"ذمة تجريبية");assert.equal(sale.data.formInstallmentNote,"اختبار بداية الجدول");
    await edit(other,"contract","عقد تجريبي");const contract=await send(other);await approve(contract);await success(contract);await contract.close();assert.equal(logins,2);

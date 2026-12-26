@@ -125,18 +125,25 @@ test("replacing a printed copy preserves prior data and the old signed-file sour
     1,
   );
 });
-test("first issue without confirmation saves form privately and reprint confirms using frozen data", async (t) => {
+test("legacy reprint confirmations cannot publish private forms or write to the archive", async (t) => {
   const db = setup(t);
   const issued = await issue(db, "demo", { ...p, confirmedPrint: false });
   assert.ok(issued.formSaved);
   assert.ok(!issued.formPublished);
-  const result = await issue(db, "demo", {
+  const changes=()=>db.db.prepare("select total_changes() as n").get().n;
+  const before=changes();
+  const confirmation = {
     ...p,
     action: "confirm_archive_print",
     revision: issued.revision,
     data: { buyer: "tampered" },
-  });
-  assert.equal(result.formPublishedNow, true);
+  };
+  for (let i=0;i<2;i++)
+    assert.deepEqual(await issue(db, "demo", confirmation), { revision: issued.revision, alreadyArchived: true });
+  await assert.rejects(issue(db, "demo", { ...confirmation,revision:crypto.randomUUID() }), { status:409 });
+  await assert.rejects(issue(db, seller, confirmation), { status:403 });
+  assert.equal(changes(),before);
+  assert.equal(db.db.prepare("select published from contract_private__sales_forms").get().published,null);
   assert.equal(
     JSON.parse(
       db.db.prepare("select data from contract_private__sales_forms").get()

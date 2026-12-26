@@ -195,7 +195,7 @@ const RegisterCache={
     if(action==="draft")return this.changed("drafts");
     if(action==="remove")return this.changed("drafts","trash");
     if(action==="form_save")return this.changed("forms","drafts");
-    if(action.startsWith("form_")||action==="assign_form_seller")return this.changed("forms","home","contracts","agencies","trash");
+    if(action.startsWith("form_")||action==="assign_form_seller")return this.changed("forms","home-contracts","contracts","agencies","trash");
     if(action.startsWith("agency_"))return this.changed("agencies");
     if(action==="bank_append")return this.changed("banks","home-banks");
     if(["qr_change","qr_read","ownership_remove","ownership_correct"].includes(action))

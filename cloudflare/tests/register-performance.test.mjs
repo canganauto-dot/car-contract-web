@@ -154,6 +154,64 @@ test("dashboard scopes intersect managed branches without narrowing the normal a
   assert.equal((await read()).rows.length,5);
 });
 
+test("home figures use the indexed sale and financial projection without reading photos or exposing buyers",async t=>{
+  const db=seed(t,16),q=db.db;
+  const read=(p={})=>documents(db,"demo",{company:"bakheet",mode:"archive",collection:"contracts",
+    bulk:true,overview:true,dashboard:true,figures:true,brandNames:["البخيت"],branches:["A","B"],...p});
+  await assert.rejects(read(),{status:403});
+  q.exec("UPDATE app__branch_memberships SET role='branch_manager' WHERE branch_id='br'");
+  const doc={contractType:"installment",buyer:"عميل خاص",number:"100",vin:"PRIVATE-VIN",
+    formSellerId:"s",formSellerName:"موظف",deposit:1000,total:10000,
+    extras:[{amount:500,date:"2026-12-18"}]};
+  const set=(i,fields)=>q.prepare("UPDATE cf_revision_index SET fields=? WHERE revision_id=?")
+    .run(JSON.stringify({...doc,...fields}),"rev-"+i);
+  // A packed pointer with no associated chunks fails if the dashboard tries
+  // to recover the original image-bearing revision instead of the finance row.
+  const pointer=Buffer.alloc(37);
+  pointer.set([255,66,75,49,84]);
+  for(const i of [1,3,5]){
+    set(i,{contractType:i===5?"exchange":"installment"});
+    q.prepare("UPDATE app__revisions SET custom_fields=?,contract_date='2026-12-01' WHERE id=?").run(pointer,"rev-"+i);
+    q.prepare(`INSERT INTO app__revision_finance
+      (revision_id,company_id,branch_id,mode,currency,total,initial_amount,installment_count,installment_amount,
+       first_due_date,interval_months,phase_count,phase_amount,cash_split,payment_note)
+      VALUES(?,'test','br','installment','IQD',10000,1000,5,?,'2027-01-01',1,2,2500,0,'')`)
+      .run("rev-"+i,i===3?2000:1500);
+  }
+  set(7,{contractType:"cash",cashReceived:"٢٬٠٠٠"});
+  set(9,{contractType:"external",externalBuyer:"شركة البخيت"});
+  set(11,{contractType:"external",externalBuyer:"عميل خاص",externalSellerCompany:"bakheet",cashReceived:"500"});
+  set(13,{contractType:"cash"});
+  set(15,{contractType:"external",externalBuyer:"طرف آخر"});
+  const changes=q.prepare("SELECT total_changes() AS n").get().n;
+  const rows=new Map();
+  let cursor;
+  do{
+    const page=await read({size:3,...cursor});
+    assert.ok(!JSON.stringify(page).match(/عميل خاص|PRIVATE-VIN|2027-01-01/));
+    for(const group of page.figures){
+      assert.equal(group.branch,"A");
+      for(const [record,total,paid,signed,review] of group.items){
+        assert.equal(total,10000);assert.equal(signed,0);
+        assert.ok(!rows.has(record));
+        rows.set(record,[group.category,paid,review]);
+      }
+    }
+    cursor=page.next;
+  }while(cursor);
+  assert.equal(rows.size,8);
+  assert.deepEqual(rows.get("bulk-1"),["sale",1000,0]);
+  assert.deepEqual(rows.get("bulk-3"),["sale",1000,1]);
+  assert.deepEqual(rows.get("bulk-5"),["sale",1000,0]);
+  assert.deepEqual(rows.get("bulk-7"),["sale",2000,0]);
+  assert.deepEqual(rows.get("bulk-9"),["purchase",null,0]);
+  assert.deepEqual(rows.get("bulk-11"),["sale",500,0]);
+  assert.deepEqual(rows.get("bulk-13"),["sale",1500,0]);
+  assert.deepEqual(rows.get("bulk-15"),["other",null,0]);
+  assert.deepEqual((await read({branches:["B"]})).figures,[]);
+  assert.equal(q.prepare("SELECT total_changes() AS n").get().n,changes);
+});
+
 test("combined ownership page preserves links, date boundaries, grants, legacy responses and cursor revocation", async (t) => {
   const db = seed(t, 108);
   const read = (p) =>

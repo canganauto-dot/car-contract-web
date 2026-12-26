@@ -1,3 +1,11 @@
+// Mirrors the browser's searchKey for display comparisons only.
+export const searchKey = (s) => String(s??"").normalize("NFKC")
+  .toLowerCase()
+  .replace(/[أإآٱ]/g, "ا")
+  .replace(/ة/g, "ه")
+  .replace(/[٠-٩۰-۹]/g, (s) => String(s.charCodeAt(0) % 16))
+  .replace(/[\s,،٬ـ\u064b-\u065f\u0670\u061c\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g,"");
+
 // Values above the D1 single-statement size are chunked on import. Only a
 // binary marker can reference a payload. Strings in customer data stay strings.
 const bytesOf = (x) =>

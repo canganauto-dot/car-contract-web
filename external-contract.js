@@ -42,6 +42,7 @@ const External = {
       span.textContent = label;
       input.id = key;
       input.type = type;
+      EntryLimits.apply(input,key,type);
       input.value = d[key] || "";
       input.onchange = () => {
         d[key] = input.value;

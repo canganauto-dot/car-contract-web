@@ -2,7 +2,7 @@ import { attachLastScans, markScanned, scanHistory, scanTarget } from "./qr-scan
 import { AuthError } from "./auth.mjs";
 import { utcOrder, utcCursor } from "./list-time.mjs";
 import { dashboardBranch, readWithPolicies } from "./access.mjs";
-import { jsonObject, unpack, sha256 } from "./data.mjs";
+import { jsonObject, unpack, sha256, searchKey as normalize } from "./data.mjs";
 import { documents, revisionData } from "./archive.mjs";
 import { mergeFields, savedField } from "./transfer-values.mjs";
 
@@ -17,17 +17,6 @@ const captions = {
   organizer: "المنظم",
   externalBuyer: "الطرف الآخر",
 };
-const normalize = (s) =>
-  s
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[أإآٱ]/g, "ا")
-    .replace(/ة/g, "ه")
-    .replace(/[٠-٩۰-۹]/g, (s) => String(s.charCodeAt(0) % 16))
-    .replace(
-      /[\s,،٬ـ\u064b-\u065f\u0670\u061c\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g,
-      "",
-    );
 // SQLite CURRENT_TIMESTAMP has no suffix. Keep the cursor in UTC even
 // when the reader runs in Baghdad and many rows share the same second.
 function toISO(s) {

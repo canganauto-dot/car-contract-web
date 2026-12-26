@@ -447,13 +447,15 @@ async function perform(db, id, p) {
       : r.assigned_by !== id
   )
     deny();
-  const publishOnly = p.action === "confirm_archive_print";
-  if (
-    publishOnly &&
-    (!old || p.revision !== r.current_revision_id || r.kind === "letter")
-  )
-    conflict();
-  const data = { ...activeContractData(publishOnly ? old : p.data, publishOnly) };
+  // Cached clients still send this event when the native print dialog closes.
+  // A reprint (including a cancelled one) must never publish or alter a form.
+  if (p.action === "confirm_archive_print") {
+    if (!old || p.revision !== r.current_revision_id || r.kind === "letter")
+      conflict();
+    if (!(await canIssue(db, g, old))) deny();
+    return { revision: r.current_revision_id, alreadyArchived: true };
+  }
+  const data = { ...activeContractData(p.data) };
   if (!(await canIssue(db, g, data))) deny();
   const book = !["", "false"].includes(String(data.standaloneBook ?? "")),
     kind = book ? "letter" : data.contractType;
@@ -482,8 +484,8 @@ async function perform(db, id, p) {
     ).first())
   )
     invalid();
-  const confirm = publishOnly || (!book && p.confirmedPrint === true);
-  const request = !publishOnly && (book || confirm) ? p.printRequest : null;
+  const confirm = !book && p.confirmedPrint === true;
+  const request = book || confirm ? p.printRequest : null;
   const confirmed = !!request && confirm;
   const rawHash = request ? await hashBytes(stable(data)) : null;
   if (request) {
@@ -536,10 +538,7 @@ async function perform(db, id, p) {
   if (!book) {
     if (!(await canIssue(db, g, { standaloneBook: "0" })))
       data.transferExcluded = true;
-    if (
-      !publishOnly &&
-      (data.contractType !== "external" || data.formSellerId)
-    ) {
+    if (data.contractType !== "external" || data.formSellerId) {
       const person = (await branchSellers(db, g)).find(
         (x) => x.id === data.formSellerId,
       );
@@ -559,25 +558,8 @@ async function perform(db, id, p) {
   if (r.form_id) {
     if (book) deny();
     data.repeatFormId = r.form_id;
-    if (!publishOnly)
-      await checkRepeat(db, { ...g, brand: p.company }, id, r, data, jobs);
+    await checkRepeat(db, { ...g, brand: p.company }, id, r, data, jobs);
   } else if (data.repeatFormId) deny();
-  if (publishOnly) {
-    await formPlan(
-      db,
-      g,
-      id,
-      { ...p, data, printRequest: null },
-      r,
-      now,
-      jobs,
-      out,
-      true,
-      p.revision,
-    );
-    await atomic(db, jobs);
-    return out;
-  }
   if (
     p.baseRevision != null &&
     p.baseRevision !== r.current_revision_id &&

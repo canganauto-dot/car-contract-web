@@ -19,7 +19,7 @@ SCRIPTS = [
     'editor-enhancements.js', 'directory-source.js', 'unified-directory.js',
     'company-sheet-data.js', 'camera-view.js', 'document-scan.js', 'contract-files.js', 'print-plan.js', 'company-sheets.js',
     'app-state.js', 'motion.js', 'motion-chrome.js', 'motion-loading.js', 'motion-delete.js', 'motion-tactile.js',
-    'archive-cleanup.js', 'legacy-templates.js', 'contract-core.js', 'bill-layout.js',
+    'archive-cleanup.js', 'legacy-templates.js', 'entry-limits.js', 'contract-core.js', 'bill-layout.js',
     'payment-schedule.js', 'cash-contract.js', 'exchange-contract.js',
     'external-contract.js', 'transfer-letter.js', 'paper-layout.js',
     'image-library.js', 'workspace-ui.js', 'contract-services.js', 'variable-wording.js', 'variable-rules.js', 'variable-studio.js', 'archive.js',
@@ -190,7 +190,7 @@ def build(output):
     if hosted:
         # Keep sign-in assets separate from the printable document and offline pack.
         login_css = read('desk-font.css') + '\n' + read('login.css')
-        for name in ('uni-t.webp','uni-v.webp','uni-v-track.webp'):
+        for name in ('uni-t.webp','uni-t-cabin.webp','uni-t-rear.webp'):
             asset = SOURCE / 'assets' / 'login' / name
             content = asset.read_bytes()
             files['assets/login/' + asset.name] = content

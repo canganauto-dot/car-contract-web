@@ -245,8 +245,15 @@ const ArchiveOutput = {
     // Older print snapshots predate slot deletions and per-model overrides.
     // A new deletion must not remove a logo from an older issued page.
     const frozen=stored?.companies||stored?.vehicleImages;
-    return frozen ? {...cfg,vehicleImageModels:[],deletedCompanyImageSlots:[],...stored}
+    const output=frozen ? {...cfg,vehicleImageModels:[],deletedCompanyImageSlots:[],...stored}
       : {...cfg,...stored};
+    // Older records can carry only per-document overrides, or an empty design.
+    // Supply the base pages locally, without saving a new edition or changing any existing page.
+    if(!Array.isArray(output.design?.pages)){
+      const base=Array.isArray(cfg.design?.pages)?cfg.design:seed.config.design;
+      output.design={...base,...output.design,pages:base.pages};
+    }
+    return output;
   },
   formPages(entry){
     const live=cfg,fragment=document.createDocumentFragment();
@@ -411,8 +418,17 @@ const ArchiveOutput = {
       if(Cloud.enabled&&!entry.transferPacket)await Cloud.materialize(entry);
       return ArchiveDownloads.source(entry);
     },action==="downloadFace"?"first":"full");
-    const label=action.startsWith("download")?"جارٍ تجهيز ملف PDF":"جارٍ تجهيز المستندات للطباعة";
-    return Activity.transition(Symbol(),label,async()=>{
+    return Activity.transition(Symbol(),"جارٍ تجهيز المستندات للطباعة",async()=>{
+      // Print the exact revision already visible in this viewer, even if connectivity drops.
+      // Keep a loaded scan local to the print view instead of fetching or attaching it again.
+      if(rows===this.rows&&$("archiveViewer").open&&this.previewRequest&&!this.previewRequest.signal.aborted){
+        if(rows.length===1&&this.file&&!Archive.signed(rows[0])){
+          const request=this.previewRequest,scan=await Cloud.fileDataURL(this.file);
+          if(request.signal.aborted||rows!==this.rows)return;
+          return this.output([{...rows[0],signedFile:scan}],action);
+        }
+        return this.output(rows,action);
+      }
       // A transfer packet already holds its own pages and signed scan.
       // Its revision may refer to a parent contract with a different scan.
       if(Cloud.enabled)for(const entry of rows)if(!entry.transferPacket)await Cloud.materialize(entry);
@@ -564,9 +580,6 @@ const ArchiveOutput = {
     const jobs=[];
     for (const entry of rows) {
       if(signal?.aborted)return;
-      const canArchive=!entry.regenerated&&Cloud.formsReady&&!Cloud.restricted&&!entry.transferPacket&&!entry.id?.startsWith("revision:");
-      if(canArchive&&entry.kind==="printed"&&!PrintPlan.isBook(entry.data)&&entry.cloudRevision)
-        jobs.push({archive:{company:entry.data.companyId,record:entry.data.recordId,revision:entry.cloudRevision}});
       if (mode === "duplex" && doc.body.children.length % 2) {
         const blank = doc.createElement("article");
         blank.className = "paper print-blank";
@@ -582,7 +595,9 @@ const ArchiveOutput = {
       else if (entry.snapshot?.pdf) await this.signedSheets(doc, entry.snapshot.pdf, face, entry.snapshot.facePages);
       else{
         let draft;
-        const sheets=await this.readyPapers(entry,face,true,mode,canArchive&&entry.kind==="draft"?snapshot=>{draft=snapshot;}:undefined);
+        // Archive output is read-only. Only a new draft can enter the issue queue.
+        const issueDraft=entry.kind==="draft"&&!entry.regenerated&&Cloud.formsReady&&!Cloud.restricted&&!entry.transferPacket&&!entry.id?.startsWith("revision:");
+        const sheets=await this.readyPapers(entry,face,true,mode,issueDraft?snapshot=>{draft=snapshot;}:undefined);
         if(signal?.aborted)return;
         if(entry.kind==="draft"){
           await VariableRules.confirmDraft(sheets.children);
@@ -608,14 +623,14 @@ const ArchiveOutput = {
   printFile() {
     const frame=this.printFrame;
     if(!frame)return;
-    const jobs=this.printJobs?.slice()||[],printer=frame.contentWindow;
-    printer.onafterprint=()=>{
+    const jobs=this.printJobs,printer=frame.contentWindow;
+    printer.onafterprint=jobs?.length?()=>{
       printer.onafterprint=null;
-      if(jobs.length&&this.printFrame===frame){
+      if(jobs.length&&this.printFrame===frame&&!Services.printPending){
         Services.printCandidate={archiveJobs:jobs};
         Services.afterPrint();
       }
-    };
+    }:null;
     printer.focus();
     printer.print();
   },
@@ -624,34 +639,24 @@ const ArchiveOutput = {
     while(jobs.length){
       progress?.();
       const job=jobs[0],draft=job.draft;
-      const result=draft
-        ?await Cloud.issue(draft.data,draft.ownershipPages,draft.bookPages,{confirmedPrint:true,settings:draft.settings,version:draft.version,printRequest:job.printRequest})
-        :await Cloud.call("confirm_archive_print",job.archive);
+      const result=await Cloud.issue(draft.data,draft.ownershipPages,draft.bookPages,{confirmedPrint:true,settings:draft.settings,version:draft.version,printRequest:job.printRequest});
       if(!result||typeof result!=="object"||Array.isArray(result))
         throw Object.assign(Error("لم يصل تأكيد الأرشفة."),{diagnostic:"response"});
       jobs.shift();
-      if(draft){
-        // A second print from this viewer is a reprint, not a fresh issue.
-        // Only a contract can have a linked sales form to publish.
-        const {companyId:company,recordId:record}=draft.data;
-        if(PrintPlan.isBook(draft.data)||result.superseded)
-          this.printJobs=this.printJobs.filter(item=>item!==job);
-        else job.archive={company,record,revision:result.revision};
-        delete job.draft;
-        if(!result.superseded){
-          const printed=Services.rememberIssued(draft.data,result);
-          Object.assign(job.entry,printed);
-          if(this.entry===job.entry)$("viewEdit").hidden=true;
-          if(d.recordId===record&&d.companyId===company&&result.revision){
-            d.rewriteRevision=result.revision;
-            Archive.editSource={entry:printed,request:crypto.randomUUID()};
-          }
+      const {companyId:company,recordId:record}=draft.data;
+      if(!result.superseded){
+        const printed=Services.rememberIssued(draft.data,result);
+        Object.assign(job.entry,printed);
+        if(this.entry===job.entry)$("viewEdit").hidden=true;
+        if(d.recordId===record&&d.companyId===company&&result.revision){
+          d.rewriteRevision=result.revision;
+          Archive.editSource={entry:printed,request:crypto.randomUUID()};
         }
-        if(SalesForms.listing&&SalesForms.currentTab==="drafts"&&!SalesForms.panel.hidden)
-          SalesForms.register("drafts",SalesForms.displayedRows.filter(row=>row.entry.data.recordId!==record));
       }
+      if(SalesForms.listing&&SalesForms.currentTab==="drafts"&&!SalesForms.panel.hidden)
+        SalesForms.register("drafts",SalesForms.displayedRows.filter(row=>row.entry.data.recordId!==record));
       if(result.superseded)message="توجد طبعة أحدث في الأرشيف.";
-      else if(draft&&PrintPlan.isBook(draft.data)){
+      else if(PrintPlan.isBook(draft.data)){
         if(!message)message="حُفظ الكتاب في أرشيف الفرع.";
       }else if(result.formPublicationHeld||!message)message=Services.publicationStatus(result);
       SalesForms.editorPublication=null;SalesForms.registerCache?.clear();Workbench.draftCache=null;

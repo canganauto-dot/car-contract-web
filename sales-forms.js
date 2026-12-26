@@ -608,14 +608,18 @@ const SalesForms = {
       if(slot&&!slot.current())slot=this.registerSlot(tab,collection);
       if(tab==="home"){
         if(!quiet){this.header(tab);if(!Cloud.restricted)this.attachReport();else this.clearReport();this.selected.clear();this.printSelection=null;this.status.textContent="";}
-        try{await BakheetDesk.open(this,ticket,quiet,sameView);}
+        let recheck=false;
+        try{recheck=await BakheetDesk.open(this,ticket,quiet);}
         catch(error){
           if(this.listTicket!==ticket)return;
-          this.showContent("refresh-required");
+          if([401,403].includes(error.status)){
+            BakheetDesk.clearScope();this.clearRestrictedRegister();
+          }else this.showContent("refresh-required");
           this.status.replaceChildren(document.createTextNode(error.message),this.button("إعادة المحاولة",()=>this.open(tab)));
         }finally{
           if(this.listTicket===ticket){
             this.listUpdated=Date.now();this.listing=true;
+            if(recheck)this.checkRegister(false);
             if(FormInbox.openWhenReady){FormInbox.openWhenReady=false;FormInbox.open().catch(e=>this.status.textContent=e.message);}
           }
         }
@@ -1577,11 +1581,26 @@ const SalesForms = {
       if(Cloud.documentPages){
         for(const collection of ["contracts","letters","banks"]){
           if(!scopes.includes(collection))continue;
-          const docs=await this.collectPages(cursor=>Cloud.documentPage({
-            mode:"archive",collection,size:stats&&collection==="contracts"?500:250,bulk:true,report:!stats,overview:!!stats||undefined,dashboard:stats==="dashboard"||undefined,branches,...dates
-          },cursor,signal),signal,r=>r.record);
+          const figures=!!stats&&collection==="contracts";
+          const filters={mode:"archive",collection,size:figures?500:250,bulk:true,report:!stats,
+            overview:!!stats||undefined,dashboard:stats==="dashboard"||undefined,branches,...dates,
+            ...(figures?{figures:true,brandNames:BakheetDesk.brandNames()}:{})};
+          const docs=await this.collectPages(async cursor=>{
+            const page=await Cloud.documentPage(filters,cursor,signal);
+            // Older servers still return the regular archive summary.
+            if(!figures||!page.figures)return page;
+            const rows=[];
+            for(const {branch,kind,category,sellerId,seller,items} of page.figures){
+              if(branches.length&&!branches.includes(branch))continue;
+              for(const [recordId,total,paid,signed,review] of items)
+                rows.push({scope:"contracts",branch,kind,category,sellerId,seller,recordId,total:total??NaN,paid,
+                  signed:!!signed,review:!!review,title:this.types[kind]||"عقد"});
+            }
+            return {rows,next:page.next};
+          },signal,r=>r.recordId??r.record);
           for(const doc of docs){
-            if(stats&&collection==="banks")add({scope:"banks",recordId:doc.record,branch:doc.branch,when:doc.changed,
+            if(figures&&doc.category)rows.push(doc);
+            else if(stats&&collection==="banks")add({scope:"banks",recordId:doc.record,branch:doc.branch,when:doc.changed,
               bankName:doc.data.bookValues?.nomBank,bankStatus:doc.bankUpdate?.status});
             else add(documentRow(Cloud.documentEntry(doc,true)));
           }

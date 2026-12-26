@@ -344,16 +344,14 @@ function buildFields(where, defs, target, onChange) {
         input.step = "1";
       }
     }
+    EntryLimits.apply(input,key,type);
     if (type === "car") Workspace.bindCar(input);
     if (type === "checkbox") {
       input.checked = !!target[key];
       label.className += " check";
     } else input.value = target[key] ?? "";
     if(key==="plate"||key==="oldPlate")Plate.bind(input);
-    if (type === "textarea") {
-      input.rows = 3;
-      input.maxLength = 330;
-    }
+    if (type === "textarea") input.rows = 3;
     if(where==="fixedInputs" && Cloud.enabled && ["organizer","staffTitle","branch"].includes(key))input.disabled=true;
     input.addEventListener("change", () => {
       copyPartyAddress(key, target, input);
@@ -443,6 +441,7 @@ function renderExtraInputs() {
       const input = document.createElement("input");
       input.type = type;
       input.id = "extra-"+k+"-"+i;
+      EntryLimits.apply(input,k,k==="amount"?"money":type);
       input.value = x[k] || "";
       input.placeholder = label;
       input.setAttribute("aria-label", label);

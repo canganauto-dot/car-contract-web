@@ -60,6 +60,12 @@ const {chromium}=require("playwright"),{PDFDocument}=require("../vendor/pdf-lib-
   });
   assert.deepEqual(audit,{reads:1,signed:true,drawn:"35"});
   console.log("PASS print keeps the transfer scan separate and draft PDF contains the reserved number");
+  await page.evaluate(()=>{
+    window.archiveWrites=[];
+    for(const [owner,key] of [[Cloud,"issue"],[Cloud,"write"],[BranchNumbers,"verify"],[DocumentQR,"issue"],[Services,"archivePrint"]]){
+      owner[key]=()=>{archiveWrites.push(key);throw Error("Unexpected archive write: "+key);};
+    }
+  });
   const choices=page.locator(".archive-download-options");
   const open=async n=>{await page.evaluate(n=>ArchiveOutput.fromArchive(window.docs.slice(0,n),"download"),n);await choices.waitFor();};
   const receive=async()=>{
@@ -95,6 +101,10 @@ const {chromium}=require("playwright"),{PDFDocument}=require("../vendor/pdf-lib-
    assert.deepEqual(pdf.getPages().map(p=>p.getWidth()),[201]);offset=start+size;
   }
   assert.equal(new Set(names).size,2);assert(names.every(n=>n.includes("زبون تجربة - TESTVIN123456789 - 2026-12-02")));
+  await open(2);
+  file=await receive();
+  pdf=await PDFDocument.load(await fs.readFile(await file.path()));
+  assert.deepEqual(pdf.getPages().map(p=>p.getWidth()),[201,202,203,201,202,203]);
   // A scan and the form captured at issue share the record, including on narrow screens.
   for(const width of [1280,390]){
     await page.setViewportSize({width,height:800});
@@ -149,16 +159,42 @@ const {chromium}=require("playwright"),{PDFDocument}=require("../vendor/pdf-lib-
   assert.deepEqual(order.unknownBook,["scan","scan","scan"]);
   assert.deepEqual(order.face,["scan"]);assert.equal(order.letter,0);
   assert.deepEqual(order.live.slice(0,3),["form","blank","1"]);
+  const reused=await page.evaluate(async()=>{
+    const row={kind:"printed",data:docs[1].data,cloudRevision:"signed"};
+    const meta=document.createElement("meta");meta.name="contract-cloud";
+    const blob=await (await fetch(docs[1].signedFile)).blob();
+    const read=Cloud.materialize,print=ArchiveOutput.printFile;
+    const stats={reads:0};
+    try{
+      document.head.append(meta);
+      Cloud.materialize=async()=>{stats.reads++;return {file:blob,signed:true,timeline:[],history:[]};};
+      ArchiveOutput.printFile=()=>{};
+      await ArchiveOutput.view(row);
+      await ArchiveOutput.fromArchive(ArchiveOutput.rows,"print");
+      stats.scans=ArchiveOutput.printFrame.contentDocument.querySelectorAll(".signed-sheet").length;
+      stats.attached=!!row.signedFile;
+      return stats;
+    }finally{
+      $("archiveViewer").close();
+      meta.remove();Cloud.materialize=read;ArchiveOutput.printFile=print;
+    }
+  });
+  assert.deepEqual(reused,{reads:1,scans:3,attached:false});
   await page.evaluate(()=>{delete docs[0].signedFile;return ArchiveOutput.view(docs[0]);});
   await page.locator("#archiveViewBody .scene-page").first().waitFor();
   await page.locator("#viewContractPages").click();
   await page.locator("#archiveViewBody .archived-form").first().waitFor();
   await page.locator("#viewContractPages").click();await page.locator("#archiveViewBody .scene-page").first().waitFor();
+  const [copy]=await Promise.all([page.waitForEvent("download"),page.locator("#viewCopy").click()]);
+  const exported=JSON.parse(await fs.readFile(await copy.path(),"utf8"));
+  assert.equal(exported.data.number,"17");
+  assert.equal(exported.data.vin,"TESTVIN123456789");
   await page.locator("#viewSave").click();await choices.getByLabel("الصفحة الأولى فقط").check();file=await receive();
   assert.equal(file.suggestedFilename(),"زبون تجربة - TESTVIN123456789 - 2026-12-02.pdf");
   pdf=await PDFDocument.load(await fs.readFile(await file.path()));assert.equal(pdf.getPageCount(),1);
   assert(pdf.getPages()[0].node.Resources().lookup(require("../vendor/pdf-lib-1.17.1.min.js").PDFName.of("XObject")).keys().length>0);
   if(process.env.ARCHIVE_PROOF_PDF)await file.saveAs(process.env.ARCHIVE_PROOF_PDF);
+  assert.deepEqual(await page.evaluate(()=>archiveWrites),[]);
   console.log("PASS archived form, full-page preview, generated face export, signed page selection and Arabic ZIP names with collisions");
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

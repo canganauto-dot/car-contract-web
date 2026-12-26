@@ -740,7 +740,7 @@ class ContractServices {
   }
   beforePrint() {
     this.printCandidate=null;
-    if (this.printOnly || this.home || App.mode!=="fill" || !d.number || this.printPending) return;
+    if (this.printOnly || this.home || $("archiveViewer")?.open || App.mode!=="fill" || !d.number || this.printPending) return;
     if(!BranchNumbers.printing)this.refreshPrintClock();
     if (!seed.offline) this.printCandidate = this.issueSnapshot(true);
   }
@@ -1138,7 +1138,7 @@ class ContractServices {
         const key=e.key.toLowerCase();
         if (key === "p") {
           e.preventDefault();
-          if (this.home && Archive.handlePrintShortcut()) return;
+          if ((this.home || $("archiveViewer").open) && Archive.handlePrintShortcut()) return;
           if (this.home)
             return ($("archiveStatus").textContent =
               "افتح عقداً أولاً للطباعة");

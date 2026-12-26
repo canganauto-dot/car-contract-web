@@ -42,6 +42,40 @@ function setup(t) {
  INSERT INTO app__company_memberships VALUES('test','manager','administrator',1,1,'contracts');`);
   return db;
 }
+test("new account requests keep only the chosen job and optional other note for an administrator", async t=>{
+  const db=setup(t);
+  const pending=actor=>review(db,actor,{company:p.company,action:"pending"});
+  for (const requestedRole of ["", "invalid", ["sales"], null])
+    await assert.rejects(requestAccess(db,{...p,requestedRole}),{status:400});
+  for (const roleNote of [{}, "x".repeat(241)])
+    await assert.rejects(requestAccess(db,{...p,requestedRole:"other",roleNote}),{status:400});
+  const rows=[
+    ["sales",""],["contracts",""],["finance",""],["hr",""],["agent",""],
+    ["administrator",""],["branch_manager",""],["other","خدمة الزبائن"],["other",""]
+  ];
+  for (const [i,[requestedRole,note]] of rows.entries()) {
+    const request={...p,username:"request"+i,requestedRole,
+      roleNote:requestedRole==="other"?" "+note+" ":"stale",role:"administrator",active:true,password:"not-stored"};
+    await requestAccess(db,request);
+    await requestAccess(db,request);
+  }
+  await assert.rejects(pending("demo"),{status:403});
+  const list=await pending("manager");
+  assert.equal(list.length,rows.length);
+  for(const r of list) {
+    assert.deepEqual([r.requestedRole,r.roleNote],rows[Number(r.subject.slice(7))]);
+    const data=JSON.parse(db.db.prepare("SELECT payload FROM contract_private__approvals WHERE id=?").get(r.id).payload);
+    assert.deepEqual(data,{name:p.name,phone:"07701234567",requestedRole:r.requestedRole,...(r.roleNote?{roleNote:r.roleNote}:{})});
+  }
+  const r=list.find(item=>item.requestedRole==="administrator");
+  const decision={company:p.company,action:"reject",requestId:r.id};
+  await assert.rejects(review(db,"demo",decision),{status:403});
+  await review(db,"manager",decision);
+  assert.equal((await pending("manager")).length,rows.length-1);
+  await assert.rejects(editStaff(db,"manager",{...p,requestId:r.id,username:r.subject,action:"create",
+    role:"employee",department:"sales",active:true,branchRoles:{br:"employee"},password:crypto.randomUUID()}),{status:409});
+  assert.equal(db.db.prepare("SELECT COUNT(*) AS total FROM contract_private__handles WHERE username LIKE 'request%'").get().total,0);
+});
 test("staff requests require an administrator and deactivation invalidates active sessions across brands", async (t) => {
   const db = setup(t);
   await saveBrand(db, "manager", {

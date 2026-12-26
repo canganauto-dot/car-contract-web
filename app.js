@@ -1,4 +1,5 @@
 const App = new ContractEditor();
+EntryLimits.install();
 let pendingInputPreview;
 function updateInputPreview() {
   if (pendingInputPreview) return;

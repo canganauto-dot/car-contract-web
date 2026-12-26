@@ -27,10 +27,12 @@ const ArchiveDownloads = {
       for(const page of await pdf.copyPages(src.pdf,indices))pdf.addPage(page);
     }else if(src.image)await ArchiveOutput.appendSigned(pdf,src.image,false);
     else{
-      await ArchiveOutput.verifyDrafts([src.entry]);
-      // Choosing pages must not reserve a number. A late claim on export
-      // changes the printed header, so discard only those stale draft pages.
-      if(src.entry.kind==="draft"&&src.number!==src.entry.data.number)src=await this.source(src.entry);
+      if(src.entry.kind==="draft"){
+        await ArchiveOutput.verifyDrafts([src.entry]);
+        // Choosing pages must not reserve a number. A late claim on export
+        // changes the printed header, so discard only those stale draft pages.
+        if(src.number!==src.entry.data.number)src=await this.source(src.entry);
+      }
       const papers=indices.map(i=>src.papers[i]);
       if(src.entry.kind==="draft"){
         await VariableRules.confirmDraft(papers);

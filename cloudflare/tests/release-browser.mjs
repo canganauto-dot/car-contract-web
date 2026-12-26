@@ -10,7 +10,7 @@ import BankTerms from "../../bank-terms.js";
 import { bankOperation } from "../worker/banks.mjs";
 import { PDFDocument } from "pdf-lib";
 import { dailyLimitResponse } from "../worker/diagnostics.mjs";
-import { signIn } from "./browser-session.mjs";
+import { openLogin, signIn } from "./browser-session.mjs";
 import { staging } from "./db.mjs";
 
 const root = resolve(process.env.CONTRACT_TEST_BUILD || "work/cf-demo");
@@ -881,6 +881,79 @@ test("a saved profile loads only its car and hidden print previews wait for sett
   assert.deepEqual(errors,[]);
 });
 
+test("a new employee can request another role and sign in only after an administrator assigns the department, branch and password",async t=>{
+  const DB=staging(t),password=crypto.randomUUID(),firstPassword=crypto.randomUUID();
+  DB.db.exec(`
+    INSERT INTO auth__users(id,is_sso_user,is_anonymous) VALUES('manager',0,0);
+    INSERT INTO app__employees VALUES('manager','مدير تجريبي',1,CURRENT_TIMESTAMP);
+    INSERT INTO contract_private__handles VALUES('manager','profileadmin');
+    INSERT INTO app__company_memberships VALUES('test','manager','administrator',1,1,'contracts');
+  `);
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='manager'").run(bcrypt.hashSync(password,4));
+  const applicant=await openLogin(t,DB),page=applicant.page;
+  await page.setViewportSize({width:375,height:760});
+  await page.getByRole("button",{name:"طلب حساب موظف"}).click();
+  const form=page.locator(".staff-request");
+  await form.locator("[name=name]").fill("طلب تجريبي");
+  await form.locator("[name=username]").fill("rejected.request");
+  await form.locator("[name=phone]").fill("07700000000");
+  await form.locator("[name=requestedRole]").selectOption("branch_manager");
+  await form.getByRole("button",{name:"إرسال للمدير"}).click();
+  await page.locator(".staff-login output[data-state=success]").waitFor();
+  await page.getByRole("button",{name:"طلب حساب موظف"}).click();
+  await form.locator("[name=name]").fill("موظف تجريبي");
+  await form.locator("[name=username]").fill("Sales.Request");
+  await form.locator("[name=phone]").fill("٠٧٧٠ ١٢٣ ٤٥٦٧");
+  await form.locator("[name=requestedRole]").selectOption("other");
+  await form.locator("[name=roleNote]").fill("  تنسيق مبيعات الفرع  ");
+  await form.getByRole("button",{name:"إرسال للمدير"}).click();
+  await page.locator(".staff-login output[data-state=success]").waitFor();
+  const state=()=>DB.db.prepare("SELECT state FROM contract_private__approvals WHERE subject='sales.request'").get()?.state;
+  assert.equal(state(),"pending");
+  assert.equal(DB.db.prepare("SELECT count(*) n FROM contract_private__handles WHERE username='sales.request'").get().n,0);
+  const admin=await signIn(t,DB,"profileadmin",password);
+  await admin.page.locator(".bk-rail").getByRole("button",{name:"الإعدادات",exact:true}).click();
+  const settings=admin.page.locator("#settingsDrawer");
+  await settings.locator("summary:visible").filter({hasText:"المستخدمون والصلاحيات"}).click();
+  const review=admin.page.locator(".review-dialog[open]");
+  const denied=settings.locator(".staff-directory li").filter({hasText:"rejected.request"});
+  await denied.getByRole("button",{name:"مراجعة الطلب"}).click();
+  await review.getByLabel("القرار").selectOption({label:"رفض الطلب"});
+  await review.getByRole("button",{name:"تأكيد الرفض"}).click();
+  await denied.waitFor({state:"hidden"});
+  assert.equal(DB.db.prepare("SELECT state FROM contract_private__approvals WHERE subject='rejected.request'").get().state,"rejected");
+  assert.equal(DB.db.prepare("SELECT count(*) n FROM contract_private__handles WHERE username='rejected.request'").get().n,0);
+  const row=settings.locator(".staff-directory li").filter({hasText:"sales.request"});
+  await row.getByText(/تنسيق مبيعات الفرع/).waitFor();
+  await row.getByRole("button",{name:"مراجعة الطلب"}).click();
+  assert.match(await review.locator("p").textContent(),/أخرى.*تنسيق مبيعات الفرع/s);
+  if(process.env.LOGIN_SCREENSHOTS)await review.screenshot({path:resolve(process.env.LOGIN_SCREENSHOTS,"review.png"),animations:"disabled"});
+  await review.getByRole("button",{name:"تحديد الصلاحيات وكلمة المرور"}).click();
+  const editor=admin.page.locator(".staff-dialog[open]");
+  await editor.waitFor();
+  assert.equal(state(),"pending");
+  assert.equal(await editor.locator("[name=phone]").inputValue(),"07701234567");
+  assert.equal(await editor.getByLabel("الدور",{exact:true}).inputValue(),"employee");
+  await editor.getByLabel("القسم",{exact:true}).selectOption("sales");
+  await editor.getByRole("checkbox",{name:"A",exact:true}).check();
+  if(process.env.LOGIN_SCREENSHOTS)await editor.screenshot({path:resolve(process.env.LOGIN_SCREENSHOTS,"approve.png"),animations:"disabled"});
+  const save=editor.getByRole("button",{name:"اعتماد وإنشاء الحساب"});
+  await editor.locator('[type=password]').fill("short");
+  await save.click();
+  assert.equal(state(),"pending");
+  await editor.locator('[type=password]').fill(firstPassword);
+  await save.click();
+  await editor.waitFor({state:"hidden"});
+  await row.waitFor({state:"hidden"});
+  assert.equal(state(),"accepted");
+  assert.equal(await page.locator(".staff-login [name=username]").inputValue(),"sales.request");
+  await page.locator(".staff-login [name=password]").fill(firstPassword);
+  await page.getByRole("button",{name:"تسجيل الدخول",exact:true}).click();
+  await applicant.ready();
+  assert.deepEqual(await page.evaluate(()=>[Cloud.company.role,Cloud.company.department,Cloud.company.branchIds,SalesForms.currentTab]),["employee","sales",["br"],"forms"]);
+  assert.deepEqual([...admin.errors,...applicant.errors],[]);
+});
+
 test("employee changes avatar and requests a new username from the account panel for admin review", async t=>{
   const DB=staging(t),password=crypto.randomUUID();
   DB.db.exec(`
@@ -1193,7 +1266,7 @@ test("bank handovers print the receipt and attachments per nomination and keep b
     await issue(DB,"demo",{action:"issue",record,company,version:0,data,config:{design:{}},printRequest:crypto.randomUUID()});
     nominees.set(record,data);
   }
-  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  const {page,errors,calls}=await signIn(t,DB,"demofixture",password);
   await page.locator(".bk-rail").getByRole("button",{name:"المصارف",exact:true}).click();
   const choices=page.locator(".register-index input");
   await choices.first().waitFor();
@@ -1209,6 +1282,20 @@ test("bank handovers print the receipt and attachments per nomination and keep b
     return rows.map(r=>[r.buyerPhone,r.bank[0],r.bank[4]]).sort();
   });
   assert.deepEqual(bankRows,[["07700000000",bank.name,26000000],["07700000001",bank.name,26000000]]);
+  const start=calls.length;
+  const prints=await page.evaluate(async()=>{
+    const print=ArchiveOutput.printFile,pages=[];
+    try{
+      ArchiveOutput.printFile=function(){
+        pages.push([...this.printFrame.contentDocument.querySelectorAll(".paper[data-page]")].map(el=>Number(el.dataset.page)));
+        if(this.printJobs.length)throw Error("An archived nomination entered the issue queue");
+      };
+      for(const mode of ["face","print"])await SalesForms.documentOutput(SalesForms.displayedRows,mode);
+      return pages;
+    }finally{ArchiveOutput.printFile=print;$("archiveViewer").close();}
+  });
+  assert.deepEqual(prints,[[BankTerms.id,BankTerms.id],[BankTerms.id,BankTerms.preliminary,BankTerms.id,BankTerms.preliminary]]);
+  assert.deepEqual(calls.slice(start).filter(a=>["issue","confirm_archive_print","qr_issue","number","draft","bank_append"].includes(a)),[]);
   await page.locator(".bank-register .row-more").first().click();
   await page.locator("#registerRowActions").getByRole("button",{name:"تسليم",exact:true}).waitFor();
   await page.keyboard.press("Escape");
@@ -1243,7 +1330,7 @@ test("bank handovers print the receipt and attachments per nomination and keep b
   await page.locator(".bank-deliver").click();
   await page.waitForFunction(()=>window.handoversReady);
   const result=await page.evaluate(async()=>{
-    const jobs=ArchiveOutput.printJobs.slice(),data=jobs.map(job=>job.draft.data);
+    const jobs=ArchiveOutput.printJobs,data=jobs.map(job=>job.draft.data);
     const papers=ArchiveOutput.printFrame.contentDocument.querySelectorAll(".paper[data-page]");
     const pages=Array.from(papers,p=>Number(p.dataset.page)).filter(Boolean);
     await ArchiveOutput.confirmJobs(jobs);
@@ -1472,6 +1559,7 @@ test("contract print archives immediately, export replaces and a new number crea
   const replacement=await issue(exported,"طباعة واستبدال");
   assert.deepEqual({...replacement,revision:first.revision},{...first,prints:3});
   const archiveStart=calls.length;
+  const beforeReprint=DB.db.prepare("SELECT version,published,data FROM contract_private__sales_forms WHERE contract_key=?").get(first.record);
   const sheets=await page.evaluate(async ({record,revision})=>{
     const row=await Cloud.getDocument(record,"printed",revision);
     await ArchiveOutput.view(row);
@@ -1479,16 +1567,37 @@ test("contract print archives immediately, export replaces and a new number crea
     if(!preview.length)throw Error($("archiveViewBody").innerText);
     const oldPrint=ArchiveOutput.printFile;
     try{
-      ArchiveOutput.printFile=()=>{};
-      await ArchiveOutput.fromArchive(ArchiveOutput.rows,"print");
-      const body=ArchiveOutput.printFrame.contentDocument.body;
-      return {preview,printed:[...body.querySelectorAll(".paper[data-page]")].map(p=>p.dataset.page),jobs:ArchiveOutput.printJobs.length};
+      const batches=[];
+      ArchiveOutput.printFile=function(){
+        const printer=this.printFrame.contentWindow;
+        printer.print=()=>{
+          batches.push({pages:[...printer.document.querySelectorAll(".paper[data-page]")].map(p=>p.dataset.page),jobs:this.printJobs.length,handler:!!printer.onafterprint});
+          printer.dispatchEvent(new Event("afterprint"));
+          printer.dispatchEvent(new Event("afterprint"));
+        };
+        oldPrint.call(this);
+      };
+      for(const action of ["print","face"]){
+        await ArchiveOutput.fromArchive(action==="print"?ArchiveOutput.rows:[row],action);
+        await Services.printPending;
+        document.dispatchEvent(new KeyboardEvent("keydown",{key:"p",ctrlKey:true,bubbles:true,cancelable:true}));
+        await Services.printPending;
+      }
+      return {preview,batches};
     }finally{ArchiveOutput.printFile=oldPrint;$("archiveViewer").close();}
   },replacement);
   assert(sheets.preview.includes("1")&&sheets.preview.includes("4"));
-  assert(sheets.printed.includes("1")&&sheets.printed.includes("4"));
-  assert.equal(sheets.jobs,0);
-  assert.deepEqual(calls.slice(archiveStart).filter(a=>["issue","confirm_archive_print","qr_issue","number"].includes(a)),[]);
+  assert.equal(sheets.batches.length,4);
+  for(const [index,batch] of sheets.batches.entries()){
+    if(index<2)assert(batch.pages.includes("1")&&batch.pages.includes("4"));
+    else assert.deepEqual([...new Set(batch.pages)],["1"]);
+    assert.equal(batch.jobs,0);
+    assert.equal(batch.handler,false);
+  }
+  assert.deepEqual(calls.slice(archiveStart).filter(a=>["issue","confirm_archive_print","qr_issue","number","draft","upload","form_publish","form_save"].includes(a)),[]);
+  assert.equal(calls.slice(archiveStart).filter(a=>a==="read").length,2,"one read for the preview, one independent print from the list");
+  assert.deepEqual(DB.db.prepare("SELECT version,published,data FROM contract_private__sales_forms WHERE contract_key=?").get(first.record),beforeReprint);
+  assert.deepEqual(revisions(),new Map(existing).set(first.record,replacement.revision));
   const reopened=await page.evaluate(async ({record,revision})=>{
     const row=await Cloud.getDocument(record,"printed",revision);
     await Archive.rewrite(row);

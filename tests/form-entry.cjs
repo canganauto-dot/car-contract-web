@@ -41,6 +41,33 @@ const serve = require("./server.cjs");
       };
       const selection = el => el.evaluate(n => [n.selectionStart, n.selectionEnd]);
       const settled = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      for(const [key,limit] of Object.entries({buyer:120,vin:40,plate:40,notes:330,total:24,"extras.0.amount":24})){
+        const el=field(key);
+        assert.equal(await el.evaluate(n=>n.maxLength),limit,key);
+        const prevented=await el.evaluate(n=>{
+          const data=new DataTransfer();
+          data.setData("text/plain","١".repeat(100000));
+          return !n.dispatchEvent(new ClipboardEvent("paste",{bubbles:true,cancelable:true,clipboardData:data}));
+        });
+        assert(prevented,key+" oversized paste");
+      }
+      const amountField=field("total");
+      await enter("total","٩٩٩٬٩٩٩٬٩٩٩٬٩٩٩");
+      assert.equal(await data("total"),"999999999999");
+      await amountField.focus();
+      await page.keyboard.press("End");
+      await page.keyboard.insertText("1");
+      await amountField.blur();
+      assert.equal(await data("total"),"999999999999");
+      assert.equal(await field("buyer").evaluate(input=>{
+        const old="ن".repeat(145);
+        input.value=old;
+        EntryLimits.apply(input,"buyer");
+        const untouched=input.value===old;
+        input.value="";
+        return untouched;
+      }),true);
+      console.log("PASS oversized paste rejection, 12-digit amounts, intact legacy text on "+name);
       for (const [key, digits] of Object.entries({
         total: "500", formFees: "120000", deposit: "500", "extras.0.amount": "500000",
         payment: "500000", count: "4", mileage: "12000", model: "202", buyerPhone: "0770", guarantorId: "0013",

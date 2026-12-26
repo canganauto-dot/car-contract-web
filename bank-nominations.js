@@ -163,7 +163,7 @@ const BankNominations = {
   },
   input(value,label,change,numeric=false){
     const i=this.el("input");i.value=value??"";i.ariaLabel=label;
-    if(numeric){i.inputMode="numeric";i.dir="ltr";}
+    if(numeric){i.inputMode="numeric";i.dir="ltr";EntryLimits.apply(i,"","money");}
     if(change)i.oninput=()=>change(i.value);
     return i;
   },

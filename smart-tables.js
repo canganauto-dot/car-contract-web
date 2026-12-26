@@ -878,16 +878,21 @@ const SmartTables = {
     render();
     saveDraft();
   },
-  clipboardRows(clipboard) {
+  clipboardRows(clipboard,maxRows=2000,maxColumns=100) {
     // Spreadsheet text is tab-delimited. Quoted line breaks belong to a cell.
-    const source=clipboard.getData("text/plain").replace(/\r\n?/g,"\n");
+    const text=clipboard.getData("text/plain");
+    if(text.length>2000000)throw Error("البيانات المنسوخة كبيرة جداً. الصقها على دفعات.");
+    const source=text.replace(/\r\n?/g,"\n");
+    const overflow="تتجاوز البيانات المنسوخة مساحة الجدول. قلّل عدد الصفوف أو الأعمدة.";
     if(!source.includes("\t")&&!source.includes("\n")){
       const html=clipboard.getData("text/html");
+      if(html.length>2000000)throw Error("الجدول المنسوخ كبير جداً. الصقه على دفعات.");
       if(!/<table[\s>]/i.test(html))return null;
       const template=document.createElement("template");
       template.innerHTML=html;
       const table=template.content.querySelector("table");
       if(!table)return null;
+      if(table.rows.length>maxRows||Array.from(table.rows).some(row=>row.cells.length>maxColumns))throw Error(overflow);
       return Array.from(table.rows,r=>Array.from(r.cells,c=>c.textContent.trim()));
     }
     const rows=[];let row=[],cell="",quoted=false;
@@ -897,20 +902,32 @@ const SmartTables = {
         if(ch!=='"')cell+=ch;
         else if(source[i+1]==='"'){cell+='"';i++;}
         else quoted=false;
-      }else if(ch==='"'&&!cell&&/^"(?:[^"]|"")*"(?=\t|\n|$)/.test(source.slice(i)))quoted=true;
+      }else if(ch==='"'&&!cell&&/^"(?:[^"]|"")*"(?=\t|\n|$)/.test(source.slice(i,i+1004)))quoted=true;
       else if(ch==="\t"||ch==="\n"){
         row.push(cell);cell="";
         if(ch==="\n"){rows.push(row);row=[];}
       }else cell+=ch;
+      if(cell.length>500)throw Error("تحتوي إحدى الخلايا على أكثر من ٥٠٠ حرف. لم يتغير الجدول.");
+      if(row.length>=maxColumns || rows.length>maxRows)throw Error(overflow);
     }
     if(row.length||cell||!source.endsWith("\n"))rows.push([...row,cell]);
     return rows;
   },
   paste(node,index,column,event) {
-    const rows=this.clipboardRows(event.clipboardData);
+    const keys=this.keys(node.liveTable).filter(k=>k!=="serial");
+    let rows;
+    try{
+      rows=this.clipboardRows(event.clipboardData,2000-index,keys.length-column);
+    }catch(error){
+      event.preventDefault();
+      return Feedback.notice(error.message);
+    }
+    if(!rows && event.clipboardData.getData("text/plain").length>500){
+      event.preventDefault();
+      return Feedback.notice("لا يمكن لصق أكثر من ٥٠٠ حرف في خلية واحدة.");
+    }
     if(!rows?.length)return;
     event.preventDefault();
-    const keys=this.keys(node.liveTable).filter(k=>k!=="serial");
     if(index+rows.length>2000)return Feedback.notice("يتجاوز اللصق حد الجدول البالغ ٢٠٠٠ صف.");
     if(rows.some(r=>column+r.length>keys.length))
       return Feedback.notice("عدد الأعمدة المنسوخة أكبر من المساحة المتاحة. ابدأ من العمود الأول أو أضف أعمدة.");

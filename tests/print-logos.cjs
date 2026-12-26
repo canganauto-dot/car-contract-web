@@ -82,8 +82,13 @@ const assert=require("node:assert/strict"),{chromium,devices}=require("playwrigh
         await inspect(id+" face only",ArchiveOutput.printFrame.contentDocument,id,2,0);
         await BlankModel.open();
         const dlg=document.querySelector(".blank-model[open]"),get=name=>dlg.querySelector('[name="'+name+'"]');
-        get("company").value=id;get("scope").value="contract:installment";
+        if(get("company").value!==id)throw Error("Blank print ignored the current letterhead");
+        get("scope").value="book:"+BankTerms.id;
         await get("scope").onchange();
+        if(!get("company").disabled||get("company").value!=="bakheet")throw Error("Bank letterhead was not fixed");
+        get("scope").value="contract:installment";
+        await get("scope").onchange();
+        if(get("company").disabled||get("company").value!==id)throw Error("Blank print lost the selected letterhead");
         for(const check of dlg.querySelectorAll(".blank-options input"))check.checked=!!check.closest("label").querySelector('[data-page="1"]');
         let blank;
         const observer=new MutationObserver(()=>{

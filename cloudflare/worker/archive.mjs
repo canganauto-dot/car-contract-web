@@ -4,6 +4,7 @@ import { AuthError } from "./auth.mjs";
 import { utcOrder, utcCursor } from "./list-time.mjs";
 import { bankReaders, dashboardBranch, readWithPolicies } from "./access.mjs";
 import { jsonObject, sha256 } from "./data.mjs";
+import { salesFigures } from "./sales-figures.mjs";
 
 const fields =
   "recordId companyId printCompanyId number numberYear numberBranch buyer externalBuyer externalSeller externalBuyerCompany externalSellerCompany bookTitle standaloneBook templateId contractType vin car total organizer cashReceived deposit cashPayments extras exchangeManual plate model color".split(
@@ -13,6 +14,33 @@ const fields =
 // and open the matching register. No scan history or contact details.
 const overviewFields = "printCompanyId number buyer externalBuyer externalBuyerCompany externalSellerCompany contractType vin total cashReceived deposit extras exchangeManual".split(" ");
 const overviewData = data => Object.fromEntries(overviewFields.filter(k=>Object.hasOwn(data,k)).map(k=>[k,data[k]]));
+// Project only the keys used by this page. SQL paths come from a fixed
+// list, never from the request. A single json_extract preserves nested extras.
+const figureKeys = [...overviewFields, "standaloneBook", "formSellerId", "formSellerName"];
+const figureIndex = "json_extract(ix.fields," + figureKeys.map(k=>"'$."+k+"'").join(",") + ")";
+function indexedData(row,figures) {
+  const data=JSON.parse(row.indexed_fields);
+  if(!figures)return data;
+  const fields={};
+  for(let i=0;i<figureKeys.length;i++)if(data[i]!=null)fields[figureKeys[i]]=data[i];
+  return fields;
+}
+const planKeys = "contractDate firstDate intervalMonths count payment phaseEnabled phaseCount phasePayment phaseSecondCount".split(" ");
+// The issue transaction writes these amounts and dates alongside the index.
+// The count includes the last instalment, unlike the second-phase input.
+function schedule(row,data) {
+  if (row.finance_mode === "installment" && row.indexed_fields) {
+    const first = row.phase_count;
+    return {
+      contractDate:row.contract_date, firstDate:row.first_due_date,
+      count:row.installment_count, payment:row.installment_amount,
+      intervalMonths:row.interval_months, phaseEnabled:first>0,
+      ...(first>0 ? {phaseCount:first,phasePayment:row.phase_amount,
+        phaseSecondCount:row.installment_count-first-1} : {}),
+    };
+  }
+  return Object.fromEntries(planKeys.filter(k=>Object.hasOwn(data,k)).map(k=>[k,data[k]]));
+}
 const summary = (data) => {
   const result = Object.fromEntries(
     fields.filter((k) => Object.hasOwn(data, k)).map((k) => [k, data[k]]),
@@ -271,6 +299,12 @@ export async function documents(db, id, p, linkLimit = 25) {
   // the report's contact details, notes or identity fields on the dashboard.
   const dashboard = mode==="archive" && !report && p.collection==="contracts" && p.dashboard===true;
   const overview = mode==="archive" && !report && p.overview===true && (nominations || p.collection==="contracts");
+  const figures = overview && !nominations && p.figures===true;
+  // Only older imports without a financial projection require the original form.
+  const useIndex = dashboard
+    ? "(json_extract(ix.fields,'$.contractType') IN ('cash','external') OR rf.mode IN ('installment','exchange_manual'))"
+    : "1";
+  const fallback = dashboard ? `(ix.revision_id IS NULL OR NOT coalesce(${useIndex},0))` : "ix.revision_id IS NULL";
   const args = [branchKeys];
   if (mode === "drafts" || mode === "picker")
     filters.push("w.draft IS NOT NULL");
@@ -338,11 +372,16 @@ export async function documents(db, id, p, linkLimit = 25) {
   const { results } = await db
     .prepare(
       `
-  SELECT c.kind AS document_kind,c.letter_key,c.voided_at,c.current_revision_id,a.client_key AS record,a.branch_id,a.company_id,a.branch_name AS branch,a.number_year,w.version,
-    w.draft_owner,w.modified,${mode === "archive" || mode === "links" ? "NULL" : "w.draft"} AS draft,r.id AS revision,r.finalized_at,CASE WHEN ix.revision_id IS NULL THEN r.custom_fields END AS custom_fields,r.issued_form_id,ix.fields indexed_fields,
+  SELECT a.client_key AS record,a.branch_id,a.company_id,a.branch_name AS branch,r.id AS revision,r.finalized_at,
+    ${overview ? "" : `c.kind AS document_kind,c.letter_key,c.voided_at,c.current_revision_id,a.number_year,w.version,
+    w.draft_owner,w.modified,${mode === "archive" || mode === "links" ? "NULL" : "w.draft"} AS draft,`}
+    CASE WHEN ${fallback} THEN r.custom_fields END AS custom_fields,r.issued_form_id,
+    CASE WHEN ${useIndex} THEN ${figures?figureIndex:"ix.fields"} END AS indexed_fields,
     ${overview ? "" : `r.organizer_snapshot,CASE WHEN ix.revision_id IS NOT NULL THEN ix.organizer WHEN typeof(r.company_snapshot)='text' THEN json_extract(r.company_snapshot,'$.fixed.organizer') END AS organizer, CASE WHEN ix.revision_id IS NULL AND typeof(r.company_snapshot)='blob' THEN r.company_snapshot END AS legacy_config,
     emp.display_name AS author,wrote.display_name AS publisher,`}
-    ${dashboard ? `fin.source_id,fin.fields,fin.omitted,coalesce(src.sealed,live.data) AS source,` : ""}
+    ${dashboard ? `rf.mode finance_mode,r.contract_date,rf.first_due_date,rf.installment_count,rf.installment_amount,
+      rf.interval_months,rf.phase_count,rf.phase_amount,
+      fin.source_id,fin.fields,fin.omitted,coalesce(src.sealed,live.data) AS source,` : ""}
     ${overview && nominations ? `(SELECT n.status FROM cf_bank_updates n WHERE n.contract_id=c.id ORDER BY n.seq DESC LIMIT 1) AS bank_status,`
       : nominations ? `(SELECT json_object('status',n.status,'stamp',n.stamp,'author',n.author,'note',substr(n.note,1,${p.report===true ? 2000 : 140}))
       FROM cf_bank_updates n WHERE n.contract_id=c.id ORDER BY n.seq DESC LIMIT 1) AS bank_update,` : ""}
@@ -354,9 +393,10 @@ export async function documents(db, id, p, linkLimit = 25) {
   LEFT JOIN app__contracts c ON c.client_key=a.client_key AND c.company_id=a.company_id AND c.branch_id=a.branch_id
   LEFT JOIN app__revisions r ON r.contract_id=c.id AND r.company_id=a.company_id AND r.branch_id=a.branch_id AND r.state='finalized'
      AND r.id=coalesce(?,c.current_revision_id)
-  LEFT JOIN cf_revision_index ix ON ix.revision_id=r.id AND ?=1${nominations ? " AND json_type(ix.fields,'$.buyerPhone') IS NOT NULL" : ""}
-  ${dashboard ? `AND json_extract(ix.fields,'$.contractType') IN ('cash','external')
-  LEFT JOIN contract_private__issued_forms fin ON ix.revision_id IS NULL AND fin.id=r.issued_form_id AND fin.company_id=r.company_id AND fin.branch_id=r.branch_id
+  LEFT JOIN cf_revision_index ix ON ix.revision_id=r.id AND ?=1${nominations ? (overview ? " AND json_type(ix.fields,'$.bookValues.nomBank') IS NOT NULL" : " AND json_type(ix.fields,'$.buyerPhone') IS NOT NULL") : ""}
+  ${dashboard ? `
+  LEFT JOIN app__revision_finance rf ON rf.revision_id=r.id AND rf.company_id=r.company_id AND rf.branch_id=r.branch_id
+  LEFT JOIN contract_private__issued_forms fin ON ${fallback} AND fin.id=r.issued_form_id AND fin.company_id=r.company_id AND fin.branch_id=r.branch_id
   LEFT JOIN contract_private__form_sources src ON src.id=fin.source_id
   LEFT JOIN contract_private__sales_forms live ON live.id=src.live_form` : ""}
   ${overview ? "" : "LEFT JOIN app__employees wrote ON wrote.id=r.finalized_by"}
@@ -458,7 +498,7 @@ export async function documents(db, id, p, linkLimit = 25) {
     const printed = type === "printed";
     const data = printed
       ? row.indexed_fields
-        ? JSON.parse(row.indexed_fields)
+        ? indexedData(row,figures)
         : dashboard && row.issued_form_id && row.fields != null
           ? await issuedData(db,row)
           : await revisionData(db, row)
@@ -484,7 +524,10 @@ export async function documents(db, id, p, linkLimit = 25) {
         bankUpdate:row.bank_status ? {status:row.bank_status} : undefined});
       continue;
     }
-    const source = await jsonObject(db, row.form_data);
+    // When both the frozen seller and the current label agree, looking
+    // inside the linked form (possibly a packed photo) cannot change either.
+    const source = figures && data.formSellerId && data.formSellerName && row.author_label===data.formSellerName
+      ? data : await jsonObject(db, row.form_data);
     const sellerId =
       source.formSellerId ||
       (row.form_department === "sales" ? row.form_author : null);
@@ -527,10 +570,7 @@ export async function documents(db, id, p, linkLimit = 25) {
       data: mode === "entry" ? data : {
         ...(overview ? overviewData(data) : summary(data)),
         ...(!book && (data.formSellerId||sellerId)?{formSellerId:data.formSellerId||sellerId}:{}),
-        ...(dashboard ? {plan: Object.fromEntries(
-          ["contractDate","firstDate","intervalMonths","count","payment","phaseEnabled","phaseCount","phasePayment","phaseSecondCount"]
-            .filter(k=>Object.hasOwn(data,k)).map(k=>[k,data[k]])
-        )} : report?reportFields(data):{}),
+        ...(dashboard ? {plan:schedule(row,data)} : report?reportFields(data):{}),
       },
       ...(nominations && row.bank_update ? {bankUpdate:JSON.parse(row.bank_update)} : {}),
     });
@@ -560,6 +600,7 @@ export async function documents(db, id, p, linkLimit = 25) {
     }
   }
   await Promise.all([attachLastScans(db, scans), fillSellers()]);
+  if (figures) return salesFigures(rows,scope,more,p.brandNames);
   return { rows, scope, more };
 }
 

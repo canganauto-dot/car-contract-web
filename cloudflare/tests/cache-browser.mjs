@@ -114,6 +114,66 @@ test("blocked storage still supports memory hits, live exports and retries after
   assert.deepEqual(errors,[]);
 });
 
+test("return to home paints the saved numbers before a slow clock, then refreshes only changed data",async t=>{
+  const {DB,password}=await seed(t);
+  const {page,calls,errors}=await signIn(t,DB,"demofixture",password);
+  const slow=async change=>{
+    await page.evaluate(()=>SalesForms.open("archive"));
+    const start=calls.length;
+    await page.evaluate(()=>{
+      for(const entry of RegisterCache.entries.values())
+        if(entry.group.startsWith("home-"))entry.time=Date.now()-50000;
+      RegisterCache.checkedAt=Date.now()-51000;
+    });
+    if(change)bankChange(DB.db);
+    let release,signal;
+    const block=new Promise(resolve=>release=resolve);
+    const received=new Promise(resolve=>signal=resolve);
+    const hold=async route=>{
+      if(route.request().postDataJSON().action==="register_versions"){
+        signal();await block;
+      }
+      await route.fallback();
+    };
+    await page.route("**/api/contract-access",hold);
+    try{
+      const opening=home(page);
+      await page.locator(".bk-sales-totals").waitFor({timeout:3000});
+      assert.equal(await page.locator(".bk-sales-totals strong").last().textContent(),"360");
+      assert.deepEqual(lists(calls.slice(start)),[]);
+      await Promise.race([received,new Promise((_,reject)=>setTimeout(()=>reject(Error("No version check")),3000))]);
+      release();await opening;
+      await page.waitForFunction(()=>!RegisterCache.pending&&SalesForms.listing);
+      if(change)await page.waitForFunction(()=>BakheetDesk.dashboard.banks?.some(r=>r.bankStatus==="ملغاة"));
+      assert.deepEqual(lists(calls.slice(start)),change?["document_page"]:[]);
+      assert.equal(calls.slice(start).filter(k=>k==="register_versions").length,1);
+    }finally{release();await page.unroute("**/api/contract-access",hold);}
+  };
+  await home(page);
+  await slow(false);
+  await slow(true);
+  // An invalidation during the read must discard that response even if the
+  // subsequent clock check sees no further changes.
+  const race=await page.evaluate(async()=>{
+    const original=SalesForms.reportRows;
+    let reads=0;
+    RegisterCache.clear("home-contracts");
+    SalesForms.reportRows=async function(scopes,...args){
+      if(scopes.includes("contracts")&&++reads===1){
+        RegisterCache.clear("home-contracts");
+        return [];
+      }
+      return original.call(this,scopes,...args);
+    };
+    try{
+      await SalesForms.open("home");
+      return [reads,BakheetDesk.dashboard.rows.length];
+    }finally{SalesForms.reportRows=original;}
+  });
+  assert.deepEqual(race,[2,360]);
+  assert.deepEqual(errors,[]);
+});
+
 test("late and aborted reads cannot overwrite a newer snapshot, branch and date filters have distinct keys",async t=>{
   const {DB,password}=await seed(t);
   const {page,errors}=await signIn(t,DB,"demofixture",password);

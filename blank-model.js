@@ -45,7 +45,8 @@ const BlankModel={
     dlg.innerHTML='<h3>طباعة نموذج فارغ</h3><label>القالب<select name="scope"><option disabled selected value="">اختر العقد أو الكتاب</option></select></label><label>الشركة<select name="company"></select></label><label>الطباعة<select name="sides"><option value="simplex">وجه واحد</option><option value="duplex">وجهان</option></select></label><div class="blank-pages"><label><input type="checkbox" name="all"> تحديد الكل</label><div class="blank-options"></div></div><footer><button name="print" disabled>طباعة المحدد</button><button name="close">إغلاق</button></footer>';
     const get=name=>dlg.querySelector('[name="'+name+'"]'),scope=get("scope"),company=get("company"),all=get("all"),print=get("print"),list=dlg.querySelector(".blank-options");
     for(const c of cfg.companies.filter(c=>!Cloud.enabled||Cloud.account?.companies.some(x=>x.id===c.id)))company.add(new Option(c.name,c.id));
-    if([...company.options].some(o=>o.value===d.companyId))company.value=d.companyId;
+    const initialCompany=printedCompany(d);
+    if([...company.options].some(o=>o.value===initialCompany))company.value=initialCompany;
     for(const [key,name] of SheetLibrary.sources())scope.add(new Option((key.startsWith("book:")?"كتاب · ":"عقد · ")+name,key));
     get("sides").value=PrintPlan.mode();
     let sheets=[],frame;
@@ -66,6 +67,7 @@ const BlankModel={
     let preferredCompany=company.value;
     scope.onchange=()=>{
       const [kind,id]=scope.value.split(":");
+      if(!company.disabled)preferredCompany=company.value;
       company.disabled=kind==="book"&&BookModels.isBank({standaloneBook:id});
       company.value=company.disabled?"bakheet":preferredCompany;
       return render();

@@ -21,6 +21,7 @@ const EntryDates = {
       input.autocomplete = "off";
       input.placeholder = hint;
       input.dataset.datePart = hint;
+      input.maxLength = 16; // Complete dates can be pasted into any part.
       input.setAttribute("aria-label", label + " · " + names[index]);
       input.onfocus = () => input.select();
       if (index === 0 && key) input.dataset.key = key;
@@ -208,7 +209,7 @@ const EntryDates = {
     wrap.className="entry-date";
     const label=native.getAttribute("aria-label") || native.closest("label")?.textContent.trim() || "التاريخ";
     text.className="date-text";
-    text.type="text"; text.inputMode="numeric"; text.placeholder="dd/mm/yyyy"; text.dir="ltr";
+    text.type="text"; text.inputMode="numeric"; text.maxLength=16; text.placeholder="dd/mm/yyyy"; text.dir="ltr";
     text.setAttribute("aria-label",label+" (dd/mm/yyyy)");
     native.before(wrap);
     wrap.append(text,native);

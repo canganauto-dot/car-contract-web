@@ -1,18 +1,19 @@
 <template id="staffLogin">
   <form method="post" class="staff-login" aria-labelledby="loginHeading">
-    <div class="login-system">منظومة عقود السيارات</div>
+    <div class="login-system"><span>منظومة عقود السيارات</span></div>
     <h1 id="loginHeading">تسجيل الدخول</h1>
-    <label class="login-field">اسم المستخدم
+    <label class="login-field">
+      <span class="login-username">اسم المستخدم | <bdi lang="en">Username</bdi></span>
       <span>
         <svg width="20" height="20" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></svg>
-        <input name="username" dir="ltr" autocomplete="username" autocapitalize="none" spellcheck="false" enterkeyhint="next" required>
+        <input name="username" dir="ltr" autocomplete="username" autocapitalize="none" spellcheck="false" enterkeyhint="next" maxlength="40" required>
       </span>
     </label>
     <div class="login-field">
       <label for="loginPassword">كلمة المرور</label>
       <span>
         <svg width="20" height="20" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg>
-        <input id="loginPassword" name="password" dir="ltr" type="password" autocomplete="current-password" enterkeyhint="go" required>
+        <input id="loginPassword" name="password" dir="ltr" type="password" autocomplete="current-password" enterkeyhint="go" maxlength="128" required>
         <button type="button" data-eye disabled aria-label="إظهار كلمة المرور" aria-controls="loginPassword" aria-pressed="false">
           <svg width="21" height="21" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 12q10-16 20 0-10 16-20 0Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="M3 3l18 18"/></svg>
         </button>
@@ -23,17 +24,50 @@
     <button type="submit">تسجيل الدخول<svg width="20" height="20" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12H3m7-7-7 7 7 7"/></svg></button>
     <button type="button" data-request>طلب حساب موظف</button>
   </form>
+  <form method="post" class="staff-request" aria-labelledby="requestHeading">
+    <div class="login-system"><span>منظومة عقود السيارات</span></div>
+    <h1 id="requestHeading">طلب حساب موظف</h1>
+    <label>الاسم الكامل
+      <input name="name" autocomplete="name" maxlength="120" required>
+    </label>
+    <label>
+      <span class="login-username">اسم المستخدم | <bdi lang="en">Username</bdi></span>
+      <input name="username" dir="ltr" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" maxlength="40" required>
+    </label>
+    <label>رقم الهاتف
+      <input name="phone" type="tel" dir="ltr" autocomplete="tel" inputmode="tel" maxlength="24" placeholder="07xx xxx xxxx" required>
+    </label>
+    <label>الدور الوظيفي
+      <select name="requestedRole" required><option value="" disabled selected>اختر الدور الوظيفي</option></select>
+    </label>
+    <label hidden>ملاحظات
+      <textarea name="roleNote" rows="2" maxlength="240" placeholder="وضّح طبيعة عملك أو القسم المطلوب" disabled></textarea>
+    </label>
+    <input type="hidden" name="company" value="bakheet">
+    <output role="status" aria-live="polite"></output>
+    <button type="submit">إرسال للمدير</button>
+    <button type="button">العودة للدخول</button>
+  </form>
+  <div class="login-gallery" aria-hidden="true"><div class="login-front"></div></div>
   <link rel="stylesheet" href="assets/css/login.css" media="screen">
 </template>
 <script data-hosted-entry>
 (() => {
   if (!document.querySelector('meta[name="contract-cloud"]') || !/^https?:$/.test(location.protocol)) return;
+  const host = document.getElementById("startupThread");
+  host.onpaste=host.ondrop=e=>{
+    const i=e.target;
+    if(i.maxLength>0 && i.form?.matches(".staff-login,.staff-request") &&
+      (e.clipboardData||e.dataTransfer)?.getData("text/plain").length+i.value.length-i.selectionEnd+i.selectionStart>i.maxLength){
+      e.preventDefault();
+      i.form.querySelector("output").textContent="لم يُلصق النص. الحد "+i.maxLength+" حرفاً.";
+    }
+  };
   if ("serviceWorker" in navigator)
     window.contractWorker = navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"}).catch(()=>null);
   const query = new URLSearchParams(location.search);
   if (query.has("verify") || query.has("offline-upload")) return;
   try { if (sessionStorage.getItem("contract-auth") || localStorage.getItem("contract-auth")) return; } catch { return; }
-  const host = document.getElementById("startupThread");
   const form = document.getElementById("staffLogin").content.firstElementChild.cloneNode(true);
   function queue(action) {
     form.dataset.pending = action;

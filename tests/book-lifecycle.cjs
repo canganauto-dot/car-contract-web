@@ -34,7 +34,7 @@ const {chromium}=require("playwright"),{PGlite}=require("@electric-sql/pglite"),
   // The queue, permissions and SQL can also be exercised on a machine without a browser.
   if(process.argv.includes("--queue-only")){
     const vm=require("node:vm");
-    const env=vm.createContext({crypto:globalThis.crypto,document:{addEventListener(){},querySelector(){return {};}},
+    const env=vm.createContext({crypto:globalThis.crypto,TextEncoder,TextDecoder,document:{addEventListener(){},querySelector(){return {};}},
       $:()=>({}),Archive:{},Workbench:{},d:{},sessionStorage:{getItem:()=>null}});
     for(const file of ["print-plan.js","cloud.js","register-cache.js","sales-forms.js","contract-services.js","archive-output.js"])
       vm.runInContext(fs.readFileSync(file,"utf8"),env,{filename:file});
@@ -66,7 +66,7 @@ const {chromium}=require("playwright"),{PGlite}=require("@electric-sql/pglite"),
     };
     let confirmations=0;
     Services.afterPrint=()=>{confirmations++;};
-    ArchiveOutput.printFrame={contentWindow:{focus(){},print(){this.onafterprint();}}};
+    ArchiveOutput.printFrame={contentWindow:{focus(){},print(){this.onafterprint?.();}}};
     ArchiveOutput.printFile();
     assert.equal(confirmations,1);
     Services.printCandidate=null; // Drop one delivery before the queue starts.
@@ -187,7 +187,7 @@ const {chromium}=require("playwright"),{PGlite}=require("@electric-sql/pglite"),
   await page.route("**/*",async r=>{
    const req=r.request(),url=new URL(req.url());
    if(req.method()==="GET"&&url.href.startsWith(server.url))return r.continue();
-   if(req.method()==="GET"||url.pathname!=="/functions/v1/contract-access")return r.abort();
+   if(req.method()==="GET"||!["/functions/v1/contract-access","/api/contract-access"].includes(url.pathname))return r.abort();
    if(req.method()==="OPTIONS")return r.fulfill({status:204,headers:{"access-control-allow-origin":"*","access-control-allow-headers":"*"}});
    const p=req.postDataJSON();
    try{
@@ -234,7 +234,9 @@ const {chromium}=require("playwright"),{PGlite}=require("@electric-sql/pglite"),
     Feedback.ask=async()=>true;
     Feedback.notice=ContractFiles.outputError=async value=>{throw Error(value.message||value);};
     window.print=()=>{window.dispatchEvent(new Event("beforeprint"));window.dispatchEvent(new Event("afterprint"));};
-    return BookModels.available().map(t=>({id:t.id,name:t.name,transfer:BookModels.transfer(t)}));
+    // The legacy SQL fixture has no bank archive. The Cloudflare browser suite
+    // exercises both nomination pages and the handover in the actual bank register.
+    return BookModels.available().filter(t=>!BankTerms.isKey(t.id)).map(t=>({id:t.id,name:t.name,transfer:BookModels.transfer(t)}));
   },fixtures);
   console.log("Available",books.map(b=>b.id+" "+b.name).join(", "));
   const issued=[],pending=[];
