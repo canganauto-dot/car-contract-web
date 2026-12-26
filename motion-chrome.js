@@ -1,6 +1,82 @@
 // Small adapters for the existing dashboard, archive controls and native popovers.
 const WorkspaceChrome = (() => {
   const motion = WorkspaceMotion;
+  // Keep the real scrollport for wheel, keyboard, touch and saved positions.
+  // Only the thumb is an overlay. It never catches wheel events or occupies a gutter.
+  function edgeScroll(){
+    const desktop=matchMedia("screen and (any-pointer: fine) and (any-hover: hover) and (forced-colors: none)");
+    const selector="#salesWorkspace.bk-register > div:has(> :is(.bk-main,.forms-register)), #settingsDrawer.settings-screen > #settingsContent";
+    const thumb=document.createElement("div");
+    thumb.className="workspace-scroll-thumb";
+    thumb.setAttribute("aria-hidden","true");
+    let view,drag,frame,top,height,ratio;
+    const resize=new ResizeObserver(schedule);
+    function hide(){
+      if(drag && thumb.hasPointerCapture(drag.id))thumb.releasePointerCapture(drag.id);
+      drag=null;
+      thumb.classList.remove("shown","dragging");
+      view?.removeEventListener("scroll",schedule);
+      resize.disconnect();
+      view=null;
+    }
+    function schedule(){
+      if(!frame)frame=requestAnimationFrame(()=>{frame=0;if(view)paint();});
+    }
+    function paint(){
+      const box=view.getBoundingClientRect(),range=view.scrollHeight-view.clientHeight;
+      if(range<=0 || box.height<45 || !view.matches(selector))return hide();
+      const track=box.height-8;
+      height=Math.min(track-1,Math.max(36,track*view.clientHeight/view.scrollHeight));
+      ratio=range/(track-height);
+      top=box.top+4+Math.max(0,Math.min(range,view.scrollTop))/ratio;
+      thumb.style.height=height+"px";
+      thumb.style.transform="translateY("+top+"px)";
+      thumb.classList.add("shown");
+    }
+    function point(e){
+      if(drag){
+        if(e.pointerId===drag.id)view.scrollTop=drag.scroll+(e.clientY-drag.y)*ratio;
+        return;
+      }
+      if(e.clientX>16 || (e.pointerType && e.pointerType!=="mouse") || !desktop.matches || (e.buttons && e.type!=="pointerdown")){
+        if(view)hide();
+        return;
+      }
+      const next=e.target.closest?.(selector);
+      if(next===view && view){schedule();return;}
+      if(view)hide();
+      if(!next || next.scrollHeight<=next.clientHeight)return;
+      if(!thumb.isConnected)document.body.append(thumb);
+      view=next;
+      view.addEventListener("scroll",schedule,{passive:true});
+      resize.observe(view);
+      if(view.firstElementChild)resize.observe(view.firstElementChild);
+      paint();
+    }
+    document.addEventListener("pointermove",point,{capture:true,passive:true});
+    document.addEventListener("pointerdown",e=>{
+      if(e.button!==0 || drag)return;
+      point(e);
+      if(!view || e.clientX>12 || e.clientY<top || e.clientY>top+height)return;
+      e.preventDefault();
+      e.stopPropagation();
+      thumb.setPointerCapture(e.pointerId);
+      thumb.classList.add("dragging");
+      drag={id:e.pointerId,scroll:view.scrollTop,y:e.clientY};
+    },true);
+    thumb.addEventListener("pointerup",e=>{
+      drag=null;
+      thumb.classList.remove("dragging");
+      if(e.clientX>16 || !view?.contains(document.elementFromPoint(e.clientX,e.clientY)))hide();
+    });
+    thumb.addEventListener("lostpointercapture",()=>{if(drag)hide();});
+    thumb.addEventListener("pointercancel",hide);
+    document.documentElement.addEventListener("pointerleave",()=>{if(!drag)hide();});
+    window.addEventListener("blur",hide);
+    desktop.addEventListener("change",hide);
+    document.documentElement.classList.add("edge-scroll");
+  }
+  if(window.ResizeObserver && CSS.supports("selector(:has(*))"))edgeScroll();
   const active = new WeakMap();
   // Native checkboxes keep their form, keyboard and high-contrast semantics.
   document.addEventListener("input",event=>{

@@ -1,3 +1,20 @@
+.workspace-scroll-thumb {display:none}
+@media screen and (any-pointer:fine) and (any-hover:hover) and (forced-colors:none) {
+  html.edge-scroll #salesWorkspace.bk-register > div:has(> :is(.bk-main,.forms-register)),
+  html.edge-scroll #settingsDrawer.settings-screen > #settingsContent {
+    scrollbar-width:none;
+    scrollbar-gutter:auto;
+  }
+  .workspace-scroll-thumb {
+    display:block;position:fixed;top:0;left:3px;width:6px;border-radius:6px;
+    z-index:10001;background:var(--ui-ink);opacity:0;pointer-events:none;
+    @media (prefers-reduced-motion:no-preference) {
+      transition:opacity var(--motion-hover) var(--motion-ease);
+    }
+    &.shown {opacity:.42}
+    &.dragging {opacity:.72}
+  }
+}
 /* Keep transforms off the document canvas, editable fields and printed output. */
 @media screen and (prefers-reduced-motion: no-preference) {
   :where(#bkShell, #salesWorkspace .bk-main, #workspaceHeader, #settingsDrawer,

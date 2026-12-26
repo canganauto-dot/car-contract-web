@@ -19,6 +19,28 @@ test("Dashboard reorder and boundary motion preserve scrolling and keyboard cont
 
   const nextFrame=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   const bounds=await view.boundingBox();
+  const bar=page.locator(".workspace-scroll-thumb.shown");
+  const geometry=el=>[el.clientWidth,el.offsetWidth,el.firstElementChild.getBoundingClientRect().x];
+  const before=await view.evaluate(geometry);
+  assert.equal(before[0],before[1],"no space reserved for the left scrollbar");
+  await page.mouse.move(60,bounds.y+15);
+  assert.equal(await bar.count(),0);
+  await page.mouse.move(3,bounds.y+15);
+  await bar.waitFor();
+  assert.deepEqual(await view.evaluate(geometry),before);
+  const thumb=await bar.boundingBox();
+  await page.mouse.down();
+  await page.mouse.move(50,bounds.y+90,{steps:5});
+  assert(await view.evaluate(el=>el.scrollTop>0));
+  assert((await bar.boundingBox()).y>thumb.y);
+  await page.mouse.up();
+  await bar.waitFor({state:"detached"});
+  await view.evaluate(el=>el.scrollTop=0);
+  await view.evaluate(el=>{el.tabIndex=0;el.focus();});
+  await page.keyboard.press("PageDown");
+  await page.waitForFunction(()=>SalesForms.content.scrollTop>0);
+  await view.evaluate(el=>{el.scrollTo({top:0,behavior:"instant"});el.removeAttribute("tabindex");});
+  assert.equal(await bar.count(),0);
   const list=page.locator(".dash-options");
   const order=()=>list.locator("li").evaluateAll(rows=>rows.map(row=>row.dataset.widget));
   const center=async item=>{
@@ -122,6 +144,10 @@ test("Dashboard reorder and boundary motion preserve scrolling and keyboard cont
   await page.evaluate(()=>{SalesForms.setArchiveCollection("contracts");return SalesForms.open("archive");});
   const archive=page.locator("#salesWorkspace>div:has(>.forms-register)");
   await archive.locator("tbody tr").first().waitFor();
+  await page.mouse.move(2,(await archive.boundingBox()).y+25);
+  await bar.waitFor();
+  await page.mouse.move(120,340);
+  await bar.waitFor({state:"detached"});
   const edgePull=await archive.evaluate(el=>{
     el.scrollTop=0;
     const wheel=new WheelEvent("wheel",{bubbles:true,cancelable:true,deltaY:-90});
