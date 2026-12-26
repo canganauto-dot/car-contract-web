@@ -414,9 +414,9 @@ const AgencyRegister={
     const m=this.make,rows=api.records.items.filter(i=>i.batch===batch.id);
     const branches=[...new Set(rows.map(i=>i.branch))].join("، ");
     const {dlg,run}=this.dialog(api,"حذف الطلب رقم "+batch.number+" / "+batch.year+"؟");
-    const footer=m("footer"),cancel=m("button","","إلغاء"),remove=m("button","agency-confirm-delete","حذف الطلب");
+    const footer=m("footer"),cancel=m("button","","إلغاء");
     cancel.onclick=()=>dlg.close();
-    remove.onclick=()=>run(async()=>{
+    const remove=DeleteMotion.button(dlg,()=>run(async()=>{
       try{
         await api.call("delete",{batch:batch.id,revision:batch.revision,releasesNumber:batch.releasesNumber});
       }catch(error){
@@ -431,9 +431,8 @@ const AgencyRegister={
       this.lastChange=(this.lastChange||0)+1;
       dlg.close();
       await api.reload();
-    });
+    }));
     footer.append(cancel,remove);
-    DeleteMotion.bind(dlg,remove);
     const numbering=batch.releasesNumber
       ?"هذا آخر طلب صادر. سيأخذ الطلب الجديد في السنة نفسها العدد "+batch.number+"."
       :"لن يتغيّر تسلسل الأعداد بحذف هذا الطلب.";

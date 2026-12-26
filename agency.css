@@ -24,7 +24,7 @@ body :is(#salesWorkspace,#contractPaper) select[data-key="agencyChoice"][data-re
  color:color-mix(in srgb,#e44b52 78%,var(--ui-ink));background:color-mix(in srgb,#d63843 12%,var(--reg-surface))
 }
 #salesWorkspace .agency-group .agency-delete svg{width:18px;height:18px}
-#salesWorkspace .agency-group button.agency-delete:is(:hover,:focus-visible),.agency-dialog footer button.agency-confirm-delete{
+#salesWorkspace .agency-group button.agency-delete:is(:hover,:focus-visible){
  background:#b02633;color:white
 }
 #salesWorkspace .agency-register .agency-grid.agency-item{

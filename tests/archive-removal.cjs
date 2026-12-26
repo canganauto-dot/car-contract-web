@@ -244,7 +244,7 @@ const serve = require("./server.cjs");
     const reply = page.waitForResponse(
       (r) => r.request().method() === "POST" && r.request().postDataJSON().action === "remove_issued",
     );
-    await page.locator("#feedbackAccept").click();
+    await page.locator("#feedbackDialog .delete-hold").click({delay:1700});
     assert.equal((await reply).status(), 200, failures.join("\n"));
     await row.waitFor({ state: "detached" });
     await serve.collection(register,"كتب");
@@ -289,7 +289,7 @@ const serve = require("./server.cjs");
     for (const name of names.slice(1))
       await register.getByRole("checkbox", { name: "تحديد " + name, exact: true }).check();
     await register.getByRole("button", { name: "حذف المحدد" }).click();
-    await page.locator("#feedbackAccept").click();
+    await page.locator("#feedbackDialog .delete-hold").click({delay:1700});
     await register
       .getByRole("checkbox", { name: "تحديد " + names[2], exact: true })
       .waitFor({ state: "detached" });
@@ -299,7 +299,7 @@ const serve = require("./server.cjs");
     const startRemoval=async()=>{
       await managedRow.locator(".row-more").click();
       await managedRow.getByRole("button",{name:"حذف من الأرشيف"}).click();
-      await page.locator("#feedbackAccept").click();
+      await page.locator("#feedbackDialog .delete-hold").click({delay:1700});
     };
     // A contracts clerk cannot close a colleague's draft.
     await startRemoval();
@@ -308,11 +308,11 @@ const serve = require("./server.cjs");
     assert(await managedRow.isVisible());
     // Grant branch management to the fixture. The server now requests confirmation for this draft.
     await db.query("update app.branch_memberships set role='branch_manager' where branch_id=$1 and employee_id=$2",[office.id,staff]);
-    const confirm=page.getByRole("button",{name:"إغلاق المسودة وحذف المستند",exact:true});
+    const confirm=page.locator("#feedbackDialog").filter({hasText:"إغلاق المسودة وحذف المستند"}).locator(".delete-hold");
     await startRemoval();await confirm.waitFor();assert((await page.locator("#feedbackMessage").innerText()).includes(managedBuyer));
     await page.locator("#feedbackCancel").click();
     assert(await managedRow.isVisible());assert.equal((await archive("list",{company})).length,1);
-    await startRemoval();await confirm.click();await managedRow.waitFor({state:"detached"});
+    await startRemoval();await confirm.click({delay:1700});await managedRow.waitFor({state:"detached"});
     assert.deepEqual(await archive("list", { company }), []);
     const saved=await db.query(`select w.draft is null closed,w.deleted_draft->>'notes' notes,
       (select count(*)::int from app.revisions r join app.contracts c on c.id=r.contract_id where c.client_key=w.client_key) revisions,

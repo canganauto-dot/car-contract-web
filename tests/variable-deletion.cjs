@@ -260,7 +260,7 @@ const path = require("node:path");
     });
     const studio = page.locator("#variableStudio");
     await studio.locator('[name="remove"]').click();
-    await page.locator("#feedbackAccept").click();
+    await page.locator("#feedbackDialog .delete-hold").click({delay:1700});
     await page.waitForFunction(() => !FieldStudio.fields().qaOther);
     await studio.locator('[name="close"]').click();
     await studio.waitFor({ state: "detached" });

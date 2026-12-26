@@ -1293,7 +1293,10 @@ test("agency requests can be cancelled or deleted as a whole from a filtered reg
   await prompt.getByRole("button",{name:"إلغاء",exact:true}).click();
   assert(!calls.includes("agency_delete"));
   await remove.click();
-  await prompt.getByRole("button",{name:"حذف الطلب",exact:true}).click();
+  assert.equal(await prompt.locator("footer button").count(),2);
+  await prompt.locator(".delete-hold").click();
+  assert(!calls.includes("agency_delete"));
+  await prompt.locator(".delete-hold").click({delay:1700});
   await register.getByText("بانتظار الطلب",{exact:true}).waitFor();
   assert.equal(calls.filter(c=>c==="agency_delete").length,1);
   assert.equal(await register.locator(".agency-delete").count(),1);
@@ -1303,7 +1306,7 @@ test("agency requests can be cancelled or deleted as a whole from a filtered reg
   await register.getByRole("button",{name:/حذف الطلب رقم 2/}).click();
   assert.match(await page.getByRole("dialog",{name:/حذف الطلب رقم 2/}).innerText(),/لن يتغيّر تسلسل الأعداد/);
   DB.db.exec("UPDATE contract_private__agency_batches SET revision=revision+1 WHERE seq=2");
-  await page.getByRole("dialog",{name:/حذف الطلب رقم 2/}).getByRole("button",{name:"حذف الطلب",exact:true}).click();
+  await page.getByRole("dialog",{name:/حذف الطلب رقم 2/}).locator(".delete-hold").click({delay:1700});
   await page.locator("#feedbackDialog").getByText(/تغيّر الطلب/).waitFor();
   await page.locator("#feedbackAccept").click();
   await register.locator(".agency-group").filter({hasText:"تعديل 1"}).waitFor();

@@ -6,7 +6,7 @@ import {signIn} from "../cloudflare/tests/browser-session.mjs";
 import {staging} from "../cloudflare/tests/db.mjs";
 const bcrypt=createRequire(new URL("../cloudflare/package.json",import.meta.url))("bcryptjs");
 
-test("destructive confirmation requires an uninterrupted hold or an explicit alternative", async t=>{
+test("destructive confirmation requires an uninterrupted hold with no instant action", async t=>{
   const DB=staging(t), password=crypto.randomUUID();
   DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
   const {page,errors,calls}=await signIn(t,DB,"demofixture",password);
@@ -17,6 +17,9 @@ test("destructive confirmation requires an uninterrupted hold or an explicit alt
       Feedback.askDelete("حذف هذه المسودة؟").then(ok=>window.answer=ok);
     });
     await hold.waitFor();
+    assert.equal(await dialog.getByRole("button").count(),2);
+    assert.equal(await dialog.locator("#feedbackAccept").count(),0);
+    assert.equal(await hold.evaluate(el=>el.type),"button");
     assert.equal(await page.evaluate(()=>document.activeElement.id),"feedbackCancel");
   };
   const check=async value=>{
@@ -49,6 +52,7 @@ test("destructive confirmation requires an uninterrupted hold or an explicit alt
   await check(false);
   await ask();
   await page.mouse.move(x,y);
+  await page.evaluate(()=>{Feedback.notice("تنبيه بعد الحذف");});
   const start=Date.now();
   await page.mouse.down();
   await page.waitForTimeout(250);
@@ -56,15 +60,28 @@ test("destructive confirmation requires an uninterrupted hold or an explicit alt
   await check(true);
   assert(Date.now()-start>=1500);
   await page.mouse.up();
+  await dialog.getByText("تنبيه بعد الحذف").waitFor();
+  await dialog.locator("#feedbackAccept").click();
 
   await ask();
-  await page.locator("#feedbackAccept").press("Enter");
+  await hold.press("Enter");
+  await hold.press("Space");
+  await hold.evaluate(el=>el.click());
+  await page.waitForTimeout(1550);
+  assert.equal(await page.evaluate(()=>window.answer),null);
+  await dialog.locator("#feedbackCancel").click();
+  await check(false);
+  await ask();
+  await hold.focus();
+  await page.keyboard.down("Space");
   await check(true);
-  await page.evaluate(()=>{Feedback.ask("متابعة؟");});
+  await page.keyboard.up("Space");
+  await page.evaluate(()=>{window.answer=null;Feedback.ask("متابعة؟").then(ok=>window.answer=ok);});
   await page.locator("#feedbackAccept").waitFor();
   assert.equal(await hold.count(),0);
   assert.equal(await page.locator("#feedbackAccept").innerText(),"تأكيد");
-  await page.locator("#feedbackCancel").click();
+  await page.locator("#feedbackAccept").click();
+  await check(true);
 
   await page.setViewportSize({width:320,height:620});
   await ask();

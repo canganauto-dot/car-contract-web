@@ -1,10 +1,9 @@
-// Keep the original confirmation available to people who cannot sustain a press.
-// Both paths submit the same dialog, after its existing permission and revision checks.
+// A click must never submit a destructive dialog. Only a completed hold can confirm.
 const DeleteMotion = (() => {
   const duration = 1500;
   const mask = fraction => "inset(0 "+(100 - 100*fraction)+"% 0 0)";
 
-  function bind(dialog, accept) {
+  function button(dialog, confirm) {
     const hold = document.createElement("button"), fill = document.createElement("span");
     hold.type = "button";
     hold.className = "delete-hold";
@@ -12,15 +11,6 @@ const DeleteMotion = (() => {
     fill.textContent = hold.textContent;
     fill.setAttribute("aria-hidden", "true");
     hold.append(fill);
-
-    const label = accept.textContent, next = accept.nextSibling;
-    const primary = accept.classList.contains("primary");
-    accept.before(hold);
-    accept.parentNode.append(accept);
-    accept.classList.remove("primary");
-    accept.classList.add("delete-alternative");
-    if(label === "تأكيد" || label === "حذف") accept.textContent = "تأكيد الحذف بنقرة";
-    accept.setAttribute("aria-description", "تأكيد الحذف دون ضغط مطوّل");
 
     const listeners = new AbortController(), options = {signal:listeners.signal};
     let active = null;
@@ -39,7 +29,7 @@ const DeleteMotion = (() => {
       }
     }
     function start(id) {
-      if(active || !dialog.open || dialog.inert || accept.disabled) return;
+      if(active || !dialog.open || dialog.inert || hold.disabled) return;
       hold.focus({preventScroll:true});
       hold.dataset.holding = "";
       WorkspaceMotion.animate(fill,"hold",[
@@ -52,7 +42,7 @@ const DeleteMotion = (() => {
         if(left>0){active.timer=setTimeout(finish,left);return;}
         stop(false);
         if(dialog.open && !dialog.inert && !document.hidden && document.activeElement===hold
-          && hold.isConnected && !accept.disabled) accept.click();
+          && hold.isConnected && !hold.disabled) confirm();
       };
       active.timer = setTimeout(finish,duration);
     }
@@ -86,13 +76,8 @@ const DeleteMotion = (() => {
       stop(false);
       listeners.abort();
       WorkspaceMotion.cancel(fill,"hold");
-      hold.remove();
-      accept.classList.remove("delete-alternative");
-      accept.classList.toggle("primary",primary);
-      accept.removeAttribute("aria-description");
-      accept.textContent = label;
-      if(next) next.before(accept);
     },{once:true});
+    return hold;
   }
-  return {bind};
+  return {button};
 })();

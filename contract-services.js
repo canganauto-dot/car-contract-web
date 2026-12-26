@@ -92,7 +92,13 @@ const Feedback = {
         $("feedbackAccept").textContent = acceptLabel || (confirm ? "تأكيد" : "موافق");
         $("feedbackCancel").hidden = !confirm;
         if(action)$("feedbackCancel").after(action);
-        if(destructive) DeleteMotion.bind(dialog, $("feedbackAccept"));
+        if(destructive){
+          // A release after the hold must not click the next dialog's submit button.
+          const accept = $("feedbackAccept");
+          const hold = DeleteMotion.button(dialog, () => dialog.close("yes"));
+          accept.replaceWith(hold);
+          dialog.addEventListener("close", () => hold.replaceWith(accept), {once:true});
+        }
         dialog.returnValue = "";
         dialog.addEventListener(
           "close",

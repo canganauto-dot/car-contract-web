@@ -20,13 +20,6 @@
     color:var(--ui-surface,#fff);
     pointer-events:none;
   }
-  :is(#feedbackDialog,.agency-dialog) button.delete-alternative {
-    color:var(--ui-danger,#a4263c);
-    background:transparent;
-    font-size:.9em;
-    text-decoration:underline;
-    text-underline-offset:.2em;
-  }
   @media (prefers-reduced-motion:reduce) {
     dialog button.delete-hold[data-holding] > span {clip-path:none}
   }
