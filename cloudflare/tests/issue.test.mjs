@@ -1,5 +1,6 @@
 import { staging } from "./db.mjs";
 import { issue } from "../worker/issue.mjs";
+import { assignSeller } from "../worker/form-changes.mjs";
 import { readDocument, revisionData } from "../worker/archive.mjs";
 import { repeat } from "../worker/repeat.mjs";
 import { reserve } from "../worker/numbers.mjs";
@@ -109,11 +110,14 @@ test("replacing a printed copy preserves prior data and the old signed-file sour
     config: { fixed: { x: 7 } },
   });
   assert.notEqual(first.revision, other.revision);
+  assert.equal(other.formUpdatedNow, true);
   const read = await readDocument(db, "demo", {
     ...p,
     revision: other.revision,
   });
   assert.equal(read.config.fixed.x, 7);
+  const current = db.db.prepare("SELECT * FROM app__revisions WHERE id=?").get(other.revision);
+  assert.equal((await revisionData(db, current)).buyer, "اسم جديد");
   assert.equal(read.history[0].data.buyer, p.data.buyer);
   assert.equal((await issue(db, "demo", p)).superseded, true);
   assert.equal(
@@ -124,6 +128,44 @@ test("replacing a printed copy preserves prior data and the old signed-file sour
       .get().n,
     1,
   );
+});
+test("a seller reassignment on the form survives a replacement from an older contract", async (t) => {
+  const db = setup(t);
+  const first = await issue(db, "demo", p);
+  const otherSeller = crypto.randomUUID();
+  db.db.exec(`
+    INSERT INTO auth__users(id,is_sso_user,is_anonymous) VALUES('${otherSeller}',0,0);
+    INSERT INTO app__employees VALUES('${otherSeller}','البائع الجديد',1,CURRENT_TIMESTAMP);
+    INSERT INTO app__company_memberships VALUES('test','${otherSeller}','staff',1,1,'sales');
+    INSERT INTO app__branch_memberships VALUES('test','br','${otherSeller}','employee',1);
+    UPDATE app__company_memberships SET role='administrator' WHERE employee_id='demo';
+  `);
+  const form = db.db.prepare("SELECT id,version FROM contract_private__sales_forms").get();
+  await assignSeller(db, "demo", { ...form, company: p.company, seller: otherSeller });
+  db.db.exec("UPDATE app__company_memberships SET role='staff' WHERE employee_id='demo'");
+  const replacement = await issue(db, "demo", {
+    ...p, printRequest: crypto.randomUUID(), baseRevision: first.revision,
+    data: { ...p.data, buyerPhone: "07700000000" },
+  });
+  const row = db.db.prepare("SELECT * FROM contract_private__sales_forms").get();
+  assert.equal(replacement.formUpdatedNow, true);
+  assert.equal(row.author_label, "البائع الجديد");
+  assert.equal(JSON.parse(row.data).formSellerId, otherSeller);
+  assert.equal(JSON.parse(row.data).formSellerName, "البائع الجديد");
+  assert.equal(JSON.parse(row.data).buyerPhone, "07700000000");
+});
+test("an unsuccessful replacement rolls back the form, history, alerts and archive source together", async (t) => {
+  const db = setup(t);
+  const first = await issue(db, "demo", p);
+  const snapshot = () => ["sales_forms","form_sources","form_history","form_alerts","agency_items"]
+    .map(name => db.db.prepare("SELECT * FROM contract_private__" + name).all());
+  const before = snapshot();
+  db.db.exec("CREATE TRIGGER abort_revision BEFORE INSERT ON app__revisions BEGIN SELECT RAISE(ABORT,'print interrupted'); END;");
+  await assert.rejects(issue(db, "demo", {
+    ...p, printRequest: crypto.randomUUID(), baseRevision: first.revision,
+    data: { ...p.data, buyer: "تغيير لم يكتمل", formFees: "300" },
+  }), /print interrupted/);
+  assert.deepEqual(snapshot(), before);
 });
 test("legacy reprint confirmations cannot publish private forms or write to the archive", async (t) => {
   const db = setup(t);
@@ -257,6 +299,9 @@ test("repeat sale is idempotent, price changes require a fresh approval", async 
     terms: pending,
   });
   assert.ok((await issue(db, "demo", payload)).revision);
+  const source = db.db.prepare("SELECT approved,data FROM contract_private__sales_forms WHERE id=?").get(form.id);
+  assert.ok(source.approved);
+  assert.equal(JSON.parse(source.data).total, p.data.total);
 });
 
 import { documents } from "../worker/archive.mjs";

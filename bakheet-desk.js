@@ -63,7 +63,7 @@ const BakheetDesk={
     box.dir="rtl";box.ariaLabel=title;
     head.append(el("h2",null,title),this.action("إغلاق","x",()=>box.close(),"",true));
     box.append(head);box.onclose=()=>box.remove();
-    this.ui.panel.append(box);
+    (this.ui?.panel??document.body).append(box);
     return box;
   },
   async quickChoices(title,choices){
@@ -196,10 +196,13 @@ const BakheetDesk={
     formLine.append(nav(Cloud.hr?"كشف المبيعات":"الفورمات","forms",forms,tab==="forms"));
     const newForm=()=>{
       this.drawer(false);
-      if(this.mobile.matches&&ui.ownSalesForms)return this.quickChoices("فورمة جديدة",()=>ui.newFormChoices());
       return ui.startNewForm();
     };
-    if(ui.canCreateForm)formLine.append(this.action("فورمة جديدة","drafts",newForm,"bk-write-form"));
+    if(ui.canCreateForm){
+      const button=this.action("فورمة جديدة","drafts",newForm,"bk-write-form");
+      button.setAttribute("aria-haspopup","dialog");
+      formLine.append(button);
+    }
     menu.insertBefore(formLine,menu.querySelector(".bk-create-list"));
     if(!Cloud.hr)shortcuts.append(nav("قارئ الباركود","qr",()=>{this.drawer(false);WorkspaceShell.reader();}));
     const theme=()=>{
@@ -224,7 +227,7 @@ const BakheetDesk={
       return btn;
     };
     if(browse)bar.append(picker("الأرشيف","archive",()=>this.quickChoices("الأرشيف",archiveChoices),archive));
-    if(ui.canCreateForm&&tab==="forms")bar.append((ui.ownSalesForms?picker:nav)("فورمة جديدة","drafts",newForm));
+    if(ui.canCreateForm&&tab==="forms")bar.append(picker("فورمة جديدة","drafts",newForm));
     bar.append(nav("الفورمات","forms",forms,tab==="forms"));
     this.railToggle=nav("المزيد","menu",()=>this.drawer(true));this.railToggle.setAttribute("aria-expanded","false");
     bar.append(this.railToggle);

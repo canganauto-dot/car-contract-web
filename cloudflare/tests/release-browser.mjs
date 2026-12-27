@@ -6,6 +6,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import bcrypt from "bcryptjs";
 import { issue } from "../worker/issue.mjs";
+import { changeForm } from "../worker/form-changes.mjs";
 import BankTerms from "../../bank-terms.js";
 import { bankOperation } from "../worker/banks.mjs";
 import { PDFDocument } from "pdf-lib";
@@ -2046,6 +2047,39 @@ test("instalment overage warns before printing and keeps the final date without 
   assert.deepEqual(errors,[]);
 });
 
+test("converting an approved cash form and printing it without edits keeps the approval", async t => {
+  const {DB,password}=await printWorkspace(t);
+  addPrintSeller(DB);
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  const form={id:crypto.randomUUID(),company:"bakheet",branch:"A",data:await page.evaluate(seller=>
+    SalesForms.publication({...fresh(),companyId:"bakheet",contractType:"cash",buyer:"تجربة البيع",
+      formSellerId:seller,car:"شانجان",vin:"TEST0002",plate:"11A45678",model:"2026",
+      total:"5500000",cashReceived:"1000000"}),seller)};
+  await changeForm(DB,seller,{...form,version:0,action:"form_save"});
+  await changeForm(DB,seller,{...form,version:1,action:"form_publish"});
+  DB.db.exec("UPDATE contract_private__sales_forms SET approved=CURRENT_TIMESTAMP");
+  const sale=()=>DB.db.prepare("SELECT data,approved,version FROM contract_private__sales_forms WHERE id=?").get(form.id);
+  await page.evaluate(async form=>{
+    await SalesForms.convert({...form,published:true,version:2});
+    Feedback.ask=async()=>true;
+    window.print=()=>{
+      window.dispatchEvent(new Event("beforeprint"));
+      window.dispatchEvent(new Event("afterprint"));
+    };
+  },form);
+  const before=sale();
+  DB.db.prepare("UPDATE contract_private__print_layouts SET settings=? WHERE company_id='test' AND digest=X'01'")
+    .run(await page.evaluate(()=>JSON.stringify({design:cfg.design})));
+  await page.locator("#printShortcut").click();
+  await page.waitForFunction(()=>!!document.querySelector("#feedbackDialog[open]")||
+    (d.rewriteRevision&&!Services.printPending),null,{timeout:10000});
+  assert.deepEqual(await page.locator("#feedbackDialog[open]").allTextContents(),[]);
+  const after=sale();
+  assert.deepEqual(JSON.parse(after.data),JSON.parse(before.data));
+  assert.deepEqual(after,before);
+  assert.deepEqual(errors,[]);
+});
+
 test("contract print archives immediately, export replaces and a new number creates a separate record", async t => {
   const {DB,password}=await printWorkspace(t);
   const revisions=()=>new Map(DB.db.prepare("SELECT client_key,current_revision_id FROM app__contracts WHERE current_revision_id IS NOT NULL")
@@ -2113,12 +2147,18 @@ test("contract print archives immediately, export replaces and a new number crea
   const exported=await issue(first,"تصدير فقط");
   assert.deepEqual({...exported,revision:first.revision},{...first,prints:2});
   assert.deepEqual(revisions(),new Map(existing).set(first.record,exported.revision));
+  assert.deepEqual(DB.db.prepare("SELECT version,published,data FROM contract_private__sales_forms WHERE contract_key=?").get(first.record),saved);
   await page.evaluate(()=>{d.pages=[4];d.skipCompanySheets="9002";d.notes="تحديث مع الطباعة";render();});
   const replacement=await issue(exported,"طباعة واستبدال");
   assert.deepEqual({...replacement,revision:first.revision},{...first,prints:3});
   assert.deepEqual(await page.evaluate(()=>window.printedForms),[0,0,0]);
   const archiveStart=calls.length;
   const beforeReprint=DB.db.prepare("SELECT version,published,data FROM contract_private__sales_forms WHERE contract_key=?").get(first.record);
+  assert.equal(beforeReprint.version,saved.version+1);
+  assert.equal(beforeReprint.published,saved.published);
+  assert.equal(JSON.parse(beforeReprint.data).notes,"تحديث مع الطباعة");
+  assert.equal(JSON.parse(beforeReprint.data).formSellerId,seller);
+  assert.equal(DB.db.prepare("SELECT count(*) n FROM contract_private__sales_forms").get().n,1);
   const sheets=await page.evaluate(async ({record,revision})=>{
     const row=await Cloud.getDocument(record,"printed",revision);
     await ArchiveOutput.view(row);
@@ -2424,6 +2464,41 @@ test("phone archive picker switches collections without opening the full drawer 
   assert.deepEqual(errors,[]);
 });
 
+test("desktop and phone contract staff pick the type before opening a new form",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  const {page,errors,calls}=await signIn(t,DB,"demofixture",password);
+  const rail=page.locator(".bk-rail"),bar=page.locator(".bk-bottom");
+  const menu=page.getByRole("dialog",{name:"فورمة جديدة",exact:true});
+  const pick=async root=>{
+    const button=root.getByRole("button",{name:"فورمة جديدة",exact:true});
+    await button.click();
+    await menu.locator(".bk-quick-option").first().waitFor();
+    assert.equal(await button.getAttribute("aria-haspopup"),"dialog");
+    assert.deepEqual(await menu.locator(".bk-quick-option").allTextContents(),["نقد","أقساط","استبدال","خارجي"]);
+    assert.ok(await page.evaluate(()=>!SalesForms.active));
+  };
+  await pick(rail);
+  assert.ok(await menu.evaluate(el=>Math.abs(el.getBoundingClientRect().top+el.offsetHeight/2-innerHeight/2)<20));
+  await page.keyboard.press("Escape");
+  await menu.waitFor({state:"hidden"});
+  assert.equal(await page.evaluate(()=>SalesForms.currentTab),"archive");
+  assert.ok(!calls.includes("form_save"));
+  await pick(rail);
+  await menu.getByRole("button",{name:"خارجي",exact:true}).click();
+  const field=page.locator('form-paper-viewer select[data-key="contractType"]');
+  await field.waitFor({state:"attached"});
+  assert.equal(await field.inputValue(),"external");
+  await page.locator("#workspaceHeader .shell-back").click();
+  await page.setViewportSize({width:390,height:780});
+  await bar.getByRole("button",{name:"الفورمات",exact:true}).click();
+  await pick(bar);
+  await menu.getByRole("button",{name:"نقد",exact:true}).click();
+  await field.waitFor({state:"attached"});
+  assert.equal(await field.inputValue(),"cash");
+  assert.deepEqual(errors,[]);
+});
+
 test("phone sales staff pick a form type before creation and keep its seller and writing branch",async t=>{
   const DB=staging(t),password=crypto.randomUUID();
   DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
@@ -2432,7 +2507,7 @@ test("phone sales staff pick a form type before creation and keep its seller and
   await page.setViewportSize({width:375,height:740});
   const create=page.locator(".bk-bottom").getByRole("button",{name:"فورمة جديدة",exact:true});
   const menu=page.getByRole("dialog",{name:"فورمة جديدة",exact:true});
-  const types={"كاش":"cash","أقساط":"installment","استبدال":"exchange","شراء":"external"};
+  const types={"نقد":"cash","أقساط":"installment","استبدال":"exchange","خارجي":"external"};
   await create.click();await menu.locator(".bk-quick-option").first().waitFor();
   assert.deepEqual(await menu.locator(".bk-quick-option").allTextContents(),Object.keys(types));
   await menu.getByRole("button",{name:"إغلاق"}).click();

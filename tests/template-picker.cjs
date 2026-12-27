@@ -456,7 +456,7 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
       const byForm=await SalesForms.typeChoices(()=>{});
       return [SheetLibrary.retired("book:184103",base.design),SheetLibrary.retired("contract:cash",base.design),
         Workbench.bookChoices().some(([name])=>name==="تعهد استلام مركبة"),
-        byContract.some(([name])=>name==="كاش"),byForm.some(([name])=>name==="كاش"),
+        byContract.some(item=>item[5]==="cash"),byForm.some(item=>item[5]==="cash"),
         SheetLibrary.catalog().some(([scope])=>scope==="book:184103"),
         Letters.pages(scene,scene.pages,data.standaloneBook)[0]?.id];
     }),[true,true,false,false,false,true,184103]);

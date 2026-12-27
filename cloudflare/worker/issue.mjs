@@ -16,7 +16,11 @@ import { formFields } from "./form-fields.mjs";
 import {
   agencyMutation,
   changeRow,
+  historyRow,
+  keepFormDetails,
+  markCorrected,
   pushEvents,
+  sameEditorForm,
   sealSource,
 } from "./form-changes.mjs";
 import { jsonObject, sha256 } from "./data.mjs";
@@ -73,7 +77,8 @@ async function formPlan(db, g, id, p, r, now, jobs, out, confirm, revision) {
   const data = p.data;
   const sale = await stmt(
     db,
-    `SELECT f.*,co.code brand FROM contract_private__sales_forms f JOIN app__companies co ON co.id=f.company_id WHERE f.id=?
+    `SELECT f.*,co.code brand,e.display_name employee FROM contract_private__sales_forms f
+   JOIN app__companies co ON co.id=f.company_id LEFT JOIN app__employees e ON e.id=f.author WHERE f.id=?
    OR (? IS NULL AND f.contract_key=?) LIMIT 1`,
     r.form_id,
     r.form_id,
@@ -109,37 +114,32 @@ async function formPlan(db, g, id, p, r, now, jobs, out, confirm, revision) {
       return sale.removed_at ? null : sale;
     }
     if (sale.published) {
-      if (confirm) out.formPublished = true;
-      if (
-        confirm &&
-        p.printRequest &&
-        (data.agencyChoice != null || data.formFees != null)
-      )
-        jobs.push(
-          ...(await agencyMutation(
-            db,
-            scope,
-            { ...sale, data },
-            now,
-            revision,
-          )),
-        );
-      return sale;
-    }
-    if (!confirm || !sale.editor_origin || r.form_id) {
+      if (!confirm) return sale;
+      if (!scope.writing || !scope.contracts) {
+        out.formPublicationHeld = true;
+        return sale;
+      }
+    } else if (!confirm || !sale.editor_origin || r.form_id) {
       if (confirm) out.formPublicationHeld = true;
       return sale;
     }
   } else if (r.form_id) deny();
+  const correcting = !!sale?.published;
   const clean = formFields(data, false);
-  delete clean.formPhotos;
-  delete clean.formSellerName;
-  if (sale?.data?.formPhotos) clean.formPhotos = sale.data.formPhotos;
+  keepFormDetails(clean, sale, data);
   clean.companyId = sale?.brand ?? p.company;
   if (clean.contractType === "external") clean.buyer = "";
   else {
     clean.externalBuyer = "";
     clean.externalSeller = "";
+  }
+  // Only the original contract owns the publication. A repeat retains its
+  // separate approval and the existing agency receipt workflow.
+  if (correcting && (r.form_id || sale.contract_key !== p.record || sameEditorForm(sale.data, clean))) {
+    out.formPublished = true;
+    if (p.printRequest && (data.agencyChoice != null || data.formFees != null))
+      jobs.push(...(await agencyMutation(db, scope, { ...sale, data }, now, revision)));
+    return sale;
   }
   if (
     confirm &&
@@ -156,38 +156,37 @@ async function formPlan(db, g, id, p, r, now, jobs, out, confirm, revision) {
     !scope.admin
   )
     deny();
-  const authorLabel =
-    data.formSellerName ||
-    sale?.author_label ||
-    (
-      await stmt(
-        db,
-        "SELECT display_name FROM app__employees WHERE id=? AND active",
-        id,
-      ).first()
-    ).display_name;
-  const row = {
+  const row = correcting ? { ...sale } : {
     ...(sale ?? {}),
     id: sale?.id ?? uuid(),
     company_id: scope.company,
     branch_id: scope.branch,
     author: sale?.author ?? id,
-    author_label: authorLabel,
+    author_label: data.formSellerName || sale?.author_label || (
+      await stmt(
+        db,
+        "SELECT display_name FROM app__employees WHERE id=? AND active",
+        id,
+      ).first()
+    ).display_name,
     contract_key: p.record,
     editor_origin: 1,
     created_at: sale?.created_at ?? now,
-    data: clean,
-    version: (sale?.version ?? 0) + 1,
-    changed: now,
     published: confirm ? now : null,
     first_release: confirm ? now : null,
   };
+  row.data = clean;
+  row.version = (sale?.version ?? 0) + 1;
+  row.changed = now;
+  if (correcting) markCorrected(row, now);
   if (sale) jobs.push(sealSource(db, sale));
   jobs.push(changeRow(db, row, sale), changed(db));
+  if (correcting)
+    jobs.push(historyRow(db, { ...sale, branch: scope.name }, "form_correct", id, now));
   if (!sale) out.formSaved = true;
   if (confirm) {
     jobs.push(
-      pushEvents(db, row, "published", now, id),
+      pushEvents(db, row, correcting ? "updated" : "published", now, id),
       ...(await agencyMutation(
         db,
         scope,
@@ -197,23 +196,25 @@ async function formPlan(db, g, id, p, r, now, jobs, out, confirm, revision) {
       )),
       stmt(
         db,
-        `INSERT INTO app__audit_events(company_id,branch_id,actor_id,action,entity_type,entity_id,occurred_at,detail) VALUES(?,?,?,'form_publish','sales_forms',?,?,?)`,
+        `INSERT INTO app__audit_events(company_id,branch_id,actor_id,action,entity_type,entity_id,occurred_at,detail) VALUES(?,?,?,?,'sales_forms',?,?,?)`,
         scope.company,
         scope.branch,
         id,
+        correcting ? "form_correct" : "form_publish",
         row.id,
         now,
         text({ record: p.record, version: row.version }),
       ),
     );
     out.formPublished = true;
-    out.formPublishedNow = true;
+    if (correcting) out.formUpdatedNow = true;
+    else out.formPublishedNow = true;
   }
   return row;
 }
 async function storeInput(db, g, data, sale, jobs) {
   const key = uuid();
-  let source = null,
+  let liveForm = null,
     fields = data,
     omitted = [];
   if (sale) {
@@ -225,31 +226,28 @@ async function storeInput(db, g, data, sale, jobs) {
     if (Object.keys(keep).length < Object.keys(data).length) {
       fields = keep;
       omitted = Object.keys(sale.data).filter((k) => !Object.hasOwn(data, k));
-      const live = await stmt(
-        db,
-        "SELECT id FROM contract_private__form_sources WHERE live_form=?",
-        sale.id,
-      ).first();
-      source = live?.id ?? uuid();
-      if (!live)
-        jobs.push(
-          stmt(
-            db,
-            "INSERT INTO contract_private__form_sources(id,live_form) VALUES(?,?)",
-            source,
-            sale.id,
-          ),
-        );
+      // Resolve the source inside the batch, after a correction has sealed
+      // the old one. The delta above is relative to the new live data.
+      liveForm = sale.id;
+      jobs.push(
+        stmt(
+          db,
+          "INSERT INTO contract_private__form_sources(id,live_form) VALUES(?,?) ON CONFLICT(live_form) DO NOTHING",
+          uuid(),
+          liveForm,
+        ),
+      );
     }
   }
   jobs.push(
     stmt(
       db,
-      `INSERT INTO contract_private__issued_forms(id,company_id,branch_id,source_id,omitted,fields,created_xid) VALUES(?,?,?,?,?,?,?)`,
+      `INSERT INTO contract_private__issued_forms(id,company_id,branch_id,source_id,omitted,fields,created_xid)
+       VALUES(?,?,?,(SELECT id FROM contract_private__form_sources WHERE live_form=?),?,?,?)`,
       key,
       g.company,
       g.branch,
-      source,
+      liveForm,
       text(omitted),
       await packText(db, text(fields), jobs),
       key,
@@ -509,6 +507,7 @@ async function perform(db, id, p) {
         conflict();
       const answer = await jsonObject(db, receipt.result);
       delete answer.formPublishedNow;
+      delete answer.formUpdatedNow;
       return {
         ...answer,
         superseded: r.current_revision_id !== answer.revision,

@@ -30,7 +30,7 @@
   }
   #salesWorkspace.bk-start .bk-main button:not(:disabled) {background:transparent}
   #salesWorkspace.bk-start .bk-main button:not(:disabled):hover {background:var(--bk-dim)}
-  #salesWorkspace dialog.bk-quick-sheet {
+  :is(#salesWorkspace,body.offline-edition) dialog.bk-quick-sheet {
     --gap-bottom:max(12px,env(safe-area-inset-bottom,0px));
     position:fixed;inset:0;margin:auto auto var(--gap-bottom);
     width:min(410px,calc(100% - 24px));max-width:none;
@@ -50,6 +50,9 @@
     & .bk-quick-option[aria-current]{background:var(--bk-sel);color:var(--bk-accent)}
     & .bk-quick-option[aria-current] svg{color:inherit}
     & p{padding:12px 14px;color:var(--bk-muted)}
+    @media(min-width:761px){
+      margin:auto;width:376px;
+    }
     @media(max-height:390px){
       & header{padding-block:4px;margin-bottom:3px}
       & .bk-quick-options{gap:2px}
@@ -57,7 +60,7 @@
     }
   }
   @media(prefers-reduced-motion:no-preference){
-    #salesWorkspace dialog.bk-quick-sheet[open]{animation:bk-quick-rise .16s ease-out}
+    :is(#salesWorkspace,body.offline-edition) dialog.bk-quick-sheet[open]{animation:bk-quick-rise .16s ease-out}
     @keyframes bk-quick-rise{from{opacity:0;transform:translateY(16px)}}
   }
   #bkShell {

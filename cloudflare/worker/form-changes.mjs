@@ -25,10 +25,14 @@ const invalid = () => {
 };
 const fullName = (name) =>
   /^[^\s0-9٠-٩]+(?:\s+[^\s0-9٠-٩]+)+$/.test((name ?? "").trim());
-const clean = (d) =>
+// The editor fills in empty inputs and print metadata that may not exist on
+// a sales form. Those differences alone must not invalidate an approval.
+const comparableFields = (d) =>
   Object.fromEntries(
     Object.entries(d).filter(
-      ([key]) =>
+      ([key, value]) =>
+        value !== "" && value != null &&
+        !(key === "bookValues" && !Object.keys(value).length) &&
         ![
           "companyId",
           "formPhotos",
@@ -37,6 +41,51 @@ const clean = (d) =>
         ].includes(key),
     ),
   );
+export function sameEditorForm(before, after) {
+  return same(comparableFields(before), comparableFields(after));
+}
+const debtPrefix = "ذمة المركبة القديمة: ";
+// Conversion puts the debt in contract notes and hides the form-only fields.
+// Apply the inverse mapping for both manual publication and a confirmed print.
+export function keepFormDetails(d, old, source) {
+  delete d.formPhotos;
+  if (old?.data.formPhotos) d.formPhotos = old.data.formPhotos;
+  if (!old?.published) return;
+  const prior = old.data;
+  delete d.formSellerId;
+  if (prior.formSellerId) d.formSellerId = prior.formSellerId;
+  if (prior.formSellerName) d.formSellerName = prior.formSellerName;
+  if (prior.customerPhoto && !d.customerPhoto && source.customerPhoto !== "")
+    d.customerPhoto = prior.customerPhoto;
+  if (prior.formInstallmentNote != null && d.formInstallmentNote == null)
+    d.formInstallmentNote = prior.formInstallmentNote;
+  if (d.contractType === "exchange" && prior.exchangeOldDebt != null) {
+    d.exchangeOldDebt ??= prior.exchangeOldDebt;
+    const debt = String(prior.exchangeOldDebt).trim();
+    if (debt && d.notes) {
+      const lines = String(d.notes).split(/\r?\n/);
+      const index = lines.lastIndexOf(debtPrefix + debt);
+      if (index >= 0) {
+        lines.splice(index, 1);
+        d.notes = lines.join("\n");
+      }
+    }
+  }
+}
+const resetReview = {
+  approved: null,
+  approver: null,
+  approver_label: null,
+  approval_note: null,
+};
+export function markCorrected(row, now) {
+  Object.assign(row, resetReview, {
+    rejected_at: null,
+    rejection_note: null,
+    rejected_by: null,
+    republished_at: now,
+  });
+}
 const snapshotDates =
   "changed published approved created_at republished_at removed_at rejected_at first_release".split(
     " ",
@@ -442,12 +491,6 @@ export async function changeForm(db, id, p, assignment = null) {
       .first()
   )?.display_name;
   if (!who) deny();
-  const resetReview = {
-    approved: null,
-    approver: null,
-    approver_label: null,
-    approval_note: null,
-  };
   let event = null,
     details = {},
     auditName = action;
@@ -492,14 +535,8 @@ export async function changeForm(db, id, p, assignment = null) {
           action === "form_save" ? p.data : activeContractData(p.data, true),
         );
     d.companyId = company;
-    if (editor) {
-      delete d.formPhotos;
-      if (old?.published) {
-        delete d.formSellerId;
-        if (old.data.formSellerId) d.formSellerId = old.data.formSellerId;
-      }
-    }
-    if (old?.data.formPhotos && !d.formPhotos)
+    if (editor) keepFormDetails(d, old, p.data);
+    else if (old?.data.formPhotos && !d.formPhotos)
       d.formPhotos = old.data.formPhotos;
     if (
       d.printCompanyId &&
@@ -549,7 +586,7 @@ export async function changeForm(db, id, p, assignment = null) {
       editor &&
       old?.published &&
       !old.rejected_at &&
-      same(clean(old.data), clean(d))
+      sameEditorForm(old.data, d)
     )
       return {
         version: old.version,
@@ -580,12 +617,7 @@ export async function changeForm(db, id, p, assignment = null) {
       if (old?.first_release) row.republished_at = now;
       event = old?.first_release ? "updated" : "published";
     } else if (action === "form_correct") {
-      Object.assign(row, resetReview, {
-        rejected_at: null,
-        rejection_note: null,
-        rejected_by: null,
-        republished_at: now,
-      });
+      markCorrected(row, now);
       event = "updated";
     }
   } else if (action === "form_approve") {
@@ -827,7 +859,7 @@ export async function convertForm(db, id, p) {
     )
       data.notes = [
         data.notes,
-        "ذمة المركبة القديمة: " + String(data.exchangeOldDebt).trim(),
+        debtPrefix + String(data.exchangeOldDebt).trim(),
       ]
         .filter(Boolean)
         .join("\n");

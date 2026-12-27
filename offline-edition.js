@@ -14,8 +14,9 @@ const OfflineEdition = {
       openFile.onclick=()=>$("contractJSON").click();
       panel.append(openFile);
       home.prepend(panel);
-      const form=document.createElement("button");form.id="offlineNewForm";form.textContent="إضافة استمارة";
-      form.onclick=()=>Services.createContract(undefined,false,true,SalesForms.preferredBrand()).catch(error=>Feedback.error(error));
+      const form=document.createElement("button");form.id="offlineNewForm";form.textContent="فورمة جديدة";
+      form.setAttribute("aria-haspopup","dialog");
+      form.onclick=()=>SalesForms.startNewForm().catch(error=>Feedback.error(error));
       $("workNew").after(form);this.syncButtons();OfflineTransfer.installSender();
       return;
     }
@@ -40,6 +41,14 @@ const OfflineEdition = {
   },
   branches(){
     return [...new Set(Object.values(seed.offlineDocumentAccess||{}).flatMap(byBranch=>Object.keys(byBranch)))];
+  },
+  async formChoices(){
+    const numberBranch=cfg.fixed.branch;
+    const brandFor=contractType=>SalesForms.preferredBrand(cfg.companies.filter(c=>
+      Cloud.canCreateDocument({companyId:c.id,numberBranch,contractType})));
+    const choices=await SalesForms.typeChoices(type=>
+      Services.createContract(undefined,false,true,brandFor(type),undefined,type));
+    return choices.filter(choice=>brandFor(choice[5]));
   },
   syncButtons(){
     if(!seed.offlineDocumentAccess||!$("offlineNewForm"))return;

@@ -336,23 +336,18 @@ const SalesForms = {
     if(nomination)contracts.push(["ترشيح",nomination[1],false,nomination[3]]);
     return {contracts,book:books.filter(item=>![BankTerms.id,BankDelivery.id].includes(item[5]))};
   },
-  newFormChoices(){
-    if(!this.canCreateForm)return [];
-    const member=Cloud.brands.find(m=>m.id===d?.companyId&&this.canWriteForm(m))||this.formBrands.find(m=>this.canWriteForm(m));
-    const selected=BakheetDesk.writingBranch(member);
-    return this.typeChoices(type=>this.create(type,selected));
-  },
-  async startNewForm(){
-    if(!this.canCreateForm)return;
-    const choices=await this.newFormChoices();
-    const preferred=fresh().contractType;
-    const item=choices.find(choice=>choice[5]===preferred)||choices[0];
-    if(!item)throw Error("لا يوجد نوع فورمة متاح.");
-    return item[1]();
+  startNewForm(){
+    if(!seed.offline&&!this.canCreateForm)return;
+    return BakheetDesk.quickChoices("فورمة جديدة",()=>{
+      if(seed.offline)return OfflineEdition.formChoices();
+      const member=Cloud.brands.find(m=>m.id===d?.companyId&&this.canWriteForm(m))||this.formBrands.find(m=>this.canWriteForm(m));
+      const selected=BakheetDesk.writingBranch(member);
+      return this.typeChoices(type=>this.create(type,selected));
+    });
   },
   typeChoices(action,includeCustom=false,branch){
     const choices=()=>{
-      const types=[["cash","كاش","cash"],["installment","أقساط","calendar"],["exchange","استبدال","transfer"],["external",includeCustom?"خارجي":"شراء","car"]];
+      const types=[["cash",includeCustom?"كاش":"نقد","cash"],["installment","أقساط","calendar"],["exchange","استبدال","transfer"],["external","خارجي","car"]];
       if(includeCustom)types.push(...(cfg.design.contractTemplates||[]).map(template=>[template.id,template.name]));
       return types.filter(([type])=>{
         if(SheetLibrary.retired("contract:"+type)||SheetLibrary.pending("contract:"+type))return false;

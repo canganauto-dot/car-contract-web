@@ -13,7 +13,7 @@ import { issue } from "../worker/issue.mjs";
 import { formFields } from "../worker/form-fields.mjs";
 import { changeForm, convertForm } from "../worker/form-changes.mjs";
 import { move } from "../worker/move.mjs";
-import { documents, listRecords } from "../worker/archive.mjs";
+import { documents, listRecords, revisionData } from "../worker/archive.mjs";
 import { saveDraft } from "../worker/workspace.mjs";
 import { listTrash } from "../worker/trash.mjs";
 import { yearAt } from "../worker/numbers.mjs";
@@ -133,12 +133,75 @@ test("a simultaneous replacement keeps one current contract, both previous versi
   const earlier = await issue(db, author, p);
   assert.equal(earlier.superseded, true);
   assert.equal(count(db, "contract_private__sales_forms"), 1);
+  const current = db.db.prepare("SELECT version, data FROM contract_private__sales_forms WHERE contract_key='case'").get();
+  assert.equal(current.version, 3);
+  assert.equal(count(db, "contract_private__form_history"), 2);
+  for (const [i, result] of results.entries()) {
+    const revision = db.db.prepare("SELECT * FROM app__revisions WHERE id=?").get(result.revision);
+    assert.equal((await revisionData(db, revision)).buyer, amendments[i].data.buyer);
+    if (result.revision === stored.id)
+      assert.equal(JSON.parse(current.data).buyer, amendments[i].data.buyer);
+  }
   assert.equal(
     db.db
       .prepare("select count(*) n from app__contracts where client_key='case'")
       .get().n,
     1,
   );
+});
+test("first print corrects the original sales form once, keeping its seller, photos and separate notes", async (t) => {
+  const db = setup(t);
+  const pic = crypto.randomUUID(), id = crypto.randomUUID();
+  const data = {
+    contractType: "exchange", buyer: "الاسم الأول", vin: "NEW", oldVin: "OLD",
+    total: "500", deposit: "500", exchangeManual: "1", formFees: "300",
+    formSellerId: seller, contractDate: "2026-01-14", exchangeOldDebt: "200",
+    formInstallmentNote: "معلومة خاصة بالفورمة", notes: "ملاحظة المبيعات",
+    formPhotos: [{ id: pic, kind: "identity" }],
+  };
+  const sale = { company, id, branch: "A", data };
+  await changeForm(db, seller, { ...sale, action: "form_save", version: 0, photoData: { [pic]: "/9j/2Q==" } });
+  await changeForm(db, seller, { ...sale, action: "form_publish", version: 1 });
+  await changeForm(db, manager, { company, id, action: "form_approve", version: 2, approval_note: "موافق" });
+  const { record } = await convertForm(db, author, { company, id, version: 3 });
+  const draft = JSON.parse(db.db.prepare("SELECT draft FROM contract_private__workspace_records WHERE client_key=?").get(record).draft);
+  const read = () => db.db.prepare("SELECT * FROM contract_private__sales_forms WHERE id=?").get(id);
+  const before = read();
+  assert.ok(before.approved);
+  const print = {
+    company, record, action: "issue", version: 1, config: { design: {} },
+    confirmedPrint: true, printRequest: crypto.randomUUID(),
+    data: { ...draft, buyer: "الاسم المصحح", total: "600", deposit: "600", vin: "CORRECT",
+      notes: "ملاحظة مصححة\nذمة المركبة القديمة: 200", formFees: "525", formPhotos: [] },
+  };
+  const result = await issue(db, author, print);
+  assert.equal(result.formUpdatedNow, true);
+  assert.equal(result.formPublishedNow, undefined);
+  const updated = read(), next = JSON.parse(updated.data);
+  assert.equal(updated.version, before.version + 1);
+  for (const key of ["id", "author", "author_label", "branch_id", "published", "first_release", "contract_key"])
+    assert.equal(updated[key], before[key], key);
+  assert.equal(updated.approved, null);
+  assert.equal(updated.approval_note, null);
+  assert.ok(updated.republished_at);
+  for (const key of ["buyer", "vin", "total", "deposit", "formFees"]) assert.equal(next[key], print.data[key]);
+  for (const key of ["formSellerId", "formInstallmentNote", "exchangeOldDebt", "formPhotos"])
+    assert.deepEqual(next[key], data[key]);
+  assert.equal(next.notes, "ملاحظة مصححة");
+  assert.equal(count(db, "contract_private__form_photos"), 1);
+  assert.equal(count(db, "contract_private__sales_forms"), 1);
+  assert.equal(db.db.prepare("SELECT receipt FROM contract_private__agency_items WHERE form_id=?").get(id).receipt, result.revision);
+  const snapshot = db.db.prepare("SELECT snapshot FROM contract_private__form_history WHERE form_id=? AND action='form_correct'").get(id);
+  assert.equal(JSON.parse(snapshot.snapshot).data.buyer, data.buyer);
+  assert.equal(JSON.parse(snapshot.snapshot).approved_by, "مدير تجريبي");
+  assert.equal((await issue(db, author, print)).formUpdatedNow, undefined);
+  assert.deepEqual(read(), updated);
+  assert.equal(db.db.prepare("SELECT count(*) n FROM contract_private__form_alerts WHERE kind='updated' AND recipient=?").get(manager).n, 1);
+  await changeForm(db, manager, { company, id, action: "form_approve", version: updated.version, approval_note: "موافق مجدداً" });
+  const approved = read();
+  const same = await issue(db, author, { ...print, printRequest: crypto.randomUUID(), data: { ...print.data, pages: [1], contractTime: "11:30" } });
+  assert.equal(same.formUpdatedNow, undefined);
+  assert.deepEqual(read(), approved);
 });
 test("form field serialization retains overrides, attachment metadata, both phases and additional payments", () => {
   const fields = {

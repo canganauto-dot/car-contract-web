@@ -163,11 +163,9 @@ module.exports.newForm=async(page,type="installment")=>{
   if(await shortcut.isVisible())await shortcut.click();
   else await (await module.exports.rail(page)).locator(".bk-write-form").click();
   const picker=page.getByRole("dialog",{name:"فورمة جديدة",exact:true});
-  if(await picker.isVisible()){
-    const name={cash:"كاش",installment:"أقساط",exchange:"استبدال",external:"شراء"}[type];
-    await picker.getByRole("button",{name,exact:true}).click();
-  }
+  const name={cash:"نقد",installment:"أقساط",exchange:"استبدال",external:"خارجي"}[type];
+  await picker.getByRole("button",{name,exact:true}).click();
   const field=page.locator('form-paper-viewer select[data-key="contractType"]');
   await field.waitFor({state:"attached"});
-  if(await field.inputValue()!==type)await field.selectOption(type);
+  if(await field.inputValue()!==type)throw Error("لم تُفتح الفورمة بالنوع المحدد.");
 };

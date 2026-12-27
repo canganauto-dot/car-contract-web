@@ -43,8 +43,12 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
  async function edit(page,type,name){
    if(type==="form"){
      await page.locator("#offlineNewForm").click();
+     const picker=page.getByRole("dialog",{name:"فورمة جديدة"});
+     await picker.locator(".bk-quick-option").first().waitFor();
+     assert.deepEqual(await picker.locator(".bk-quick-option").allTextContents(),["نقد","أقساط","استبدال","خارجي"]);
+     await picker.getByRole("button",{name:"استبدال"}).click();
      await page.locator('#contractPaper [data-key="buyer"]').waitFor();
-     assert(await page.evaluate(()=>d.offlineSalesForm&&d.plateCompanyMode==="auto"&&d.companyId===SalesForms.preferredBrand()));
+     assert(await page.evaluate(()=>d.offlineSalesForm&&d.contractType==="exchange"&&d.plateCompanyMode==="auto"&&d.companyId===SalesForms.preferredBrand()));
    }else await page.evaluate(type=>Services.createContract(type==="book"?4:undefined),type);
    await page.evaluate(name=>{d.buyer=name;d.vin="DUMMY123456789";buildInputs();render();},name);
  }
@@ -98,7 +102,7 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
    console.log("PASS confirmation and cancellation before write; signed-in workspace receives a file-origin book and repeat without another login or duplicate");
    const guest=await context(),other=await local(guest,file);await edit(other,"form","استمارة تجريبية");
    const paper=other.locator("#contractPaper");
-   await paper.locator('[data-key="contractType"]').selectOption("exchange");
+   assert.equal(await paper.locator('[data-key="contractType"]').inputValue(),"exchange");
    await paper.locator('[data-key="exchangeOldDebt"]').fill("ذمة تجريبية");
    await paper.locator('[data-key="formInstallmentNote"]').fill("اختبار بداية الجدول");
    assert(await paper.locator('[data-key="firstDate"]').isVisible());
@@ -239,6 +243,12 @@ const {pathToFileURL}=require("node:url"),{chromium}=require("playwright"),serve
    assert.deepEqual(await restricted.evaluate(()=>BookModels.types().map(b=>b.id)),[184101]);
    assert.deepEqual(await restricted.evaluate(()=>Workbench.bookChoices().map(b=>b[0])),["فتح حساب"]);
    assert.notEqual(await restricted.evaluate(()=>KEY),await off.evaluate(()=>KEY));
+   await restricted.locator("#offlineNewForm").click();
+   const allowedForms=restricted.getByRole("dialog",{name:"فورمة جديدة"});
+   await allowedForms.locator(".bk-quick-option").first().waitFor();
+   assert.deepEqual(await allowedForms.locator(".bk-quick-option").allTextContents(),["نقد"]);
+   await allowedForms.getByRole("button",{name:"إغلاق"}).click();
+   assert.ok(await restricted.evaluate(()=>Services.home));
    await restricted.locator("#workNew").click();
    await restricted.waitForFunction(()=>d.contractType==="cash"&&!Services.home);
    assert.deepEqual(await restricted.evaluate(()=>{

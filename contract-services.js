@@ -916,6 +916,7 @@ class ContractServices {
     this.cleanDraft={id:d.recordId,signature:this.fingerprint(d)};
   }
   publicationStatus(result){
+    if(result.formUpdatedNow)return "حُدّثت الفورمة المرتبطة بالعقد وهي بانتظار الاعتماد.";
     if(result.formPublishedNow)return "نُشرت الفورمة في الفورمات المنشورة.";
     if(result.formPublished)return "الفورمة موجودة في الفورمات المنشورة.";
     if(result.formPublicationHeld)return "حُفظ العقد، وبقيت الفورمة المرتبطة بحالتها السابقة.";
