@@ -1311,9 +1311,7 @@ async function prepareDocumentOutput(issueOnly,printOnly=false){
       if(!current()||deal!==BranchNumbers.repeatSignature(d))throw Error("تغيّرت بيانات المستند. راجعها وأعد المحاولة.");
       let printLogos;
       if(!issueOnly){
-        const roots=selectedPapers.slice();
-        if(roots.some(p=>p.dataset.page==="1"))roots.push(PrintPlan.formCover({data:d},PrintPlan.mode()));
-        printLogos=await WebResources.loadPrintLogos(roots);
+        printLogos=await WebResources.loadPrintLogos(selectedPapers);
         if(!current()||deal!==BranchNumbers.repeatSignature(d))throw Error("تغيّرت بيانات المستند. راجعها وأعد المحاولة.");
       }
       if(printOnly){

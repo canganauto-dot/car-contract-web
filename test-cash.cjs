@@ -325,7 +325,7 @@ const assert = require("node:assert/strict");
             Schedule.enabled(Number(paper.dataset.page)),
           ),
           d,
-        ).length + PrintPlan.formCover({data:d},PrintPlan.mode()).childElementCount,
+        ).length,
     );
     await p.evaluate(async()=>{await BranchNumbers.verify(d);Services.refreshPrintClock();render();await DocumentQR.issueSelected();BranchNumbers.printing=BranchNumbers.signature(d);});
     const pdf = await p.pdf({ preferCSSPageSize: true });
@@ -362,6 +362,9 @@ const assert = require("node:assert/strict");
     await p.reload();
     await p.waitForFunction(() => startReady);
     await p.locator("#printedArchive .archive-open").first().click();
+    await p.locator('#archiveViewBody [data-node="cash-title"]').waitFor();
+    await p.getByRole("button",{name:"عرض الفورمة",exact:true}).click();
+    await p.locator("#archiveViewBody .archived-form").first().waitFor();
     await p.getByRole("button",{name:"عرض العقد",exact:true}).click();
     assert.match(
       await p

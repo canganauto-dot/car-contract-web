@@ -585,7 +585,6 @@ const ArchiveOutput = {
         blank.className = "paper print-blank";
         doc.body.append(blank);
       }
-      if(!face)doc.body.append(PrintPlan.formCover(entry,mode));
       const signed = Archive.signed(entry);
       if (signed) {
         const start=doc.body.childElementCount;

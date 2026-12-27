@@ -29,7 +29,8 @@ const assert=require("node:assert/strict"),{chromium,devices}=require("playwrigh
         const headers=items.filter(el=>el.localName==="img");
         const forms=items.filter(el=>el.localName==="image");
         if(headers.length!==faces||forms.length!==covers)throw Error(label+" logo count "+headers.length+"/"+forms.length);
-        if(new Set(headers.map(src)).size!==1)throw Error(label+" copy mismatch");
+        if(faces&&new Set(headers.map(src)).size!==1)throw Error(label+" copy mismatch");
+        if(!covers&&root.querySelector(".archived-form"))throw Error(label+" unexpected form");
         const asset=new Image();asset.src=original[id];await asset.decode();
         for(const logo of [headers[0],forms[0]].filter(Boolean)){
           const html=logo.localName==="img",box=logo.parentElement.style;
@@ -74,10 +75,13 @@ const assert=require("node:assert/strict"),{chromium,devices}=require("playwrigh
         await prepareDocumentOutput(false);
         await Services.printPending;
         if(src(logos(pages)[0])!==preview||preview!==WebResources.url(original[id]))throw Error("Preview changed");
-        await inspect(id+" editor",printed,id,2,1);
+        await inspect(id+" editor",printed,id,2,0);
+        const form=ArchiveOutput.formPages({data:clone(d)});
+        await WebResources.preparePrintLogos(form);
+        await inspect(id+" separate form",form,id,0,1);
         ArchiveOutput.printFile=()=>{};
         await ArchiveOutput.printSheets([{kind:"printed",data:clone(d)}],false);
-        await inspect(id+" archive",ArchiveOutput.printFrame.contentDocument,id,2,1);
+        await inspect(id+" archive",ArchiveOutput.printFrame.contentDocument,id,2,0);
         await ArchiveOutput.printSheets([{kind:"printed",data:clone(d)}],true);
         await inspect(id+" face only",ArchiveOutput.printFrame.contentDocument,id,2,0);
         await BlankModel.open();

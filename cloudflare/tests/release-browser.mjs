@@ -2060,9 +2060,11 @@ test("contract print archives immediately, export replaces and a new number crea
     render();saveDraft();await Services.flush();
     Feedback.ask=async()=>true;
     window.printCount=0;
+    window.printedForms=[];
     window.print=()=>{
       window.printCount++;
       window.dispatchEvent(new Event("beforeprint"));
+      window.printedForms.push(document.querySelectorAll("#pages .archived-form").length);
       window.dispatchEvent(new Event("afterprint"));
       window.dispatchEvent(new Event("afterprint"));
     };
@@ -2114,6 +2116,7 @@ test("contract print archives immediately, export replaces and a new number crea
   await page.evaluate(()=>{d.pages=[4];d.skipCompanySheets="9002";d.notes="تحديث مع الطباعة";render();});
   const replacement=await issue(exported,"طباعة واستبدال");
   assert.deepEqual({...replacement,revision:first.revision},{...first,prints:3});
+  assert.deepEqual(await page.evaluate(()=>window.printedForms),[0,0,0]);
   const archiveStart=calls.length;
   const beforeReprint=DB.db.prepare("SELECT version,published,data FROM contract_private__sales_forms WHERE contract_key=?").get(first.record);
   const sheets=await page.evaluate(async ({record,revision})=>{
@@ -2127,7 +2130,8 @@ test("contract print archives immediately, export replaces and a new number crea
       ArchiveOutput.printFile=function(){
         const printer=this.printFrame.contentWindow;
         printer.print=()=>{
-          batches.push({pages:[...printer.document.querySelectorAll(".paper[data-page]")].map(p=>p.dataset.page),jobs:this.printJobs.length,handler:!!printer.onafterprint});
+          batches.push({pages:[...printer.document.querySelectorAll(".paper[data-page]")].map(p=>p.dataset.page),
+            forms:printer.document.querySelectorAll(".archived-form").length,jobs:this.printJobs.length,handler:!!printer.onafterprint});
           printer.dispatchEvent(new Event("afterprint"));
           printer.dispatchEvent(new Event("afterprint"));
         };
@@ -2145,6 +2149,7 @@ test("contract print archives immediately, export replaces and a new number crea
   assert(sheets.preview.includes("1")&&sheets.preview.includes("4"));
   assert.equal(sheets.batches.length,4);
   for(const [index,batch] of sheets.batches.entries()){
+    assert.equal(batch.forms,0);
     if(index<2)assert(batch.pages.includes("1")&&batch.pages.includes("4"));
     else assert.deepEqual([...new Set(batch.pages)],["1"]);
     assert.equal(batch.jobs,0);

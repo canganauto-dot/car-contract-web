@@ -143,7 +143,8 @@ const {chromium}=require("playwright"),{PDFDocument}=require("../vendor/pdf-lib-
       book.transferPacket.pages.pop();
       await ArchiveOutput.printSheets([book],false,new AbortController().signal);
       result.unknownBook=kinds(ArchiveOutput.printFrame.contentDocument.body);
-      result.letter=PrintPlan.formCover({data:{...docs[1].data,standaloneBook:0}},"duplex").childElementCount;
+      await ArchiveOutput.printSheets(docs,false,new AbortController().signal);
+      result.batch=kinds(ArchiveOutput.printFrame.contentDocument.body);
       const live=d,home=Services.home,originalPages=[...$("pages").children];
       try{
         Services.home=false;d=normalizeData({...docs[1].data,contractType:"cash",pages:[1]});
@@ -153,12 +154,13 @@ const {chromium}=require("playwright"),{PDFDocument}=require("../vendor/pdf-lib-
       return result;
     }finally{ArchiveOutput.printFile=oldPrint;ArchiveOutput.printFrame=null;}
   });
-  assert.deepEqual(order.simplex,["form","scan","scan","scan"]);
-  assert.deepEqual(order.duplex,["form","blank","scan","scan","scan"]);
+  assert.deepEqual(order.simplex,["scan","scan","scan"]);
+  assert.deepEqual(order.duplex,["scan","scan","scan"]);
+  assert.deepEqual(order.batch,["scan","scan","scan","blank","scan","scan","scan"]);
   assert.deepEqual(order.signedBook,["scan","blank","scan","blank","scan","blank"]);
   assert.deepEqual(order.unknownBook,["scan","scan","scan"]);
-  assert.deepEqual(order.face,["scan"]);assert.equal(order.letter,0);
-  assert.deepEqual(order.live.slice(0,3),["form","blank","1"]);
+  assert.deepEqual(order.face,["scan"]);
+  assert.deepEqual(order.live,["1","blank","1","blank"]);
   const reused=await page.evaluate(async()=>{
     const row={kind:"printed",data:docs[1].data,cloudRevision:"signed"};
     const meta=document.createElement("meta");meta.name="contract-cloud";
