@@ -61,8 +61,13 @@ module.exports=async(page,insert)=>{
       })
         && (name.backgroundColor==="rgb(239, 244, 248)")===(i%2===1);
     })));
-    assert.equal(await frame.locator("tbody:last-of-type .agency-row").count(),Math.min(2,count));
-    assert.equal(await frame.locator("tbody:last-of-type footer").count(),1);
+    assert.equal(await frame.locator("main > footer").count(),1);
+    assert.equal(await frame.locator("table footer").count(),0);
+    assert(await frame.locator("main").evaluate(node=>{
+      const rect=sel=>node.querySelector(sel).getBoundingClientRect();
+      return rect("table").bottom<rect("footer").top&&
+        rect("footer").bottom>node.getBoundingClientRect().top+.95*node.getBoundingClientRect().height;
+    }));
     assert(!/\bimad\b/.test(await frame.locator("tbody").innerText()));
     assert(!await frame.getByText("مثال غير واصل").count());
     if(out){

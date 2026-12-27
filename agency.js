@@ -175,25 +175,27 @@ const AgencyRegister={
         this.scope=key;this.query="";this.filter="";this.branch="";
       }
       if(!names.includes(this.branch))this.branch="";
-      const api={records,call,writing,ui,reload,ticket};
+      const api={records,call,writing,ui,reload,ticket,openedYear:today().slice(0,4)};
       ui.displayedRows=[];ui.listing=true;
       ui.showContent("agencies",this.register(api,names));
     };
+    const cached=!quiet&&Number.isSafeInteger(slot?.value?.nextNumber)&&
+      slot.value.currentYear===Number(today().slice(0,4))&&this.allowed();
     try{
-      if(!quiet&&slot?.value&&this.allowed()){
+      if(cached){
         show(slot.value,slot.time);
         if(slot.fresh)return;
       }
       const records=await call("list",{},true);
       if(ticket.aborted||ui.listTicket!==ticket||!this.allowed())return;
-      if(version!==this.lastChange||((quiet||slot?.value)&&(ui.content.contains(document.activeElement)||document.querySelector(".agency-dialog[open],.agency-register[data-changing]"))))return;
+      if(version!==this.lastChange||((quiet||cached)&&(ui.content.contains(document.activeElement)||document.querySelector(".agency-dialog[open],.agency-register[data-changing]"))))return;
       const at=Date.now();
       if(slot?.put(records,at)&&ui.contentView==="agencies"){ui.listUpdated=at;return;}
       show(records,at);
     }catch(error){
       if(ticket.aborted)return;
       if([401,403].includes(error.status))ui.clearRestrictedRegister();
-      if(quiet||slot?.value){ui.status.textContent=error.message;return;}
+      if(quiet||cached){ui.status.textContent=error.message;return;}
       ui.showContent("agency-error",this.make("p","",error.message),ui.button("إعادة المحاولة",()=>ui.open("archive")));
     }
   },
@@ -223,6 +225,12 @@ const AgencyRegister={
         b&&b.number+"/"+b.year,b&&b.year+"/"+b.number];
     },normalize);
     api.busy=0;
+    const showOrder=()=>{
+      const positions=new Map(this.ordered(api).map((row,i)=>[row.id,i+1]));
+      for(const badge of root.querySelectorAll(".agency-rank[data-pending]")){
+        badge.textContent=positions.get(badge.dataset.pending)||"";
+      }
+    };
     api.updateToolbar=()=>{
       const editing=!!root.querySelector(".agency-inline"),busy=!!api.busy||editing;
       search.disabled=branches.disabled=filter.disabled=busy;
@@ -235,12 +243,18 @@ const AgencyRegister={
       this.lastChange=(this.lastChange||0)+1;
       const index=items.indexOf(old);
       if(index<0)items.unshift(fresh);else items[index]=fresh;
-      if(!node||this.query||this.filter||(!fresh.batch&&fresh.completed!==old.completed))return paint();
+      if(!node||(!fresh.batch&&fresh.completed!==old.completed))return paint();
+      if(this.query||this.filter){
+        if(api.ticks)api.repaint=true;
+        else return paint();
+      }
       node.replaceWith(this.row(api,fresh,byId.get(fresh.batch)));
+      if(!fresh.batch&&old.received!==fresh.received)showOrder();
       const ready=root.querySelector(".agency-ready-count");
       if(ready)ready.textContent=this.candidates(api).length+" جاهزة";
     };
     root.addEventListener("click",e=>{
+      if(api.ticks&&e.target.closest(".agency-include"))return;
       if(root.hasAttribute("data-changing")&&e.target.closest(".agency-item :is(button,.agency-include)")&&!e.target.closest(".agency-inline")){
         e.preventDefault();e.stopPropagation();
       }
@@ -274,7 +288,7 @@ const AgencyRegister={
           actions.append(ui.button("عرض وطباعة",()=>this.preview(api,b,null,true)));
           if(b.editable)actions.append(ui.button("تعديل الطلب",()=>this.pick(api,b)));
           if(b.deletable){
-            const remove=Archive.labelButton(ui.button("",()=>this.deleteBatch(api,b)),"trash","حذف الطلب رقم "+b.number+" / "+b.year);
+            const remove=Archive.labelButton(ui.button("",()=>this.remove(api,b)),"trash","حذف الطلب رقم "+b.number+" / "+b.year);
             remove.className="agency-delete";
             actions.append(remove);
           }
@@ -282,12 +296,30 @@ const AgencyRegister={
           if(!b.editable)line.append(m("small","",b.deletable?"انتهت مهلة التعديل":"متابعة الإنجاز فقط"));
         }
         frag.append(line);
+        if(b)rows.sort((a,b)=>(a.batchPosition||0)-(b.batchPosition||0));
         for(const row of rows)frag.append(this.row(api,row,b));
       };
       group(null,groups.get(null));for(const b of batches)group(b,groups.get(b.id));
       group(null,finished,true);
       if(!n)frag.append(m("p","agency-empty",term||filter.value?"لا توجد وكالات مطابقة.":"لا توجد وكالات في هذا الفرع."));
-      body.replaceChildren(frag);api.updateToolbar();
+      body.replaceChildren(frag);showOrder();api.updateToolbar();
+    };
+    // Accept rapid ticks on separate rows, but submit in click order. Keep the
+    // current rows mounted until the queue drains, even in a filtered register.
+    api.enqueue=async save=>{
+      const previous=api.ticks;
+      const current=api.ticks=(previous||Promise.resolve()).then(save);
+      try{await current;}finally{
+        if(api.ticks===current){
+          api.ticks=null;
+          if(api.repaint&&!api.ticket.aborted){api.repaint=false;paint();}
+        }
+      }
+    };
+    api.drop=row=>{
+      const index=items.indexOf(row);
+      if(index!==-1)items.splice(index,1);
+      paint();
     };
     root.append(bar,grid,body);search.oninput=filter.onchange=branches.onchange=paint;paint();
     return root;
@@ -300,10 +332,18 @@ const AgencyRegister={
     const name=cell(row.name,"agency-name");
     name.append(m("small","",[row.car,row.model].filter(Boolean).join(" ")));
     if(editable){
+      const actions=m("span","agency-item-actions");
       const details=m("button","agency-details");details.type="button";
       details.ariaLabel=details.title="تعديل بيانات "+row.name;
       details.innerHTML=Archive.icon("edit");details.onclick=()=>this.edit(api,row,batch);
-      name.append(details);
+      actions.append(details);
+      if(!row.batch||batch?.deletable){
+        const remove=m("button","agency-remove");remove.type="button";
+        remove.ariaLabel=remove.title="حذف وكالة "+row.name;
+        remove.innerHTML=Archive.icon("trash");remove.onclick=()=>this.remove(api,batch,row);
+        actions.append(remove);
+      }
+      name.append(actions);
     }
     cell(this.branchName(row),"agency-branch");cell(this.company(row),"agency-brand");
     const vehicle=m("span","agency-identifiers"),plate=m("bdi","",Plate.printed(row.plate)||"—"),vin=m("bdi","agency-vin",row.vin||"—");
@@ -314,10 +354,9 @@ const AgencyRegister={
       api.busy+=busy?1:-1;
       api.updateToolbar();
     };
-    const save=async changes=>{
-      if(item.inert||api.busy)return;
-      setBusy(true);
+    const persist=async changes=>{
       try{
+        if(api.ticket.aborted)return;
         const fresh=await api.call("save",{id:row.id,version:row.version,branch:row.branch,...changes},true);
         if(!api.ticket.aborted)api.commit(row,fresh,item);
       }catch(error){
@@ -327,6 +366,12 @@ const AgencyRegister={
           await api.reload();
         }else await Feedback.error(error);
       }finally{setBusy(false);}
+    };
+    const save=changes=>{
+      const tick="received" in changes;
+      if(item.inert||api.busy&&!(tick&&api.ticks))return;
+      setBusy(true);
+      return tick?api.enqueue(()=>persist(changes)):persist(changes);
     };
     const toggle=(key,on,off,enabled,reason)=>{
       const value=row[key],title=value?on:off;
@@ -350,7 +395,9 @@ const AgencyRegister={
       await save({received:check.checked});
       if(check.isConnected)check.checked=row.received;
     };
-    include.append(check,m("span","","إدراج بالطلب"));item.append(include);
+    const rank=m("b","agency-rank",batch?row.batchPosition:"");
+    if(!batch)rank.dataset.pending=row.id;
+    include.append(check,rank,m("span","","إدراج بالطلب"));item.append(include);
     const note=m("div","agency-note");item.append(note);
     const display=()=>{
       const open=m(editable?"button":"span","agency-note-text",row.memo||(editable?"＋ ملاحظة":"—"));
@@ -462,35 +509,50 @@ const AgencyRegister={
       });
     };
   },
-  deleteBatch(api,batch){
-    if(!batch.deletable||api.ticket.aborted||api.busy)return;
-    const m=this.make,rows=api.records.items.filter(i=>i.batch===batch.id);
-    const branches=[...new Set(rows.map(i=>this.branchName(i)))].join("، ");
-    const {dlg,run}=this.dialog(api,"حذف الطلب رقم "+batch.number+" / "+batch.year+"؟");
+  remove(api,batch,row=null){
+    if(api.ticket.aborted||api.busy||(!row&&!batch?.deletable))return;
+    if(row&&(!api.writing.includes(row.branch)||row.batch&&(!batch?.editable||!batch.deletable)))return;
+    const m=this.make,rows=batch?api.records.items.filter(i=>i.batch===batch.id):[];
+    const only=!!row&&rows.length===1;
+    const label=batch?"الطلب رقم "+batch.number+" / "+batch.year:"";
+    const title=only?"حذف الوكالة و"+label+"؟":row?"حذف وكالة "+row.name+"؟":"حذف "+label+"؟";
+    const {dlg,run}=this.dialog(api,title);
     const footer=m("footer"),cancel=m("button","","إلغاء");
     cancel.onclick=()=>dlg.close();
     const remove=DeleteMotion.button(dlg,()=>run(async()=>{
       try{
-        await api.call("delete",{batch:batch.id,revision:batch.revision,releasesNumber:batch.releasesNumber});
+        const payload=batch?{batch:batch.id,revision:batch.revision,releasesNumber:batch.releasesNumber}:{};
+        if(row)await api.call("delete_item",{...payload,id:row.id,version:row.version,branch:row.branch,only});
+        else await api.call("delete",payload);
       }catch(error){
         if(api.ticket.aborted)return;
         if(error.status!==403&&error.status!==409)throw error;
         dlg.close();
         await Feedback.notice(error.status===409
           ?"تغيّر الطلب أو تجري طباعته حالياً. راجع القائمة المحدّثة قبل الحذف."
-          :"لم يعد حذف هذا الطلب متاحاً لك. ستُحدّث قائمة الطلبات.");
+          :"لم يعد الحذف متاحاً. ستُحدّث القائمة.");
         return api.reload();
       }
       this.lastChange=(this.lastChange||0)+1;
       dlg.close();
+      if(row&&!batch)return api.drop(row);
       await api.reload();
     }));
     footer.append(cancel,remove);
-    const numbering=batch.releasesNumber
+    const numbering=batch?.releasesNumber
       ?"هذا آخر طلب صادر. سيأخذ الطلب الجديد في السنة نفسها العدد "+batch.number+"."
       :"لن يتغيّر تسلسل الأعداد بحذف هذا الطلب.";
-    dlg.append(m("strong","",rows.length+" وكالة · "+branches),m("p","",numbering),
-      m("p","","سيُحذف الطلب بالكامل. تعود الوكالات غير المنجزة إلى قائمة الانتظار، وتبقى المنجزة بحالتها. لن تُحذف الأسماء أو الملاحظات."),footer);
+    if(row){
+      dlg.append(m("strong","",[row.name,this.branchName(row),Plate.printed(row.plate),row.vin].filter(Boolean).join(" · ")));
+      if(batch)dlg.append(m("p","",only?"هذه الوكالة الوحيدة في الطلب. سيُحذف الطلب معها. "+numbering
+        :"سيُحذف الاسم من "+label+" ويبقى العدد وترتيب بقية الأسماء كما هما. يمكنك إعادة طباعة الطلب بعد الحذف."));
+      dlg.append(m("p","","يبقى العقد والفورمة دون تغيير. يمكنك استعادة الوكالة من المحذوفات خلال ٧٢ ساعة كوكالة خارج الطلب."));
+    }else{
+      const branches=[...new Set(rows.map(i=>this.branchName(i)))].join("، ");
+      dlg.append(m("strong","",rows.length+" وكالة · "+branches),m("p","",numbering),
+        m("p","","سيُحذف الطلب بالكامل. تعود الوكالات غير المنجزة إلى قائمة الانتظار، وتبقى المنجزة بحالتها. لن تُحذف الأسماء أو الملاحظات."));
+    }
+    dlg.append(footer);
     cancel.focus();
   },
   candidates(api,batch){
@@ -498,24 +560,78 @@ const AgencyRegister={
     return api.records.items.filter(i=>i.received&&api.writing.includes(i.branch)&&
       (i.batch?i.batch===batch?.id:!i.completed&&(!this.branch||i.branch===this.branch)));
   },
-  pick(api,batch){
+  ordered(api,batch){
+    // Previously issued names keep their printed order. Old pending names
+    // without a recorded tick keep the previous fallback until rechecked.
+    return this.candidates(api,batch).sort((a,b)=>
+      Number(!!b.batch)-Number(!!a.batch) ||
+      (a.selectionOrder||0)-(b.selectionOrder||0) ||
+      (a.batchPosition||0)-(b.batchPosition||0) ||
+      (this.branchName(a)<this.branchName(b)?-1:this.branchName(a)>this.branchName(b)?1:0) ||
+      (a.created<b.created?-1:a.created>b.created?1:0) ||
+      (a.id<b.id?-1:a.id>b.id?1:0));
+  },
+  numberField(dlg,{nextNumber,currentYear}){
+    const m=this.make,box=m("label","agency-number"),hint=m("small"),input=m("input");
+    input.name="agencyNumber";input.ariaLabel="عدد الطلب";input.dir="ltr";
+    input.inputMode="numeric";input.maxLength=10;input.value=String(nextNumber);
+    input.onfocus=()=>input.select();
+    const read=()=>{
+      const text=normalizeDigits(input.value.trim()),value=Number(text);
+      const valid=/^[0-9]+$/.test(text)&&value>=nextNumber&&(value===nextNumber||value<=999999999);
+      input.setAttribute("aria-invalid",String(!valid));
+      hint.textContent=!valid?"أدخل العدد "+nextNumber+" أو عدداً أكبر حتى 9 أرقام.":value===nextNumber
+        ?"يمكن اختيار عدد أكبر.":"الطلب التالي سيحمل العدد "+(value+1)+".";
+      if(!valid)return null;
+      return value===nextNumber?{}:{number:value,year:currentYear};
+    };
+    input.oninput=read;
+    box.append(m("strong","","عدد الطلب"),input,m("bdi","","/ "+currentYear),hint);
+    dlg.append(box);read();
+    return ()=>{const choice=read();if(!choice)input.focus();return choice;};
+  },
+  async pick(api,batch){
+    if(api.busy||api.ticket.aborted)return;
+    // The register may have stayed open across midnight on New Year's Eve.
+    const year=today().slice(0,4);
+    if(!batch&&api.openedYear!==year){
+      try{
+        const {nextNumber,currentYear}=await api.call("list");
+        if(api.ticket.aborted)return;
+        Object.assign(api.records,{nextNumber,currentYear});api.openedYear=year;
+      }catch(error){if(!api.ticket.aborted)await Feedback.error(error);return;}
+    }
     const m=this.make,{dlg,run}=this.dialog(api,batch?"تعديل الطلب "+batch.number+" / "+batch.year:"طلب وكالات · "+(this.branch||"جميع الفروع"));
-    const list=m("div","agency-pick"),set=new Set(),btn=m("button","agency-primary");
-    const change=()=>{btn.textContent="معاينة الطلب ("+set.size+")";btn.disabled=!set.size;};
-    for(const row of this.candidates(api,batch)){
+    const list=m("div","agency-pick"),set=new Set(),ranks=new Map(),btn=m("button","agency-primary");
+    const readNumber=batch?()=>({}):this.numberField(dlg,api.records);
+    const change=()=>{
+      let n=0;
+      for(const id of set)ranks.get(id).textContent=++n;
+      btn.textContent="معاينة الطلب ("+set.size+")";btn.disabled=!set.size;
+    };
+    for(const row of this.ordered(api,batch)){
       const line=m("label"),input=m("input");input.type="checkbox";
+      const rank=m("b","agency-rank");ranks.set(row.id,rank);
       input.checked=!batch||!!row.batch;input.disabled=row.completed;
       if(input.checked)set.add(row.id);
-      input.onchange=()=>{if(input.checked)set.add(row.id);else set.delete(row.id);change();};
-      line.append(input,m("strong","",row.name),m("small","agency-branch",this.branchName(row)),m("span","",[Plate.printed(row.plate),row.vin].filter(Boolean).join(" · ")));
+      input.onchange=()=>{
+        if(input.checked)set.add(row.id);
+        else{set.delete(row.id);rank.textContent="";}
+        change();
+      };
+      line.append(input,rank,m("strong","",row.name),m("small","agency-branch",this.branchName(row)),m("span","",[Plate.printed(row.plate),row.vin].filter(Boolean).join(" · ")));
       if(batch&&!row.batch)line.append(m("small","","إضافة"));
       list.append(line);
     }
-    btn.onclick=()=>run(async()=>{await this.preview(api,batch,[...set],false);dlg.close();});
-    change();dlg.append(m("p","","تُدرج الأسماء المحددة بعلامة صح فقط. تبقى البقية بانتظار الطلب."),list,btn);
+    btn.onclick=()=>{
+      const jump=readNumber();
+      if(!jump)return;
+      return run(async()=>{await this.preview(api,batch,[...set],false,jump);dlg.close();});
+    };
+    change();dlg.append(m("p","","تُطبع الأسماء حسب ترتيب التحديد. لإرسال اسم إلى آخر الطلب، ألغِ تحديده ثم حدّده مجدداً."),list,btn);
   },
-  async preview(api,batch,ids,original){
-    const m=this.make,choice={batch:batch?.id,ids,original};
+  async preview(api,batch,ids,original,jump={}){
+    const m=this.make,choice={batch:batch?.id,ids,original,...jump};
     const view=await api.call("preview",choice);
     if(api.ticket.aborted)return;
     const {dlg,run,close,error}=this.dialog(api,"طلب وكالات · "+view.number+" / "+view.year);
@@ -547,7 +663,13 @@ const AgencyRegister={
     };
     print.disabled=true;
     print.onclick=()=>run(async()=>{
-      if(!original){await api.call("prepare",job);reserved=true;}
+      if(!original){
+        try{await api.call("prepare",job);reserved=true;}
+        catch(e){
+          if(e.status!==409)throw e;
+          throw Error("تغيّرت بيانات الطلب أو حُجز العدد للطباعة. أغلق المعاينة وحدّث القائمة ثم أعد المحاولة.");
+        }
+      }
       try{
         frame.contentWindow.focus();
         frame.contentWindow.print();
@@ -559,7 +681,10 @@ const AgencyRegister={
       if(!dlg.open||api.ticket.aborted)return;
       await this.sheet(frame,view);
       print.disabled=false;
-    }catch{error.textContent="تعذّر تحميل خط الطلب أو شعار المجموعة. أعد فتح المعاينة.";}
+    }catch(e){
+      error.textContent=e.message==="agency-row-overflow"?"بيانات إحدى الوكالات أطول من مساحة الصفحة. راجع النص وأعد المعاينة."
+        :"تعذّر تحميل خط الطلب أو شعار المجموعة. أعد فتح المعاينة.";
+    }
   },
   async sheet(frame,view){
     const doc=frame.contentDocument;
@@ -568,10 +693,12 @@ const AgencyRegister={
     const font=el("link");font.rel="stylesheet";font.href=new URL("assets/css/contract-font.css",location.href).href;
     const loaded=new Promise((ok,fail)=>{font.onload=ok;font.onerror=fail;});
     const css=el("style",`
-      @page{size:A4 portrait;margin:8mm}
+      @page{size:A4 portrait;margin:0}
       *{box-sizing:border-box}
-      body{margin:0;color:#102639;background:#fff;font:700 10.5pt/1.3 Alyamama,serif}
-      main{max-width:193mm;margin:auto}
+      body{margin:0;color:#102639;background:#fff;font:700 10.5pt/1.3 Alyamama,serif;-webkit-text-size-adjust:none;text-size-adjust:none}
+      main{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;background:white;
+        width:210mm;height:296.5mm;padding:8mm 8.5mm}
+      section{min-width:0;min-height:0;display:flex;flex-direction:column;justify-content:center}
       header{display:grid;grid-template-columns:36mm minmax(0,1fr) 36mm;align-items:center;gap:2mm;
         border-bottom:.6mm solid #193c57;padding-bottom:1.2mm;position:relative;break-after:avoid}
       header:after{content:"";position:absolute;bottom:-.6mm;right:0;width:29%;height:.6mm;background:#ae8744;print-color-adjust:exact}
@@ -579,19 +706,28 @@ const AgencyRegister={
       header>div{text-align:center;overflow-wrap:anywhere}header>div:last-child{text-align:end}
       small{display:block;font-size:9.5pt}h1{font-size:14pt;line-height:1.18;margin:0}
       h1,p{overflow-wrap:anywhere;white-space:pre-line;break-after:avoid}p{margin:1.2mm 0 1.5mm}
-      table{width:100%;border-collapse:collapse;table-layout:fixed;font:700 12pt/0.9 Alyamama,serif;
+      table{flex:none;width:100%;border-collapse:collapse;table-layout:fixed;font:700 12pt/0.9 Alyamama,serif;
         -webkit-print-color-adjust:exact;print-color-adjust:exact}
       th,td{border:.2mm solid #788f9f;padding:.36mm .65mm 0;text-align:center;vertical-align:middle;
         font:inherit;overflow-wrap:anywhere;white-space:pre-line}
       th{padding-block:.73mm .37mm;background:#dce7ef}
       .agency-row.shaded td{background:#eff4f8}
-      thead{display:table-header-group}tr,tbody:last-of-type{break-inside:avoid}
+      tr{break-inside:avoid}
+      td{padding-block:calc(.36mm + var(--extra,0px)) var(--extra,0px)}
       td bdi{display:block;unicode-bidi:isolate;font:inherit}
-      td[colspan]{border:none;padding:0;white-space:normal}
+      .flow h1,.flow p,.flow td{white-space:normal}
       footer{display:flex;align-items:center;justify-content:space-between;
-        margin-top:2mm;padding:1mm 4mm 4mm;border-top:.35mm solid #ae8744}
-      @media print{main{zoom:1!important}}
-      @media screen{body{background:#d7dde3;padding:10px}main{width:210mm;max-width:none;background:white;padding:8mm 8.5mm;min-height:297mm}}
+        margin-top:4mm;padding:2mm 3mm 4mm;border-top:.35mm solid #ae8744;white-space:nowrap}
+      @media print{
+        article{break-inside:avoid;break-after:page}
+        article:last-child{break-after:auto}
+      }
+      @media screen{
+        body{background:#d7dde3;padding:10px}
+        article{width:calc(210mm * var(--fit,1));height:calc(296.5mm * var(--fit,1));overflow:hidden;margin:auto}
+        article+article{margin-top:10px}
+        main{transform-origin:top right;transform:scale(var(--fit,1))}
+      }
     `);
     doc.head.append(font,css);
     const main=el("main"),header=el("header"),logo=el("img"),meta=el("div");
@@ -608,11 +744,9 @@ const AgencyRegister={
     for(const [name,width] of [["ت",4],["الاسم",25],["الفرع",9],["الشركة",12],["اللوحة",11],["رقم الشاصي",21],["الملاحظات",18]]){
       const th=el("th",name);th.style.width=width+"%";head.append(th);
     }
-    // A separate final row group keeps the signatures with the last entries
-    // even when a long request spans several sheets. The headings still repeat.
-    const body=table.createTBody(),closing=view.rows.length>2?table.createTBody():body;
+    const body=table.createTBody();
     view.rows.forEach((r,i)=>{
-      const tr=(i<view.rows.length-2?body:closing).insertRow();
+      const tr=body.insertRow();
       tr.className=i%2?"agency-row shaded":"agency-row";
       for(const value of [i+1,r.name,this.branchName(r),this.company(r)])tr.insertCell().textContent=value||"—";
       const plate=el("bdi",Plate.printed(r.plate)||"—"),vin=el("bdi",r.vin||"—");
@@ -622,17 +756,86 @@ const AgencyRegister={
       tr.insertCell().textContent=r.memo||"—";
     });
     const footer=el("footer");footer.append(el("b","عدد الوكالات  "+view.rows.length),el("b","مسؤول العقود"),el("b","المصادقة"));
-    const signatures=closing.insertRow().insertCell();
-    signatures.colSpan=head.cells.length;signatures.append(footer);
-    main.append(table);doc.body.replaceChildren(main);
+    const section=el("section"),page=el("article");
+    section.append(table);main.append(section,footer);page.append(main);doc.body.replaceChildren(page);
     await Promise.all([loaded,logo.decode()]);
     await doc.fonts.load("700 12pt Alyamama");await doc.fonts.ready;
-    // Fit the same A4 sheet used for printing without changing column widths.
-    const resize=()=>{main.style.zoom=String(Math.min(1,Math.max(.25,(doc.documentElement.clientWidth-22)/(210*96/25.4))));};
+    if(!frame.isConnected)return;
+    this.paginate(page,body,section);
+    // Scale finished pages, never the cells. A phone must preview the same
+    // line breaks and page count as a desktop printer.
+    const resize=()=>doc.documentElement.style.setProperty("--fit",Math.min(1,Math.max(.1,(doc.documentElement.clientWidth-21)/(210*96/25.4))));
     resize();
     const observer=new ResizeObserver(resize);observer.observe(frame);
     frame.closest("dialog").addEventListener("close",()=>observer.disconnect(),{once:true});
-    frame.contentWindow.onbeforeprint=()=>main.style.zoom=1;
-    frame.contentWindow.onafterprint=resize;
+  },
+  paginate(page,body,section){
+    // The footer owns its own A4 grid track. Measure after loading Alyamama:
+    // wrapped names, long follow-up notes and custom headings all affect fit.
+    const height=node=>node.getBoundingClientRect().height;
+    const mm=96/25.4,table=body.parentElement;
+    if(height(section)<90*mm)page.classList.add("flow");
+    const available=height(section)-height(table.tHead)-4;
+    const pages=[];
+    const place=(row,h)=>{
+      let part=pages.at(-1);
+      if(!part||part.used+h>available){
+        part={rows:[],used:0};pages.push(part);
+      }
+      part.rows.push({row,h});part.used+=h;
+    };
+    const measured=Array.from(body.rows,row=>[row,height(row)]);
+    for(const [row,h] of measured){
+      if(h<=available){place(row,h);continue;}
+      // A very long comment may be taller than a blank sheet. Keep the
+      // identity on each continuation and never clip the comment at a footer.
+      row.classList.add("flow");
+      let current=row;
+      while(height(current)>available){
+        const cell=current.cells[6],chars=Array.from(cell.textContent);
+        cell.textContent="";
+        if(height(current)>available||!chars.length)throw Error("agency-row-overflow");
+        let lo=0,hi=chars.length;
+        while(lo+1<hi){
+          const mid=Math.floor((lo+hi)/2);
+          cell.textContent=chars.slice(0,mid).join("");
+          if(height(current)<=available)lo=mid;else hi=mid;
+        }
+        if(!lo)throw Error("agency-row-overflow");
+        cell.textContent=chars.slice(0,lo).join("");
+        place(current,height(current));
+        current=current.cloneNode(true);
+        current.cells[6].textContent=chars.slice(lo).join("");
+        body.append(current);
+      }
+      place(current,height(current));
+    }
+    // Avoid a nearly empty final page without increasing the page count.
+    const last=pages.at(-1),prev=pages.at(-2);
+    if(prev&&last.used<available/2){
+      while(prev.rows.length>1){
+        const item=prev.rows.at(-1);
+        if(prev.used-last.used<=item.h||last.used+item.h>available)break;
+        prev.rows.pop();prev.used-=item.h;
+        last.rows.unshift(item);last.used+=item.h;
+      }
+    }
+    body.replaceChildren();
+    const blank=page.cloneNode(true),doc=page.ownerDocument;
+    pages.forEach(({rows,used},index)=>{
+      const sheet=index?blank.cloneNode(true):page,grid=sheet.querySelector("tbody");
+      // Fill the available area above half capacity. Centre smaller tables
+      // with comfortable spacing instead of stretching one name over a page.
+      const spare=Math.max(0,available-used)/rows.length;
+      const extra=used>=available/2?spare:Math.min(spare,5*mm);
+      grid.style.setProperty("--extra",Math.floor(extra*32)/64+"px");
+      for(const {row} of rows)grid.append(row);
+      if(pages.length>1){
+        const count=doc.createElement("small");
+        count.textContent="صفحة "+(index+1)+" من "+pages.length;
+        sheet.querySelector("footer").append(count);
+      }
+      if(index)doc.body.append(sheet);
+    });
   }
 };

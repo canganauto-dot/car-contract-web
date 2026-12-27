@@ -124,3 +124,15 @@ CREATE TABLE IF NOT EXISTS cf_employee_document_access(
  version INTEGER NOT NULL DEFAULT 1,
  PRIMARY KEY(workspace,employee)
 );
+
+-- Pending selections share one order across branches. Issued batches retain
+-- their immutable order in print_rows. The counter is never a request number.
+CREATE TABLE IF NOT EXISTS cf_agency_selection(
+ position INTEGER PRIMARY KEY AUTOINCREMENT,
+ item_id TEXT NOT NULL UNIQUE REFERENCES contract_private__agency_items(id) ON DELETE CASCADE
+);
+
+-- A later edit of a sales form must not automatically recreate a removed agency.
+CREATE TABLE IF NOT EXISTS cf_agency_form_exclusions(
+ form_id TEXT PRIMARY KEY NOT NULL REFERENCES contract_private__sales_forms(id) ON DELETE CASCADE
+);

@@ -3,7 +3,7 @@
 const actions = new Set(
   `
 account_info account_pending account_seen account_review account_request account_apply account_avatar
-agency_cancel agency_confirm agency_delete agency_list agency_prepare agency_preview
+agency_cancel agency_confirm agency_delete agency_delete_item agency_list agency_prepare agency_preview
 agency_save agency_settings agent_directory agent_directory_save alerts
 bank_append bank_catalog bank_catalog_save bank_history
 alerts_seen approve_design archive_edit_check assign_form_seller brand_save

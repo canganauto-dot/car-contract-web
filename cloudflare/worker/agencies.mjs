@@ -4,6 +4,7 @@ import { AuthError } from "./auth.mjs";
 import { Conflict } from "./management.mjs";
 import { jsonObject, unpack, sha256 } from "./data.mjs";
 import { revisionData } from "./archive.mjs";
+import { trashRow } from "./form-changes.mjs";
 import { timestampUTC } from "./workspace.mjs";
 import { expect, atomic } from "./transaction.mjs";
 
@@ -179,42 +180,102 @@ async function fetchBatches(db, s) {
     };
     map.set(b.id, { ids, summary, managed });
   }
-  return map;
+  const tail = results.find((b) => b.year === currentYear);
+  const nextNumber = tail ? tail.number + Number(tail.branch_ids !== "[]") : 1;
+  return { map, currentYear, nextNumber };
 }
-async function deleteBatch(db, s, actor, p, map) {
+async function batchRemoval(db, s, actor, p, map, item = null) {
   if (!uid(p.batch) || !Number.isSafeInteger(p.revision))
     throw new AuthError(400);
   const batch = map.get(p.batch);
-  if (!batch?.summary.deletable) throw new AuthError(403);
-  const { number, year, revision, releasesNumber } = batch.summary;
-  if (p.revision !== revision ||
-      (p.releasesNumber !== undefined && p.releasesNumber !== releasesNumber))
+  if (!batch?.summary.deletable || (item && !batch.summary.editable))
+    throw new AuthError(403);
+  const { number, year, revision } = batch.summary;
+  if (p.revision !== revision) throw new Conflict();
+  const {rows} = await frozen(db, s, map, p.batch);
+  const remaining = item ? rows.filter((r) => r.id !== item.id) : [];
+  const retire = remaining.length === 0;
+  const releasesNumber = retire && batch.summary.releasesNumber;
+  if ((item && (remaining.length !== rows.length-1 || p.only !== retire)) ||
+      (retire && (item || p.releasesNumber !== undefined) && p.releasesNumber !== releasesNumber))
     throw new Conflict();
+  // Preserve exactly what was issued for all other names. Live edits to their
+  // notes or forms should only reach the printout on explicit replacement.
+  let branches = [];
+  if (!retire) {
+    const { results } = await db.prepare(
+      "SELECT id,branch_id FROM contract_private__agency_items WHERE workspace=? AND batch_id=? AND id<>?",
+    ).bind(s.co,p.batch,item.id).all();
+    const items = new Set(results.map((r)=>r.id));
+    if (items.size !== remaining.length || remaining.some((r)=>!items.has(r.id))) throw new Conflict();
+    branches = [...new Set(results.map((r)=>r.branch_id))].sort();
+    if (branches.some((id)=>!s.write.has(id))) throw new AuthError(403);
+  }
   const now = timestampUTC();
   // Do not move the counter under an unconfirmed print of the next number.
   // Recheck the tail in the transaction in case a different clerk just issued it.
-  await atomic(db, [
+  const tasks = [
+    ...(item && s.agencyAdmin ? [stillAdmin(db,actor,s.co)] : []),
     db.prepare(
       `UPDATE contract_private__agency_batches
-       SET branch_ids='[]',print_rows='[]',request_text='{}',revision=revision+1,updated_at=?
+       SET branch_ids=?,print_rows=?,request_text=CASE WHEN ?=1 THEN '{}' ELSE request_text END,
+           revision=revision+1,updated_at=?
        WHERE workspace=? AND id=? AND revision=? AND branch_ids<>'[]'
+         AND (?=1 OR created_at>?)
          AND (?=1 OR id IN (SELECT id FROM contract_private__agency_batches
               WHERE workspace=? ORDER BY ${issueOrder} LIMIT ${staffLimit}))
          AND (?=0 OR id=(SELECT id FROM contract_private__agency_batches
               WHERE workspace=? ORDER BY ${issueOrder} LIMIT 1))
          AND NOT EXISTS (SELECT 1 FROM contract_private__agency_leases
-              WHERE workspace=? AND issue_year=? AND seq IN (?,?) AND expires_at>?)`,
-    ).bind(now, s.co, p.batch, revision, +batch.managed, s.co,
-      +releasesNumber, s.co, s.co, year, number, releasesNumber ? number+1 : number, now),
+              WHERE workspace=? AND issue_year=? AND (seq=? OR (?=1 AND seq>?)) AND expires_at>?)`,
+    ).bind(json(branches), json(remaining), +retire, now, s.co, p.batch, revision,
+      +(!item || s.agencyAdmin), timestampUTC(Date.now()-week), +batch.managed, s.co,
+      +releasesNumber, s.co, s.co, year, number, +releasesNumber, number, now),
     expect(db, "changes()=1"),
+    ...batch.ids.map((branch) =>
+      audit(db, s, actor, retire ? "agency_delete" : "agency_amend", "agency_batch", p.batch,
+        { year, number, revision, releasesNumber }, branch),
+    ),
+  ];
+  if (!item) tasks.push(
+    db.prepare(
+      `INSERT OR IGNORE INTO cf_agency_selection(item_id)
+       SELECT i.id FROM json_each(?) j JOIN contract_private__agency_items i ON i.id=j.value
+       WHERE i.workspace=? AND i.batch_id=? AND i.received=1 ORDER BY j.key`,
+    ).bind(json(rows.map((r)=>r.id)), s.co, p.batch),
     db.prepare(
       `UPDATE contract_private__agency_items SET batch_id=NULL,version=version+1
        WHERE workspace=? AND batch_id=?`,
     ).bind(s.co, p.batch),
-    ...batch.ids.map((branch) =>
-      audit(db, s, actor, "agency_delete", "agency_batch", p.batch,
-        { year, number, revision, releasesNumber }, branch),
-    ),
+  );
+  return tasks;
+}
+
+async function deleteItem(db, s, actor, p, map) {
+  if (!uid(p.id) || !Number.isSafeInteger(p.version)) throw new AuthError(400);
+  if (!s.write.has(s.branch)) throw new AuthError(403);
+  const [row] = await readItems(db, s, map, [p.id]);
+  if (!row || row.branch_id !== s.branch) throw new AuthError(403);
+  if (row.version !== p.version || row.batch_id !== (p.batch ?? null)) throw new Conflict();
+  const now = timestampUTC();
+  const tasks = row.batch_id ? await batchRemoval(db,s,actor,p,map,row) : [];
+  if (row.form_id) tasks.push(
+    db.prepare("INSERT INTO cf_agency_form_exclusions(form_id) VALUES(?)").bind(row.form_id),
+  );
+  // The form, contract and signed copies stay untouched. Only the agency and
+  // its inclusion tick move out of the register. Restoration returns it unissued.
+  await atomic(db, [
+    ...tasks,
+    trashRow(db, s.read.get(s.branch), "agency", row.id,
+      {buyer:row.item.name,number:row.item.plate||row.item.vin},
+      {form:row.form_id, receipt:row.receipt, overrides:row.overrides, received:row.received,
+        completed:row.completed, memo:row.memo, version:row.version, created:row.created_at}, now),
+    db.prepare(`DELETE FROM contract_private__agency_items WHERE workspace=? AND branch_id=?
+      AND id=? AND active=1 AND version=? AND batch_id IS ?`)
+      .bind(s.co,s.branch,row.id,row.version,row.batch_id),
+    expect(db,"changes()=1"),
+    audit(db,s,actor,"agency_delete_item","agency",row.id,
+      {version:row.version,batch:row.batch_id},s.branch),
   ]);
   return true;
 }
@@ -240,23 +301,23 @@ async function projectItem(db, s, map, r) {
     const b = map.get(r.batch_id);
     if (!b) throw new Conflict();
     // A partial-branch reader can see only their own entry in a shared batch.
-    if (!b.rows && !b.items) {
-      const source = await db
-        .prepare(
-          "SELECT print_rows FROM contract_private__agency_batches WHERE id=? AND workspace=? AND revision=?",
-        )
-        .bind(r.batch_id, s.co, b.summary.revision)
-        .first();
-      if (!source) throw new Conflict();
-      b.items ??= new Map(
-        JSON.parse(await unpack(db, source.print_rows))
-          .filter((row) =>
-            [...s.read.values()].some((b) => b.name === row.branch),
+    if (!b.items) {
+      let rows = b.rows;
+      if (!rows) {
+        const source = await db
+          .prepare(
+            "SELECT print_rows FROM contract_private__agency_batches WHERE id=? AND workspace=? AND revision=?",
           )
-          .map((row) => [row.id, row]),
-      );
+          .bind(r.batch_id, s.co, b.summary.revision)
+          .first();
+        if (!source) throw new Conflict();
+        rows = JSON.parse(await unpack(db, source.print_rows));
+      }
+      const allowed = new Set([...s.read.values()].map((grant) => grant.name));
+      b.items = new Map(rows.filter((row) => allowed.has(row.branch))
+        .map((row, index) => [row.id, { ...row, batchPosition: index + 1 }]));
     }
-    old = b.rows?.find((x) => x.id === r.id) ?? b.items?.get(r.id);
+    old = b.items.get(r.id);
   }
   const src =
     old ??
@@ -275,6 +336,7 @@ async function projectItem(db, s, map, r) {
     branch: s.read.get(r.branch_id).name,
     id: r.id,
     batch: r.batch_id,
+    selectionOrder: r.selection_order,
     received: !!r.received,
     completed: !!r.completed,
     memo: r.memo,
@@ -282,8 +344,9 @@ async function projectItem(db, s, map, r) {
     created: iso(r.created_at),
   };
 }
-const itemsSql = `SELECT i.*,f.data,c.code AS brand,r.company_id,r.branch_id AS receipt_branch,r.custom_fields,r.issued_form_id
+const itemsSql = `SELECT i.*,q.position AS selection_order,f.data,c.code AS brand,r.company_id,r.branch_id AS receipt_branch,r.custom_fields,r.issued_form_id
  FROM contract_private__agency_items i LEFT JOIN contract_private__sales_forms f ON f.id=i.form_id
+ LEFT JOIN cf_agency_selection q ON q.item_id=i.id
  LEFT JOIN app__companies c ON c.id=f.company_id
  LEFT JOIN app__revisions r ON r.id=i.receipt
  WHERE i.workspace=? AND i.active=1 AND i.branch_id IN(SELECT value FROM json_each(?))`;
@@ -390,7 +453,12 @@ async function save(db, id, s, p, map) {
  VALUES(?,?,?,?,?,?,0,1,1,?)`,
         )
         .bind(key, s.co, branch, patch, +received, memo, now);
-  await atomic(db, [
+  // A memo edit or completion update must not move a checked name. SQLite
+  // serializes the counter and item version together, including same-ms taps.
+  const selection = received === row.received ? [] : [received
+    ? db.prepare("INSERT INTO cf_agency_selection(item_id) VALUES(?) RETURNING position").bind(key)
+    : db.prepare("DELETE FROM cf_agency_selection WHERE item_id=?").bind(key)];
+  const writes = await atomic(db, [
     ...(row.batch && s.agencyAdmin ? [stillAdmin(db, id, s.co)] : []),
     write,
     expect(db, "changes()=1"),
@@ -404,9 +472,11 @@ async function save(db, id, s, p, map) {
       { received, completed, version },
       branch,
     ),
+    ...selection,
   ]);
   return {
     ...next,
+    selectionOrder: received ? (selection.length ? writes.at(-1).results[0].position : row.selectionOrder) : null,
     branch: p.branch,
     companyName: s.brands.get(next.company) ?? next.companyName,
     id: key,
@@ -435,7 +505,7 @@ async function receipt(db, s, id, p, map) {
 }
 const compact = (row) => {
   const copy = { ...row };
-  for (const key of ["batch", "completed", "created"]) delete copy[key];
+  for (const key of ["batch", "completed", "created", "selectionOrder", "batchPosition"]) delete copy[key];
   return copy;
 };
 export async function agencies(db, id, p) {
@@ -449,9 +519,10 @@ export async function agencies(db, id, p) {
       .bind(co)
       .first()) ?? fallback;
   if (p.action === "agency_settings") return settings(db, id, s, p, old);
-  const map = await fetchBatches(db, s);
+  const { map, currentYear, nextNumber } = await fetchBatches(db, s);
   if (p.action === "agency_list")
     return {
+      currentYear, nextNumber,
       unlimitedEdits: s.agencyAdmin,
       branches: [...s.read.values()]
         .map((b) => ({ name: b.name, write: b.writing }))
@@ -462,7 +533,11 @@ export async function agencies(db, id, p) {
         .map((b) => b.summary),
     };
   if (p.action === "agency_save") return save(db, id, s, p, map);
-  if (p.action === "agency_delete") return deleteBatch(db, s, id, p, map);
+  if (p.action === "agency_delete_item") return deleteItem(db, s, id, p, map);
+  if (p.action === "agency_delete") {
+    await atomic(db,await batchRemoval(db,s,id,p,map));
+    return true;
+  }
   const preview = p.action === "agency_preview",
     replace = p.batch ?? null;
   if (preview && replace && p.original === true) {
@@ -501,14 +576,25 @@ export async function agencies(db, id, p) {
   const date = batch?.summary.date ?? day(now),
     year = Number(date.slice(0, 4));
   const next = batch ? null : await db.prepare(nextNumberSql).bind(co, year).first();
-  const number = batch?.summary.number ?? next?.n ?? 1;
+  const automatic = batch?.summary.number ?? next?.n ?? 1;
+  const number = p.number === undefined ? automatic : p.number;
+  if (!Number.isSafeInteger(number) || number < 1 || (number !== automatic && number > 999999999))
+    throw new AuthError(400);
+  // A cached form must not carry December's manual jump into a new year.
+  if (((p.year !== undefined || p.number !== undefined) && p.year !== year) ||
+      number < automatic || (batch && number !== automatic))
+    throw new Conflict();
   if (!Array.isArray(p.ids) || !p.ids.length || !p.ids.every(uid))
     throw new AuthError(400);
   const ids = new Set(p.ids);
+  if (ids.size !== p.ids.length) throw new AuthError(400);
   const records = await readItems(db, s, map, [...ids], replace);
   if (records.some((r) => !s.write.has(r.branch_id))) throw new AuthError(403);
-  const selected = records.filter((r) => ids.has(r.id));
-  if (selected.length !== ids.size) throw new AuthError(403);
+  // The picker submits its ordered set, including any last-minute rechecks.
+  // Do not let the register's date sort or branch groups change the sheet.
+  const byId = new Map(records.map((r) => [r.id, r]));
+  const selected = p.ids.map((key) => byId.get(key));
+  if (selected.some((r) => !r)) throw new AuthError(403);
   if (
     records.some((r) =>
       ids.has(r.id)
@@ -518,12 +604,6 @@ export async function agencies(db, id, p) {
     )
   )
     throw new Conflict();
-  selected.sort(
-    (a, b) =>
-      by(a.item.branchLabel || a.item.branch, b.item.branchLabel || b.item.branch) ||
-      by(a.created_at, b.created_at) ||
-      by(a.id, b.id),
-  );
   const rows = selected.map((r) => compact(r.item));
   const chosen = [...new Set(selected.map((r) => r.branch_id))].sort();
   const affected = [...new Set([...chosen, ...(batch?.ids ?? [])])];
@@ -541,9 +621,9 @@ export async function agencies(db, id, p) {
     rows,
     requestText,
   };
-  const proof = await sha256(
-    new TextEncoder().encode(json(next?.released ? [result, next.released] : result)),
-  );
+  const snapshot = number !== automatic ? [result, automatic, next?.released ?? null]
+    : next?.released ? [result, next.released] : result;
+  const proof = await sha256(new TextEncoder().encode(json(snapshot)));
   if (preview) return { ...result, token: proof };
   if (proof !== p.token) throw new Conflict();
   const guards = [
@@ -561,10 +641,13 @@ export async function agencies(db, id, p) {
       : expect(
           db,
           `coalesce((SELECT n FROM (${nextNumberSql})),1)=?
+            AND NOT EXISTS (SELECT 1 FROM contract_private__agency_leases
+              WHERE workspace=? AND issue_year=? AND seq>=? AND seq<>? AND expires_at>?)
             AND coalesce((SELECT version FROM contract_private__agency_preferences WHERE workspace=?),0)=?`,
           co,
           year,
-          number,
+          automatic,
+          co, year, automatic, number, at,
           co,
           old.version,
         ),
@@ -627,7 +710,7 @@ export async function agencies(db, id, p) {
   } else {
     // Consume the empty reservation only on confirmation. The replacement
     // gets a fresh ID so stale edits, print receipts and links cannot target it.
-    if (next?.released) {
+    if (next?.released && number === automatic) {
       tasks.push(
         db.prepare("DELETE FROM contract_private__agency_confirmations WHERE batch_id=?")
           .bind(next.released),
@@ -665,6 +748,8 @@ export async function agencies(db, id, p) {
       )
       .bind(key, co, json([...ids])),
     expect(db, "changes()=?", ids.size),
+    db.prepare("DELETE FROM cf_agency_selection WHERE item_id IN (SELECT value FROM json_each(?))")
+      .bind(json(p.ids)),
     db
       .prepare(
         `INSERT INTO contract_private__agency_confirmations(request_id,actor_id,token,batch_id,revision,confirmed_at) VALUES(?,?,?,?,?,?)`,
@@ -698,7 +783,7 @@ export async function agencies(db, id, p) {
     await atomic(db, tasks);
   } catch (e) {
     if (e instanceof Conflict) {
-      const prior = await receipt(db, s, id, p, await fetchBatches(db, s));
+      const prior = await receipt(db, s, id, p, (await fetchBatches(db, s)).map);
       if (prior) return prior;
     }
     throw e;

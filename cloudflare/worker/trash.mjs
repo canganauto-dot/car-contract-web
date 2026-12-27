@@ -24,6 +24,7 @@ const adminOrContracts = (g) =>
   g?.member &&
   (g.manager || g.department === "contracts") &&
   g.department !== "hr";
+const agencyAccess = (g) => !!(g?.contracts && g.archive && g.writing);
 const audit = (db, g, id, action, type, key, now, detail = {}) =>
   stmt(
     db,
@@ -58,8 +59,8 @@ export async function listTrash(db, id, p) {
     const policies =
       code === p.company ? requested : await branchPolicy(db, id, code);
     for (const [branch, g] of policies)
-      if (adminOrContracts(g))
-        access[branch] = { archive: g.archive, purge: g.admin };
+      if (adminOrContracts(g) || agencyAccess(g))
+        access[branch] = { documents: adminOrContracts(g), archive: g.archive, agency: agencyAccess(g), purge: g.admin };
   }
   let before = "9999-12-31 23:59:59+00";
   if (p.before != null) {
@@ -77,7 +78,9 @@ export async function listTrash(db, id, p) {
     `SELECT t.id,t.kind,t.caption,t.removed_at,t.expires_at,c.code company,b.name branch,json_extract(a.value,'$.purge') can_purge
  FROM contract_private__trash t JOIN json_each(?) a ON a.key=t.branch_id
  JOIN app__branches b ON b.id=t.branch_id AND b.company_id=t.company_id JOIN app__companies c ON c.id=b.company_id
- WHERE (t.kind='form' OR json_extract(a.value,'$.archive')) AND t.expires_at>? AND (t.removed_at,t.id)<(?,?)
+ WHERE (CASE WHEN t.kind='agency' THEN json_extract(a.value,'$.agency')
+          ELSE json_extract(a.value,'$.documents') AND (t.kind='form' OR json_extract(a.value,'$.archive')) END)
+   AND t.expires_at>? AND (t.removed_at,t.id)<(?,?)
  ORDER BY t.removed_at DESC,t.id DESC LIMIT 100`,
     JSON.stringify(access),
     timestampUTC(),
@@ -541,7 +544,7 @@ export async function manageTrash(db, id, p) {
   if (!t) conflict();
   const g = (await branchPolicy(db, id, p.company)).get(t.branch_id);
   if (
-    !adminOrContracts(g) ||
+    (t.kind === "agency" ? !agencyAccess(g) : !adminOrContracts(g)) ||
     g.company !== t.company_id ||
     (t.kind !== "form" && !g.archive) ||
     (p.action === "trash_purge" && !g.admin)
@@ -558,7 +561,20 @@ export async function manageTrash(db, id, p) {
     changed(db),
   ];
   if (p.action === "trash_restore") {
-    if (t.kind === "form") {
+    if (t.kind === "agency") {
+      if (x.form) jobs.push(
+        stmt(db,`DELETE FROM cf_agency_form_exclusions WHERE form_id=? AND EXISTS(
+          SELECT 1 FROM contract_private__sales_forms f JOIN app__branches b ON b.id=f.branch_id
+          WHERE f.id=? AND b.code=? AND f.removed_at IS NULL AND f.rejected_at IS NULL)`,
+          x.form,x.form,g.code),
+        changed(db),
+      );
+      jobs.push(stmt(db,`INSERT INTO contract_private__agency_items
+        (id,workspace,branch_id,form_id,receipt,overrides,received,completed,memo,active,version,created_at)
+        VALUES(?,?,?,?,?,?,?,?,?,1,?,?)`,t.record,g.company,g.branch,x.form,x.receipt,
+        x.overrides,x.received,x.completed,x.memo,x.version+1,x.created));
+      if (x.received) jobs.push(stmt(db,"INSERT INTO cf_agency_selection(item_id) VALUES(?)",t.record));
+    } else if (t.kind === "form") {
       const form = await stmt(
         db,
         "SELECT * FROM contract_private__sales_forms WHERE id=? AND branch_id=? AND company_id=?",

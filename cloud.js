@@ -217,7 +217,7 @@ const Cloud = {
     const company=action==="agency_save"&&data.workspace?data.company:data.company||this.company?.id;
     const body=JSON.stringify({...data,company,action});
     if(token&&["list","forms_list","document_page","ownership_list","alerts"].includes(action))return this.sharedList(body,token,signal,action);
-    const changes=/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|assign_form_seller|repeat_create|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|update|move_contract|qr_change|qr_read|bank_append|agency_(?:save|confirm|delete|cancel|settings)|trash_(?:restore|purge|staff_draft)|document_permissions_save|logout)$/.test(action);
+    const changes=/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|assign_form_seller|repeat_create|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|update|move_contract|qr_change|qr_read|bank_append|agency_(?:save|confirm|delete|delete_item|cancel|settings)|trash_(?:restore|purge|staff_draft)|document_permissions_save|logout)$/.test(action);
     if(changes||action==="alerts_seen")this.pendingLists.clear();
     let result;
     try{result=await this.send(body,token,authenticated,signal,action);}

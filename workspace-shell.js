@@ -51,7 +51,7 @@ const WorkspaceShell={
     const heading=document.createElement("h3"),hint=document.createElement("p"),items=document.createElement("div");
     heading.textContent="المحذوفات";hint.textContent="يمكن استعادة العنصر خلال ٧٢ ساعة من حذفه.";
     const close=SalesForms.button("إغلاق",()=>dlg.close());
-    const types={document:"مستند",form:"استمارة",draft:"مسودة",revision:"إصدار سابق",transfer:"نقل ملكية"};
+    const types={document:"مستند",form:"استمارة",draft:"مسودة",revision:"إصدار سابق",transfer:"نقل ملكية",agency:"وكالة"};
     const ui=SalesForms,state=ui.filterState("trash"),status=ui.el("output");
     const {period,pick,range}=ui.periodControls(state,()=>draw());
     state.oldest=false;
@@ -146,7 +146,7 @@ const WorkspaceShell={
     if(Cloud.formsReady&&!Cloud.restricted)item("المسودات","edit",()=>SalesForms.visit("drafts"));
     if(!Cloud.formsReady&&!seed.offline&&!Cloud.restricted)
       item("سحب كشف","download",()=>SalesForms.exportArchive()).id="exportExcel";
-    if(Cloud.enabled&&(Cloud.company?.department==="contracts"||SalesForms.managesBranches))
+    if(Cloud.enabled&&(Cloud.company?.department==="contracts"||SalesForms.managesBranches||Cloud.company?.department==="management"&&AgencyRegister.allowed()))
       item("المحذوفات","trash",()=>this.trash());
     if(Cloud.enabled&&(Cloud.company?.role==="administrator"||Cloud.company?.role==="branch_manager"||Object.values(Cloud.company?.branchRoles||{}).includes("branch_manager")))item("سجل الأخطاء","history",()=>Diagnostics.show());
     if(!Cloud.restricted)item("طباعة نموذج فارغ","print",()=>BlankModel.open());

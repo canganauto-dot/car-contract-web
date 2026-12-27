@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fixture } from "./db.mjs";
+import { readFileSync } from "node:fs";
+import { fixture, staging } from "./db.mjs";
 import { agencies } from "../worker/agencies.mjs";
+import { listTrash, manageTrash, expireTrash } from "../worker/trash.mjs";
+import { agencyMutation } from "../worker/form-changes.mjs";
 
 function setup(t) {
   const db = fixture();
@@ -34,9 +37,9 @@ function setup(t) {
       name: "تجربة",
       received,
     });
-  const job = async (ids, batch) => {
-    const preview = await call("preview", { ids, batch });
-    return { token: preview.token, ids, batch, request: crypto.randomUUID() };
+  const job = async (ids, batch, options = {}) => {
+    const preview = await call("preview", { ids, batch, ...options });
+    return { token: preview.token, ids, batch, ...options, request: crypto.randomUUID() };
   };
   const issue = async (items, batch) => {
     const request = await job(items.map((row) => row.id), batch);
@@ -76,6 +79,247 @@ test("agency display overrides preserve access, original prints and valid compan
   db.exec("UPDATE contract_private__agency_batches SET created_at='2000-02-01 10:00:00+00'");
   await assert.rejects(call("save",{branch:"A",id,version:6,branchLabel:"B"}),{status:409});
   await assert.rejects(call("save",{branch:"A",id,version:6,company:"",companyName:"اختبار"}),{status:409});
+});
+
+test("tick order survives reloads, edits, rechecks and cross-branch print revisions", async t => {
+  const {call,create,job}=setup(t);
+  const a=await create("A",false), b=await create("B",false), c=await create("A",false);
+  const save=(r,changes)=>call("save",{id:r.id,branch:r.branch,version:r.version,...changes});
+  const b1=await save(b,{received:true}), a1=await save(a,{received:true});
+  const c1=await save(c,{received:true});
+  const b2=await save(b1,{memo:"تعديل"});
+  assert.equal(b2.selectionOrder,b1.selectionOrder);
+  const checked=async()=>(await call("list")).items.filter(r=>r.received)
+    .sort((l,r)=>l.selectionOrder-r.selectionOrder).map(r=>r.id);
+  assert.deepEqual(await checked(),[b.id,a.id,c.id]);
+  const a2=await save(a1,{received:false});
+  assert.equal(a2.selectionOrder,null);
+  const a3=await save(a2,{received:true});
+  assert(a3.selectionOrder>c1.selectionOrder);
+  assert.deepEqual(await checked(),[b.id,c.id,a.id]);
+  const ids=[c.id,a.id,b.id]; // moved B to the end in the picker
+  const issue=await job(ids);
+  await assert.rejects(call("prepare",{...issue,ids:[...ids].reverse()}),{status:409});
+  await assert.rejects(job([...ids,c.id]),{status:400});
+  const preview=await call("prepare",issue);
+  assert.deepEqual(preview.rows.map(r=>r.id),ids);
+  assert(preview.rows.every(r=>!("selectionOrder" in r)&&!("batchPosition" in r)));
+  const {batch}=await call("confirm",issue);
+  const displayed=async()=>(await call("list")).items.sort((l,r)=>l.batchPosition-r.batchPosition).map(r=>r.id);
+  assert.deepEqual(await displayed(),ids);
+  const reordered=[a.id,b.id,c.id];
+  const correction=await job(reordered,batch);
+  await call("prepare",correction);
+  assert.deepEqual((await call("preview",{batch,original:true})).rows.map(r=>r.id),ids);
+  const updated=await call("confirm",correction);
+  assert.deepEqual(await displayed(),reordered);
+  assert.deepEqual((await call("preview",{batch,original:true})).rows.map(r=>r.id),reordered);
+  await call("delete",updated);
+  assert.deepEqual(await checked(),reordered);
+});
+
+test("existing pending selections recover their last tick from history, ignoring notes and issued names",async t=>{
+  const {db,call,create,issue}=setup(t);
+  const first=await create(), second=await create("B"), issued=await create();
+  await issue([issued]);
+  await call("save",{branch:"A",id:first.id,version:1,received:false});
+  const third=await create("B");
+  await call("save",{branch:"A",id:first.id,version:2,received:true});
+  await call("save",{branch:"B",id:second.id,version:1,memo:"متابعة"});
+  db.exec("DELETE FROM cf_agency_selection");
+  const migrate=readFileSync(new URL("../worker/backfill-agency-selection.sql",import.meta.url),"utf8");
+  const order=()=>db.prepare("SELECT item_id,position FROM cf_agency_selection ORDER BY position").all();
+  db.exec(migrate);
+  const initial=order();
+  assert.deepEqual(initial.map(r=>r.item_id),[second.id,third.id,first.id]);
+  db.exec(migrate);
+  assert.deepEqual(order(),initial);
+});
+
+test("a forward agency number is reserved only during printing and committed only once", async t=>{
+  const {call,create,job,issue}=setup(t);
+  const first=await issue([await create()]);
+  const {currentYear:year,nextNumber}=await call("list");
+  assert.equal(nextNumber,2);
+  const a=await create("B"), b=await create();
+  const jump=number=>job([a.id],null,{year,number});
+  for(const number of [0,-1,1.5,"42",null,1e10])await assert.rejects(jump(number),{status:400});
+  await assert.rejects(jump(1),{status:409});
+  await assert.rejects(job([a.id],null,{number:42}),{status:409});
+  await assert.rejects(job([a.id],null,{number:42,year:year+1}),{status:409});
+  const high=await jump(42), normal=await job([b.id]);
+  assert.equal((await call("list")).nextNumber,2);
+  await call("prepare",high);
+  await assert.rejects(call("prepare",normal),{status:409});
+  await assert.rejects(call("prepare",await jump(45)),{status:409});
+  await assert.rejects(call("delete",first),{status:409});
+  await call("cancel",high);
+  await call("prepare",normal);
+  await assert.rejects(call("prepare",high),{status:409});
+  await call("confirm",normal);
+  await assert.rejects(call("prepare",high),{status:409});
+  const updated=await jump(42);
+  assert.equal((await call("prepare",updated)).number,42);
+  await assert.rejects(call("confirm",{...updated,number:43}),{status:409});
+  const printed=await call("confirm",updated);
+  assert.deepEqual(await call("confirm",updated),printed);
+  assert.equal((await call("list",{branch:"A"})).nextNumber,43);
+  await assert.rejects(job([a.id],printed.batch,{year,number:43}),{status:409});
+  assert.equal((await call("preview",{batch:printed.batch,original:true})).number,42);
+  await call("delete",printed);
+  assert.equal((await call("list")).nextNumber,42);
+  const skipReleased=await jump(60);
+  await call("prepare",skipReleased);
+  await call("confirm",skipReleased);
+  assert.equal((await call("list")).nextNumber,61);
+});
+
+test("Baghdad New Year starts at one even after a manual jump and keeps last year's original",async t=>{
+  const {call,create,job,issue}=setup(t);
+  let now=Date.parse("2030-12-31T20:59:58Z");
+  t.mock.method(Date,"now",()=>now);
+  const a=await create(), b=await create("B");
+  const old=await job([a.id],null,{year:2030,number:320});
+  await call("prepare",old);
+  const {batch}=await call("confirm",old);
+  const pending=await job([b.id],null,{year:2030,number:400});
+  await call("prepare",pending);
+  assert.equal((await call("list")).nextNumber,321);
+  now=Date.parse("2030-12-31T21:00:00Z");
+  const fresh=await call("list");
+  assert.equal(fresh.currentYear,2031);
+  assert.equal(fresh.nextNumber,1);
+  await assert.rejects(call("confirm",pending),{status:409});
+  await assert.rejects(call("preview",pending),{status:409});
+  await issue([b]);
+  await issue([a],batch);
+  const final=await call("list");
+  assert.deepEqual(final.batches.map(r=>[r.year,r.number,r.revision]),[[2031,1,1],[2030,320,2]]);
+  assert.equal(final.nextNumber,2);
+  const original=await call("preview",{batch,original:true});
+  assert.equal(original.date,"2030-12-31");
+  assert.equal(original.number,320);
+});
+
+function agencyTrash(t){
+  const db=staging(t);
+  db.db.exec("INSERT INTO app__branch_memberships VALUES('test','br2','demo','employee',1)");
+  const call=(op,data={})=>agencies(db,"demo",{action:"agency_"+op,workspace:"bakheet",...data});
+  const create=(branch="A",name="متابعة")=>call("save",{branch,name,company:"bakheet",vin:"TEST1234",received:true,memo:"نقص بالرسوم"});
+  const remove=(row,extra={})=>call("delete_item",{id:row.id,branch:row.branch,version:row.version,batch:row.batch,...extra});
+  const trash=()=>listTrash(db,"demo",{company:"bakheet"});
+  const restore=id=>manageTrash(db,"demo",{company:"bakheet",id,action:"trash_restore"});
+  const print=async(items,batch)=>{
+    const ids=items.map(r=>r.id);
+    const {token}=await call("preview",{batch,ids});
+    const job={ids,token,batch,request:crypto.randomUUID()};
+    await call("prepare",job);
+    return job;
+  };
+  return {db,call,create,remove,trash,restore,print};
+}
+
+test("deleting a pending agency is branch-scoped, reversible once and expires after 72 hours",async t=>{
+  const {db,call,create,remove,trash,restore}=agencyTrash(t);
+  const a=await create(), b=await create("B");
+  await assert.rejects(remove(a,{branch:"B"}),{status:403});
+  await assert.rejects(remove(a,{version:0}),{status:409});
+  db.db.exec("INSERT INTO contract_private__employee_writing_branches VALUES('test','demo','br')");
+  await assert.rejects(remove(b),{status:403});
+  await remove(a);
+  assert.deepEqual((await call("list")).items.map(r=>r.id),[b.id]);
+  assert.equal(db.db.prepare("SELECT count(*) AS n FROM cf_agency_selection").get().n,1);
+  const [entry]=await trash();
+  assert.equal(entry.kind,"agency");
+  assert.match(entry.caption,/متابعة/);
+  assert.equal(Date.parse(entry.expires_at)-Date.parse(entry.removed_at),72*3600000);
+  db.db.exec("UPDATE contract_private__employee_writing_branches SET branch_id='br2'");
+  assert.deepEqual(await trash(),[]);
+  await assert.rejects(restore(entry.id),{status:403});
+  db.db.exec("DELETE FROM contract_private__employee_writing_branches");
+  await restore(entry.id);
+  await assert.rejects(restore(entry.id),{status:409});
+  const restored=(await call("list")).items.find(r=>r.id===a.id);
+  assert.equal(restored.memo,a.memo);
+  assert(restored.received&&restored.selectionOrder>b.selectionOrder);
+  await assert.rejects(remove(a),{status:409});
+  await remove(restored);
+  const [expired]=await trash();
+  db.db.exec("UPDATE contract_private__trash SET expires_at='2000-01-01 00:00:00+00'");
+  await expireTrash({DB:db,WRITE_MODE:"enabled"});
+  await assert.rejects(restore(expired.id),{status:409});
+  assert.deepEqual(await trash(),[]);
+});
+
+test("form edits do not recreate an explicitly deleted agency or touch the contract",async t=>{
+  const {db,call,remove,trash,restore}=agencyTrash(t);
+  const data={buyer:"اسم الزبون",vin:"ABCD",formFees:"525",companyId:"bakheet"};
+  db.db.prepare(`INSERT INTO contract_private__sales_forms(id,company_id,branch_id,author,data,version,changed,published,created_at,editor_origin)
+    VALUES('customer','test','br','demo',?,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,0)`).run(JSON.stringify(data));
+  const sync=async()=>db.batch(await agencyMutation(db,{workspace:"test",code:"X"},{id:"customer",data,published:true},"2026-02-01 10:00:00+00"));
+  await sync();
+  const [agency]=(await call("list")).items;
+  await remove(agency);
+  await sync();
+  assert.equal((await call("list")).items.length,0);
+  assert.deepEqual(JSON.parse(db.db.prepare("SELECT data FROM contract_private__sales_forms WHERE id='customer'").get().data),data);
+  assert.equal(db.db.prepare("SELECT count(*) n FROM app__contracts WHERE id='doc'").get().n,1);
+  const [entry]=await trash();
+  await restore(entry.id);
+  await sync();
+  const {items}=await call("list");
+  assert.equal(items.length,1);
+  assert.equal(items[0].id,agency.id);
+  assert.equal(items[0].name,data.buyer);
+});
+
+test("removing one issued agency preserves other frozen rows, revision guards and number reuse",async t=>{
+  const {db,call,create,remove,trash,restore,print}=agencyTrash(t);
+  const a=await create("A","أول"),b=await create("B","ثان");
+  const {batch,revision}=await call("confirm",await print([b,a]));
+  const rows=(await call("list")).items;
+  const first=rows.find(r=>r.id===b.id),second=rows.find(r=>r.id===a.id);
+  await assert.rejects(remove(first,{revision,only:true,releasesNumber:true}),{status:409});
+  await assert.rejects(remove(first,{revision:0,only:false}),{status:409});
+  const printing=await print(rows,batch);
+  await assert.rejects(remove(first,{revision,only:false}),{status:409});
+  await call("cancel",printing);
+  assert.deepEqual(await trash(),[]);
+  const fresh=await call("save",{id:a.id,branch:"A",version:second.version,memo:"غير مطبوع"});
+  await remove(first,{revision,only:false});
+  const sheet=await call("preview",{batch,original:true});
+  assert.deepEqual(sheet.rows.map(r=>r.id),[a.id]);
+  assert.equal(sheet.rows[0].memo,a.memo);
+  assert.equal(sheet.revision,2);
+  assert.equal(sheet.number,1);
+  assert.equal((await call("list",{branch:"B"})).batches.length,0);
+  assert.equal((await call("list")).nextNumber,2);
+  await restore((await trash())[0].id);
+  assert.equal((await call("list")).items.find(r=>r.id===b.id).batch,null);
+  await assert.rejects(remove(fresh,{revision:2,only:false}),{status:409});
+  await remove(fresh,{revision:2,only:true,releasesNumber:true});
+  assert.equal((await call("list")).nextNumber,1);
+  assert.equal((await call("list")).batches.length,0);
+  assert.equal(db.db.prepare("SELECT count(*) n FROM app__audit_events WHERE action='agency_delete_item'").get().n,2);
+});
+
+test("an individual deletion cannot bypass the two-request, expiry or multi-branch checks",async t=>{
+  const {db,call,create,remove,print}=agencyTrash(t);
+  const a=await create(),b=await create("B");
+  await call("confirm",await print([a,b]));
+  const target=(await call("list")).items.find(r=>r.id===a.id);
+  const data={revision:1,only:false};
+  db.db.exec("DELETE FROM app__branch_memberships WHERE branch_id='br2'");
+  await assert.rejects(remove(target,data),{status:403});
+  db.db.exec("INSERT INTO app__branch_memberships VALUES('test','br2','demo','employee',1)");
+  db.db.exec("UPDATE contract_private__agency_batches SET created_at='2000-01-01 00:00:00+00'");
+  await assert.rejects(remove(target,data),{status:403});
+  db.db.exec("UPDATE contract_private__agency_batches SET created_at=CURRENT_TIMESTAMP");
+  for(let i=0;i<2;i++)await call("confirm",await print([await create()]));
+  await assert.rejects(remove(target,data),{status:403});
+  db.db.exec("UPDATE app__company_memberships SET role='administrator' WHERE employee_id='demo'");
+  await remove(target,data);
+  assert.equal((await call("list")).nextNumber,4);
 });
 
 test("contracts may delete only the two most recently issued numbers, across filters and years", async (t) => {
@@ -262,7 +506,7 @@ test("a printed agency list stays frozen and no new list can take a leased numbe
     call("preview", { batch: first.batch, original: true });
   assert.deepEqual(
     (await original()).rows.map((r) => r.branch),
-    ["A", "B"],
+    ["B", "A"],
   );
   const next = await call("save", {
     branch: "A",
@@ -271,7 +515,7 @@ test("a printed agency list stays frozen and no new list can take a leased numbe
     memo: "ملاحظة",
   });
   assert.equal(next.version, 3);
-  assert.equal((await original()).rows[0].memo, "");
+  assert.equal((await original()).rows[1].memo, "");
   const correction = await job([a.id, b.id], first.batch);
   const preview = await call("prepare", correction);
   assert.equal(preview.number, 1);

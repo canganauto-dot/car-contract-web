@@ -188,7 +188,7 @@ const BakheetDesk={
         section.append(header,entries);menu.append(section);
       }
       menu.append(this.addSection(ui));
-      if(Cloud.enabled&&(Cloud.company.department==="contracts"||ui.managesBranches))
+      if(Cloud.enabled&&(Cloud.company.department==="contracts"||ui.managesBranches||Cloud.company.department==="management"&&AgencyRegister.allowed()))
         shortcuts.append(nav("المحذوفات","trash",()=>{this.drawer(false);return WorkspaceShell.trash();}));
       shortcuts.append(nav("المسودات","drafts",()=>this.go("drafts"),tab==="drafts"));
     }

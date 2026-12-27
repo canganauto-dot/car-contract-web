@@ -132,6 +132,14 @@ Employee template selection requires both `worker/runtime.sql` and `worker/regis
 
 The existing session check reads that row when requested. A client with no tokens falls back to timed refresh. The client limits in-memory lists by size and encrypts remembered snapshots using the verified session. Logout and permission changes clear these entries. File downloads, editing, printing and reports still use live authorization. To check the release, run `node --test tests/register-clock.test.mjs` in `cloudflare` and run `tests/release-browser.mjs` against the new Pages build.
 
+## Agency requests
+
+Apply `worker/runtime.sql` and then `worker/backfill-agency-selection.sql` to D1 before updating the Worker. The second script uses recorded checkbox changes to restore pending selections and can be rerun safely. It leaves existing positions and archived print rows untouched. The picker keeps the former branch and date order for selections without a recorded change.
+
+The agency request number is shared across branches for the Baghdad calendar year. A new request can skip forward. Only confirmation advances the number. Reprinting and correcting an issued request preserve its original number and year. Run `node --test tests/agencies.test.mjs` in `cloudflare` to check ordering, print reservations and rollover.
+
+Deleting an individual agency sends it to the existing 72-hour trash. For an issued item the user must have both edit and delete access to the request. The last name requires explicit confirmation that the request itself will be retired. Restoring an item returns it outside the issued request. The `cf_agency_form_exclusions` table in `runtime.sql` prevents subsequent form edits from recreating a deleted agency until it is restored.
+
 ## Production deployment
 
 Production Pages builds set CONTRACT_HOSTED=1. Cloudflare sets CF_PAGES=1. For a direct production upload build with CONTRACT_CLOUDFLARE_API=1 as well. Keep wrangler.json at the root. Only production has the BAKHEET service binding. Preview environments must not be given the production service.

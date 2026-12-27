@@ -92,7 +92,8 @@ export async function agencyMutation(db, grant, row, now, receipt = null) {
       db
         .prepare(
           `INSERT INTO contract_private__agency_items(id,workspace,branch_id,form_id,receipt,overrides,received,completed,memo,active,version,created_at)
- VALUES(?,?,?,?,?,'{}',0,0,'',1,1,?) ON CONFLICT(form_id) DO UPDATE SET active=1,receipt=excluded.receipt,branch_id=excluded.branch_id,
+ SELECT ?,?,?,?,?,'{}',0,0,'',1,1,? WHERE NOT EXISTS(SELECT 1 FROM cf_agency_form_exclusions WHERE form_id=?)
+ ON CONFLICT(form_id) DO UPDATE SET active=1,receipt=excluded.receipt,branch_id=excluded.branch_id,
  workspace=excluded.workspace,version=version+1 WHERE batch_id IS NULL`,
         )
         .bind(
@@ -102,6 +103,7 @@ export async function agencyMutation(db, grant, row, now, receipt = null) {
           row.id,
           receipt,
           now,
+          row.id,
         ),
     );
   } else

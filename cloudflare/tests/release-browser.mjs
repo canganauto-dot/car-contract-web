@@ -1493,6 +1493,169 @@ test("agency notes combine presets and manual entry independently of the request
   assert.deepEqual(errors,[]);
 });
 
+test("agency check order survives rapid taps and reload, then prints the chosen annual number on mobile",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  DB.db.exec("INSERT INTO app__branch_memberships VALUES('test','br2','demo','employee',1)");
+  const {page,ready,errors,calls}=await signIn(t,DB,"demofixture",password);
+  const names=["نور","حيدر","سيف","مريم"];
+  await page.evaluate(async names=>{
+    for(const [i,name] of names.entries())await Cloud.request("agency_save",{
+      workspace:"bakheet",branch:i%2?"B":"A",company:"bakheet",name,vin:"TEST-000"+i,received:false
+    });
+  },names);
+  await page.locator(".bk-rail").getByText("الوكالات",{exact:true}).click();
+  const register=page.locator(".agency-register"),picker=page.locator(".agency-pick");
+  const issue=register.getByRole("button",{name:"إصدار طلب وكالات"});
+  const row=name=>register.locator(".agency-item").filter({hasText:name});
+  await row("نور").waitFor();
+  await register.evaluate((el,names)=>{
+    for(const name of names)el.querySelector('input[aria-label="إدراج '+name+' في الطلب"]').click();
+  },["حيدر","سيف","نور"]);
+  const idle=()=>page.locator(".agency-register:not([data-changing])").waitFor();
+  await idle();
+  assert.equal(calls.filter(c=>c==="agency_save").length,7);
+  assert.deepEqual(await Promise.all(names.map(n=>row(n).locator(".agency-rank").textContent())),["3","1","2",""]);
+  await row("سيف").locator(".agency-include input").uncheck();await idle();
+  await row("سيف").locator(".agency-include input").check();await idle();
+  await page.reload();await ready();
+  await issue.waitFor();
+  await page.setViewportSize({width:375,height:765});
+  await issue.click();
+  assert.deepEqual(await picker.locator("strong").allTextContents(),["حيدر","نور","سيف"]);
+  const number=page.getByRole("textbox",{name:"عدد الطلب"});
+  assert.equal(await number.inputValue(),"1");
+  const first=picker.locator("input").first();
+  await first.uncheck();await first.check();
+  assert.deepEqual(await picker.locator(".agency-rank").allTextContents(),["3","1","2"]);
+  const preview=page.getByRole("button",{name:"معاينة الطلب (3)"});
+  await number.fill("٠");await preview.click();
+  assert.equal(await number.getAttribute("aria-invalid"),"true");
+  assert.equal(calls.filter(c=>c==="agency_preview").length,0);
+  await number.fill("٣٧");
+  assert(await number.evaluate(el=>{const d=el.closest("dialog");return d.scrollWidth<=d.clientWidth+1;}));
+  await preview.click();
+  const sheet=page.locator(".agency-preview").frameLocator("iframe").locator("body");
+  await sheet.locator("tbody tr").first().waitFor();
+  assert.match(await sheet.locator("header").innerText(),/العدد\s+37\s*\//);
+  assert.deepEqual(await sheet.locator(".agency-row td:nth-child(2)").allTextContents(),["نور","سيف","حيدر"]);
+  await sheet.evaluate(el=>{el.ownerDocument.defaultView.print=()=>{};});
+  await page.getByRole("button",{name:"طباعة الطلب",exact:true}).click();
+  await page.getByRole("button",{name:"تمت الطباعة",exact:true}).click();
+  await register.getByText(/طلب رقم 37/).waitFor();
+  await register.getByRole("button",{name:"تعديل الطلب",exact:true}).click();
+  await picker.waitFor();
+  assert.equal(await number.count(),0);
+  assert.deepEqual(await picker.locator("strong").allTextContents(),["نور","سيف","حيدر"]);
+  await page.locator(".agency-dialog").getByRole("button",{name:"إغلاق",exact:true}).click();
+  await row("مريم").locator(".agency-include input").check();await idle();
+  await issue.click();
+  assert.equal(await number.inputValue(),"38");
+  await number.fill("36");
+  assert.equal(await number.getAttribute("aria-invalid"),"true");
+  assert.deepEqual(errors,[]);
+});
+
+test("a single agency uses a separate hold action on mobile and restores from trash",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  const {page,calls,errors}=await signIn(t,DB,"demofixture",password);
+  await page.evaluate(async()=>{
+    const send=(action,p)=>Cloud.request("agency_"+action,{workspace:"bakheet",...p});
+    const rows=[];
+    for(const name of ["نور","آدم","ليث"])rows.push(await send("save",{branch:"A",company:"bakheet",vin:"TEST"+rows.length,name,received:true}));
+    const ids=rows.slice(0,2).map(r=>r.id);
+    const {token}=await send("preview",{ids});
+    const job={ids,token,request:crypto.randomUUID()};
+    await send("prepare",job);await send("confirm",job);
+  });
+  const rail=page.locator(".bk-rail"),register=page.locator(".agency-register");
+  await rail.getByText("الوكالات",{exact:true}).click();
+  const remove=name=>register.getByRole("button",{name:"حذف وكالة "+name,exact:true});
+  await remove("ليث").waitFor();
+  assert.equal(await register.locator(".agency-remove").count(),3);
+  await page.setViewportSize({width:375,height:745});
+  await remove("ليث").click();
+  const prompt=page.locator(".agency-dialog[open]");
+  await prompt.locator(".delete-hold").click();
+  assert(!calls.includes("agency_delete_item"));
+  await prompt.locator(".delete-hold").click({delay:1700});
+  await remove("ليث").waitFor({state:"detached"});
+  await remove("نور").click();
+  assert.match(await prompt.innerText(),/يبقى العدد/);
+  await prompt.locator(".delete-hold").click({delay:1700});
+  await register.getByText("تعديل 1",{exact:false}).waitFor();
+  await remove("آدم").click();
+  assert.match(await prompt.innerText(),/الوكالة الوحيدة/);
+  await prompt.getByRole("button",{name:"إلغاء"}).click();
+  assert.equal(calls.filter(a=>a==="agency_delete_item").length,2);
+  assert(!calls.includes("agency_delete"));
+  await page.setViewportSize({width:1280,height:820});
+  await rail.getByText("المحذوفات",{exact:true}).click();
+  const trash=page.locator(".recycle-dialog"),entry=trash.locator(".recycle-item").filter({hasText:"نور"});
+  await entry.waitFor();
+  assert.match(await entry.innerText(),/وكالة/);
+  await entry.getByRole("button",{name:"استعادة"}).click();
+  await page.locator("#feedbackAccept").click();
+  await entry.waitFor({state:"detached"});
+  await trash.getByRole("button",{name:"إغلاق"}).click();
+  await remove("نور").waitFor();
+  assert.equal(await register.locator(".agency-item").count(),2);
+  assert.equal(await register.locator(".agency-group").filter({hasText:"طلب رقم 1"}).count(),1);
+  assert.deepEqual(errors,[]);
+});
+
+test("agency sheets centre short lists, fill longer ones and keep a fixed footer on each A4",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  const print=await page.context().newPage();
+  await print.emulateMedia({media:"print"});
+  let footer;
+  for(const n of [4,30,58,120]){
+    await page.setViewportSize({width:n%4?375:1320,height:785});
+    const html=await page.evaluate(async n=>{
+      const dlg=document.createElement("dialog"),frame=document.createElement("iframe");
+      dlg.className="agency-dialog agency-preview";document.body.append(dlg);dlg.showModal();
+      dlg.append(frame);
+      await new Promise(resolve=>{frame.onload=resolve;frame.srcdoc="<!doctype html><html><head></head><body></body></html>";});
+      await AgencyRegister.sheet(frame,{year:2026,number:1,date:"2026-12-01",rows:Array.from({length:n},(_,i)=>({
+        name:"اسم تجريبي",branch:"الدورة",companyName:"لؤلؤة البخيت",vin:"LAA00ADV169301234",plate:"11 A 54321",
+        memo:n===120&&i%7===0?"ملاحظة للمتابعة وتدقيق بيانات الوكالة ".repeat(3):"واصل"
+      }))});
+      const result=frame.contentDocument.documentElement.outerHTML;
+      dlg.close();dlg.remove();return result;
+    },n);
+    await print.setContent("<!doctype html>"+html);
+    const sizes=await print.evaluate(async()=>{
+      await Promise.all([document.fonts.load("700 12pt Alyamama"),document.fonts.ready,...Array.from(document.images,i=>i.decode())]);
+      return Array.from(document.querySelectorAll("article"),p=>{
+        const rect=sel=>p.querySelector(sel).getBoundingClientRect();
+        return {
+          rows:Array.from(p.querySelectorAll(".agency-row"),row=>Number(row.cells[0].textContent)),
+          top:rect("table").top-rect("section").top,bottom:rect("section").bottom-rect("table").bottom,
+          gap:rect("footer").top-rect("table").bottom,ratio:rect("table").height/rect("section").height,
+          footer:rect("footer").bottom-rect("main").top
+        };
+      });
+    });
+    assert.deepEqual(sizes.flatMap(s=>s.rows),Array.from({length:n},(_,i)=>i+1));
+    if(n===4)assert(sizes[0].ratio<.5);
+    if(n===30)assert(sizes[0].ratio>.97);
+    if(n===58)assert.equal(sizes.length,2);
+    for(const s of sizes){
+      footer??=s.footer;
+      assert(s.rows.length>1&&s.gap>12&&s.top>=0&&Math.abs(s.top-s.bottom)<1);
+      assert(Math.abs(s.footer-footer)<1&&s.footer>1080);
+    }
+    if(!process.env.TEST_FIREFOX){
+      const pdf=await PDFDocument.load(await print.pdf({format:"A4",preferCSSPageSize:true,printBackground:true}));
+      assert.equal(pdf.getPageCount(),sizes.length);
+    }
+  }
+  assert.deepEqual(errors,[]);
+});
+
 test("admin can preview a revision of an older agency request without changing the printed revision",async t=>{
   const DB=staging(t),password=crypto.randomUUID();
   DB.db.exec("UPDATE app__company_memberships SET role='administrator' WHERE employee_id='demo'");
