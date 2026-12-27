@@ -57,6 +57,12 @@ function render({persist = true} = {}) {
   if(Cloud.enabled)await WebResources.stylesheet("workspaceTheme");
   try{const previous=sessionStorage.getItem("contract-startup-interrupted");if(previous){Diagnostics.record("startup",previous);sessionStorage.removeItem("contract-startup-interrupted");}}catch{}
   WorkspacePosition.init();
+  const resume=async()=>{
+    if(Cloud.enabled)OfflineTransfer.listen();
+    await WorkspacePosition.resume();
+    if(Cloud.formsReady&&!SalesForms.panel.hidden&&!SalesForms.active&&$("settingsDrawer").hidden)
+      window.DeviceSetup?.start();
+  };
   if(Cloud.enabled && Cloud.restricted){
     cfg=normalizeConfig(clone(seed.config));Cloud.prepare(cfg);
     UIPreferences.defaults=UIPreferences.validate(cfg.design?.uiDefaults);UIPreferences.value=UIPreferences.read();UIPreferences.apply();
@@ -64,7 +70,7 @@ function render({persist = true} = {}) {
     await SalesForms.init();document.documentElement.removeAttribute("data-starting");
     document.body.inert=false;startReady=true;
     if(incoming){await OfflineTransfer.finish(incoming);return;}
-    OfflineTransfer.listen();await WorkspacePosition.resume();return;
+    await resume();return;
   }
   try {
     try{db=await openDB();}
@@ -132,8 +138,7 @@ function render({persist = true} = {}) {
     if(App.mode==="fill"&&!Services.home)render();
   }).catch(e=>console.warn(e.message));
   if(incoming){await OfflineTransfer.finish(incoming);return;}
-  if(Cloud.enabled)OfflineTransfer.listen();
-  await WorkspacePosition.resume();
+  await resume();
   saveDraft();
   if(sessionStore)$("saveStatus").textContent="التخزين المؤقت لهذا المتصفح غير متاح؛ تُحفظ مستنداتك على الخادم.";
   await refreshBackups();

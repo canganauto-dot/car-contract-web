@@ -150,7 +150,7 @@ const WorkspaceShell={
       item("المحذوفات","trash",()=>this.trash());
     if(Cloud.enabled&&(Cloud.company?.role==="administrator"||Cloud.company?.role==="branch_manager"||Object.values(Cloud.company?.branchRoles||{}).includes("branch_manager")))item("سجل الأخطاء","history",()=>Diagnostics.show());
     if(!Cloud.restricted)item("طباعة نموذج فارغ","print",()=>BlankModel.open());
-    if(Cloud.enabled)item("تثبيت التطبيق","download",()=>FormInbox.install()).dataset.section="application";
+    if(Cloud.enabled&&window.DeviceSetup&&!DeviceSetup.installed())item("تثبيت التطبيق","download",()=>DeviceSetup.install()).dataset.section="application";
     if(Cloud.enabled&&!Cloud.agent&&!Cloud.hr)item("ماسح الباركود","scan",()=>this.reader());
     if(!Cloud.agent){
       item("المظهر","settings",()=>UIPreferences.showOfflineAppearance());

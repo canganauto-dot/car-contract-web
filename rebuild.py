@@ -144,7 +144,7 @@ def build(output):
     # order immediately after document styles, without delaying the login form.
     theme_styles = ['ui-refinements.css', 'fill-fields.css', 'interface-colors.css', 'table-editor.css', 'theme.css', 'form-paper.css']
     if hosted:
-        theme_styles.extend(['sales-forms.css', 'workspace-header.css', 'reader/reader.css'])
+        theme_styles.extend(['sales-forms.css', 'workspace-header.css', 'reader/reader.css', 'device-setup.css'])
     theme_styles.extend(['camera.css', 'variable-studio.css', 'agency.css', 'bank-nominations.css',
                          'desk-font.css', 'bakheet-desk.css', 'desk-dashboard.css', 'employee-account.css', 'workspace-colors.css',
                          'motion.css', 'motion-loading.css', 'motion-delete.css', 'motion-tactile.css',
@@ -206,7 +206,8 @@ def build(output):
             shell = shell.replace(f'"{asset_path}"', f'"{asset_path}?v={hashlib.sha256(content).hexdigest()[:12]}"')
         files['assets/js/agent-account.js'] = (read('desk-icons.js') + '\n' + account_script).encode('utf-8')
         files['assets/css/agent-account.css'] = read('employee-account.css').encode('utf-8')
-        files['assets/js/hosted-entry.js'] = files['assets/js/hosted-auth.js'] + b'\n;\n' + read('hosted-entry.js').encode('utf-8')
+        files['assets/js/hosted-entry.js'] = b'\n;\n'.join(
+            (files['assets/js/hosted-auth.js'], text_bytes('device-setup.js'), text_bytes('hosted-entry.js')))
         seed_digest = hashlib.sha256(files['assets/js/seed.js'])
         shell = shell.replace('</head>', '<meta name="contract-seed-build" content="' +
                               seed_digest.hexdigest() + '"></head>')
@@ -238,7 +239,7 @@ def build(output):
         files['offline-send.html'] = read('offline-send.html').replace('<style>', '<style>\n' + send_font, 1).encode('utf-8')
         files['reader/decoder.js'] = b'/*' + text_bytes('vendor/jsQR-LICENSE') + b'*/\n' + text_bytes('vendor/jsQR.js')
         reader_font = read('desk-font.css').replace('../desk/', '../assets/desk/')
-        files['reader/reader.css'] = '\n'.join((read('interface-colors.css'), reader_font, read('reader/reader.css'))).encode('utf-8')
+        files['reader/reader.css'] = '\n'.join((read('interface-colors.css'), reader_font, read('reader/reader.css'), read('device-setup.css'))).encode('utf-8')
         files['reader/manifest.webmanifest'] = text_bytes('reader/manifest.webmanifest')
         logos = {c['id']: c.get('imageValues', {}).get('headerLogo', assets['logos'].get(c['id'], ''))
                  for c in seed['config']['companies']}

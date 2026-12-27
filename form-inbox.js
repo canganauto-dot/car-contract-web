@@ -1,6 +1,7 @@
 // Device delivery is optional. The account inbox remains authoritative.
 const FormInbox={
   installed(){
+    if(window.DeviceSetup)return DeviceSetup.installed();
     return navigator.standalone===true||matchMedia("(display-mode: standalone), (display-mode: window-controls-overlay)").matches;
   },
   names:{published:"تم نشر فورمة",updated:"تم تعديل الفورمة",approved:"اعتُمدت استمارة",rejected:"رُفضت استمارة"},
@@ -87,7 +88,7 @@ const FormInbox={
   async registerDevice(prompt){
     if(!this.installed())throw Error("افتح التطبيق المثبّت لتفعيل إشعارات الجهاز.");
     if(!this.registration||!("Notification" in window))throw Error("إشعارات الجهاز غير متاحة هنا. على iPhone أضف الموقع إلى الشاشة الرئيسية وافتحه منها.");
-    const permission=prompt&&Notification.permission!=="granted"?await Notification.requestPermission():Notification.permission;
+    const permission=prompt&&Notification.permission==="default"?await Notification.requestPermission():Notification.permission;
     if(permission!=="granted")throw Error("يمكنك السماح بالإشعارات من إعدادات الموقع في المتصفح.");
     if(prompt)localStorage.setItem(this.preference(),"on");
     const {key}=await Cloud.call("push_key");
@@ -116,7 +117,13 @@ const FormInbox={
     localStorage.setItem(this.preference(),"on");this.deliveryError="";
     return sub;
   },
-  async confirmDevice(){
+  confirmDevice(){
+    // The setup card and the bell can both start a check. A slow push should
+    // never cause a second subscription or two test messages.
+    if(!this.confirming)this.confirming=this.verifyDevice().finally(()=>{this.confirming=null;});
+    return this.confirming;
+  },
+  async verifyDevice(){
     const sub=await this.device();
     if(!sub)throw Error("تعذّر تسجيل اشتراك الجهاز.");
     const receipt=crypto.randomUUID(),worker=navigator.serviceWorker;
@@ -147,10 +154,6 @@ const FormInbox={
     if(sub){try{await Cloud.request("push_unsubscribe",{endpoint:sub.endpoint});}finally{await sub.unsubscribe();}}
     localStorage.removeItem("form-device-owner");
   },
-  async install(){
-    if(this.installPrompt){const prompt=this.installPrompt;this.installPrompt=null;await prompt.prompt();await prompt.userChoice;return;}
-    await Feedback.notice("من قائمة المتصفح اختر تثبيت التطبيق، أو من قائمة المشاركة اختر إضافة إلى الشاشة الرئيسية.");
-  },
   close(){this.dismiss?.();},
   async open(){
     if(this.dismiss){this.close();return;}
@@ -167,7 +170,7 @@ const FormInbox={
         return;
       }
       let active=false;
-      try{active=window.Notification?.permission==="granted"&&localStorage.getItem(this.preference())==="on"&&!this.deliveryError;}catch{}
+      try{active=window.Notification?.permission==="granted"&&localStorage.getItem(this.preference())==="on"&&localStorage.getItem("form-device-owner")===Cloud.account.userId&&!this.deliveryError;}catch{}
       tools.replaceChildren(active?off:on);
     };
     syncTools();box.append(tools,status,list);document.body.append(box);
@@ -264,4 +267,3 @@ const FormInbox={
     await load();
   }
 };
-window.addEventListener("beforeinstallprompt",e=>{if(!Cloud.enabled)return;e.preventDefault();FormInbox.installPrompt=e;});

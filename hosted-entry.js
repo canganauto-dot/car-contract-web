@@ -73,6 +73,7 @@
       verify:(id,signal,scanId)=>Cloud.request("qr_read",{id,scanId},true,signal),
       brandLogo:code=>Object.hasOwn(defaultBrandLogos,code)?defaultBrandLogos[code]:""
     });
+    DeviceSetup.start();
   }
   if(params.has("verify")||params.has("offline-upload")){activateWorkspace();return;}
   Cloud.gate().then(()=>Cloud.agent&&!params.has("agent-archive")?scanner():activateWorkspace()).catch(retry);

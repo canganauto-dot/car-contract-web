@@ -54,6 +54,19 @@
     <img class="login-rear" src="assets/login/uni-t-rear.webp" alt="" loading="lazy" decoding="async">
   </div>
   <style media="screen">/* LOGIN_STYLES */</style>
+  <aside id="deviceSetup" dir="rtl" aria-labelledby="setupTitle" aria-describedby="setupMessage">
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>
+    </svg>
+    <div aria-live="polite" aria-atomic="true">
+      <strong id="setupTitle"></strong>
+      <p id="setupMessage"></p>
+    </div>
+    <div class="setup-actions">
+      <button type="button" data-setup-action></button>
+      <button type="button" data-setup-close>تخطّي</button>
+    </div>
+  </aside>
 </template>
 <script data-hosted-entry>
 (() => {
@@ -67,9 +80,18 @@
       i.form.querySelector("output").textContent="لم يُلصق النص. الحد "+i.maxLength+" حرفاً.";
     }
   };
+  const query = new URLSearchParams(location.search);
+  // Install eligibility can arrive while the sign-in form is still on screen.
+  // Keep the event for a deliberate tap after successful authentication.
+  if (!query.has("verify") && !query.has("offline-upload")) {
+    window.addEventListener("beforeinstallprompt",event=>{
+      event.preventDefault();
+      window.contractInstallPrompt=event;
+      window.DeviceSetup?.installReady();
+    });
+  }
   if ("serviceWorker" in navigator)
     window.contractWorker = navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"}).catch(()=>null);
-  const query = new URLSearchParams(location.search);
   if (query.has("verify") || query.has("offline-upload")) return;
   try { if (sessionStorage.getItem("contract-auth") || localStorage.getItem("contract-auth")) return; } catch { return; }
   const template = document.getElementById("staffLogin").content;
