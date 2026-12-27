@@ -1,6 +1,7 @@
-import { branchPolicy } from "./access.mjs";
+import { branchPolicy, documentKey } from "./access.mjs";
 import { AuthError } from "./auth.mjs";
 import { jsonObject } from "./data.mjs";
+import { atomic, expect } from "./transaction.mjs";
 export class Conflict extends Error {
   constructor() {
     super("تغيّرت البيانات. حدّث القائمة وأعد المحاولة.");
@@ -147,11 +148,14 @@ export async function permissions(db, actor, p) {
     .first();
   if (!base) throw new AuthError(403);
   const personal = p.employee != null;
+  let writing;
   if (personal) {
     const target = (await branchPolicy(db, p.employee, p.company)).get(
       p.branch,
     );
     if (!target?.contracts || target.admin) throw new AuthError(403);
+    writing = { version: target.writingVersion, allowed: target.allowed,
+      ...(target.legacy ? { legacy: target.overrides } : {}) };
   }
   const table = personal
     ? "contract_private__staff_document_overrides"
@@ -169,7 +173,7 @@ export async function permissions(db, actor, p) {
   const old = await jsonObject(db, existing?.rules);
   const version = existing?.version ?? 0;
   if (p.action === "document_permissions_get")
-    return { rules: old, version, defaults: grant.defaults };
+    return { rules: old, version, defaults: grant.defaults, ...(personal ? { writing } : {}) };
   if (!Number.isSafeInteger(p.version) || p.version !== version)
     throw new Conflict();
   const rules = p.rules;
@@ -181,12 +185,28 @@ export async function permissions(db, actor, p) {
     Object.entries(rules).some(
       ([k, v]) =>
         typeof v !== "boolean" ||
-        !/^(archive|bankAll|contracts|books|contract:(cash|installment|exchange|external|template-[A-Za-z0-9_-]{1,110})|book:[0-9]{1,16})$/.test(
-          k,
-        ),
+        (!["archive","bankAll","contracts","books"].includes(k) && !documentKey.test(k)),
     )
   )
     throw new AuthError(400);
+  const changes = [];
+  let nextWriting = writing;
+  if (p.writing !== undefined) {
+    if (!personal || !p.writing) throw new AuthError(400);
+    const { allowed, version: expected } = p.writing;
+    if (expected !== writing.version) throw new Conflict();
+    if (allowed !== null && (!Array.isArray(allowed) || allowed.length > 500 ||
+        new Set(allowed).size !== allowed.length ||
+        allowed.some(key => typeof key !== "string" || !documentKey.test(key))))
+      throw new AuthError(400);
+    const value = allowed === null ? null : JSON.stringify(allowed);
+    changes.push(expected === 0
+      ? db.prepare("INSERT OR IGNORE INTO cf_employee_document_access(workspace,employee,allowed) VALUES(?,?,?)")
+        .bind(grant.workspace, p.employee, value)
+      : db.prepare("UPDATE cf_employee_document_access SET allowed=?,version=version+1 WHERE workspace=? AND employee=? AND version=?")
+        .bind(value, grant.workspace, p.employee, expected), expect(db, "changes()=1"));
+    nextWriting = { version: expected + 1, allowed };
+  }
   const selector = "branch_id" + (personal ? ",employee_id" : "");
   const write =
     version === 0
@@ -222,13 +242,14 @@ export async function permissions(db, actor, p) {
       personal ? "employees" : "branches",
       p.employee ?? p.branch,
       new Date().toISOString(),
-      JSON.stringify({ previous: old, rules, version: version + 1 }),
+      JSON.stringify({ previous: old, rules, version: version + 1,
+        ...(changes.length ? { previousWriting: writing, writing: nextWriting } : {}) }),
     );
-  const [result] = await db.batch([write, audit]);
-  if (!result.results.length) throw new Conflict();
+  await atomic(db, [write, expect(db, "changes()=1"), ...changes, audit]);
   return {
     rules,
     version: version + 1,
     defaults: personal ? grant.defaults : rules,
+    ...(personal ? { writing: nextWriting } : {}),
   };
 }

@@ -220,6 +220,7 @@ export async function formsList(db, actor, p, detail = false) {
       organizer_name: r.organized ?? r.authored,
       printCompanyId: safeText(data.printCompanyId),
       kind: safeText(data.contractType),
+      ...(data.templateId ? { templateId: safeText(data.templateId) } : {}),
       car: safeText(data.car),
       vin: safeText(data.vin),
       total: safeText(data.total),

@@ -441,6 +441,7 @@ async function perform(db, id, p) {
   )
     conflict();
   const old = r.current_revision_id ? await revisionData(db, r) : null;
+  if (old && !(await canIssue(db, g, {contractType:r.kind,...old}))) deny();
   if (
     old
       ? !g.archive || !(g.manager || g.department === "contracts")
@@ -452,11 +453,14 @@ async function perform(db, id, p) {
   if (p.action === "confirm_archive_print") {
     if (!old || p.revision !== r.current_revision_id || r.kind === "letter")
       conflict();
-    if (!(await canIssue(db, g, old))) deny();
     return { revision: r.current_revision_id, alreadyArchived: true };
   }
   const data = { ...activeContractData(p.data) };
   if (!(await canIssue(db, g, data))) deny();
+  if (r.draft && r.draft_owner === id) {
+    const previous = await jsonObject(db,r.draft);
+    if (Object.keys(previous).length && !(await canIssue(db,g,previous))) deny();
+  }
   const book = !["", "false"].includes(String(data.standaloneBook ?? "")),
     kind = book ? "letter" : data.contractType;
   if (r.kind && r.kind !== kind) conflict();

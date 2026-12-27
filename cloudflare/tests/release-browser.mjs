@@ -1007,6 +1007,88 @@ test("a new employee can request another role and sign in only after an administ
   assert.deepEqual([...admin.errors,...applicant.errors],[]);
 });
 
+test("employee selection follows the writer across branches on desktop and phone without changing archive grants",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.exec(`
+    INSERT INTO auth__users(id,is_sso_user,is_anonymous) VALUES('manager',0,0);
+    INSERT INTO app__employees VALUES('manager','مدير تجريبي',1,CURRENT_TIMESTAMP);
+    INSERT INTO contract_private__handles VALUES('manager','profileadmin');
+    INSERT INTO app__company_memberships VALUES('test','manager','administrator',1,1,'contracts');
+    UPDATE app__branches SET name='البياع' WHERE id='br';
+    UPDATE app__branches SET name='الدورة' WHERE id='br2';
+    INSERT INTO app__branch_memberships VALUES('test','br2','demo','employee',1);
+    INSERT INTO contract_private__branch_document_defaults VALUES
+      ('br','{"archive":false,"contract:cash":false}',1),('br2','{"contract:exchange":false}',1);
+  `);
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=?").run(bcrypt.hashSync(password,4));
+  const staff=await signIn(t,DB,"demofixture",password);
+  const {page,errors}=await signIn(t,DB,"profileadmin",password);
+  const desk=staff.page.locator(".bk-create-list");
+  await desk.locator(".bk-template").first().waitFor();
+  assert.equal(await desk.locator(".bk-template").filter({hasText:"استبدال"}).count(),0);
+  await page.locator(".bk-rail").getByRole("button",{name:"الإعدادات",exact:true}).click();
+  await page.locator("#settingsDrawer").getByRole("button",{name:"المستخدمون والصلاحيات",exact:true}).click();
+  await page.getByRole("button",{name:"صلاحيات موظف تجريبي",exact:true}).click();
+  const dialog=page.locator("dialog.document-permissions[open]");
+  const mode=dialog.getByLabel("صلاحية الكتابة",{exact:true});
+  await mode.waitFor();
+  assert.equal(await dialog.locator('select[aria-label="الفرع"]').inputValue(),"br2");
+  assert.equal(await mode.inputValue(),"branch");
+  assert.equal(await dialog.locator('[value="contract:exchange"]').isChecked(),false);
+  await mode.selectOption("custom");
+  await dialog.locator('[value="contract:cash"]').check();
+  await dialog.locator("summary").filter({hasText:"إصدار الكتب"}).click();
+  await dialog.locator('[value="book:0"]').check();
+  const save=async()=>{
+    await dialog.getByRole("button",{name:"حفظ",exact:true}).click();
+    await dialog.locator("output").filter({hasText:"حُفظت"}).waitFor();
+    await staff.page.evaluate(()=>Cloud.checkStaff());
+  };
+  await save();
+  const verify=async()=>{
+    await staff.page.waitForFunction(()=>document.querySelectorAll(".bk-create-list .bk-template").length===2);
+    const labels=await desk.locator(".bk-template").allTextContents();
+    assert.equal(labels[0],"كاش");
+    assert.match(labels[1],/ملكية/);
+    assert.deepEqual(await staff.page.evaluate(()=>["البياع","الدورة"].map(name=>Cloud.canBrowseArchive("bakheet",name))),[false,true]);
+  };
+  await verify();
+  await staff.page.evaluate(()=>BlankModel.open());
+  const blank=staff.page.locator("dialog.blank-model[open]");
+  assert.deepEqual(await blank.locator('[name=scope] option:not([disabled])').evaluateAll(items=>items.map(o=>o.value).sort()),["book:0","contract:cash"]);
+  assert.deepEqual(await staff.page.evaluate(()=>OfflineEdition.permissions().offlineCatalog),["book:0","contract:cash"]);
+  await blank.getByRole("button",{name:"إغلاق"}).click();
+  await desk.getByLabel("فرع الإنشاء").selectOption("البياع");
+  await staff.page.waitForFunction(()=>!document.querySelector(".bk-choices[aria-busy]"));
+  await verify();
+  await staff.page.setViewportSize({width:390,height:820});
+  await verify();
+  assert.equal(await staff.page.evaluate(async()=>{
+    try{await Services.openEntry({kind:"draft",data:{companyId:"bakheet",contractType:"exchange",numberBranch:"الدورة"}});return false;}
+    catch(e){return e.message.includes("صلاحيات الكتابة");}
+  }),true);
+  assert.equal(await staff.page.evaluate(()=>SalesForms.canOpenContract({company:"bakheet",published:true,kind:"exchange",branch:"الدورة"})),false);
+  await staff.page.evaluate(()=>SalesForms.directContract("cash","الدورة"));
+  await staff.page.waitForFunction(()=>SalesForms.panel.hidden&&d.contractType==="cash");
+  assert.deepEqual(await staff.page.evaluate(()=>[...$("archiveContractType").options].filter(o=>!o.hidden&&!o.disabled).map(o=>o.value)),["cash"]);
+  await dialog.locator('[value="contract:cash"]').uncheck();
+  await save();
+  await staff.page.waitForFunction(()=>!SalesForms.panel.hidden&&document.querySelectorAll(".bk-create-list .bk-template").length===1);
+  assert.equal(await desk.locator(".bk-template").filter({hasText:"كاش"}).count(),0);
+  await dialog.locator('select[aria-label="الفرع"]').selectOption("br");
+  await mode.waitFor();
+  assert.equal(await mode.inputValue(),"custom");
+  assert.equal(await dialog.locator('[value="contract:cash"]').isChecked(),false);
+  assert.equal(await dialog.locator('[value="book:0"]').isChecked(),true);
+  await mode.selectOption("branch");
+  await save();
+  await staff.page.waitForFunction(()=>document.querySelectorAll(".bk-create-list .bk-template").length>2);
+  await staff.page.evaluate(()=>SalesForms.directContract("installment","الدورة"));
+  await staff.page.waitForFunction(()=>SalesForms.panel.hidden&&d.contractType==="installment"&&!$("archiveContractType").disabled);
+  assert.equal(await staff.page.evaluate(()=>$("archiveContractType").querySelector('[value="exchange"]').hidden),true);
+  assert.deepEqual(errors.concat(staff.errors),[]);
+});
+
 test("employee changes avatar and requests a new username from the account panel for admin review", async t=>{
   const DB=staging(t),password=crypto.randomUUID();
   DB.db.exec(`

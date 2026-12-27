@@ -142,14 +142,14 @@ const ContractTemplates = {
   },
   list(select, scene = cfg.design, selected = select.value) {
     for (const o of [...select.querySelectorAll("option[data-template]")]) o.remove();
-    const available=(id,type)=>!SheetLibrary.retired("contract:"+id,scene)&&!SheetLibrary.pending("contract:"+id,scene)&&
+    const available=(id,type)=>(id===selected||!SheetLibrary.retired("contract:"+id,scene)&&!SheetLibrary.pending("contract:"+id,scene))&&
       (select.id!=="archiveContractType"||Cloud.canCreateDocument({companyId:d.companyId,numberBranch:d.numberBranch,
        contractType:type,templateId:id===type?"":id}));
     for (const o of select.options) {
-      if (Object.hasOwn(Archive.types,o.value)) o.hidden=o.disabled=o.value!==selected&&!available(o.value,o.value);
+      if (Object.hasOwn(Archive.types,o.value)) o.hidden=o.disabled=!available(o.value,o.value);
     }
     for (const t of scene?.contractTemplates || []) {
-      if(t.id!==selected&&!available(t.id,t.baseType))continue;
+      if(!available(t.id,t.baseType))continue;
       const o = new Option(t.name, t.id);
       o.dataset.template = "1";
       select.add(o);

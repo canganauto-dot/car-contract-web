@@ -15,9 +15,11 @@ export async function checkEditor(db, id, p) {
     db
       .prepare(
         `SELECT c.company_id,c.branch_id,c.kind,c.current_revision_id,r.id AS requested,
+    cur.custom_fields,cur.issued_form_id,
     w.draft IS NOT NULL AND w.draft_owner IS NOT ? AS busy
     FROM app__contracts c LEFT JOIN app__revisions r ON r.id=? AND r.contract_id=c.id AND r.state='finalized'
       AND r.company_id=c.company_id AND r.branch_id=c.branch_id
+    JOIN app__revisions cur ON cur.id=c.current_revision_id AND cur.contract_id=c.id
     LEFT JOIN contract_private__workspace_records w ON w.client_key=c.client_key
     WHERE c.client_key=? AND c.archive_removed_at IS NULL AND c.voided_at IS NULL`,
       )
@@ -27,7 +29,8 @@ export async function checkEditor(db, id, p) {
     !scope?.archive ||
     scope.company !== entry.company_id ||
     !entry.current_revision_id ||
-    !(scope.manager || scope.department === "contracts")
+    !(scope.manager || scope.department === "contracts") ||
+    !(await canIssue(db, scope, { contractType: entry.kind, ...await revisionData(db,entry) }))
   )
     throw new AuthError(403);
   if (p.forPrint === true) {
@@ -59,7 +62,7 @@ export function same(left, right) {
 }
 
 const workspace = `SELECT a.*,w.version,w.draft,w.draft_owner,w.draft_removed_at,
- c.current_revision_id,c.archive_removed_at,c.voided_at,r.custom_fields,r.issued_form_id,
+ c.current_revision_id,c.archive_removed_at,c.voided_at,c.kind,r.custom_fields,r.issued_form_id,
  rep.form_id, f.branch_id AS form_branch, b.code AS form_code, co.code AS form_company
  FROM contract_private__reservations a
  LEFT JOIN contract_private__workspace_records w USING(client_key)
@@ -147,9 +150,12 @@ export async function saveDraft(db, id, p) {
   if (!isBook && !(await canIssue(db, scope, { standaloneBook: "0" })))
     d.transferExcluded = true;
   const version = row.version ?? 0;
-  if (row.draft != null && same(d, await jsonObject(db, row.draft)))
-    return { version };
+  const previous = row.draft != null && await jsonObject(db, row.draft);
   const original = row.current_revision_id && (await revisionData(db, row));
+  if ((previous && Object.keys(previous).length && !(await canIssue(db,scope,previous))) ||
+      (original && !(await canIssue(db,scope,{contractType:row.kind,...original}))))
+    throw new AuthError(403);
+  if (previous && same(d, previous)) return { version };
   if (original && row.number_year != null) original.numberYear = row.number_year;
   const matches = original && same(d, original);
   if (matches && row.draft == null)

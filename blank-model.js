@@ -1,6 +1,16 @@
 // Render from the approved template and an empty record, never from an archive snapshot.
 const BlankModel={
+  allowed(scope,companyId){
+    if(!Cloud.formsReady&&!seed.offlineCatalog)return true;
+    const [kind,id]=scope.split(":"),template=kind==="contract"&&ContractTemplates.find(id);
+    const member=Cloud.formsReady&&Cloud.brands.find(c=>c.id===companyId);
+    const numberBranch=member?(SalesForms.panel?.hidden&&!Services.home&&d.numberBranch||BakheetDesk.writingBranch(member)):cfg.fixed.branch;
+    const type=kind==="book"?{standaloneBook:id}:{contractType:template?.baseType||id,templateId:template?.id};
+    return Cloud.canCreateDocument({companyId,numberBranch,...type});
+  },
   sheets(scope,company){
+    if(!this.allowed(scope,company))return [];
+    const allowTransfer=this.allowed("book:0",company);
     const prior={data:d,values:ctx,parents:SmartTables.parents,entries:Schedule.entries,errors:Services.formulaErrors};
     try{
       const [kind,id]=scope.split(":");
@@ -25,7 +35,7 @@ const BlankModel={
       for(const page of pages){
         const head=heads.get(ContractTemplates.code(page,scope,id==="external"));
         if(head&&head.sheetVersion>(page.sheetVersion||0))ContractTemplates.applySheet(page,head);
-        if(DocumentQR.mandatory(page)&&!Cloud.canTransfer(company))continue;
+        if(DocumentQR.mandatory(page)&&(!Cloud.canTransfer(company)||kind==="contract"&&!allowTransfer))continue;
         EditorEnhancements.upgradePage(page);PaperLayout.apply(page);
         const paper=document.createElement("article");paper.className="paper scene-page";paper.dataset.page=page.id;
         for(const node of [...page.nodes].sort((a,b)=>(a.z||0)-(b.z||0))){
@@ -47,7 +57,15 @@ const BlankModel={
     for(const c of cfg.companies.filter(c=>!Cloud.enabled||Cloud.account?.companies.some(x=>x.id===c.id)))company.add(new Option(c.name,c.id));
     const initialCompany=printedCompany(d);
     if([...company.options].some(o=>o.value===initialCompany))company.value=initialCompany;
-    for(const [key,name] of SheetLibrary.sources())scope.add(new Option((key.startsWith("book:")?"كتاب · ":"عقد · ")+name,key));
+    const choices=()=>{
+      const current=scope.value;
+      scope.length=1;
+      for(const [key,name] of SheetLibrary.sources()){
+        if(this.allowed(key,company.value))scope.add(new Option((key.startsWith("book:")?"كتاب · ":"عقد · ")+name,key));
+      }
+      scope.selectedIndex=Math.max(0,[...scope.options].findIndex(o=>o.value===current));
+    };
+    choices();
     get("sides").value=PrintPlan.mode();
     let sheets=[],frame;
     const checks=()=>[...list.querySelectorAll("input")];
@@ -72,9 +90,10 @@ const BlankModel={
       company.value=company.disabled?"bakheet":preferredCompany;
       return render();
     };
-    company.onchange=()=>{preferredCompany=company.value;return render();};
+    company.onchange=()=>{preferredCompany=company.value;choices();return render();};
     all.onchange=()=>{for(const x of checks())x.checked=all.checked;state();};
     print.onclick=async()=>{print.disabled=true;try{
+      if(!this.allowed(scope.value,company.value))return Feedback.notice("لم يعد هذا النموذج متاحاً في فرعك.");
       frame?.remove();frame=document.createElement("iframe");frame.className="blank-print-frame";frame.title="طباعة نموذج فارغ";dlg.append(frame);
       const doc=frame.contentDocument;doc.documentElement.dir="rtl";doc.documentElement.lang="ar";
       const style=doc.createElement("style");style.textContent=WebResources.styles()+" @media print{html,body{margin:0!important;padding:0!important;display:block!important;height:auto!important;overflow:visible!important}.paper{margin:0!important;translate:none!important;break-after:page}.paper:last-child{break-after:auto}.blank-image{visibility:hidden}}";doc.head.append(style);

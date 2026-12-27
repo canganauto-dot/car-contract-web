@@ -414,7 +414,7 @@ const Workbench = {
     const active=()=>dialog.open && !signal.aborted && (!scope||scope===Cloud.accessScope());
     const paint=()=>{
       const term=searchKey(search.value);
-      const shown=rows.filter(r=>(!type.value||type.value===r.kind)&&matchesSearch(r,term));
+      const shown=rows.filter(r=>(!r.entry||Cloud.canEditDocument(r.entry))&&(!type.value||type.value===r.kind)&&matchesSearch(r,term));
       shown.sort((a,b)=>sort.value==="number"?String(a.number||"").localeCompare(String(b.number||""),"ar",{numeric:true}):(sort.value==="old"?1:-1)*(new Date(a.when)-new Date(b.when)));
       list.replaceChildren();
       if(!shown.length && (ready||rows.length))list.append(ui.el("p",rows.length?"لا توجد مسودات مطابقة.":"لا توجد مسودات محفوظة."));
@@ -581,7 +581,7 @@ const Workbench = {
     bookType.closest("label").hidden = !isBook;
     if (isBook) {
       const types=BookModels.available(cfg,String(d.standaloneBook))
-        .filter(t=>String(t.id)===String(d.standaloneBook)||Cloud.canCreateDocument({...d,standaloneBook:t.id}));
+        .filter(t=>Cloud.canCreateDocument({...d,standaloneBook:t.id}));
       if (bookType.length !== types.length || types.some((t,i) =>
           bookType.options[i].value !== String(t.id) || bookType.options[i].text !== t.name))
         bookType.replaceChildren(...types.map(t => new Option(t.name, t.id)));

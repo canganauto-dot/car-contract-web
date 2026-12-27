@@ -1977,6 +1977,7 @@ const SalesForms = {
     return {from:first?first+"T00:00:00+03:00":undefined,until:nextDay?nextDay+"T00:00:00+03:00":undefined};
   },
   async openRegisterDocument(entry,drafts){
+    if(drafts&&!Cloud.canEditDocument(entry))throw Error("هذه المسودة غير متاحة ضمن صلاحيات الكتابة في فرعك.");
     const ticket=this.listTicket;
     this.detailRequest?.abort();
     const request=this.detailRequest=new AbortController(),signal=ticket?AbortSignal.any([ticket,request.signal]):request.signal;
@@ -2288,7 +2289,7 @@ const SalesForms = {
           const b=this.button(title,fn);b.className="form-print";b.innerHTML=Archive.icon(key);b.title=b.ariaLabel=title+" "+(r.buyer||"");rowActions.append(b);return b;};
         if(r.ownership){
           const label=this.transferStatus(r.ownership);
-          const status=r.approved!=null&&r.ownership.can_change&&Cloud.canCreateDocument(r.entry.data,{archiveAction:true})
+          const status=r.approved!=null&&r.ownership.can_change&&Cloud.canCreateDocument(r.entry.data)
             ?this.button(label,()=>this.changeOwnership(r)):this.el("span",label);
           status.className="form-state "+(r.approved==null?"":r.approved?"is-approved":"is-rejected");
           rowActions.append(status);
@@ -2315,7 +2316,7 @@ const SalesForms = {
         if(drafts)icon("trash","حذف",()=>this.requestDelete([r],false));
         if(!forms&&!drafts&&!Cloud.restricted){
           const entry=r.source||r.entry;
-          const signed=this.registerSigned(r),canUpload=Cloud.canCreateDocument(entry.data,{archiveAction:true});
+          const signed=this.registerSigned(r),canUpload=Cloud.canCreateDocument(entry.data);
           if(signed||canUpload){
             const upload=this.button("",()=>{if(signed)entry.cloudSigned=true;return ContractFiles.open(entry);});
             upload.className="form-print register-upload";upload.disabled=!canUpload;
@@ -2405,7 +2406,7 @@ const SalesForms = {
       if(!row.published||row.removed_at||row.history_only||Cloud.readOnlyForms)return false;
       return this.canApprove(row)||(this.ownSalesForms&&row.mine===true&&this.canWriteRow(row));
     }
-    return Cloud.canEditDocument(row.source||row.entry,{archiveAction:true});
+    return Cloud.canEditDocument(row.source||row.entry);
   },
   async requestDelete(rows,forms){
     try{await this.deleteRows(rows,forms);}
@@ -2937,8 +2938,9 @@ const SalesForms = {
   canOpenContract(f){
     const member=Cloud.account?.companies.find(c=>c.id===(f.company||f.data?.companyId));
     const kind=f.data?.contractType||f.kind;
-    return member&&this.canWriteRow(f)&&(member.role==="administrator"||member.department==="contracts")&&f.published&&!f.rejected_at&&!f.removed_at&&!f.history_only&&
-      (!Object.hasOwn(Archive.types,kind)||Cloud.canCreateDocument({companyId:member.id,numberBranch:f.branch,contractType:kind}));
+    return member&&this.canWriteRow(f)&&f.published&&!f.rejected_at&&!f.removed_at&&!f.history_only&&
+      Object.hasOwn(Archive.types,kind)&&Cloud.canCreateDocument({companyId:member.id,numberBranch:f.branch,
+        contractType:kind,templateId:f.data?.templateId||f.templateId});
   },
   contractAction(f){
     const button=this.button(f.linked?"فتح العقد":"كتابة عقد",()=>this.convert(f));
@@ -3001,6 +3003,7 @@ const SalesForms = {
   },
   async convert(f){
     if(this.converting)return;
+    if(!this.canOpenContract(f))throw Error("لا تملك صلاحية كتابة هذا العقد في الفرع المحدد.");
     this.converting=true;
     try{return await Activity.transition("conversion",f.linked?"جارٍ فتح العقد":"جارٍ إنشاء عقد من الاستمارة",()=>this.openConverted(f));}
     finally{this.converting=false;}

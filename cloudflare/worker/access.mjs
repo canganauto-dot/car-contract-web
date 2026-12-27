@@ -15,6 +15,7 @@ WITH member AS (
 SELECT m.*, b.id AS branch, b.name, b.code,
        bm.role AS branch_role,
        d.rules AS defaults_json, o.rules AS overrides_json,
+       personal.allowed AS personal_keys, personal.version AS personal_version,
        (SELECT count(*) FROM contract_private__employee_writing_branches w
            WHERE w.workspace=m.workspace AND w.employee=m.actor) AS has_writing_set,
        EXISTS(SELECT 1 FROM contract_private__employee_writing_branches w
@@ -27,6 +28,7 @@ LEFT JOIN app__branch_memberships bm ON bm.company_id=m.company AND bm.employee_
      AND bm.branch_id=b.id AND bm.active=1
 LEFT JOIN contract_private__branch_document_defaults d ON d.branch_id=base.id
 LEFT JOIN contract_private__staff_document_overrides o ON o.branch_id=base.id AND o.employee_id=m.actor
+LEFT JOIN cf_employee_document_access personal ON personal.workspace=m.workspace AND personal.employee=m.actor
 WHERE m.admin=1 OR bm.employee_id IS NOT NULL OR m.department='agent'
 `;
 
@@ -100,9 +102,29 @@ export async function readWithBranch(db, actor, brand, query) {
 
 async function decodeGrants(db, results) {
   const grants = new Map();
+  // Each call covers one employee and one workspace. Old dialogs saved
+  // personal restrictions against just the currently selected branch.
+  const writingVersion = results[0]?.personal_version ?? 0;
+  const allowed = results[0]?.personal_keys == null ? null : JSON.parse(results[0].personal_keys);
+  const legacyDenials = {};
+  let legacy = false;
   for (const row of results) {
     const defaults = await jsonObject(db, row.defaults_json);
-    const overrides = await jsonObject(db, row.overrides_json);
+    let overrides = await jsonObject(db, row.overrides_json);
+    if (writingVersion) {
+      overrides = Object.fromEntries(Object.entries(overrides).filter(([key]) => key === "archive" || key === "bankAll"));
+      if (allowed !== null) {
+        // Also project into the old permission format for cached clients.
+        overrides.books = overrides.contracts = false;
+        for (const key of allowed) overrides[key] = true;
+      }
+    } else {
+      for (const [key,value] of Object.entries(overrides)) {
+        if (!/^(books$|contracts$|book:|contract:)/.test(key)) continue;
+        legacy = true;
+        if (value === false) legacyDenials[key] = false;
+      }
+    }
     const admin = row.admin === 1;
     const member = admin || !!row.branch_role;
     const writing =
@@ -131,49 +153,47 @@ async function decodeGrants(db, results) {
       contracts,
       defaults,
       overrides,
+      allowed,
+      writingVersion,
     });
+  }
+  if (legacy) for (const grant of grants.values()) {
+    grant.legacy = true;
+    // Keep an explicit exception on its own branch. Never copy personal
+    // allowances, archive rules, or a branch default to another branch.
+    grant.overrides = { ...legacyDenials, ...grant.overrides };
   }
   return grants;
 }
 
 const baseTypes = new Set(["cash", "exchange", "installment", "external"]);
+export const documentKey = /^(contract:(cash|installment|exchange|external|template-[A-Za-z0-9_-]{1,110})|book:(0|[1-9][0-9]{0,15}))$/;
 export async function canIssue(db, scope, data) {
   if (!scope?.contracts || !scope.writing) return false;
   if (scope.admin) return true;
   const book = data?.standaloneBook;
   if (book != null && !["", "false"].includes(String(book))) {
-    return (
-      /^[0-9]{1,16}$/.test(String(book)) &&
-      rule(scope.defaults, scope.overrides, "book:" + book, "books")
-    );
+    const key = "book:" + book;
+    if (!["string","number"].includes(typeof book) || !documentKey.test(key)) return false;
+    return scope.allowed != null ? scope.allowed.includes(key) : rule(scope.defaults, scope.overrides, key, "books");
   }
   if (!baseTypes.has(data?.contractType)) return false;
-  let specific = null;
-  if (
-    typeof data.templateId === "string" &&
-    /^template-[a-zA-Z0-9_-]{1,110}$/.test(data.templateId)
-  ) {
-    const key = "contract:" + data.templateId;
-    const version = await db
-      .prepare(
-        "SELECT v.layout FROM app__templates t JOIN app__template_versions v ON v.template_id=t.id WHERE t.company_id=? AND t.template_key=? ORDER BY v.version DESC LIMIT 1",
-      )
-      .bind(scope.workspace, key)
-      .first();
-    const layout = await jsonObject(db, version?.layout);
-    if (
-      layout.contractTemplates?.some(
-        (item) =>
-          item.id === data.templateId && item.baseType === data.contractType,
-      )
+  const base = "contract:" + data.contractType;
+  if (!data.templateId)
+    return scope.allowed != null ? scope.allowed.includes(base) : rule(scope.defaults,scope.overrides,base,"contracts");
+  if (typeof data.templateId !== "string" || !/^template-[A-Za-z0-9_-]{1,110}$/.test(data.templateId)) return false;
+  const key = "contract:" + data.templateId;
+  if (scope.allowed != null && !scope.allowed.includes(key)) return false;
+  // Denying a specific template must win even when its layout has been retired.
+  if (!rule(scope.defaults,scope.overrides,key,base,"contracts")) return false;
+  const version = await db
+    .prepare(
+      "SELECT v.layout FROM app__templates t JOIN app__template_versions v ON v.template_id=t.id WHERE t.company_id=? AND t.template_key=? ORDER BY v.version DESC LIMIT 1",
     )
-      specific = key;
-  }
-  return rule(
-    scope.defaults,
-    scope.overrides,
-    specific,
-    "contract:" + data.contractType,
-    "contracts",
-  );
+    .bind(scope.workspace, key)
+    .first();
+  const layout = await jsonObject(db, version?.layout);
+  return layout.contractTemplates?.some(
+    item => item.id === data.templateId && item.baseType === data.contractType,
+  ) === true;
 }

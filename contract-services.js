@@ -474,6 +474,7 @@ class ContractServices {
   }
   saveCurrent(data) {
     if(data.rewriteRevision || this.creatingData===data)return false;
+    if(Cloud.formsReady&&!Cloud.canCreateDocument(data))return false;
     if ((!data.number && !data.recordId) || !this.initialized || App.mode === "design") return;
     if (!data.recordId) data.recordId = "contract-" + crypto.randomUUID();
     if (this.emptyRecord?.id===data.recordId && this.emptyRecord.signature===this.fingerprint(data))return false;
@@ -510,7 +511,7 @@ class ContractServices {
     return next;
   }
   async flushPending() {
-    if (this.pendingData) {
+    if (this.pendingData && (!Cloud.formsReady||Cloud.canCreateDocument(this.pendingData))) {
       const data = this.pendingData;
       if(this.draftConflict?.record===data.recordId)throw this.draftConflict.error;
       this.pendingData = null;
@@ -611,7 +612,7 @@ class ContractServices {
       if(this.home || App.mode!=="fill" || Cloud.restricted)throw Error("افتح المستند المطلوب نسخه أولاً.");
       if(d.repeatFormId){
         if(!Cloud.enabled)throw Error("افتح الاستمارة المعتمدة في الموقع لإنشاء عقد مرتبط بها.");
-        return SalesForms.linkedContracts({id:d.repeatFormId,company:d.companyId,published:true,branch:d.numberBranch});
+        return SalesForms.linkedContracts({id:d.repeatFormId,company:d.companyId,published:true,branch:d.numberBranch,kind:d.contractType,templateId:d.templateId});
       }
       bookId=d.standaloneBook!=="" && d.standaloneBook!=null ? Number(d.standaloneBook) : undefined;
     }
@@ -670,6 +671,8 @@ class ContractServices {
       throw Error("هذا النموذج غير متاح ضمن صلاحيات الإنشاء في فرعك.");
     await BranchNumbers.begin(next);
     if(!current())return false;
+    if(Cloud.formsReady&&!salesForm&&!Cloud.canCreateDocument(next))
+      throw Error("تغيّرت صلاحيات الكتابة. اختر نموذجاً متاحاً في فرعك.");
     d = next;
     this.cleanDraft = null;
     this.home = false;
@@ -696,7 +699,11 @@ class ContractServices {
   }
   async openEntry(entry, current=()=>true, empty=false) {
     if(!current())return false;
-    if(seed.offlineCatalog&&!Cloud.canCreateDocument(entry.data))throw Error("هذا المستند غير متاح ضمن صلاحيات هذه النسخة.");
+    const checkAccess=()=>{
+      if(entry.foreignDraft||((Cloud.formsReady||seed.offlineCatalog)&&!Cloud.canCreateDocument(entry.data)))
+        throw Error("هذا النموذج غير متاح ضمن صلاحيات الكتابة في فرعك.");
+    };
+    checkAccess();
     await Promise.all([SharedDefaults.ready(),DocumentInk.ready()]);
     if(!current())return false;
     commitDocumentInput();
@@ -704,6 +711,7 @@ class ContractServices {
     this.saveCurrent(d);
     await this.flush();
     if(!current())return false;
+    checkAccess();
     if(entry.cloudVersion!=null){
       Cloud.versions.set(entry.data.recordId,entry.cloudVersion);
       const at=this.library.entries.findIndex(item=>item.id===entry.id);

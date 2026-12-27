@@ -7,7 +7,7 @@ const BranchNumbers = {
       const deal=["verify","print_number"].includes(mode)?this.repeatFields(data):undefined;
       const document={standaloneBook:data.standaloneBook,contractType:data.contractType,templateId:data.templateId};
       const result=await Cloud.call("number",{company:data.companyId,branch,record:data.recordId,mode,label,prefix:"",expected:data.number||"",offline:!!data.offlineNumber,deal,
-        ...(data.contractType?{document}:{}),
+        ...(data.contractType||PrintPlan.isBook(data)?{document}:{}),
         ...(mode==="print_number"?{editRequested:!!(data.numberUnconfirmed||data.numberRequest)}:{})});
       data.numberBranch=branch;data.numberYear=result.numberYear||data.numberYear||this.year();return result.number;
     }
@@ -101,6 +101,7 @@ const BranchNumbers = {
   async imported(data,offline,notice=message=>Feedback.notice(message)) {
     data.recordId ||= "contract-"+crypto.randomUUID();
     data.numberBranch ||= cfg.fixed.branch;
+    if(Cloud.formsReady&&!Cloud.canCreateDocument(data))throw Error("هذا النموذج غير متاح ضمن صلاحيات الكتابة في فرعك.");
     if(offline || data.offlineNumber || /-F$/i.test(data.number)){
       data.offlineNumber=true;
       if(data.number)data.number=String(data.number).replace(/-F$/i,"")+"-F";

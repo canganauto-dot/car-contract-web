@@ -134,3 +134,10 @@ CREATE TRIGGER IF NOT EXISTS cf_list_employee_writing_branches_u AFTER UPDATE ON
 BEGIN UPDATE cf_register_clock SET access=hex(randomblob(12)) WHERE id=1; END;
 CREATE TRIGGER IF NOT EXISTS cf_list_employee_writing_branches_d AFTER DELETE ON contract_private__employee_writing_branches
 BEGIN UPDATE cf_register_clock SET access=hex(randomblob(12)) WHERE id=1; END;
+
+CREATE TRIGGER IF NOT EXISTS cf_list_employee_document_access_i AFTER INSERT ON cf_employee_document_access
+BEGIN UPDATE cf_register_clock SET access=hex(randomblob(12)) WHERE id=1; END;
+CREATE TRIGGER IF NOT EXISTS cf_list_employee_document_access_u AFTER UPDATE ON cf_employee_document_access
+BEGIN UPDATE cf_register_clock SET access=hex(randomblob(12)) WHERE id=1; END;
+CREATE TRIGGER IF NOT EXISTS cf_list_employee_document_access_d AFTER DELETE ON cf_employee_document_access
+BEGIN UPDATE cf_register_clock SET access=hex(randomblob(12)) WHERE id=1; END;

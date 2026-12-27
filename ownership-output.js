@@ -73,7 +73,7 @@ const OwnershipOutput={
     ContractReader.details(dlg.querySelector("dl"),{fields});
     if(!Cloud.agent && row.can_change && row.approved!=null){
       const item=SalesForms.ownershipRow(row,source);
-      if(Cloud.canCreateDocument(item.entry.data,{archiveAction:true})){
+      if(Cloud.canCreateDocument(item.entry.data)){
         const toggle=SalesForms.button(row.approved?"إلغاء الاعتماد":"اعتماد",()=>{
           dismiss();return SalesForms.changeOwnership(item);
         });

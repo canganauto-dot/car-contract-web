@@ -88,6 +88,7 @@ export async function reserve(db, actor, p) {
     if (
       !scope?.writing ||
       !scope.contracts ||
+      (!scope.admin && scope.allowed != null && !p.document) ||
       (p.document && !(await canIssue(db, scope, p.document)))
     )
       throw new AuthError(403);

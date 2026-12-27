@@ -2,7 +2,7 @@ import { attachLastScans, scanTarget } from "./qr-scans.mjs";
 import BankTerms from "../../bank-terms.js";
 import { AuthError } from "./auth.mjs";
 import { utcOrder, utcCursor } from "./list-time.mjs";
-import { bankReaders, dashboardBranch, readWithPolicies } from "./access.mjs";
+import { bankReaders, canIssue, dashboardBranch, readWithPolicies } from "./access.mjs";
 import { jsonObject, sha256 } from "./data.mjs";
 import { salesFigures } from "./sales-figures.mjs";
 
@@ -503,6 +503,7 @@ export async function documents(db, id, p, linkLimit = 25) {
           ? await issuedData(db,row)
           : await revisionData(db, row)
       : await jsonObject(db, row.draft);
+    if (type === "draft" && row.draft_owner === id && !(await canIssue(db,grant,data))) continue;
     // Older drafts may omit the year or inherit it from the source document.
     if (grant.bankOnly && !BankTerms.is(data)) continue;
     if (!printed) data.numberYear = row.number_year;
@@ -646,7 +647,8 @@ export async function listRecords(db, id, p) {
     const scope = grants.get(row.branch_id);
     if (!scope?.contracts || scope.company !== row.company_id) continue;
     const printed = row.revision ? await revisionData(db, row) : null;
-    const draft = row.draft != null ? await jsonObject(db, row.draft) : null;
+    let draft = row.draft != null ? await jsonObject(db, row.draft) : null;
+    if (draft && !(await canIssue(db,scope,draft))) draft = null;
     if (draft) draft.numberYear = row.number_year;
     let seller = printed?.formSellerName || draft?.formSellerName;
     if (!seller && row.form_data) {

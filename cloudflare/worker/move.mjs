@@ -5,6 +5,7 @@ import { expect, atomic } from "./transaction.mjs";
 import { sha256, jsonObject } from "./data.mjs";
 import { planClaim } from "./numbers.mjs";
 import { timestampUTC, same } from "./workspace.mjs";
+import { revisionData } from "./archive.mjs";
 const stmt = (db, q, ...args) => db.prepare(q).bind(...args);
 const deny = () => {
   throw new AuthError(403);
@@ -16,7 +17,8 @@ const lookup = (db, key) =>
   stmt(
     db,
     `SELECT a.*,w.draft,w.version,w.draft_owner,w.draft_removed_at,c.archive_removed_at,c.current_revision_id,c.voided_at,
-  rep.form_id FROM contract_private__reservations a LEFT JOIN contract_private__workspace_records w USING(client_key) LEFT JOIN app__contracts c USING(client_key)
+  c.kind,cur.custom_fields,cur.issued_form_id,rep.form_id FROM contract_private__reservations a LEFT JOIN contract_private__workspace_records w USING(client_key) LEFT JOIN app__contracts c USING(client_key)
+  LEFT JOIN app__revisions cur ON cur.id=c.current_revision_id AND cur.contract_id=c.id
   LEFT JOIN contract_private__repeat_contracts rep USING(client_key) WHERE a.client_key=?`,
     key,
   ).first();
@@ -66,7 +68,8 @@ export async function move(db, id, p) {
     if (
       !from.archive ||
       r.company_id !== from.company ||
-      !r.current_revision_id
+      !r.current_revision_id ||
+      !(await canIssue(db,from,{contractType:r.kind,...await revisionData(db,r)}))
     )
       deny();
     jobs.push(
@@ -101,6 +104,11 @@ export async function move(db, id, p) {
   )
     deny();
   if (r && !copied && data.number && String(data.number) !== r.label) stale();
+  if (r?.draft && !legacy) {
+    const previous = await jsonObject(db,r.draft);
+    // Historical number reservations sometimes used an empty draft placeholder.
+    if (Object.keys(previous).length && !(await canIssue(db,from,previous))) deny();
+  }
   let number = r?.label,
     numberYear = r?.number_year;
   if (!r) {

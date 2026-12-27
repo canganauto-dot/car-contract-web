@@ -1212,6 +1212,7 @@ function bindEvents() {
 
 async function prepareDocumentOutput(issueOnly,printOnly=false){
     if(printOnly&&(!d.rewriteRevision||issueOnly))return;
+    if(Cloud.formsReady&&!Cloud.canCreateDocument(d))return Feedback.notice("هذا النموذج غير متاح ضمن صلاحيات الكتابة في فرعك.");
     const selected=d;
     if(Images.pending && !(await Images.pending))return;
     if(Services.changingCompany && !(await Services.changingCompany))return;

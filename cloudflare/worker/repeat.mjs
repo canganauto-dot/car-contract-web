@@ -126,6 +126,7 @@ export async function repeat(db, id, p) {
     await stmt(
       db,
       `SELECT a.client_key,a.branch_id,a.label,co.code brand,c.current_revision_id,c.kind,w.draft_owner,w.draft IS NOT NULL draft,w.version,
+  CASE WHEN typeof(w.draft)='text' THEN json_object('contractType',w.draft->>'$.contractType','templateId',w.draft->>'$.templateId','standaloneBook',w.draft->>'$.standaloneBook') ELSE w.draft END AS draft_type,
   l.form_id,l.pending_terms,l.approved_at,l.approved_terms,r.company_id,r.custom_fields,r.issued_form_id
   FROM contract_private__reservations a JOIN contract_private__workspace_records w USING(client_key) JOIN app__companies co ON co.id=a.company_id
   LEFT JOIN contract_private__repeat_contracts l USING(client_key) LEFT JOIN app__contracts c USING(client_key)
@@ -149,7 +150,7 @@ export async function repeat(db, id, p) {
     )
       continue;
     const revision = entry.archive ? row.current_revision_id : null;
-    const mine = !!row.draft && row.draft_owner === id;
+    const mine = !!row.draft && row.draft_owner === id && await canIssue(db,entry,await jsonObject(db,row.draft_type));
     const pending =
       g.manager && row.draft && row.pending_terms
         ? await jsonObject(db, row.pending_terms)

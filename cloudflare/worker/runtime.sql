@@ -114,3 +114,13 @@ WHEN NEW.active=0
 BEGIN
  UPDATE cf_account_changes SET state='superseded',pending_hash=NULL WHERE employee=NEW.id AND state='pending';
 END;
+
+-- A personal template selection spans the employee's writing branches and brands.
+-- NULL explicitly restores branch inheritance. An empty JSON list grants nothing.
+CREATE TABLE IF NOT EXISTS cf_employee_document_access(
+ workspace TEXT NOT NULL REFERENCES app__companies(id) ON DELETE CASCADE,
+ employee TEXT NOT NULL REFERENCES app__employees(id) ON DELETE CASCADE,
+ allowed TEXT CHECK (allowed IS NULL OR (json_valid(allowed) AND json_type(allowed)='array')),
+ version INTEGER NOT NULL DEFAULT 1,
+ PRIMARY KEY(workspace,employee)
+);

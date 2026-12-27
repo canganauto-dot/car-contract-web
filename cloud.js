@@ -346,17 +346,25 @@ const Cloud = {
     // Browsing a different archive must never change the sequence used for writing.
     return member?SalesForms.defaultFormBranch(member)?.name||"":cfg.fixed.branch;
   },
-  canCreateDocument(data,{archiveAction=false}={}){
+  canCreateDocument(data){
     const book=PrintPlan.isBook(data),company=data.companyId||this.company?.id||cfg.companies[0]?.id;
     const branch=data.numberBranch||this.documentBranch(company);
     let access;
     if(this.formsReady){
       const member=this.account.companies.find(c=>c.id===company);
-      const branches=archiveAction?member?.branches:this.writingBranches(member);
+      const branches=this.writingBranches(member);
       if(!branches?.some(b=>b.name===branch))return false;
       if(member.role==="administrator")return true;
       if(!["contracts","management"].includes(member.department))return false;
+      if(!book&&(!Object.hasOwn(Archive.types,data.contractType)||
+          data.templateId&&ContractTemplates.find(data.templateId)?.baseType!==data.contractType))return false;
+      if(book&&!/^(0|[1-9][0-9]{0,15})$/.test(String(data.standaloneBook)))return false;
+      if(member.documentAccess&&!member.documentAccess[branch])return false;
       access=member.documentAccess?.[branch]||{};
+      if(Array.isArray(access.allowed)){
+        const key=book?"book:"+data.standaloneBook:"contract:"+(data.templateId||data.contractType);
+        return access.allowed.includes(key);
+      }
     }else{
       if(!seed.offlineDocumentAccess)return true;
       access=seed.offlineDocumentAccess[company]?.[branch];
@@ -388,10 +396,10 @@ const Cloud = {
       membership.canTransfer===true&&!["sales","finance","agent","hr"].includes(membership.department));
   },
   get agent(){return this.company?.department==="agent"&&this.company.role==="employee";},
-  canEditDocument(entry,options){
+  canEditDocument(entry){
     if(!entry||entry.foreignDraft)return false;
     if(!this.enabled)return true;
-    if(!this.canCreateDocument(entry.data,options))return false;
+    if(!this.canCreateDocument(entry.data))return false;
     if(entry.kind==="draft")return true;
     if(!this.canBrowseArchive(entry.data.companyId,entry.data.numberBranch))return false;
     const membership=this.account?.companies.find(c=>c.id===entry.data.companyId);
@@ -429,6 +437,7 @@ const Cloud = {
     FormInbox.clear();
     Workbench.draftCache=null;
     Workbench.draftDialog?.close();
+    document.querySelector("dialog.blank-model[open]")?.close();
     this.pendingLists.clear();
     if(!SalesForms.panel||SalesForms.panel.hidden||SalesForms.active)return;
     SalesForms.navigationRequest?.abort();
@@ -461,8 +470,24 @@ const Cloud = {
     this.setAccount(updated);
     if(Cloud.formsReady&&!Cloud.agent)AgencyChoice.refresh();
     if(this.restricted&&cfg?.companies)this.prepareBrands(cfg);
-    if(this.accessScope()!==before&&visible&&this.documentPages&&!SalesForms.listTicket)
-      await SalesForms.open(SalesForms.currentTab);
+    if(this.accessScope()===before||!this.documentPages||typeof SalesForms==="undefined")return;
+    if(visible&&!SalesForms.listTicket)return SalesForms.open(SalesForms.currentTab);
+    if(SalesForms.active?.published&&!SalesForms.active.revising&&!SalesForms.panel?.hidden)return SalesForms.edit();
+    if(!SalesForms.panel?.hidden||Services.home||App.mode!=="fill"||WorkspaceShell.previewContext||SalesForms.settingsReturn)return;
+    if(!this.canCreateDocument(d)||d.rewriteRevision&&!this.canBrowseArchive(d.companyId,d.numberBranch)){
+      // A background permission change must also revoke an open editor.
+      // Leave saved drafts intact, and never retry a disallowed autosave.
+      Services.home=true;
+      Workbench.lockForm(true);
+      clearTimeout(Services.timer);
+      SalesForms.mountRegister();
+      await SalesForms.open(this.restricted?"forms":"archive");
+      SalesForms.status.textContent="تغيّرت صلاحياتك. لم يعد هذا النموذج متاحاً للكتابة.";
+      return;
+    }
+    ContractTemplates.list($("archiveContractType"),cfg.design,d.templateId||d.contractType);
+    Workbench.form();
+    ContractPaper.refresh(true);
   },
   watchPasswordDeadline(dueAt,serverClock=Date.now()){
     clearTimeout(this.passwordTimer);

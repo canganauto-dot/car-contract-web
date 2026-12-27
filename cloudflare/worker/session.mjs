@@ -96,7 +96,8 @@ export async function profile(db, actorId) {
       documentAccess: Object.fromEntries(
         branches.map((b) => [
           b.name,
-          { defaults: b.defaults, overrides: b.overrides, archive: b.archive },
+          { defaults: b.defaults, overrides: b.overrides, archive: b.archive,
+            ...(b.allowed != null ? { allowed: b.allowed } : {}) },
         ]),
       ),
       agencyPolicy: policy,

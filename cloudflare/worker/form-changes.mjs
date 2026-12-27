@@ -776,7 +776,7 @@ export async function assignSeller(db, id, p) {
 async function existingLink(db, id, key) {
   const dest = await db
     .prepare(
-      `SELECT t.company_id,t.branch_id,co.code,w.draft IS NOT NULL AS draft,w.draft_owner,c.current_revision_id
+      `SELECT t.company_id,t.branch_id,co.code,w.draft,w.draft_owner,c.current_revision_id
  FROM contract_private__reservations t JOIN app__companies co ON co.id=t.company_id AND co.active=1
  JOIN contract_private__workspace_records w ON w.client_key=t.client_key LEFT JOIN app__contracts c ON c.client_key=t.client_key
  WHERE t.client_key=? AND c.archive_removed_at IS NULL`,
@@ -787,7 +787,7 @@ async function existingLink(db, id, key) {
   const grant = (await branchPolicy(db, id, dest.code)).get(dest.branch_id);
   if (!grant?.contracts || grant.company !== dest.company_id)
     return { state: "unavailable" };
-  if (dest.draft && dest.draft_owner === id)
+  if (dest.draft && dest.draft_owner === id && await canIssue(db,grant,await jsonObject(db,dest.draft)))
     return { state: "draft", record: key };
   if (dest.current_revision_id && grant.archive)
     return { state: "printed", record: key };

@@ -644,9 +644,27 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
   .document-permission-options details{padding:.45rem;background:var(--ui-surface-alt,var(--ui-surface));border-radius:.45rem}
   .document-permission-options summary{cursor:pointer;font-weight:700;padding:.2rem}
   .document-permissions .document-permission-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(5.8rem,7.9rem) 3.2rem;align-items:center;gap:.5rem;padding:.25rem .2rem}
-  #settingsDrawer .document-permissions .permission-toggle{grid-template-columns:minmax(0,1fr) 2rem 3.2rem;cursor:pointer}
-  #settingsDrawer .permission-toggle input[type=checkbox]{width:1.15rem;height:1.15rem;min-height:0;justify-self:center}
-  #settingsDrawer .permission-toggle:not(:has(:checked)) small{color:var(--ui-danger,inherit)}
+  .document-permissions .document-permission-row.permission-toggle{grid-template-columns:minmax(0,1fr) 2rem 3.2rem;cursor:pointer}
+  .document-permissions .permission-toggle input[type=checkbox]{width:1.15rem;height:1.15rem;min-height:0;justify-self:center}
+  .document-permissions .permission-toggle:not(:has(:checked)) small{color:var(--ui-danger,inherit)}
+  .document-permissions .permission-toggle:has(:disabled){cursor:default}
+  .document-permissions .permission-hint{margin:0;font-size:.92em;line-height:1.65}
+  .document-permissions .permission-selection:not([hidden]){display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+  .document-permissions .permission-selection small{margin-inline-end:auto;font-weight:700}
+  dialog.document-permissions .document-permission-options>.permission-mode{
+    padding-block-start:.55rem;border-block-start:1px solid var(--ui-line);font-weight:700
+  }
+  dialog.document-permissions .permission-hint{font-size:.9em;color:var(--ui-muted)}
+  dialog.document-permissions .document-permission-options details{background:var(--ui-subtle);padding:.35rem .55rem}
+  dialog.document-permissions .permission-toggle{border-radius:.4rem;min-height:2.2rem;padding-inline:.45rem}
+  dialog.document-permissions .permission-toggle:has(:enabled):hover{background:var(--ui-hover)}
+  dialog.document-permissions .permission-toggle:has(:checked){background:color-mix(in srgb,var(--ui-primary) 11%,transparent)}
+  dialog.document-permissions .permission-toggle input[type=checkbox]{accent-color:var(--ui-primary)}
+  dialog.document-permissions .permission-selection button{background:var(--ui-subtle);border-radius:.45rem;padding-inline:.65rem}
+  dialog.document-permissions footer{position:sticky;bottom:0;background:var(--ui-surface);padding-block:.45rem;z-index:1}
+  dialog.document-permissions footer button{padding-inline:1rem}
+  dialog.document-permissions footer button.primary{background:var(--ui-primary);color:var(--ui-accent-ink)}
+  dialog.document-permissions{scroll-padding-block-end:4rem;overscroll-behavior:contain}
   .document-permission-row select{min-inline-size:0}
   .document-permission-row small{text-align:center}
   .document-permission-row .is-allowed+small{font-weight:700}

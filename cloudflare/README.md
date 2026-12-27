@@ -128,6 +128,8 @@ Apply `worker/app-push.sql` before deploying the notification Worker. Existing s
 
 Apply `worker/register-clock.sql` to D1 after `worker/runtime.sql` and `worker/archive.sql`, before publishing the Worker and Pages bundle. The script is additive and safe to run again. It adds one row of opaque change tokens and triggers that update the relevant tokens inside the writing transaction.
 
+Employee template selection requires both `worker/runtime.sql` and `worker/register-clock.sql` in that order before the Worker update. A row in `cf_employee_document_access` applies across the shared workspace and only within existing writing branches. A null selection restores branch defaults and an empty list blocks all templates. Archive and bank visibility stay branch-specific. Until a selection is saved, legacy personal denials apply across assigned branches, with explicit local exceptions preserved.
+
 The existing session check reads that row when requested. A client with no tokens falls back to timed refresh. The client limits in-memory lists by size and encrypts remembered snapshots using the verified session. Logout and permission changes clear these entries. File downloads, editing, printing and reports still use live authorization. To check the release, run `node --test tests/register-clock.test.mjs` in `cloudflare` and run `tests/release-browser.mjs` against the new Pages build.
 
 ## Production deployment

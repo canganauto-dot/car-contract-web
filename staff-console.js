@@ -50,6 +50,56 @@ function staffSelect(label, options, selected) {
   if (selected != null) select.value = selected;
   return select;
 }
+function employeeTemplateSelection(options,entry,update){
+  const {writing,defaults}=entry,checks=new Map();
+  const initial=writing.legacy?"legacy":writing.allowed===null?"branch":"custom";
+  const modes=[["branch","حسب صلاحيات الفرع"],["custom","النماذج المحددة فقط"]];
+  if(writing.legacy)modes.push(["legacy","القيود السابقة للموظف"]);
+  const mode=staffSelect("صلاحية الكتابة",modes,initial);
+  const hint=staffElement("p"),actions=staffElement("div"),count=staffElement("small");
+  hint.className="permission-hint";actions.className="permission-selection";
+  const chosen=new Set(writing.allowed||[]);
+  const selectAll=value=>{
+    for(const key of checks.keys())if(value)chosen.add(key);else chosen.delete(key);
+    update();
+  };
+  actions.append(count,staffButton("تحديد الكل",()=>selectAll(true)),staffButton("إلغاء التحديد",()=>selectAll(false)));
+  const selector=staffField("صلاحية الكتابة",mode);selector.className="permission-mode";
+  options.append(selector,hint,actions);
+  mode.onchange=update;
+  return {
+    add(group,key,name,category,base){
+      const line=staffElement("label"),control=staffElement("input"),status=staffElement("small");
+      line.className="document-permission-row permission-toggle";
+      control.type="checkbox";control.value=key;control.setAttribute("aria-label",name);
+      control.onchange=()=>{
+        if(control.checked)chosen.add(key);else chosen.delete(key);
+        update();
+      };
+      checks.set(key,{control,status,keys:[key,base,category]});
+      line.append(staffElement("span",name),control,status);group.append(line);
+    },
+    refresh(){
+      const custom=mode.value==="custom",legacy=mode.value==="legacy";
+      hint.textContent=custom?"تسري اختياراتك على جميع فروع كتابة الموظف. لن يظهر أي نموذج غير محدد، حتى لو أضيف لاحقاً.":
+        legacy?"تظهر القيود القديمة مع صلاحيات هذا الفرع. اختر النماذج المحددة لتوحيد الاختيار في جميع فروع الكتابة.":
+        "تتبع الكتابة صلاحيات كل فرع. لتخصيص القائمة، اختر «النماذج المحددة فقط».";
+      actions.hidden=!custom;
+      for(const [key,{control,status,keys}] of checks){
+        control.disabled=!custom;
+        control.checked=custom?chosen.has(key):Cloud.ruleAllowed({defaults,overrides:legacy?writing.legacy:{}},keys);
+        control.classList.toggle("is-allowed",control.checked);
+        status.textContent=control.checked?"متاح":"محجوب";
+      }
+      count.textContent=chosen.size+" من "+checks.size;
+    },
+    change(){
+      const custom=mode.value==="custom";
+      if(mode.value===initial&&(!custom||writing.allowed.length===chosen.size&&writing.allowed.every(key=>chosen.has(key))))return null;
+      return {version:writing.version,allowed:custom?[...chosen]:null};
+    }
+  };
+}
 function staffButton(text, action) {
   const button = staffElement("button", text);
   button.type = "button";
@@ -600,8 +650,10 @@ const StaffConsole = {
     const title=member?"صلاحيات "+member.name:"الصلاحيات الافتراضية للفروع";
     dialog.className="app-ui staff-dialog document-permissions";dialog.setAttribute("aria-label",title);
     options.className="document-permission-options";state.setAttribute("role","status");
-    const branch=staffSelect("الفرع",branches.map(b=>[b.id,b.name]),branches[0].id);
+    const preferred=member&&SalesForms.defaultFormBranch({...member,branches});
+    const branch=staffSelect("الفرع",branches.map(b=>[b.id,b.name]),preferred?.id||branches[0].id);
     const footer=staffElement("footer"),save=staffElement("button","حفظ"),close=staffButton("رجوع",()=>{if(host)host.open=false;else dialog.close();});
+    save.className="primary";
     footer.append(save,close);
     form.append(staffElement("h3",title),staffField("الفرع",branch),state,options,footer);
     if(host){
@@ -611,12 +663,12 @@ const StaffConsole = {
       dialog.append(form);document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
     }
     const args={company:c.id,...(member?{employee:member.id}:{})};
-    let shown,entry,controls;
+    let shown,entry,controls,selection;
     const active=()=>form.isConnected&&branch.value===shown;
     const edits=()=>Object.fromEntries([...controls].filter(([,control])=>control.value!=="")
       .map(([key, control])=>[key,control.value==="allow"]));
-    const changed=()=>entry&&[...controls].some(([key,control])=>
-      control.value!==(entry.rules[key]===true?"allow":entry.rules[key]===false?"deny":""));
+    const changed=()=>entry&&(selection?.change()||[...controls].some(([key,control])=>
+      control.value!==(entry.rules[key]===true?"allow":entry.rules[key]===false?"deny":"")));
     const update=()=>{
       const changes=edits(),profile=member?{defaults:entry.defaults,overrides:changes}:{defaults:changes};
       for(const [key,control] of controls){
@@ -628,7 +680,9 @@ const StaffConsole = {
         control.classList.toggle("is-allowed",allowed);
         control.nextElementSibling.textContent=allowed?"متاح":"محجوب";
       }
+      selection?.refresh();
       save.disabled=!changed();
+      if(!save.disabled&&state.textContent==="حُفظت الصلاحيات.")state.textContent="";
     };
     const row=(parent,key,label,category,base)=>{
       const line=staffElement("label"),status=staffElement("small");
@@ -656,14 +710,17 @@ const StaffConsole = {
       options.replaceChildren();
       row(options,"archive","عرض الأرشيف");
       row(options,"bankAll","عرض معاملات المصارف لجميع الفروع");
+      selection=member&&entry.writing?employeeTemplateSelection(options,entry,update):null;
       const catalog=SheetLibrary.sources();
       for(const [type,label] of [["contracts","إنشاء العقود"],["books","إصدار الكتب"]]){
         const group=staffElement("details"),summary=staffElement("summary",label),prefix=type==="books"?"book:":"contract:";
         group.open=!!host||type==="contracts";group.append(summary);options.append(group);
-        row(group,type,"القاعدة العامة");
+        if(!selection)row(group,type,"القاعدة العامة");
         for(const [key,name] of catalog.filter(([key])=>key.startsWith(prefix))){
           const template=prefix==="contract:"&&ContractTemplates.find(key.slice(9));
-          row(group,key,name,type,template?"contract:"+template.baseType:undefined);
+          const base=template?"contract:"+template.baseType:undefined;
+          if(selection)selection.add(group,key,name,type,base);
+          else row(group,key,name,type,base);
         }
       }
       update();
@@ -689,13 +746,15 @@ const StaffConsole = {
       event.preventDefault();
       if(!entry||!active()||save.disabled)return;
       branch.disabled=save.disabled=options.inert=true;
+      state.textContent="جارٍ حفظ الصلاحيات";
       try{
         const rules={...entry.rules,...edits()};
         for(const [key,control] of controls)if(!control.value)delete rules[key];
-        entry=await Cloud.call("document_permissions_save",{...args,branch:shown,version:entry.version,rules});
+        const writing=selection?.change();
+        entry=await Cloud.call("document_permissions_save",{...args,branch:shown,version:entry.version,rules,...(writing?{writing}:{})});
         if(!active())return;
         state.textContent="حُفظت الصلاحيات.";draw();
-      }catch(error){state.textContent=error.status===409?"تغيّرت صلاحيات هذا الفرع. أغلق النافذة وافتحها لعرض النسخة الحالية.":error.message;update();}
+      }catch(error){state.textContent=error.status===409?"تغيّرت الصلاحيات. أعد فتح القائمة لعرض النسخة الحالية.":error.message;update();}
       finally{branch.disabled=options.inert=false;}
     };
     load();
