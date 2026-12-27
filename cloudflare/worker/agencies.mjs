@@ -267,7 +267,7 @@ async function projectItem(db, s, map, r) {
       r.brand,
     );
   const data = { ...src, ...(await jsonObject(db, r.overrides)) };
-  if (!data.companyName || old?.company !== data.company)
+  if (data.company && (!data.companyName || old?.company !== data.company))
     data.companyName = s.brands.get(data.company) ?? null;
   delete data.notes;
   return {
@@ -318,12 +318,21 @@ async function save(db, id, s, p, map) {
   };
   const locked = row.batch && !map.get(row.batch)?.summary.editable;
   const changes = {};
-  for (const key of fields) {
+  // Display overrides never change the branch used for access or batch ownership.
+  for (const key of [...fields, "branchLabel"]) {
     if (!Object.hasOwn(p, key)) continue;
+    if (key === "branchLabel" && typeof p[key] !== "string") throw new AuthError(400);
     const value = String(p[key] ?? "").trim();
     if (value.length > 180) throw new AuthError(400);
     if (value !== String(row[key] ?? "")) changes[key] = value;
   }
+  if (Object.hasOwn(p, "companyName")) {
+    if (p.company !== "" || typeof p.companyName !== "string") throw new AuthError(400);
+    const name = p.companyName.trim();
+    if (!name || name.length > 180) throw new AuthError(400);
+    if (row.company !== "") changes.company = "";
+    if (row.company !== "" || name !== row.companyName) changes.companyName = name;
+  } else if (changes.company === "") throw new AuthError(400);
   const received = p.received ?? row.received,
     completed = p.completed ?? row.completed,
     memo = p.memo ?? row.memo;
@@ -347,16 +356,18 @@ async function save(db, id, s, p, map) {
     !locked &&
     (!next.name?.trim() ||
       !(next.vin?.trim() || next.plate?.trim()) ||
-      !s.brands.has(next.company))
+      !(next.company === "" ? next.companyName?.trim() : s.brands.has(next.company)))
   )
     throw new AuthError(400);
   const key = prior?.id ?? crypto.randomUUID(),
     version = row.version + 1,
     now = timestampUTC();
-  const patch = json({
+  const overrides = {
     ...(await jsonObject(db, prior?.overrides)),
     ...changes,
-  });
+  };
+  if (changes.company) delete overrides.companyName;
+  const patch = json(overrides);
   const write = prior
     ? db
         .prepare(
@@ -509,7 +520,7 @@ export async function agencies(db, id, p) {
     throw new Conflict();
   selected.sort(
     (a, b) =>
-      by(a.item.branch, b.item.branch) ||
+      by(a.item.branchLabel || a.item.branch, b.item.branchLabel || b.item.branch) ||
       by(a.created_at, b.created_at) ||
       by(a.id, b.id),
   );

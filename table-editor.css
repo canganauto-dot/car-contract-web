@@ -243,18 +243,18 @@
   border-width:0 2px 2px 0;transform:rotate(45deg);
 }
 .table-choice-cell input[aria-expanded=true]+.table-choice-trigger::after{margin-top:3px;transform:rotate(225deg)}
-#smartTableInputs #tableChoices{
+:is(#smartTableInputs,.agency-edit) #tableChoices{
   position:fixed;inset:auto;margin:0;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;
   border:1px solid var(--archive-line,#bbc7d2);border-radius:10px;padding:4px;box-shadow:0 6px 22px #0003;
   background:var(--ui-surface,#fff);color:var(--ui-ink,#25394b);
 }
-#smartTableInputs #tableChoices button{
+:is(#smartTableInputs,.agency-edit) #tableChoices button{
   display:block;width:100%;padding:6px 12px;margin:0;min-height:38px;height:auto;border:0;
   font-size:16px;line-height:1.4;text-align:center;white-space:normal;overflow-wrap:anywhere;
   border-radius:6px;background:transparent;color:inherit;
 }
-#smartTableInputs #tableChoices button.current{background:color-mix(in srgb,currentColor 10%,transparent);font-weight:700}
-#smartTableInputs #tableChoices button:is(:hover,[aria-selected=true]){
+:is(#smartTableInputs,.agency-edit) #tableChoices button.current{background:color-mix(in srgb,currentColor 10%,transparent);font-weight:700}
+:is(#smartTableInputs,.agency-edit) #tableChoices button:is(:hover,[aria-selected=true]){
   background:var(--ui-primary,#254c6a);color:var(--ui-accent-ink,#fff);
 }
 @media print{#tableChoices{display:none!important}}

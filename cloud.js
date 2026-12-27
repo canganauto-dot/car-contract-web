@@ -212,7 +212,10 @@ const Cloud = {
     if(action==="login"||action==="refresh")data={...data,remember:!!this.remember};
     if(["login","session","refresh","password_status"].includes(action)&&this.endpoint.endsWith("/api/contract-access"))
       data={...data,registerClock:true,encryptedRegisters:true};
-    const body=JSON.stringify({...data,company:data.company || this.company?.id,action});
+    // Agency saves carry the tenant in workspace. An omitted company keeps the
+    // existing choice on inline edits, and an empty code means a typed name.
+    const company=action==="agency_save"&&data.workspace?data.company:data.company||this.company?.id;
+    const body=JSON.stringify({...data,company,action});
     if(token&&["list","forms_list","document_page","ownership_list","alerts"].includes(action))return this.sharedList(body,token,signal,action);
     const changes=/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|assign_form_seller|repeat_create|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|update|move_contract|qr_change|qr_read|bank_append|agency_(?:save|confirm|delete|cancel|settings)|trash_(?:restore|purge|staff_draft)|document_permissions_save|logout)$/.test(action);
     if(changes||action==="alerts_seen")this.pendingLists.clear();

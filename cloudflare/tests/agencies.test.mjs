@@ -46,6 +46,38 @@ function setup(t) {
   return { db: db.db, call, create, job, issue };
 }
 
+test("agency display overrides preserve access, original prints and valid company codes", async t=>{
+  const {call,issue,db}=setup(t);
+  const memo="نقص بالرسوم، يسدد عند الاستلام";
+  const base={branch:"A",company:"",companyName:"  شركة جديدة  ",branchLabel:"B",vin:"123",name:"اختبار",received:true,memo};
+  for(const change of [{companyName:" "},{companyName:"x".repeat(181)},{branchLabel:[]},{branchLabel:"x".repeat(181)},{company:"other"},{company:"bad"}])
+    await assert.rejects(call("save",{...base,...change}),{status:400});
+  const saved=await call("save",base),id=saved.id;
+  assert.equal(saved.companyName,"شركة جديدة");
+  assert.equal((await call("list",{branch:"B"})).items.length,0);
+  await assert.rejects(call("save",{id,branch:"B",version:1}),{status:403});
+  const batch=await issue([saved]);
+  const original=async()=>(await call("preview",{batch:batch.batch,original:true})).rows[0];
+  const printed=await original();
+  assert.deepEqual([printed.branch,printed.branchLabel,printed.company,printed.companyName,printed.memo],["A","B","","شركة جديدة",memo]);
+  await call("save",{branch:"A",id,version:2,company:"other",branchLabel:"الكرادة"});
+  const edited=(await call("list",{branch:"A"})).items[0];
+  assert.equal(edited.companyName,"other");
+  assert.equal(edited.branchLabel,"الكرادة");
+  assert.equal(edited.memo,memo);
+  assert.deepEqual(await original(),printed);
+  await issue([edited],batch.batch);
+  assert.equal((await original()).branchLabel,"الكرادة");
+  await call("save",{branch:"A",id,version:4,company:"",companyName:"شركة ثانية",branchLabel:""});
+  await call("save",{branch:"A",id,version:5,memo:"يدوية"});
+  const changed=(await call("list")).items[0];
+  assert.equal(changed.companyName,"شركة ثانية");
+  assert.equal(changed.branchLabel,"");
+  db.exec("UPDATE contract_private__agency_batches SET created_at='2000-02-01 10:00:00+00'");
+  await assert.rejects(call("save",{branch:"A",id,version:6,branchLabel:"B"}),{status:409});
+  await assert.rejects(call("save",{branch:"A",id,version:6,company:"",companyName:"اختبار"}),{status:409});
+});
+
 test("contracts may delete only the two most recently issued numbers, across filters and years", async (t) => {
   const { db, call, create, issue } = setup(t);
   const first = await issue([await create()]);

@@ -1675,6 +1675,7 @@ const SalesForms = {
     }
     if(f.min!==""&&(r.total==null||r.total<amount(f.min))||f.max!==""&&(r.total==null||r.total>amount(f.max)))return false;
     if(f.nomBank?.length&&!matches("nomBank",r.bank?.[0]))return false;
+    if(f.query&&r.scope==="agencies"&&[r.branchLabel,r.companyName].some(v=>searchKey(v).includes(f.query)))return true;
     return !f.query||[r.buyer,r.vin,r.number,r.car,r.plate,r.buyerPhone,r.bank?.[0],r.bank?.[1],r.followNote,r.memo].some(v=>searchKey(v).includes(f.query));
   },
   reportColumns(active,brands){
@@ -1682,7 +1683,7 @@ const SalesForms = {
     const sale=active.includes("contracts")||active.includes("forms");
     const fields=[
       ["title","المستند"],["number","العدد"],["when","التاريخ والوقت",r=>this.time(r.when)],
-      ["branch","الفرع"],["company","الشركة",r=>labels.get(r.company)||r.companyName||r.company],
+      ["branch","الفرع",r=>r.scope==="agencies"?AgencyRegister.branchName(r):r.branch],["company","الشركة",r=>labels.get(r.company)||r.companyName||r.company],
       ["buyer","الزبون"],["car","المركبة"],["vin","الشاصي"],["seller","البائع"],
       ["total","السعر"],["remaining","المتبقي"],
       ["signed","النسخة الموقعة",r=>r.signed==null?"":r.signed?"نعم":"لا"],

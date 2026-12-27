@@ -13,9 +13,11 @@ const agency = async (page,reg) => {
   await open();
   const dialog=page.locator(".agency-dialog[open]").last();
   const btn=title=>page.getByRole("button",{name:title,exact:true});
-  const add=async(name,vin,received,branch="الدورة")=>{
+  const branch=reg.locator('#workspaceHeader select[aria-label="الفرع"]');
+  const add=async(name,vin,received,owner="الدورة")=>{
+    await branch.selectOption(owner);
     await btn("+ وكالة").click();
-    await dialog.locator('[name="branch"]').selectOption(branch);
+    assert.equal(await dialog.locator('[name="branchLabel"]').inputValue(),owner);
     await dialog.locator('[name="name"]').fill(name);
     await dialog.locator('[name="vin"]').fill(vin);
     await dialog.locator('[name="plate"]').fill("11A12345");
@@ -28,7 +30,7 @@ const agency = async (page,reg) => {
   await add("عميل أول","LS5A2DKE7TA123456",true);
   await add("عميل ثان","LS5A2DKE7VA123457",false);
   await add("علي حمزة عبد الله","LS5A2DKE7RA123458",true,"البياع");
-  const branch=reg.locator('#workspaceHeader select[aria-label="الفرع"]');
+  await branch.selectOption("");
   assert.equal(await branch.inputValue(),"");
   await branch.selectOption("البياع");
   assert.equal(await reg.locator(".agency-item").count(),1);

@@ -110,6 +110,7 @@ const AgencyRegister={
     return row.companyName||Cloud.brands.find(c=>c.id===row.company)?.name||
       cfg.companies.find(c=>c.id===row.company)?.name||seed.config.companies.find(c=>c.id===row.company)?.name||row.company||"—";
   },
+  branchName(row){return row.branchLabel||row.branch;},
   make(tag,cls,text){
     const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;
   },
@@ -120,28 +121,41 @@ const AgencyRegister={
   memoEditor(value=""){
     const m=this.make,box=m("div","agency-memo"),choices=m("div","agency-memo-options"),area=m("textarea");
     choices.setAttribute("role","group");choices.ariaLabel="ملاحظة المتابعة";
-    const manual=value&&!this.memoOptions.has(value);
-    let selected=manual?null:value||"";
-    area.name="memo";area.rows=2;area.maxLength=1000;area.value=manual?value:"";
+    // Keep the stored note printable as plain text, including older free-form notes.
+    const [first,...rest]=(value||"").split("\n"),parts=first.split("، ");
+    const presets=parts.every(note=>this.memoOptions.has(note))?parts:[];
+    const selected=new Set(presets);
+    area.name="memo";area.rows=2;area.maxLength=1000;area.value=presets.length?rest.join("\n"):value||"";
+    if(area.value)selected.add(null);
     area.ariaLabel="نص الملاحظة";area.placeholder="اكتب الملاحظة";area.hidden=true;
     const previous=m("span","agency-memo-previous",area.value);
-    previous.hidden=!manual;
+    previous.hidden=!area.value;
     const buttons=new Map();
+    const update=()=>{
+      for(const [note,button] of buttons)
+        button.setAttribute("aria-pressed",String(note===""?!selected.size:selected.has(note)));
+    };
     for(const [note,tone] of [...this.memoOptions,["","empty"],[null,"manual"]]){
       const button=m("button","",note===null?"ملاحظة يدوية":note||"بدون ملاحظة");
       button.type="button";button.dataset.tone=tone;
       button.ariaLabel=button.textContent;
-      button.setAttribute("aria-pressed",String(note===selected));
       button.onclick=()=>{
-        buttons.get(selected).setAttribute("aria-pressed","false");
-        selected=note;button.setAttribute("aria-pressed","true");
-        previous.hidden=true;area.hidden=note!==null;
-        if(!area.hidden)area.focus();
+        if(note==="")selected.clear();
+        else if(selected.has(note)&&(note!==null||!area.hidden))selected.delete(note);
+        else selected.add(note);
+        if(!selected.has(null)||note===null){
+          previous.hidden=true;area.hidden=!selected.has(null);
+          if(!area.hidden)area.focus();
+        }
+        update();
       };
       choices.append(button);buttons.set(note,button);
     }
-    box.append(choices,previous,area);
-    return {box,area,focus:()=>buttons.get(selected).focus(),get value(){return selected??area.value;}};
+    update();box.append(choices,previous,area);
+    return {box,area,focus:()=>buttons.get(selected.size?selected.values().next().value:"").focus(),get value(){
+      const notes=[...selected].filter(Boolean).join("، ");
+      return [notes,selected.has(null)&&area.value.trim()].filter(Boolean).join("\n");
+    }};
   },
   date(value){return String(value||"").slice(0,10).split("-").reverse().join("/");},
   async open(ui,ticket,quiet,slot=ui.registerSlot("archive","agencies")){
@@ -205,7 +219,7 @@ const AgencyRegister={
     const byId=new Map(batches.map(b=>[b.id,b]));
     const matchesSearch=rowSearch(row=>{
       const b=byId.get(row.batch);
-      return [row.name,row.branch,row.plate,row.vin,row.car,row.model,row.memo,this.company(row),
+      return [row.name,row.branch,row.branchLabel,row.plate,row.vin,row.car,row.model,row.memo,this.company(row),
         b&&b.number+"/"+b.year,b&&b.year+"/"+b.number];
     },normalize);
     api.busy=0;
@@ -291,7 +305,7 @@ const AgencyRegister={
       details.innerHTML=Archive.icon("edit");details.onclick=()=>this.edit(api,row,batch);
       name.append(details);
     }
-    cell(row.branch,"agency-branch");cell(this.company(row),"agency-brand");
+    cell(this.branchName(row),"agency-branch");cell(this.company(row),"agency-brand");
     const vehicle=m("span","agency-identifiers"),plate=m("bdi","",Plate.printed(row.plate)||"—"),vin=m("bdi","agency-vin",row.vin||"—");
     plate.dir=Plate.direction(row.plate||"");vin.dir="ltr";vehicle.append(plate,vin);item.append(vehicle);
     const setBusy=busy=>{
@@ -340,7 +354,7 @@ const AgencyRegister={
     const note=m("div","agency-note");item.append(note);
     const display=()=>{
       const open=m(editable?"button":"span","agency-note-text",row.memo||(editable?"＋ ملاحظة":"—"));
-      open.dataset.tone=this.memoOptions.get(row.memo)||(row.memo?"manual":"empty");
+      open.dataset.tone=this.memoOptions.get(row.memo?.split(/، |\n/)[0])||(row.memo?"manual":"empty");
       open.title=row.memo||"ملاحظة المتابعة";
       if(editable){
         open.type="button";open.ariaLabel="ملاحظة "+row.name;
@@ -350,6 +364,7 @@ const AgencyRegister={
           cancel.type="button";cancel.onclick=()=>{display();api.updateToolbar();};
           edit.onsubmit=e=>{
             e.preventDefault();const memo=editor.value.trim();
+            if(memo.length>1000)return Feedback.notice("يجب ألّا تتجاوز الملاحظات ١٠٠٠ حرف.");
             if(memo===(row.memo||""))return cancel.click();
             save({memo});
           };
@@ -388,11 +403,11 @@ const AgencyRegister={
     const m=this.make;
     if(batch&&!batch.editable)return;
     const branch=row.branch||[this.branch,Cloud.documentBranch(Cloud.company.id),"الدورة",api.writing[0]].find(n=>api.writing.includes(n));
-    const {dlg,run}=this.dialog(api,row.id?"متابعة الوكالة · "+branch:"إضافة وكالة");
+    const {dlg,run}=this.dialog(api,row.id?"متابعة الوكالة · "+this.branchName(row):"إضافة وكالة");
     const form=m("form","agency-edit"),controls={};
     const add=(key,title,input,wide=false)=>{
       const label=m("label",wide?"agency-wide":"");
-      const value=row[key]??(key==="company"?Cloud.company.id:"");
+      const value=row[key]??"";
       if(input.type==="checkbox")input.checked=!!value;else input.value=value;
       input.name=key;controls[key]=input;
       label.append(m("span","",title),input);form.append(label);
@@ -401,20 +416,27 @@ const AgencyRegister={
       const field=m("input");field.maxLength=180;
       add(name,title,field);
     };
-    if(!row.id){
-      const picker=api.ui.select("فرع الوكالة",api.writing.map(name=>[name,name]),branch);
-      add("branch","الفرع",picker,true);picker.value=branch;picker.required=true;
-    }
+    const choice=(key,title,value,names,wide=false)=>{
+      const input=m("input");
+      add(key,title,input,wide);
+      input.ariaLabel=title;input.required=true;input.maxLength=180;input.value=value;
+      input.placeholder="اختر من القائمة أو اكتب الاسم";
+      const options=[...new Set(names.filter(Boolean))];
+      Workspace.bindChoices(input,q=>options.filter(n=>searchKey(n).includes(searchKey(q))).map(value=>({value})));
+    };
+    choice("branchLabel","الفرع",row.branchLabel||branch,api.records.branches.map(b=>b.name),true);
+    controls.branchLabel.after(m("small","","للسجل والطباعة فقط. تبقى الوكالة تابعة لفرع "+branch+"."));
     text("name","اسم الزبون");controls.name.required=true;
-    const brands=Cloud.brands.map(c=>[c.id,c.name]);
-    if(row.company&&!brands.some(([id])=>id===row.company))brands.push([row.company,this.company(row)]);
-    add("company","الشركة",api.ui.select("الشركة",brands,row.company));
+    const brands=new Map(Cloud.brands.map(c=>[c.name,c.id]));
+    if(row.company)brands.set(this.company(row),row.company);
+    const manual=api.records.items.filter(r=>r.company==="").map(r=>r.companyName);
+    choice("companyName","الشركة",this.company(row.id?row:{company:Cloud.company.id}),[...brands.keys(),...manual]);
     text("plate","اللوحة");Plate.bind(controls.plate);
     text("vin","الشاصي");controls.vin.dir="ltr";
     text("car","المركبة");text("model","الموديل");
     const editor=this.memoEditor(row.memo),{box}=editor;
     box.classList.add("agency-wide");
-    box.prepend(m("span","","ملاحظة المتابعة"));form.append(box);controls.memo=editor;
+    box.prepend(m("span","","ملاحظة المتابعة · يمكن اختيار أكثر من ملاحظة"));form.append(box);controls.memo=editor;
     if(!row.id){
       const input=m("input");input.type="checkbox";add("received","إدراج الاسم في الطلب",input,true);
     }
@@ -430,6 +452,11 @@ const AgencyRegister={
         if(!controls.name.value.trim()||(!controls.plate.value.trim()&&!controls.vin.value.trim()))throw Error("أدخل الاسم واللوحة أو الشاصي.");
         const fields={id:row.id,version:row.version,branch};
         for(const [k,v] of Object.entries(controls))if(!v.disabled)fields[k]=v.type==="checkbox"?v.checked:v.value.trim();
+        if(!fields.branchLabel||!fields.companyName)throw Error("أدخل اسم الفرع والشركة.");
+        if(fields.memo.length>1000)throw Error("يجب ألّا تتجاوز الملاحظات ١٠٠٠ حرف.");
+        if(fields.branchLabel===branch)fields.branchLabel="";
+        fields.company=brands.get(fields.companyName)||"";
+        if(fields.company)delete fields.companyName;
         const saved=await api.call("save",fields);dlg.close();
         if(!api.ticket.aborted)api.commit(row,saved);
       });
@@ -438,7 +465,7 @@ const AgencyRegister={
   deleteBatch(api,batch){
     if(!batch.deletable||api.ticket.aborted||api.busy)return;
     const m=this.make,rows=api.records.items.filter(i=>i.batch===batch.id);
-    const branches=[...new Set(rows.map(i=>i.branch))].join("، ");
+    const branches=[...new Set(rows.map(i=>this.branchName(i)))].join("، ");
     const {dlg,run}=this.dialog(api,"حذف الطلب رقم "+batch.number+" / "+batch.year+"؟");
     const footer=m("footer"),cancel=m("button","","إلغاء");
     cancel.onclick=()=>dlg.close();
@@ -480,7 +507,7 @@ const AgencyRegister={
       input.checked=!batch||!!row.batch;input.disabled=row.completed;
       if(input.checked)set.add(row.id);
       input.onchange=()=>{if(input.checked)set.add(row.id);else set.delete(row.id);change();};
-      line.append(input,m("strong","",row.name),m("small","agency-branch",row.branch),m("span","",[Plate.printed(row.plate),row.vin].filter(Boolean).join(" · ")));
+      line.append(input,m("strong","",row.name),m("small","agency-branch",this.branchName(row)),m("span","",[Plate.printed(row.plate),row.vin].filter(Boolean).join(" · ")));
       if(batch&&!row.batch)line.append(m("small","","إضافة"));
       list.append(line);
     }
@@ -571,10 +598,10 @@ const AgencyRegister={
     logo.src=new URL("assets/media/bakheet-group-white.png",location.href).href;
     logo.alt="مجموعة البخيت";
     meta.append(el("b","العدد  "+view.number+" / "+view.year),el("small","التاريخ  "+this.date(view.date)));
-    const branches=new Set(view.rows.map(row=>row.branch));
+    const branches=new Set(view.rows.map(row=>this.branchName(row)));
     const text=view.requestText||AgencyChoice.defaults;
     const heading=el("div");
-    heading.append(el("h1",text.title),el("small",branches.size===1?"فرع "+view.rows[0].branch:"طلب موحّد للفروع"));
+    heading.append(el("h1",text.title),el("small",branches.size===1?"فرع "+this.branchName(view.rows[0]):"طلب موحّد للفروع"));
     header.append(logo,heading,meta);
     main.append(header,el("p",text.wording));
     const table=el("table"),head=table.createTHead().insertRow();
@@ -587,7 +614,7 @@ const AgencyRegister={
     view.rows.forEach((r,i)=>{
       const tr=(i<view.rows.length-2?body:closing).insertRow();
       tr.className=i%2?"agency-row shaded":"agency-row";
-      for(const value of [i+1,r.name,r.branch,this.company(r)])tr.insertCell().textContent=value||"—";
+      for(const value of [i+1,r.name,this.branchName(r),this.company(r)])tr.insertCell().textContent=value||"—";
       const plate=el("bdi",Plate.printed(r.plate)||"—"),vin=el("bdi",r.vin||"—");
       plate.dir=Plate.direction(r.plate||"");vin.dir="ltr";
       tr.insertCell().append(plate);
