@@ -552,11 +552,11 @@ const AgencyRegister={
       header>div{text-align:center;overflow-wrap:anywhere}header>div:last-child{text-align:end}
       small{display:block;font-size:9.5pt}h1{font-size:14pt;line-height:1.18;margin:0}
       h1,p{overflow-wrap:anywhere;white-space:pre-line;break-after:avoid}p{margin:1.2mm 0 1.5mm}
-      table{width:100%;border-collapse:collapse;table-layout:fixed;font:700 10.5pt/1.14 Alyamama,serif;
+      table{width:100%;border-collapse:collapse;table-layout:fixed;font:700 12pt/0.9 Alyamama,serif;
         -webkit-print-color-adjust:exact;print-color-adjust:exact}
-      th,td{border:.2mm solid #788f9f;padding:.18mm .65mm;text-align:center;vertical-align:middle;
+      th,td{border:.2mm solid #788f9f;padding:.36mm .65mm 0;text-align:center;vertical-align:middle;
         font:inherit;overflow-wrap:anywhere;white-space:pre-line}
-      th{padding-block:.55mm;background:#dce7ef}
+      th{padding-block:.73mm .37mm;background:#dce7ef}
       .agency-row.shaded td{background:#eff4f8}
       thead{display:table-header-group}tr,tbody:last-of-type{break-inside:avoid}
       td bdi{display:block;unicode-bidi:isolate;font:inherit}
@@ -599,7 +599,7 @@ const AgencyRegister={
     signatures.colSpan=head.cells.length;signatures.append(footer);
     main.append(table);doc.body.replaceChildren(main);
     await Promise.all([loaded,logo.decode()]);
-    await doc.fonts.load("700 10.5pt Alyamama");await doc.fonts.ready;
+    await doc.fonts.load("700 12pt Alyamama");await doc.fonts.ready;
     // Fit the same A4 sheet used for printing without changing column widths.
     const resize=()=>{main.style.zoom=String(Math.min(1,Math.max(.25,(doc.documentElement.clientWidth-22)/(210*96/25.4))));};
     resize();

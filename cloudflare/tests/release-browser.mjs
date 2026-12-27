@@ -621,7 +621,7 @@ test("the monthly dashboard counts issued sales once and keeps search and branch
   assert.deepEqual(errors,[]);
 });
 
-test("archive and forms scroll through the last record above the keyboard, including after show more", async t => {
+test("archive and forms scroll through the last record above the phone bar and keyboard, including after show more", async t => {
   const DB=staging(t),password=crypto.randomUUID();
   DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
   const {page,errors}=await signIn(t,DB,"demofixture",password);
@@ -641,33 +641,44 @@ test("archive and forms scroll through the last record above the keyboard, inclu
     return route.fulfill({json:{rows:records.slice(start,end),more:end<records.length}});
   });
   await replaceArchiveFixture(DB,page);
-  for(const [tab,width,height,visible,scale] of [["archive",1280,680,520,1.3],["forms",390,680,390,1.25]]){
+  const viewport=async(width,height,visible,scale)=>{
     await page.setViewportSize({width,height});
-    await page.evaluate(async({tab,visible,scale})=>{
+    await page.evaluate(({visible,scale})=>{
       document.documentElement.style.setProperty("--ui-scale",scale);
       // On some mobile browsers only the visual viewport shrinks, not innerHeight.
       Object.defineProperty(visualViewport,"height",{configurable:true,value:visible});
       visualViewport.dispatchEvent(new Event("resize"));
-      await SalesForms.open(tab);
-    },{tab,visible,scale});
+    },{visible,scale});
+  };
+  for(const [tab,width,height,visible,scale] of [["archive",1280,680,520,1.3],["forms",390,680,390,1.25]]){
+    await viewport(width,height,visible,scale);
+    await page.evaluate(tab=>SalesForms.open(tab),tab);
     const more=panel.locator(".register-more");
     for(const count of [25,50,53]){
       await rows.nth(count-1).waitFor();
-      await page.mouse.move(width/2,visible-50);
+      await viewport(width,height,visible,scale);
+      await page.mouse.move(width/2,visible/2);
       await page.mouse.wheel(0,250);
       await page.waitForFunction(()=>SalesForms.registerScroller.scrollTop>0);
-      await page.evaluate(()=>{const host=SalesForms.registerScroller;host.scrollTop=host.scrollHeight;});
-      // Check visibility before clicking. Playwright clicks can otherwise scroll on our behalf.
       const target=count===53?rows.last():more;
-      assert.ok(await target.evaluate(el=>{
-        const r=el.getBoundingClientRect(),bar=document.getElementById("workspaceHeader").getBoundingClientRect();
-        return r.top>=bar.bottom-1&&r.bottom<=visualViewport.height+1&&
-          el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
-      }),tab+" "+count);
+      // A shrunken viewport can hide the bottom navigation and mask an overlap.
+      // Check the whole target after the keyboard closes too, before any auto-scroll.
+      for(const keyboard of [true,false]){
+        if(!keyboard)await viewport(390,680,680,count===25?1:scale);
+        await page.evaluate(()=>{const host=SalesForms.registerScroller;host.scrollTop=host.scrollHeight;});
+        assert.ok(await target.evaluate(el=>{
+          const r=el.getBoundingClientRect(),bar=document.getElementById("workspaceHeader").getBoundingClientRect();
+          const nav=document.querySelector("#bkShell .bk-bottom").getBoundingClientRect();
+          const end=nav.height?Math.min(visualViewport.height,nav.top):visualViewport.height;
+          return r.top>=bar.bottom-1&&r.bottom<=end+1&&
+            el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+        }),tab+" "+count+" keyboard="+keyboard);
+      }
       if(count<53)await more.click();
     }
     assert.equal(await more.count(),0);
     assert.equal(await rows.count(),53);
+    await viewport(width,height,visible,scale);
     await rows.last().locator(".row-more").click();
     const menu=panel.locator("#registerRowActions");
     await menu.waitFor();
@@ -1323,7 +1334,8 @@ test("agency notes use distinct presets or manual entry, independent of the requ
   await page.getByRole("button",{name:"معاينة الطلب (1)"}).click();
   const cell=page.locator(".agency-preview").frameLocator("iframe").locator(".agency-row td:last-child");
   assert.equal(await cell.textContent(),memo);
-  assert.equal(await cell.evaluate(n=>getComputedStyle(n).fontSize),"14px");
+  assert.equal(await cell.evaluate(n=>getComputedStyle(n).fontSize),"16px");
+  assert.ok(Math.abs(await cell.evaluate(n=>parseFloat(getComputedStyle(n).lineHeight))-14.4)<0.05);
   assert.equal(DB.db.prepare("SELECT received FROM contract_private__agency_items").get().received,1);
   assert.deepEqual(errors,[]);
 });

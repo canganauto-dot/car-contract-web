@@ -97,6 +97,14 @@ class CaptureView {
       if(!current())return;
       const track=stream.getVideoTracks()[0];
       track?.addEventListener("ended",()=>{if(current())this.fail("انقطع اتصال الكاميرا.");},{once:true});
+      // Some phones reopen the lens with its previous hardware zoom. Reset
+      // only an exposed zoom above 1×, without requesting extra camera access.
+      if(this.dialog.id==="signedDialog" && track?.getSettings?.()?.zoom>1 && track.applyConstraints){
+        try{
+          await track.applyConstraints({...track.getConstraints?.(),advanced:[{zoom:1}]});
+        }catch{/* A fixed lens can still capture the unscaled A4 frame. */}
+        if(!current())return;
+      }
       this.dialog.dataset.cameraState = "live";
       this.status.textContent = "";
       this.shutter.disabled = false;

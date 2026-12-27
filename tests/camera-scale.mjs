@@ -29,10 +29,19 @@ test("Only the customer portrait zooms, independently of app scale and previous 
       g.fillStyle="blue";g.fillRect(220,0,280,1280);
     };
     let timer;
-    navigator.mediaDevices.getUserMedia=async()=>{
+    window.zoomRequests=[];
+    navigator.mediaDevices.getUserMedia=async({video})=>{
       clearInterval(timer);paint();timer=setInterval(paint,100);
       const stream=source.captureStream(10);
-      window.fixtureTrack=stream.getVideoTracks()[0];
+      const track=window.fixtureTrack=stream.getVideoTracks()[0];
+      let zoom=window.fixtureZoom;
+      track.getSettings=()=>({zoom});
+      track.getConstraints=()=>video;
+      track.applyConstraints=async constraints=>{
+        zoomRequests.push(constraints);
+        if(window.fixedLens)throw new DOMException("fixed lens","NotSupportedError");
+        zoom=constraints.advanced?.[0]?.zoom;
+      };
       window.showQR=id=>{clearInterval(timer);window.fixtureQRCode(id);};
       return stream;
     };
@@ -85,13 +94,35 @@ test("Only the customer portrait zooms, independently of app scale and previous 
     assert.ok(await form.locator(".capture-rail").isHidden());
     await close(form);
   }
-  await page.evaluate(()=>{SalesForms.active=null;return ContractFiles.open({data:{}});});
+  await page.evaluate(()=>{SalesForms.active=null;window.fixtureZoom=2;return ContractFiles.open({data:{}});});
   const signed=page.locator("#signedDialog");
   await checkFrame(signed,210/297);
+  assert.deepEqual(await page.evaluate(()=>zoomRequests.map(c=>[c.resizeMode.ideal,c.advanced[0].zoom])),[["none",1]]);
+  assert.equal(await page.evaluate(()=>fixtureTrack.getSettings().zoom),1);
   await signed.locator(".capture-shutter").click();
   await page.waitForFunction(()=>ContractFiles.shots.length===1&&!ContractFiles.capturing);
-  assert.equal(await page.evaluate(()=>ContractFiles.sources.get(ContractFiles.shots[0]).width),720);
+  const shot=await page.evaluate(async()=>{
+    const image=await createImageBitmap(await (await fetch(ContractFiles.shots[0])).blob());
+    const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");
+    canvas.width=image.width;canvas.height=image.height;
+    ctx.drawImage(image,0,0);image.close();
+    const redEdge=x=>{
+      const [r,g,b]=ctx.getImageData(x,canvas.height/2,1,1).data;
+      return r>g+80&&r>b+80;
+    };
+    return [canvas.width,canvas.height,redEdge(12),redEdge(canvas.width-12)];
+  });
+  assert.deepEqual(shot,[720,1018,true,true],"saved A4 JPEG includes both edges at 1×");
   await close(signed);
+  await page.evaluate(()=>{window.fixtureZoom=1;return ContractFiles.open({data:{}});});
+  await signed.locator(".capture-shutter:enabled").waitFor();
+  assert.equal(await page.evaluate(()=>zoomRequests.length),1,"1× needs no lens adjustment");
+  await close(signed);
+  await page.evaluate(()=>{window.fixtureZoom=2;window.fixedLens=true;return ContractFiles.open({data:{}});});
+  await signed.locator(".capture-shutter:enabled").waitFor();
+  assert.equal(await page.evaluate(()=>ContractFiles.camera.zoom),1,"a fixed lens still uses no software zoom");
+  await close(signed);
+  await page.evaluate(()=>{delete window.fixtureZoom;delete window.fixedLens;});
   const code=crypto.randomUUID(),scans=[];
   await page.route("**/api/contract-access",route=>{
     const payload=route.request().postDataJSON();

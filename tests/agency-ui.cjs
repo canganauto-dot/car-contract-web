@@ -55,7 +55,10 @@ module.exports=async(page,insert)=>{
     assert(await frame.locator("th,.agency-row td,bdi").evaluateAll(cells=>cells.every(c=>Number(getComputedStyle(c).fontWeight)>=700)));
     assert(await entries.evaluateAll(rows=>rows.every((row,i)=>{
       const name=getComputedStyle(row.cells[1]);
-      return [...row.cells].every(c=>parseFloat(getComputedStyle(c).fontSize)===14)
+      return [...row.cells].every(c=>{
+        const style=getComputedStyle(c);
+        return style.fontSize==="16px"&&Math.abs(parseFloat(style.lineHeight)-14.4)<0.05;
+      })
         && (name.backgroundColor==="rgb(239, 244, 248)")===(i%2===1);
     })));
     assert.equal(await frame.locator("tbody:last-of-type .agency-row").count(),Math.min(2,count));

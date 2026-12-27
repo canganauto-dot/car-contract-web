@@ -215,7 +215,10 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
   @media(pointer:coarse){.filter-date-field .filter-date{height:max(44px,2.4em)}}
   /* The hosted register and the offline report share the same checkbox menus. */
   #salesWorkspace,dialog.report-picker{
-    --register-insets:calc(var(--register-top,0px) / var(--ui-scale,1)) calc(var(--register-bottom,0px) / var(--ui-scale,1));
+    /* The phone bar scales with the list. The keyboard covers viewport pixels,
+       so convert only its inset and reserve the larger of the two. */
+    --register-insets:calc(var(--register-top,0px) / var(--ui-scale,1))
+      max(var(--register-nav-height,0px),var(--register-bottom,0px) / var(--ui-scale,1));
     --register-width:calc((100vw - 16px) / var(--ui-scale,1));
     --register-height:calc((min(100dvh,100vh - var(--register-top,0px) - var(--register-bottom,0px)) - 16px) / var(--ui-scale,1));
   }
