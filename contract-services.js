@@ -582,6 +582,8 @@ class ContractServices {
   }
   async applyCompanyChange(record,next,withoutBrand,automatic){
     if(BookModels.isBank(record)&&(next!=="bakheet"||withoutBrand))return false;
+    const allowed=Cloud.writingBrands(record.numberBranch||cfg.fixed.branch);
+    if(!allowed.some(b=>b.id===next)||allowed.length===1&&withoutBrand)return false;
     if(!cfg.companies.some(company=>company.id===next))return false;
     if(seed.offlineCatalog&&!Cloud.canCreateDocument({...record,companyId:next}))return false;
     if(Cloud.enabled&&next!==record.companyId&&!Cloud.brands.some(company=>company.id===next))return false;
@@ -667,6 +669,7 @@ class ContractServices {
         bookBody:template?.body||"",contractType:bookId===0?"cash":"installment"});
     }
     BookModels.applyDefaults(next);
+    Cloud.applyBranchBrand(next,numberBranch);
     if((!salesForm||seed.offlineCatalog)&&!Cloud.canCreateDocument(next))
       throw Error("هذا النموذج غير متاح ضمن صلاحيات الإنشاء في فرعك.");
     await BranchNumbers.begin(next);
@@ -732,6 +735,7 @@ class ContractServices {
       }
     }
     const opened=normalizeData(clone(entry.data));
+    if(entry.kind==="draft")Cloud.applyBranchBrand(opened);
     d=opened;
     if (!d.recordId) d.recordId = "contract-" + crypto.randomUUID();
     this.bindFormSeller(entry.kind==="draft"?entry.linkedSeller:null);

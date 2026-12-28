@@ -124,7 +124,8 @@ const DocumentQR={
     const fields=keys.map(key=>field(key,parties[key]));
     if(parties.externalBuyer&&(d.pendingQr?.length||d.verificationCodes?.[pageId]?.privateUnverified))
       el.dataset.previousQrFields=JSON.stringify(selected.map(key=>field(key)));
-    const payload={company:d.companyId,branch:d.numberBranch||cfg.fixed.branch,record:d.recordId,sheet:ContractTemplates.scopeKey()+"/"+pageId,fields};
+    const payload={company:d.companyId,printCompanyId:d.printCompanyId,bookNoCompany:d.bookNoCompany,
+      branch:d.numberBranch||cfg.fixed.branch,record:d.recordId,sheet:ContractTemplates.scopeKey()+"/"+pageId,fields};
     if((page?.qrAppOnly??n.qrAppOnly)!==false)payload.appOnly=true;
     if(page&&this.mandatory(page)){
       payload.ownership=true;

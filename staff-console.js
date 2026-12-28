@@ -706,11 +706,11 @@ const StaffConsole = {
       dialog.append(form);document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
     }
     const args={company:c.id,...(member?{employee:member.id}:{})};
-    let shown,entry,controls,selection;
+    let shown,entry,controls,selection,brandOptions;
     const active=()=>form.isConnected&&branch.value===shown;
     const edits=()=>Object.fromEntries([...controls].filter(([,control])=>control.value!=="")
       .map(([key, control])=>[key,control.value==="allow"]));
-    const changed=()=>entry&&(selection?.change()||[...controls].some(([key,control])=>
+    const changed=()=>entry&&(selection?.change()||brandOptions.some(input=>input.checked!==input.defaultChecked)||[...controls].some(([key,control])=>
       control.value!==(entry.rules[key]===true?"allow":entry.rules[key]===false?"deny":"")));
     const update=()=>{
       const changes=edits(),profile=member?{defaults:entry.defaults,overrides:changes}:{defaults:changes};
@@ -724,7 +724,11 @@ const StaffConsole = {
         control.nextElementSibling.textContent=allowed?"متاح":"محجوب";
       }
       selection?.refresh();
-      save.disabled=!changed();
+      const missing=brandOptions.length&&!brandOptions.some(input=>input.checked);
+      const warning="اختر شركة واحدة على الأقل للفرع.";
+      if(missing)state.textContent=warning;
+      else if(state.textContent===warning)state.textContent="";
+      save.disabled=!!missing||!changed();
       if(!save.disabled&&state.textContent==="حُفظت الصلاحيات.")state.textContent="";
     };
     const row=(parent,key,label,category,base)=>{
@@ -750,11 +754,28 @@ const StaffConsole = {
     };
     const draw=()=>{
       controls=new Map();
+      brandOptions=[];
       options.replaceChildren();
       row(options,"archive","عرض الأرشيف");
       if(!member){
         row(options,"forms","كتابة الفورمات ونشرها");
         row(options,"agencies","أرشيف الوكالات وطلباتها");
+        const name=branches.find(b=>b.id===shown).name;
+        const group=staffElement("details");
+        group.open=true;
+        group.append(staffElement("summary","شركات الفرع"),
+          staffElement("p","عند اختيار شركة واحدة تُثبّت في الفورمات والعقود والكتب، ويتوقف التبديل حسب اللوحة والموديل."));
+        for(const company of Cloud.brands.filter(b=>BranchBrands.eligible(b.id,name))){
+          const line=staffElement("label"),input=staffElement("input"),status=staffElement("small");
+          line.className="document-permission-row permission-toggle";
+          input.type="checkbox";input.value=company.id;input.setAttribute("aria-label",company.name);
+          input.defaultChecked=BranchBrands.allows(entry.rules,company.id,name);
+          const paint=()=>{status.textContent=input.checked?"متاح":"محجوب";input.classList.toggle("is-allowed",input.checked);};
+          input.onchange=()=>{paint();update();};
+          paint();brandOptions.push(input);
+          line.append(staffElement("span",company.name),input,status);group.append(line);
+        }
+        if(brandOptions.length)options.append(group);
       }
       row(options,"bankAll","عرض معاملات المصارف لجميع الفروع");
       selection=member&&entry.writing?employeeTemplateSelection(options,entry,update):null;
@@ -796,9 +817,18 @@ const StaffConsole = {
       state.textContent="جارٍ حفظ الصلاحيات";
       try{
         const rules={...entry.rules,...edits()};
+        if(brandOptions.some(input=>input.checked!==input.defaultChecked))
+          for(const input of brandOptions)rules["brand:"+input.value]=input.checked;
         for(const [key,control] of controls)if(!control.value)delete rules[key];
         const writing=selection?.change();
         entry=await Cloud.call("document_permissions_save",{...args,branch:shown,version:entry.version,rules,...(writing?{writing}:{})});
+        if(!member){
+          const name=branches.find(b=>b.id===shown).name;
+          for(const brand of Cloud.brands){
+            const access=brand.documentAccess?.[name];
+            if(access)access.defaults=entry.defaults;
+          }
+        }
         if(!active())return;
         state.textContent="حُفظت الصلاحيات.";draw();
       }catch(error){state.textContent=error.status===409?"تغيّرت الصلاحيات. أعد فتح القائمة لعرض النسخة الحالية.":error.message;update();}

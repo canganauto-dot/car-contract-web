@@ -430,6 +430,32 @@ const Cloud = {
     // Browsing a different archive must never change the sequence used for writing.
     return member?SalesForms.defaultFormBranch(member)?.name||"":cfg.fixed.branch;
   },
+  get archiveBrands(){
+    return this.brands.filter(c=>c.id!==BranchBrands.cars||c.role==="administrator"||
+      this.agent||c.branches.some(b=>BranchBrands.eligible(c.id,b.name)));
+  },
+  writingBrands(branch,brands=this.formsReady?this.brands:cfg.companies){
+    if(!branch)return brands;
+    if(this.formsReady){
+      return brands.filter(c=>{
+        const member=this.account.companies.find(m=>m.id===c.id);
+        return member&&this.writingBranches(member).some(b=>b.name===branch)&&
+          BranchBrands.allows(member.documentAccess?.[branch]?.defaults,c.id,branch);
+      });
+    }
+    return seed.offlineDocumentAccess?brands.filter(c=>seed.offlineDocumentAccess[c.id]?.[branch]):brands;
+  },
+  applyBranchBrand(data,branch=data.numberBranch||this.documentBranch(data.companyId)){
+    const available=this.writingBrands(branch);
+    if(!available.length)throw Error("لا توجد شركة متاحة للكتابة في هذا الفرع. راجع صلاحيات الفرع.");
+    const current=printedCompany(data);
+    if(available.length===1)data.bookNoCompany=false;
+    if(available.some(c=>c.id===current))return;
+    const next=SalesForms.preferredBrand(available);
+    if(!this.enabled)data.companyId=next;
+    if(data.companyId===next)delete data.printCompanyId;
+    else data.printCompanyId=next;
+  },
   canCreateDocument(data){
     const book=PrintPlan.isBook(data),company=data.companyId||this.company?.id||cfg.companies[0]?.id;
     const branch=data.numberBranch||this.documentBranch(company);
@@ -438,6 +464,8 @@ const Cloud = {
       const member=this.account.companies.find(c=>c.id===company);
       const branches=this.writingBranches(member);
       if(!branches?.some(b=>b.name===branch))return false;
+      if(book&&BranchBrands.requiresBakheet(data)&&
+          !this.writingBrands(branch).some(c=>c.id==="bakheet"))return false;
       if(member.role==="administrator")return true;
       if(!["contracts","management"].includes(member.department))return false;
       if(!book&&(!Object.hasOwn(Archive.types,data.contractType)||

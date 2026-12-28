@@ -1,4 +1,5 @@
 import { branchPolicy, documentKey } from "./access.mjs";
+import BranchBrands from "../../branch-brands.js";
 import { AuthError } from "./auth.mjs";
 import { jsonObject } from "./data.mjs";
 import { atomic, expect } from "./transaction.mjs";
@@ -187,10 +188,20 @@ export async function permissions(db, actor, p) {
       ([k, v]) =>
         typeof v !== "boolean" ||
         (!["archive","bankAll","contracts","books"].includes(k) &&
-          (personal || !["forms","agencies"].includes(k)) && !documentKey.test(k)),
+          (personal || !["forms","agencies"].includes(k) && !/^brand:[A-Za-z0-9_-]{1,64}$/.test(k)) && !documentKey.test(k)),
     )
   )
     throw new AuthError(400);
+  if (!personal && (BranchBrands.scoped(rules) || BranchBrands.scoped(old))) {
+    // An old settings screen cannot silently remove an existing restriction.
+    if (!BranchBrands.scoped(rules)) throw new AuthError(400);
+    const { results } = await db.prepare(
+      "SELECT c.code FROM app__companies c JOIN app__companies w ON w.id=? WHERE c.active AND (c.id=w.id OR c.shared_brand AND w.shared_brand)"
+    ).bind(grant.workspace).all();
+    const choices = new Set(results.filter(c=>BranchBrands.eligible(c.code,grant.name)).map(c=>"brand:"+c.code));
+    const selected = Object.keys(rules).filter(k=>k.startsWith("brand:") && rules[k]);
+    if (!selected.length || selected.some(k=>!choices.has(k))) throw new AuthError(400);
+  }
   const changes = [];
   let nextWriting = writing;
   if (p.writing !== undefined) {

@@ -233,7 +233,7 @@ const BakheetDesk={
     if(ui.canCreateForm&&tab==="forms")bar.append(picker("فورمة جديدة","drafts",newForm));
     bar.append(nav("الفورمات","forms",forms,tab==="forms"));
     this.railToggle=nav("المزيد","menu",()=>this.drawer(true));this.railToggle.setAttribute("aria-expanded","false");
-    bar.append(this.railToggle);
+    bar.prepend(this.railToggle);
     this.shell.replaceChildren(shade,rail,this.mobile.matches?WorkspaceChrome.tabs(bar):bar);
   },
   placeSearch(register){

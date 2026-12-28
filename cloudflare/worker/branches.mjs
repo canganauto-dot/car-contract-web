@@ -1,4 +1,5 @@
 import { branchPolicy } from "./access.mjs";
+import BranchBrands from "../../branch-brands.js";
 import { AuthError } from "./auth.mjs";
 import { timestampUTC } from "./workspace.mjs";
 import { atomic, expect } from "./transaction.mjs";
@@ -67,7 +68,7 @@ export async function formPreference(db, id, p, write) {
   }
   if (!write || !root.admin || !src.shared_brand) throw new AuthError(403);
   const target = plate ? root : all.find((c) => c.code === p.preferred);
-  if (!target?.admin) throw new AuthError(403);
+  if (!target?.admin || target.code===BranchBrands.cars) throw new AuthError(403);
   if (plate && typeof p.plateRouting !== "boolean") throw new AuthError(400);
   const field = plate ? "plate_company_routing" : "form_priority_id";
   const value = plate ? +p.plateRouting : target.id;

@@ -619,6 +619,30 @@
       & .preview-controls .rewrite-caption {display:none}
     }
   }
+  /* The phone tools menu opens under its own trigger, on the same side as
+     the navigation drawer. Keep the inbox and publish action independent. */
+  @media(max-width:760px){
+    #salesWorkspace>#workspaceHeader.bk-form-bar:has(.form-phone-submit) {
+      display:flex;flex-wrap:nowrap;gap:4px;padding-inline:6px;
+      & .shell-commands {min-width:0;flex:1;gap:3px;justify-content:center}
+      & .shell-commands>button[aria-label] {flex:0 0 34px;min-width:34px;padding-inline:0}
+      & .shell-commands>button.form-mode-toggle {
+        flex:0 1 124px;min-width:70px;padding:4px;white-space:normal;
+        font-size:14px!important;line-height:1.25
+      }
+    }
+    :is(#salesWorkspace,#settingsDrawer,#toolbar)>#workspaceHeader {
+      & .shell-utilities:has(>.workspace-menu) {display:contents}
+      & .shell-utilities>.workspace-menu {order:-10;padding-inline:0;margin-inline:0;border-inline:0}
+      & .shell-utilities>.workspace-menu>div {inset-inline:0 auto}
+      & .shell-utilities>.inbox-toggle {order:3}
+      & .shell-utilities>.form-phone-submit {order:4}
+      &.bk-document-bar .shell-identity {order:2}
+    }
+  }
+  @container workspace-shell (max-width:380px){
+    #salesWorkspace>#workspaceHeader.bk-form-bar .form-mode-toggle svg {display:none}
+  }
   @media (prefers-reduced-motion:reduce){
     #bkShell *,#salesWorkspace.bk-register,#salesWorkspace .bk-main *,#salesWorkspace.bk-register #workspaceHeader *{transition:none!important}
   }

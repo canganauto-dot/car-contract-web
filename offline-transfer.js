@@ -93,6 +93,7 @@ const OfflineTransfer={
     const restricted=company.role==="employee"&&["agent","finance","sales","hr"].includes(company.department);
     if(restricted&&(upload.kind!=="form"||company.department!=="sales"))throw Error("لا يملك الحساب صلاحية حفظ هذا النوع من المستندات.");
     const data=normalizeData(raw);
+    Cloud.applyBranchBrand(data);
     // Always create a private draft. The existing server operations handle exact retries
     // and reject a different payload if an online copy has since been edited or issued.
     if(upload.kind==="form"){

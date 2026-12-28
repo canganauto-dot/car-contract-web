@@ -1,4 +1,5 @@
 import { jsonObject } from "./data.mjs";
+import BranchBrands from "../../branch-brands.js";
 import { departments, extrasSQL, hasDepartmentSQL } from "./departments.mjs";
 
 // Actor must come from a verified session. A brand can share configuration
@@ -142,6 +143,7 @@ async function decodeGrants(db, results) {
     const transfer = row.department === "agent" || archive;
     grants.set(row.branch, {
       company: row.company,
+      brand: row.brand,
       workspace: row.workspace,
       branch: row.branch,
       name: row.name,
@@ -176,6 +178,11 @@ async function decodeGrants(db, results) {
 
 const baseTypes = new Set(["cash", "exchange", "installment", "external"]);
 export const documentKey = /^(contract:(cash|installment|exchange|external|template-[A-Za-z0-9_-]{1,110})|book:(0|[1-9][0-9]{0,15}))$/;
+// Apply only to new writes. Historical reads, attachment uploads and reprints
+// must keep working after a branch changes its allowed letterheads.
+export function canWriteBrand(scope, data) {
+  return !!scope && BranchBrands.accepts(scope.defaults,scope.name,scope.brand,data);
+}
 export async function canIssue(db, scope, data) {
   if (!scope?.contracts || !scope.writing) return false;
   if (scope.admin) return true;

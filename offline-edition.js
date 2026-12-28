@@ -62,6 +62,7 @@ const OfflineEdition = {
     for(const member of Cloud.brands){
       const companyId=member.id;
       for(const {name:numberBranch} of Cloud.writingBranches(member)){
+        if(!Cloud.writingBrands(numberBranch,[member]).length)continue;
         if(member.role!=="administrator"&&!member.documentAccess?.[numberBranch])
           throw Error("تعذّر التحقق من صلاحيات الفرع. حدّث الصفحة ثم أعد المحاولة.");
         const allowed=[];

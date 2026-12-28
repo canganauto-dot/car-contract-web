@@ -38,6 +38,7 @@ const FormPaper = {
     const lists={agencyChoice:AgencyChoice.options(v),companyId:brands.map(c=>[c.id,c.name]),contractType:Object.entries(types),branch:(brands.find(b=>b.id===selected)?.branches||[{name:cfg.fixed.branch}]).map(b=>[b.name,b.name]),
       brand:[["auto","تلقائي"],["changan","شانجان"],["deepal","ديبال"]],exchangePayer:[["0","الطرف الأول"],["1","الطرف الثاني"]]};
     if(contract)lists.companyId=Array.from($("companySelect").options,o=>[o.value,o.text]);
+    else if(editing)lists.companyId=Cloud.writingBrands(f.branch||v.numberBranch||cfg.fixed.branch,brands).map(c=>[c.id,c.name]);
     if(contract)lists.contractType=Array.from($("archiveContractType").options).filter(o=>!o.disabled&&!o.hidden).map(o=>[o.value,o.text]);
     if(editing&&!contract&&Cloud.formsReady)lists.contractType=lists.contractType.filter(([id])=>
       id===v.contractType||(!SheetLibrary.retired("contract:"+id)&&!SheetLibrary.pending("contract:"+id)));
@@ -45,7 +46,7 @@ const FormPaper = {
       const template=ContractTemplates.find(id);
       return Cloud.canCreateDocument({...v,contractType:template?.baseType||id,templateId:template?.id});
     });
-    if(editing&&!f.first_release&&!f.revising){
+    if(editing&&!f.first_release&&!f.revising&&lists.companyId.length>1){
       const automatic=v.plateCompanyMode==="auto";
       lists.companyId.push(automatic?["pin","تثبيت الشركة الحالية"]:["auto","العودة للاختيار التلقائي"]);
     }
@@ -442,7 +443,7 @@ const FormPaper = {
   },
   routeSalesCompany(form,viewer,capture){
     if(form.revising||form.first_release)return;
-    const next=Plate.suggestedCompany(form.data);
+    const next=Plate.suggestedCompany(form.data,"plate",form.branch);
     if(!next||next===printedCompany(form.data))return;
     const brand=SalesForms.formBrands.find(b=>b.id===next);
     if(!brand?.branches?.some(b=>b.name===form.branch))return;
@@ -617,7 +618,7 @@ const FormPaper = {
           if(adapter)input.disabled=true;
           else SalesForms.configureBranch(input,f);
         }
-        if(s.key==="companyId"&&(f.revising||f.first_release)&&!adapter)input.disabled=true;
+        if(s.key==="companyId"&&(input.options.length<2||!adapter&&(f.revising||f.first_release)))input.disabled=true;
         if(simple){
           if(s.type==="textarea")input.rows=2;
           if(s.key==="warrantyYears")input.disabled=!!f.data.noWarranty;
@@ -641,6 +642,7 @@ const FormPaper = {
         else if(s.key==="branch")input.onchange=()=>{
           if(SalesForms.active!==f||!page.isConnected||input.disabled||!input.value||input.value===f.branch)return;
           f.branch=input.value;
+          Cloud.applyBranchBrand(f.data,f.branch);
           // An employee who is the seller in both writing branches stays selected.
           // A different seller may not belong to the destination branch.
           if(f.data.formSellerId!==Cloud.account.userId||!Cloud.duties().includes("sales")){
@@ -658,7 +660,7 @@ const FormPaper = {
           if(s.key==="companyId"){
             const choice=input.value;
             if(captured&&!["auto","pin"].includes(choice)&&
-                !Cloud.brands.some(b=>b.id===choice&&b.branches.some(branch=>branch.name===f.branch))){
+                !Cloud.writingBrands(f.branch).some(b=>b.id===choice)){
               input.value=printedCompany(f.data);
               SalesForms.status.textContent="الفرع المحدد غير متاح لهذه الشركة.";
               return;

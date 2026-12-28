@@ -657,8 +657,9 @@ const Workbench = {
     const inputs=Cloud.formsReady&&App.mode==="fill"?fields.filter(f=>!["contractDate","contractTime"].includes(f.key)):fields;
     const groups=BookEntry.groups=BookEntry.arrange([{key:"companyId",label:"الشركة"},...inputs],page);
     const bankScope=BankTerms.is(d)?JSON.stringify([d.recordId,d.numberBranch,Cloud.account&&Cloud.accessScope()]):null;
-    const schema = JSON.stringify([scope, d.bookTitle,bankScope,
-      BookModels.isSettlement(d)?[d.recordId,BookModels.mode(d),d.extraSlotsShown,d.contractDate]:null,cfg.companies.map(c => [c.id,c.name]),
+    const brands=Cloud.writingBrands(d.numberBranch||cfg.fixed.branch,cfg.companies);
+    const schema = JSON.stringify([scope, d.bookTitle,bankScope,d.numberBranch,
+      BookModels.isSettlement(d)?[d.recordId,BookModels.mode(d),d.extraSlotsShown,d.contractDate]:null,brands.map(c => [c.id,c.name]),
       groups.map(g=>[g.id,g.fields.map(({key,label,spec,dynamic,wide})=>[key,label,spec?.source,dynamic,wide])])]);
     const fieldValue = ({key,spec,dynamic}) => key==="branch"?values.branch:key==="total"&&BookModels.isSettlement(d) ? (amount(d.total)>0?money(amount(d.total)):"") : (key==="number" && d.numberUnconfirmed ? d.numberRequest :
       dynamic ? d.bookValues?.[key] ?? spec?.value : d[key]) ?? "";
@@ -681,10 +682,11 @@ const Workbench = {
     panel.replaceChildren();
     const company = document.createElement("select");
     company.id="bookCompany";
-    if(!BookModels.isBank(d)&&!BankDelivery.is(d))company.add(new Option("بدون شركة", "none"));
-    for (const c of cfg.companies)if(!BookModels.isBank(d)||c.id==="bakheet")company.add(new Option(c.name,c.id));
-    company.disabled=BookModels.isBank(d);
-    if(!BookModels.isBank(d)&&fields.some(field=>["plate","oldPlate"].includes(field.key))){
+    if(brands.length>1&&!BookModels.isBank(d)&&!BankDelivery.is(d))company.add(new Option("بدون شركة", "none"));
+    for (const c of brands)if(!BookModels.isBank(d)||c.id==="bakheet")company.add(new Option(c.name,c.id));
+    company.disabled=BookModels.isBank(d)||brands.length<2;
+    if(company.disabled)company.style.appearance="none";
+    if(!company.disabled&&fields.some(field=>["plate","oldPlate"].includes(field.key))){
       company.add(new Option("الاختيار التلقائي","auto"));
       company.add(new Option("تثبيت الشركة الحالية","pin"));
     }

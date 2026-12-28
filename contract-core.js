@@ -76,13 +76,16 @@ const Plate={
   get routingEnabled(){
     return (Cloud.formsReady?Cloud.account.plateCompanyRouting:cfg.plateCompanyRouting)!==false;
   },
-  suggestedCompany(data,key="plate"){
+  suggestedCompany(data,key="plate",branch=data.numberBranch||cfg.fixed.branch){
     if(!this.routingEnabled||data.plateCompanyMode!=="auto"||data.bookNoCompany||BookModels.isBank(data))return "";
+    const choices=Cloud.writingBrands(branch);
+    if(choices.length<2)return "";
+    const available=id=>choices.some(b=>b.id===id)?id:"";
     const region=this.effective(data,key);
-    if(region==="north")return "bakheet";
-    if(region==="other")return "imad";
+    if(region==="north")return available("bakheet");
+    if(region==="other")return available("imad");
     const model=normalizeDigits(key==="oldPlate"?data.oldModel:data.model).trim();
-    if(region==="baghdad"&&/^(?:19|20)\d{2}$/.test(model))return Number(model)<=2023?"bakheet":"imad";
+    if(region==="baghdad"&&/^(?:19|20)\d{2}$/.test(model))return available(Number(model)<=2023?"bakheet":"imad");
     return "";
   },
   async routeDocument(data,key="plate"){
@@ -470,8 +473,10 @@ function renderExtraInputs() {
 function companyOptions() {
   for (const id of ["companySelect", "settingsCompany"]) {
     $(id).replaceChildren();
-    const options=Cloud.formsReady && id==="companySelect"?Cloud.brands.filter(c=>!["sales","finance","hr"].includes(c.department)):cfg.companies;
+    const options=id==="companySelect"?Cloud.writingBrands(d.numberBranch||cfg.fixed.branch)
+      .filter(c=>!Cloud.formsReady||!["sales","finance","hr"].includes(c.department)):cfg.companies;
     for (const c of options) $(id).add(new Option(c.name, c.id));
+    if(id==="companySelect")$(id).disabled=options.length<2;
     $(id).value = printedCompany(d);
   }
   fillCompany();
@@ -1057,10 +1062,11 @@ function bindEvents() {
       const nextConfig = v.layout ? normalizeConfig({ ...cfg, ...v.layout }) : cfg;
       const imported=normalizeData(v.data);
       imported.numberBranch ||= nextConfig.fixed.branch;
+      if(Cloud.formsReady||seed.offlineCatalog)Cloud.applyBranchBrand(imported);
       await BranchNumbers.imported(imported,v.origin==="offline");
       await DocumentQR.registerPending(imported,nextConfig);
       cfg=nextConfig;
-      d=v.layout ? normalizeData({...v.data,recordId:imported.recordId,number:imported.number,
+      d=v.layout ? normalizeData({...v.data,companyId:imported.companyId,printCompanyId:imported.printCompanyId,bookNoCompany:imported.bookNoCompany,recordId:imported.recordId,number:imported.number,
         numberBranch:imported.numberBranch,numberYear:imported.numberYear,offlineNumber:imported.offlineNumber,verificationCodes:imported.verificationCodes,pendingQr:imported.pendingQr}) : imported;
       reserveNumber(d.number);
       Services.ensureSchemas();

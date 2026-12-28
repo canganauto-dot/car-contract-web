@@ -1,4 +1,4 @@
-import { branchPolicy, canIssue, readWithBranch } from "./access.mjs";
+import { canWriteBrand, branchPolicy, canIssue, readWithBranch } from "./access.mjs";
 import { AuthError } from "./auth.mjs";
 import { Conflict } from "./management.mjs";
 import { revisionData } from "./archive.mjs";
@@ -95,6 +95,7 @@ export async function saveDraft(db, id, p) {
   if (
     !scope?.writing ||
     scope.company !== row.company_id ||
+    !canWriteBrand(scope, p.data) ||
     !(await canIssue(db, scope, p.data)) ||
     row.archive_removed_at ||
     row.voided_at ||

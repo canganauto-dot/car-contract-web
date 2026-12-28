@@ -6,7 +6,8 @@ const BlankModel={
     const member=Cloud.formsReady&&Cloud.brands.find(c=>c.id===companyId);
     const numberBranch=member?(SalesForms.panel?.hidden&&!Services.home&&d.numberBranch||BakheetDesk.writingBranch(member)):cfg.fixed.branch;
     const type=kind==="book"?{standaloneBook:id}:{contractType:template?.baseType||id,templateId:template?.id};
-    return Cloud.canCreateDocument({companyId,numberBranch,...type});
+    return Cloud.writingBrands(numberBranch).some(c=>c.id===companyId)&&
+      Cloud.canCreateDocument({companyId,numberBranch,...type});
   },
   sheets(scope,company){
     if(!this.allowed(scope,company))return [];
@@ -54,7 +55,9 @@ const BlankModel={
     const dlg=document.createElement("dialog");dlg.className="template-dialog blank-model";dlg.dir="rtl";dlg.ariaLabel="طباعة نموذج فارغ";
     dlg.innerHTML='<h3>طباعة نموذج فارغ</h3><label>القالب<select name="scope"><option disabled selected value="">اختر العقد أو الكتاب</option></select></label><label>الشركة<select name="company"></select></label><label>الطباعة<select name="sides"><option value="simplex">وجه واحد</option><option value="duplex">وجهان</option></select></label><div class="blank-pages"><label><input type="checkbox" name="all"> تحديد الكل</label><div class="blank-options"></div></div><footer><button name="print" disabled>طباعة المحدد</button><button name="close">إغلاق</button></footer>';
     const get=name=>dlg.querySelector('[name="'+name+'"]'),scope=get("scope"),company=get("company"),all=get("all"),print=get("print"),list=dlg.querySelector(".blank-options");
-    for(const c of cfg.companies.filter(c=>!Cloud.enabled||Cloud.account?.companies.some(x=>x.id===c.id)))company.add(new Option(c.name,c.id));
+    const branch=Cloud.formsReady?(SalesForms.panel?.hidden&&!Services.home&&d.numberBranch||BakheetDesk.writingBranch(Cloud.company)):cfg.fixed.branch;
+    for(const c of Cloud.writingBrands(branch,cfg.companies))company.add(new Option(c.name,c.id));
+    company.disabled=company.options.length<2;
     const initialCompany=printedCompany(d);
     if([...company.options].some(o=>o.value===initialCompany))company.value=initialCompany;
     const choices=()=>{
@@ -86,8 +89,9 @@ const BlankModel={
     scope.onchange=()=>{
       const [kind,id]=scope.value.split(":");
       if(!company.disabled)preferredCompany=company.value;
-      company.disabled=kind==="book"&&BookModels.isBank({standaloneBook:id});
-      company.value=company.disabled?"bakheet":preferredCompany;
+      const fixed=kind==="book"&&BookModels.isBank({standaloneBook:id});
+      company.disabled=fixed||company.options.length<2;
+      company.value=fixed?"bakheet":preferredCompany;
       return render();
     };
     company.onchange=()=>{preferredCompany=company.value;choices();return render();};

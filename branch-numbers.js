@@ -5,7 +5,8 @@ const BranchNumbers = {
     if(!branch)throw Error("اختَر الفرع أولاً لحجز العدد.");
     if(Cloud.enabled){
       const deal=["verify","print_number"].includes(mode)?this.repeatFields(data):undefined;
-      const document={standaloneBook:data.standaloneBook,contractType:data.contractType,templateId:data.templateId};
+      const document={standaloneBook:data.standaloneBook,contractType:data.contractType,templateId:data.templateId,
+        printCompanyId:data.printCompanyId,bookNoCompany:data.bookNoCompany};
       const result=await Cloud.call("number",{company:data.companyId,branch,record:data.recordId,mode,label,prefix:"",expected:data.number||"",offline:!!data.offlineNumber,deal,
         ...(data.contractType||PrintPlan.isBook(data)?{document}:{}),
         ...(mode==="print_number"?{editRequested:!!(data.numberUnconfirmed||data.numberRequest)}:{})});

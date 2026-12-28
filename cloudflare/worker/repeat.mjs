@@ -1,4 +1,4 @@
-import { branchPolicy, canIssue } from "./access.mjs";
+import { canWriteBrand, branchPolicy, canIssue } from "./access.mjs";
 import { AuthError } from "./auth.mjs";
 import { Conflict } from "./management.mjs";
 import { numberRange, planClaim } from "./numbers.mjs";
@@ -219,6 +219,8 @@ export async function repeat(db, id, p) {
       .slice(0, 32)
       .replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/, "$1-$2-$3-$4-$5");
   const data = await revisionData(db, selected);
+  const printCompanyId = p.printCompanyId || data.printCompanyId || selected.brand;
+  if (!canWriteBrand(g, { ...data, printCompanyId })) deny();
   if (!(await canIssue(db, g, data))) deny();
   const deal = terms(data);
   const automatic =
@@ -258,7 +260,7 @@ export async function repeat(db, id, p) {
     Object.assign(data, {
       recordId: record,
       repeatFormId: form.id,
-      printCompanyId: p.printCompanyId || data.printCompanyId || selected.brand,
+      printCompanyId,
       number: claim.number,
       numberYear: claim.numberYear,
       numberBranch: g.name,

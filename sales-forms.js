@@ -1374,7 +1374,7 @@ const SalesForms = {
       if(pinned)items.unshift(pinned);
       control.update(items);
     };
-    if(!banks)selectFilter("company","الشركة",Cloud.brands.map(c=>[c.id,c.name]));
+    if(!banks)selectFilter("company","الشركة",Cloud.archiveBrands.map(c=>[c.id,c.name]));
     const letterType=letters?selectFilter("kind","نوع المستند",[],"كل أنواع الكتب"):null;
     if(!letters&&!ownership&&!banks)selectFilter("kind","نوع المستند",[...Object.entries(this.types),...(tab==="drafts"?[["letter","كتاب"]]:[])]);
     const updateFilters=(rows,loading)=>{
@@ -1542,7 +1542,7 @@ const SalesForms = {
     if(!rows.length)return Feedback.notice("لا توجد استمارات منشورة تطابق الفلاتر المحددة.");
     const brands=new Map(Cloud.brands.map(c=>[c.id,c.name]));
     const ordered=[...rows].sort((a,b)=>(a.seller||"").localeCompare(b.seller||"","ar")||Date.parse(a.published)-Date.parse(b.published)||a.id.localeCompare(b.id));
-    const detail=ordered.map(r=>[r.seller||"غير محدد",r.seller_login||"",this.time(r.published),r.branch,brands.get(r.company)||r.company,
+    const detail=ordered.map(r=>[r.seller||"غير محدد",r.seller_login||"",this.time(r.published),r.branch,brands.get(r.printCompanyId||r.company)||r.company,
       r.buyer,this.types[r.kind]||r.kind||"",r.car||"",r.vin||"",String(r.total??"").trim()?amount(r.total):"",
       r.rejected_at?"مرفوضة":r.approved?"معتمدة":"بانتظار الاعتماد",
       (r.rejected_at?r.rejected_by_name:r.approved_by)||"",
@@ -1719,7 +1719,7 @@ const SalesForms = {
     if(Cloud.agent||document.querySelector(".report-picker[open]"))return;
     const dialog=this.el("dialog"),form=this.el("form"),fields=this.el("div"),footer=this.el("footer"),status=this.el("output");
     dialog.className="report-picker";dialog.dir="rtl";dialog.ariaLabel="تصدير كشف";status.setAttribute("role","status");
-    const online=Cloud.formsReady,brands=online?Cloud.brands:cfg.companies;
+    const online=Cloud.formsReady,brands=online?Cloud.archiveBrands:cfg.companies;
     const catalogs=[];
     if(!online||!Cloud.restricted&&Cloud.canBrowseArchive())
       catalogs.push(["contracts","العقود"],["letters","الكتب"],["ownership","نقل الملكية"],["banks","المصارف"]);
@@ -2683,7 +2683,7 @@ const SalesForms = {
     if(!row||!select)return;
     row.hidden=Cloud.enabled&&!Cloud.brands.some(b=>b?.id==="bakheet"&&b.role==="administrator");
     if(row.hidden||!this.formBrands?.length||select.disabled)return;
-    select.replaceChildren(...this.formBrands.map(b=>new Option(b.name,b.id)));
+    select.replaceChildren(...this.formBrands.filter(b=>b.id!==BranchBrands.cars).map(b=>new Option(b.name,b.id)));
     select.value=this.preferredBrand();
     select.onchange=async()=>{
       const id=select.value;select.disabled=true;
@@ -2895,6 +2895,7 @@ const SalesForms = {
     const f=this.active,v=f.data,locked=!this.canWriteRow(f);
     if(locked)f.revising=false;
     const readOnly=locked||!!f.published&&!f.revising;
+    if(!readOnly)Cloud.applyBranchBrand(v,f.branch);
     if(!readOnly && ["installment","exchange"].includes(v.contractType))syncInstallmentStart(v);
     this.listTicket=null;this.listing=false;this.shell(locked&&!f.published?"عرض المسودة":readOnly?"استمارة منشورة":"تعبئة استمارة","forms",async()=>{
       if(!f.revising||await Feedback.ask("مغادرة التصحيح قبل حفظه؟"))await this.open(this.formReturn||"forms");

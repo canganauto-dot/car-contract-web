@@ -1,6 +1,6 @@
 import { AuthError } from "./auth.mjs";
 import { Conflict } from "./management.mjs";
-import { branchPolicy, canIssue } from "./access.mjs";
+import { canWriteBrand, branchPolicy, canIssue } from "./access.mjs";
 import { sha256, unpack, jsonObject } from "./data.mjs";
 import { atomic, expect } from "./transaction.mjs";
 import { timestampUTC, same } from "./workspace.mjs";
@@ -317,6 +317,7 @@ export async function issueQR(db, id, p) {
     (p.reserved !== undefined && !uuid.test(p.reserved))
   )
     invalid();
+  if (!canWriteBrand(g, p)) deny();
   validateFields(p.fields);
   if (p.letter !== undefined) validateFields(p.letter);
   const book = /^book:(\d{1,16})\//.exec(p.sheet)?.[1];

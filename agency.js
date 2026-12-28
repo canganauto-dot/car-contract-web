@@ -474,10 +474,11 @@ const AgencyRegister={
     choice("branchLabel","الفرع",row.branchLabel||branch,api.records.branches.map(b=>b.name),true);
     controls.branchLabel.after(m("small","","للسجل والطباعة فقط. تبقى الوكالة تابعة لفرع "+branch+"."));
     text("name","اسم الزبون");controls.name.required=true;
-    const brands=new Map(Cloud.brands.map(c=>[c.name,c.id]));
+    const available=Cloud.writingBrands(branch);
+    const brands=new Map(available.map(c=>[c.name,c.id]));
     if(row.company)brands.set(this.company(row),row.company);
     const manual=api.records.items.filter(r=>r.company==="").map(r=>r.companyName);
-    choice("companyName","الشركة",this.company(row.id?row:{company:Cloud.company.id}),[...brands.keys(),...manual]);
+    choice("companyName","الشركة",this.company(row.id?row:{company:available.find(c=>c.id===Cloud.company.id)?.id||available[0]?.id}),[...brands.keys(),...manual]);
     text("plate","اللوحة");Plate.bind(controls.plate);
     text("vin","الشاصي");controls.vin.dir="ltr";
     text("car","المركبة");text("model","الموديل");

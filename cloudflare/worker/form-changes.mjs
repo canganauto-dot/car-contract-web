@@ -6,7 +6,7 @@ import { formFields } from "./form-fields.mjs";
 import { canWithdrawForm, editorLink, formEditDeadline, hrReviewScope } from "./forms.mjs";
 import { stillAdmin } from "./accounts.mjs";
 import { planClaim } from "./numbers.mjs";
-import { branchPolicy, canIssue } from "./access.mjs";
+import { canWriteBrand, branchPolicy, canIssue } from "./access.mjs";
 import { AuthError } from "./auth.mjs";
 import { Conflict, sellers } from "./management.mjs";
 import { hasDepartmentSQL, hasSales } from "./departments.mjs";
@@ -540,6 +540,8 @@ export async function changeForm(db, id, p, assignment = null) {
           action === "form_save" ? p.data : activeContractData(p.data, true),
         );
     d.companyId = company;
+    if (editor && company !== p.company && !d.printCompanyId) d.printCompanyId = p.company;
+    if (!canWriteBrand(grant, d)) deny();
     if (editor) keepFormDetails(d, old, p.data);
     else if (old?.data.formPhotos && !d.formPhotos)
       d.formPhotos = old.data.formPhotos;
@@ -853,6 +855,7 @@ export async function convertForm(db, id, p) {
     const data = await jsonObject(db, row.data);
     if (!(await canIssue(db, scope, data))) deny();
     if (row.contract_key) return existingLink(db, id, row.contract_key);
+    if (!canWriteBrand(scope, data)) deny();
     if (p.version !== row.version) throw new Conflict();
     const key = "contract-" + crypto.randomUUID();
     const plan = await planClaim(db, id, scope, key, p.prefix ?? "");

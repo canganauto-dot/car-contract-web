@@ -6,7 +6,7 @@ import {
   projection,
   paymentConflict,
 } from "../../supabase/functions/contract-access/finance.ts";
-import { branchPolicy, canIssue, readWithBranch } from "./access.mjs";
+import { canWriteBrand, branchPolicy, canIssue, readWithBranch } from "./access.mjs";
 import { AuthError } from "./auth.mjs";
 import { branchSellers, Conflict } from "./management.mjs";
 import { hasDepartmentSQL } from "./departments.mjs";
@@ -147,6 +147,8 @@ async function formPlan(db, { sale, scope }, id, p, r, now, jobs, out, confirm, 
   const clean = formFields(data, false);
   keepFormDetails(clean, sale, data);
   clean.companyId = sale?.brand ?? p.company;
+  // A linked form can be stored under a different shared company.
+  if (clean.companyId !== p.company && !clean.printCompanyId) clean.printCompanyId = p.company;
   if (clean.contractType === "external") clean.buyer = "";
   else {
     clean.externalBuyer = "";
@@ -473,7 +475,7 @@ async function perform(db, id, p) {
     return { revision: r.current_revision_id, alreadyArchived: true };
   }
   const data = { ...activeContractData(p.data) };
-  if (!(await canIssue(db, g, data))) deny();
+  if (!canWriteBrand(g, data) || !(await canIssue(db, g, data))) deny();
   if (r.draft && r.draft_owner === id) {
     const previous = await jsonObject(db,r.draft);
     if (Object.keys(previous).length && !(await canIssue(db,g,previous))) deny();

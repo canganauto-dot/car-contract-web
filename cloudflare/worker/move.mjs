@@ -1,4 +1,4 @@
-import { branchPolicy, canIssue } from "./access.mjs";
+import { canWriteBrand, branchPolicy, canIssue } from "./access.mjs";
 import { AuthError } from "./auth.mjs";
 import { Conflict } from "./management.mjs";
 import { expect, atomic } from "./transaction.mjs";
@@ -48,6 +48,7 @@ export async function move(db, id, p) {
     !from.writing ||
     !to?.contracts ||
     !to.writing ||
+    !canWriteBrand(to, { ...data, printCompanyId: p.destination }) ||
     to.workspace !== from.workspace ||
     !(await canIssue(db, to, data)) ||
     !(await canIssue(db, from, data))

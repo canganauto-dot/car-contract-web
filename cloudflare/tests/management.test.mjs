@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fixture } from "./db.mjs";
 import { permissions, diagnostics, sellers } from "../worker/management.mjs";
-import { branchPolicy, canIssue } from "../worker/access.mjs";
+import { branchPolicy, canIssue, canWriteBrand } from "../worker/access.mjs";
 
 function setup(t) {
   const db = fixture();
@@ -21,6 +21,34 @@ function setup(t) {
  `);
   return db;
 }
+test("branch letterheads cannot be widened by employees or saved empty, across shared companies",async t=>{
+  const db=setup(t);
+  db.db.exec(`INSERT INTO app__companies VALUES('new',1,'bakheet_auto',1);
+    UPDATE app__branches SET code='أربيل',name='أربيل' WHERE id='a';
+    INSERT INTO app__branches VALUES('sibling','other','أربيل','أربيل',1);
+    INSERT INTO app__company_memberships VALUES('admin','other',1,'administrator','contracts');`);
+  const save={action:"document_permissions_save",company:"bakheet",branch:"a",version:1};
+  const rules={"brand:bakheet_auto":true,"brand:bakheet":false,"brand:other":false,"books":false,"book:0":true,"book:12001":true};
+  await assert.rejects(permissions(db,"user",{...save,rules}),{status:403});
+  await assert.rejects(permissions(db,"admin",{...save,employee:"user",rules}),{status:400});
+  await assert.rejects(permissions(db,"admin",{...save,branch:"b",version:0,rules}),{status:400});
+  await assert.rejects(permissions(db,"admin",{...save,rules:{"brand:bakheet":false}}),{status:400});
+  const saved=await permissions(db,"admin",{...save,rules});
+  assert.deepEqual(saved.rules,rules);
+  await assert.rejects(permissions(db,"admin",{...save,version:2,rules:{books:true}}),{status:400});
+  const grants=[(await branchPolicy(db,"user","bakheet")).get("a"),
+    (await branchPolicy(db,"admin","other")).get("sibling")];
+  for(const scope of grants){
+    const doc={standaloneBook:"0",printCompanyId:"bakheet_auto"};
+    assert.equal(canWriteBrand(scope,doc),true);
+    assert.equal(canWriteBrand(scope,{...doc,bookNoCompany:true}),false);
+    assert.equal(canWriteBrand(scope,{...doc,printCompanyId:"other"}),false);
+    assert.equal(canWriteBrand(scope,{...doc,printCompanyId:""}),false);
+  }
+  assert.equal(await canIssue(db,grants[0],{standaloneBook:12001}),true);
+  assert.equal(await canIssue(db,grants[0],{standaloneBook:12003}),false);
+  assert.equal(canWriteBrand((await branchPolicy(db,"admin","bakheet")).get("b"),{printCompanyId:"bakheet_auto"}),false);
+});
 test("only authorized management sees branch rules and audit commits with changes", async (t) => {
   const db = setup(t);
   const p = {

@@ -1052,12 +1052,58 @@ test("a new employee can request another role and sign in only after an administ
   assert.deepEqual([...admin.errors,...applicant.errors],[]);
 });
 
-test("northern staff see exactly two transfers on desk and in the book editor",async t=>{
+test("branch settings pin the only allowed brand, react to form branch changes and keep routing elsewhere",async t=>{
   const DB=staging(t),password=crypto.randomUUID();
   DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  DB.db.exec(`UPDATE app__company_memberships SET role='administrator' WHERE employee_id='demo';
+    UPDATE app__companies SET plate_company_routing=1 WHERE id='test';
+    INSERT INTO app__companies(id,code,name,legal_name,active,created_at,shared_brand,brand_profile,plate_company_routing)
+      VALUES('second','imad','عماد الأرض','عماد الأرض',1,CURRENT_TIMESTAMP,1,'{}',1);
+    INSERT INTO app__branches(id,company_id,code,name,active)
+      SELECT 'imad-'||id,'second',code,name,active FROM app__branches WHERE company_id='test';
+    INSERT INTO app__company_memberships VALUES('second','demo','administrator',1,1,'contracts');`);
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  await page.evaluate(async()=>{await SharedDefaults.ready();StaffConsole.editDocumentPermissions(Cloud.company);});
+  const modal=page.locator("dialog.document-permissions[open]");
+  await modal.locator('input[value="bakheet"]').uncheck();
+  await modal.locator('input[value="imad"]').uncheck();
+  const save=modal.getByRole("button",{name:"حفظ",exact:true});
+  assert.ok(await save.isDisabled());
+  await modal.locator('input[value="imad"]').check();
+  await save.click();
+  await modal.getByText("حُفظت الصلاحيات.").waitFor();
+  await modal.getByRole("button",{name:"رجوع"}).click();
+  await page.setViewportSize({width:375,height:740});
+  await page.evaluate(()=>{
+    Object.defineProperty(navigator,"userAgent",{value:"iPhone Mobile"});
+    SalesForms.newForm(crypto.randomUUID(),"bakheet","cash","A");
+  });
+  const company=page.locator('form-paper-viewer select[data-key="companyId"]').first();
+  assert.equal(await company.inputValue(),"imad");
+  assert.ok(await company.isDisabled());
+  assert.deepEqual(await page.evaluate(()=>{
+    const data={plate:"22 A 12345",model:"2026",plateCompanyMode:"auto"};
+    const tools=document.querySelector("#workspaceHeader .shell-commands");
+    return [Plate.suggestedCompany(data,"plate","A"),Plate.suggestedCompany(data,"plate","B"),
+      tools.scrollWidth<=tools.clientWidth,document.querySelector("#workspaceHeader .workspace-menu").getBoundingClientRect().x>280];
+  }),["","bakheet",true,true]);
+  await page.locator('form-paper-viewer select[data-key="branch"]').first().selectOption({label:"B"});
+  await page.waitForFunction(()=>!document.querySelector('form-paper-viewer select[data-key="companyId"]')?.disabled);
+  assert.deepEqual(errors,[]);
+});
+
+test("northern staff see exactly two transfers on desk and in the book editor",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  const cars="bakheet_auto";
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
   DB.db.exec(`UPDATE app__branches SET name='دهوك',code='دهوك' WHERE id='br';
+    INSERT INTO app__companies(id,code,name,legal_name,active,created_at,shared_brand,brand_profile,plate_company_routing)
+      VALUES('cars','bakheet_auto','شركة السيارات','شركة السيارات',1,CURRENT_TIMESTAMP,1,'{"manager":"مدير السيارات","address":"","imageValues":{"headerLogo":""}}',1);
+    INSERT INTO app__branches(id,company_id,code,name,active) VALUES('cars-br','cars','دهوك','دهوك',1);
+    INSERT INTO app__company_memberships VALUES('cars','demo','staff',1,1,'contracts');
+    INSERT INTO app__branch_memberships VALUES('cars','cars-br','demo','employee',1);
     INSERT INTO contract_private__branch_document_defaults VALUES
-    ('br','{"archive":true,"bankAll":false,"forms":false,"agencies":false,"contracts":false,"books":false,"book:0":true,"book:12001":true}',1)`);
+    ('br','{"brand:bakheet_auto":true,"brand:bakheet":false,"archive":true,"bankAll":false,"forms":false,"agencies":false,"contracts":false,"books":false,"book:0":true,"book:12001":true}',1)`);
   const {page,errors}=await signIn(t,DB,"demofixture",password);
   const desktop=page.locator(".bk-create-list");
   await desktop.locator(".bk-template").first().waitFor({timeout:5000});
@@ -1072,6 +1118,18 @@ test("northern staff see exactly two transfers on desk and in the book editor",a
   await page.waitForFunction(()=>String(d.standaloneBook)==="12001",null,{timeout:7000});
   await page.locator("#bookType option").first().waitFor({state:"attached"});
   assert.deepEqual(await page.locator("#bookType option").evaluateAll(opts=>opts.map(o=>o.value).filter(Boolean).sort()),["0","12001"]);
+  assert.deepEqual(await page.evaluate(async()=>{
+    Object.assign(d,{plate:"11 ق 61460",model:"2025",plateCompanyMode:"auto"});
+    await Plate.routeDocument(d);
+    return [printedCompany(d),co().manager,VariableRules.companyText("address",co()),$("bookCompany").disabled,
+      [...$("bookCompany").options].map(o=>o.value),Plate.suggestedCompany(d),await Services.selectCompany("bakheet")];
+  }),[cars,"مدير السيارات","",true,[cars],"",false]);
+  await page.setViewportSize({width:390,height:780});
+  const tools=page.locator("#workspaceHeader .workspace-menu");
+  await tools.locator("summary").click();
+  await tools.locator(":scope > div").evaluate(el=>Promise.allSettled(el.getAnimations().map(a=>a.finished)).then(()=>true));
+  const popup=await tools.locator(":scope > div").boundingBox(),button=await tools.locator("summary").boundingBox();
+  assert.ok(button.x>300&&popup.x>=0&&Math.abs(button.x+button.width-popup.x-popup.width)<3,JSON.stringify({button,popup}));
   assert.deepEqual(errors,[]);
 });
 
@@ -2525,7 +2583,9 @@ test("phone archive picker switches collections without opening the full drawer 
     assert.equal(await picker.count(),0);
   }
   await trigger.click();await page.keyboard.press("Escape");await picker.waitFor({state:"hidden"});
-  await bar.getByRole("button",{name:"المزيد"}).click();
+  const toggle=bar.getByRole("button",{name:"المزيد"});
+  assert.ok((await toggle.boundingBox()).x>195);
+  await toggle.click();
   await page.locator(".bk-rail").waitFor();
   await page.keyboard.press("Escape");
   await trigger.click();await page.setViewportSize({width:1180,height:800});

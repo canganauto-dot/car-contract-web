@@ -1,6 +1,6 @@
 import { staging } from "./db.mjs";
 import { issue } from "../worker/issue.mjs";
-import { assignSeller } from "../worker/form-changes.mjs";
+import { assignSeller, changeForm } from "../worker/form-changes.mjs";
 import { readDocument, revisionData } from "../worker/archive.mjs";
 import { repeat } from "../worker/repeat.mjs";
 import { reserve } from "../worker/numbers.mjs";
@@ -44,6 +44,23 @@ function setup(t) {
  `);
   return db;
 }
+test("a restricted branch checks the printed company at reservation, form save and issue without hiding past issues", async t=>{
+  const db=setup(t);
+  db.db.exec(`INSERT INTO app__companies(id,code,name,legal_name,active,created_at,shared_brand,brand_profile,plate_company_routing)
+    VALUES('second','imad','عماد','شركة عماد',1,CURRENT_TIMESTAMP,1,'{}',1);
+    INSERT INTO contract_private__branch_document_defaults VALUES('br','{"brand:imad":true,"brand:bakheet":false}',1);`);
+  await assert.rejects(reserve(db,"demo",{company:"bakheet",branch:"A",mode:"claim",record:"elsewhere",document:{contractType:"cash"}}),{status:403});
+  const form={action:"form_save",company:"bakheet",id:crypto.randomUUID(),version:0,branch:"A",data:p.data};
+  await assert.rejects(changeForm(db,"demo",form),{status:403});
+  await assert.rejects(issue(db,"demo",p),{status:403});
+  const data={...p.data,printCompanyId:"imad"};
+  assert.equal((await changeForm(db,"demo",{...form,data})).version,1);
+  const receipt=await issue(db,"demo",{...p,data});
+  assert.ok(receipt.revision);
+  db.db.exec(`UPDATE contract_private__branch_document_defaults SET rules='{"brand:bakheet":true}' WHERE branch_id='br'`);
+  const row=db.db.prepare("SELECT * FROM app__revisions WHERE id=?").get(receipt.revision);
+  assert.equal((await revisionData(db,row)).printCompanyId,"imad");
+});
 test("replayed print preserves a single form, receipt, schedule, transfer, and agency item", async (t) => {
   const db = setup(t);
   const first = await issue(db, "demo", p);

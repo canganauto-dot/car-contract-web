@@ -39,6 +39,14 @@ function setup(t) {
       saveDraft(db, "user", { ...p, ...body, data: { ...p.data, ...data } }),
   };
 }
+test("a shared workspace accepts only the branch's allowed printed company in a draft",async t=>{
+  const {db,save}=setup(t);
+  db.db.exec(`UPDATE contract_private__branch_document_defaults SET rules='{"brand:bakheet":false,"brand:other":true}'`);
+  await assert.rejects(save({}),{status:403});
+  await assert.rejects(save({printCompanyId:"bakheet"}),{status:403});
+  await assert.rejects(save({printCompanyId:"other",bookNoCompany:true}),{status:403});
+  assert.equal((await save({printCompanyId:"other"})).version,1);
+});
 test("draft duplicate delivery strips transport state and protects transfer restriction", async (t) => {
   const { db, save } = setup(t);
   assert.deepEqual(await save({ signedFile: "x", updatedAt: "never" }), {

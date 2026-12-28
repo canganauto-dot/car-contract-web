@@ -1,5 +1,5 @@
 import { checkRepeat } from "./repeat.mjs";
-import { branchPolicy, canIssue } from "./access.mjs";
+import { canWriteBrand, branchPolicy, canIssue } from "./access.mjs";
 import { AuthError } from "./auth.mjs";
 export class NumberError extends Error {
   constructor(status = 409) {
@@ -89,6 +89,7 @@ export async function reserve(db, actor, p) {
       !scope?.writing ||
       !scope.contracts ||
       (!scope.admin && scope.allowed != null && !p.document) ||
+      !canWriteBrand(scope, p.document) ||
       (p.document && !(await canIssue(db, scope, p.document)))
     )
       throw new AuthError(403);

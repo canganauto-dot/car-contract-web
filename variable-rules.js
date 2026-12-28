@@ -65,7 +65,7 @@ const VariableRules = {
     if(/^headerCompany[012]$/.test(key))return PaperLayout.companyLines(item)[Number(key.at(-1))];
     if(key==="company"&&!item.fullName)return "شركة "+item.name+" للتجارة العامة والوكالات التجارية محدودة المسؤولية";
     if(key==="transferAddressee"&&!item.transferAddressee)return "وكيل شركة "+item.name;
-    if(key==="address"&&!item.address)return "بغداد - الدورة";
+    if(key==="address"&&!item.address&&item.id!==BranchBrands.cars)return "بغداد - الدورة";
     return Object.hasOwn(this.company,key)?item[this.company[key]]:item.values?.[key];
   },
   defaultText(key){
