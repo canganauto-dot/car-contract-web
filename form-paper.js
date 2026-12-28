@@ -480,8 +480,9 @@ const FormPaper = {
     if(type)visible.push({...type,mount:meta});
     meta.append(brand,el("span",f.branch));page.append(meta);
     let group;
-    const section=(title,icon)=>{
+    const section=(key,title,icon)=>{
       group=el("section");
+      group.dataset.section=key;
       const heading=el("h2");heading.innerHTML=Archive.icon(icon);heading.append(title);
       group.append(heading);page.append(group);
     };
@@ -501,28 +502,28 @@ const FormPaper = {
       else actions.append(camera("تصوير الشاصي"),camera("تصوير اللوحة"));
       group.append(actions,album);
     };
-    section(external?(buyerIsCustomer?"الزبون المشتري":"الزبون البائع"):"بيانات الزبون","staff");
+    section("customer",external?(buyerIsCustomer?"الزبون المشتري":"الزبون البائع"):"بيانات الزبون","staff");
     field(customer,"اسم الزبون");field(customer+"Phone","رقم هاتف الزبون");field(customer+"Address","عنوان الزبون");
     photos("identity");
     if(exchange){
-      section("المركبة القديمة","vehicle");
+      section("vehicle","المركبة القديمة","vehicle");
       group.dataset.vehicle="old";
       field("oldCar","اسم المركبة القديمة");
       field("oldVin","رقم شاصي المركبة القديمة");
     }
-    section(exchange?"المركبة الجديدة":"بيانات المركبة","vehicle");
+    section("vehicle",exchange?"المركبة الجديدة":"بيانات المركبة","vehicle");
     if(exchange)group.dataset.vehicle="new";
     field("car",exchange?"اسم المركبة الجديدة":"اسم المركبة");
     field("vin",exchange?"رقم شاصي المركبة الجديدة":"رقم شاصي المركبة");
     photos("vin");
-    section("بيانات القبض بالدينار العراقي","cash");
+    section("payment","بيانات القبض بالدينار العراقي","cash");
     field("total",exchange?"المبلغ الكلي (فرق الاستبدال)":"المبلغ الكلي");
     field("formFees","الرسوم",true);
     // Follow the full sheet's receipt field, including manual exchange settlements.
     field(fields.has("cashReceived")?"cashReceived":"deposit","المبلغ الواصل",true);
     field("agencyChoice","الوكالة");
     if(SalesForms.needsSeller(v))field("formSellerId","موظف المبيعات");
-    section("تفاصيل إضافية","clipboard");
+    section("details","تفاصيل إضافية","clipboard");
     field("mileage","العداد",true);
     if(!external)field("warrantyYears","الضمان بالسنوات",true);
     field("model","الموديل",true);

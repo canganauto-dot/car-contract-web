@@ -567,30 +567,46 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
     background-color:var(--ui-surface);color:var(--ui-ink);padding-inline:8px;border-radius:9px;cursor:pointer
   }
   .simple-form .simple-brand{padding-inline:10px;border-inline:1px solid var(--ui-divider)}
-  #salesWorkspace .simple-form section{
+  /* Keep the same colour for a section across contract types and themes. */
+  .simple-form > [data-section=customer]{--section-color:#185ec0}
+  .simple-form > [data-section=vehicle]{--section-color:#057955}
+  .simple-form > [data-vehicle=old]{--section-color:#bb3345}
+  .simple-form > [data-section=payment]{--section-color:#ad510d}
+  .simple-form > [data-section=details]{--section-color:#7143b8}
+  #salesWorkspace .simple-form > section{
+    --section-padding:12px;
+    --section-ink:color-mix(in srgb,var(--section-color) 65%,var(--ui-ink));
+    --section-wash:color-mix(in srgb,var(--section-color) 11%,var(--ui-surface));
+    --section-action:color-mix(in srgb,var(--section-color) 21%,var(--ui-surface));
     display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;
-    background:var(--ui-surface);border-radius:15px;gap:10px;padding:12px;min-width:0;
-    box-shadow:0 1px 3px #0001;
+    background:var(--section-wash);border-radius:15px;gap:10px;min-width:0;
+    padding:0 var(--section-padding) var(--section-padding);
   }
-  #salesWorkspace .simple-form section>:not(.simple-half){grid-column:1/-1}
-  #salesWorkspace .simple-form h2{
-    display:flex;align-items:center;gap:7px;font:700 17px/1.4 var(--bk-font);
-    border-bottom:1px solid var(--ui-divider);padding-bottom:8px;
+  :root[data-theme=dark] #salesWorkspace .simple-form > section{
+    --section-ink:color-mix(in srgb,var(--section-color) 20%,white);
+    --section-wash:color-mix(in srgb,var(--section-color) 30%,var(--ui-surface));
+    --section-action:color-mix(in srgb,var(--section-color) 52%,var(--ui-surface));
   }
-  .simple-form h2 svg{width:20px;height:20px;color:var(--ui-accent)}
-  #salesWorkspace .simple-form section[data-vehicle] h2{
-    background:color-mix(in srgb,var(--vehicle-tint) 14%,var(--ui-surface));color:var(--ui-ink);
-    padding:7px 10px;border:0;border-radius:8px;
+  #salesWorkspace .simple-form > section > :not(.simple-half){grid-column:1/-1}
+  #salesWorkspace .simple-form > section > h2{
+    display:flex;align-items:center;gap:8px;font:700 17px/1.4 var(--bk-font);
+    margin-inline:calc(-1 * var(--section-padding));padding:8px var(--section-padding);
+    background:var(--section-color);color:#fff;border-radius:15px 15px 0 0;
   }
-  .simple-form [data-vehicle=old]{--vehicle-tint:#d45346}
-  .simple-form [data-vehicle=new]{--vehicle-tint:#169965}
-  .simple-form [data-vehicle] h2 svg{color:color-mix(in srgb,var(--vehicle-tint) 75%,var(--ui-ink))}
+  .simple-form h2 svg{width:20px;height:20px;flex:none;color:inherit}
   #salesWorkspace .simple-form label{display:grid;min-width:0;gap:4px;font:700 15px/1.4 var(--bk-font);color:var(--ui-ink)}
   #salesWorkspace .simple-form .simple-half>span{font-size:17px}
   #salesWorkspace .simple-form label :is(input:not([type=checkbox]),select,textarea){
     box-sizing:border-box;display:block;margin:0;width:100%;min-width:0;min-height:43px;padding:6px 9px;
-    border:1px solid #c9d2da;border-radius:9px;color:#122739;background:#f8fafc;color-scheme:light;
+    border:1px solid color-mix(in srgb,var(--section-color) 29%,var(--ui-surface));
+    border-radius:9px;color:var(--ui-ink);background:var(--ui-surface);color-scheme:light;
     font:700 16px/1.4 var(--bk-font);box-shadow:none;text-align:start;
+  }
+  :root[data-theme=dark] #salesWorkspace .simple-form label :is(input:not([type=checkbox]),select,textarea){
+    border-color:color-mix(in srgb,var(--section-color) 68%,var(--ui-surface));color-scheme:dark;
+  }
+  #salesWorkspace .simple-form label :is(input,select,textarea):focus-visible{
+    outline:2px solid var(--section-ink);outline-offset:1px;
   }
   #salesWorkspace .simple-form label input[dir=ltr]{direction:ltr;text-align:left}
   #salesWorkspace .simple-form label input[dir=rtl]{direction:rtl;text-align:right}
@@ -598,12 +614,13 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
   #salesWorkspace .simple-form label textarea{resize:vertical}
   #salesWorkspace .simple-form label.simple-check{
     display:flex;gap:7px;align-items:center;justify-content:center;min-height:43px;
-    background:var(--ui-zone);border-radius:9px;color:inherit;cursor:pointer;
+    background:var(--section-action);border-radius:9px;color:var(--section-ink);cursor:pointer;
   }
-  #salesWorkspace .simple-form .simple-check input{order:-1;flex:none;width:24px;height:24px;margin:0}
+  #salesWorkspace .simple-form .simple-check input{order:-1;flex:none;width:24px;height:24px;margin:0;accent-color:var(--section-color)}
   .simple-cameras{display:flex;gap:8px}
-  #salesWorkspace .simple-cameras button.form-photo-add{
+  #salesWorkspace .simple-form .simple-cameras button.form-photo-add{
     display:flex;align-items:center;justify-content:center;gap:6px;flex:1;
+    background:var(--section-action);color:var(--section-ink);
     min-height:44px;padding:5px 4px;border-radius:10px;font:600 14px/1.4 var(--bk-font);
   }
   .simple-cameras svg{width:20px;height:20px;flex:none}
@@ -615,7 +632,7 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
   #salesWorkspace .simple-form .form-photo-tile{flex:none;width:70px}
   #salesWorkspace .simple-form .form-photo-tile[data-kind=identity]{width:110px}
   @container workspace-shell (max-width:310px){
-    #salesWorkspace .simple-form section{padding:9px;gap:8px}
+    #salesWorkspace .simple-form > section{--section-padding:9px;gap:8px}
     #salesWorkspace .simple-form .simple-half{grid-column:1/-1}
     .simple-cameras{flex-direction:column}
   }
