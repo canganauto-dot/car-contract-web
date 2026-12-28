@@ -1,5 +1,6 @@
 import { staging } from "./db.mjs";
 import { issue } from "../worker/issue.mjs";
+import { agencies } from "../worker/agencies.mjs";
 import { assignSeller, changeForm } from "../worker/form-changes.mjs";
 import { readDocument, revisionData } from "../worker/archive.mjs";
 import { repeat } from "../worker/repeat.mjs";
@@ -60,6 +61,32 @@ test("a restricted branch checks the printed company at reservation, form save a
   db.db.exec(`UPDATE contract_private__branch_document_defaults SET rules='{"brand:bakheet":true}' WHERE branch_id='br'`);
   const row=db.db.prepare("SELECT * FROM app__revisions WHERE id=?").get(receipt.revision);
   assert.equal((await revisionData(db,row)).printCompanyId,"imad");
+});
+test("reprinting a Mosul sale under a different brand sends the one pending agency to the printed company",async t=>{
+  const db=setup(t);
+  db.db.exec(`
+    UPDATE app__branches SET name='الموصل',code='الموصل' WHERE id='br';
+    UPDATE contract_private__reservations SET branch_name='الموصل' WHERE branch_id='br';
+    INSERT INTO app__companies(id,code,name,legal_name,active,created_at,shared_brand,brand_profile,plate_company_routing)
+     VALUES('auto','bakheet_auto','شركة السيارات','شركة السيارات',1,CURRENT_TIMESTAMP,1,'{}',1);
+    INSERT INTO app__branches(id,company_id,code,name,active) VALUES('n','auto','الموصل','الموصل',1);
+    INSERT INTO app__company_memberships VALUES('auto','demo','administrator',1,1,'management');
+    UPDATE app__company_memberships SET role='administrator' WHERE employee_id='demo';
+    INSERT INTO contract_private__branch_document_defaults VALUES('br','{"brand:bakheet":true,"brand:bakheet_auto":true}',1);
+  `);
+  const list=registry=>agencies(db,"demo",{workspace:"bakheet",registry,action:"agency_list"});
+  let baseRevision;
+  for(const printCompanyId of ["bakheet","bakheet_auto","bakheet"]){
+    const request={...p,printRequest:crypto.randomUUID(),baseRevision,layoutFrom:baseRevision,
+      data:{...p.data,printCompanyId,numberBranch:"الموصل"}};
+    const result=await issue(db,"demo",request);
+    assert.equal((await issue(db,"demo",request)).revision,result.revision);
+    baseRevision=result.revision;
+    const north=printCompanyId==="bakheet_auto";
+    assert.equal((await list(north?"regular":"bakheet_auto")).items.length,0);
+    const items=(await list(north?"bakheet_auto":"regular")).items;
+    assert.deepEqual(items.map(i=>[i.branch,i.company,i.vin]),[["الموصل",printCompanyId,p.data.vin]]);
+  }
 });
 test("replayed print preserves a single form, receipt, schedule, transfer, and agency item", async (t) => {
   const db = setup(t);

@@ -132,6 +132,39 @@ const serve=require("./server.cjs");
     await page.evaluate(()=>Workbench.start(4));await verify("book:4");
     await page.evaluate(async()=>{const select=$("bookType");select.value="0";await select.onchange({target:select});});
     await verify("book:0");
+    const linked=await page.evaluate(()=>{
+      const catalog=SheetLibrary.catalogLayout(),company=printedCompany(d);
+      const car=cfg.cars[0],old=car.aliases;
+      car.aliases=[...(old||[]),"اسم تجريبي"];
+      d.car="اسم تجريبي";d.brand="auto";d.vin="MODELTEST001";
+      const rule={company,vehicle:String(car.id),effect:"replace",text:"خاصة {{value}} {{manager}}"};
+      const rules=catalog.variableRules={
+        vin:{source:"native",label:"الشاصي",cases:[rule],otherwise:"hide"},
+        example:{source:"text",label:"تداخل",text:"معرّف {{vin}}"}
+      };
+      const check=()=>{
+        render({persist:false});DocumentInk.drain();
+        const values=context(),copy=ArchiveOutput.papers({kind:"draft",data:clone(d)},true,true,"simplex");
+        return [values.vin,values.example,copy.textContent.includes("MODELTEST001"),$("pages").textContent.includes("MODELTEST001")];
+      };
+      const shown=check(),manager=context().manager;
+      d.car=cfg.cars[1].name;
+      const hidden=check();
+      d.car=car.name;rule.company="unselected";
+      const mismatch=check();
+      rule.company=company;
+      const checkCases=cases=>validVariableRules({vin:{...rules.vin,cases}});
+      const invalid=[[rule,rule],[{effect:"hide"}],[{...rule,brand:"changan"}],[{...rule,effect:"erase"}],[{...rule,text:"{{value"}]];
+      const result={shown,hidden,mismatch,manager,valid:checkCases([rule]),invalid:invalid.some(checkCases),input:d.vin};
+      car.aliases=old;catalog.variableRules={};return result;
+    });
+    assert.ok(linked.valid&&!linked.invalid);
+    assert.equal(linked.input,"MODELTEST001");
+    const line="خاصة MODELTEST001 "+linked.manager;
+    assert.deepEqual(linked.shown,[line,"معرّف "+line,true,true]);
+    assert.deepEqual(linked.hidden,["","معرّف ",false,false]);
+    assert.deepEqual(linked.mismatch,linked.hidden);
+    console.log("PASS combined company and vehicle triggers, aliases, nested replacement, hiding on preview and print, unchanged input");
     assert.deepEqual(errors,[]);
   }finally{await browser.close();web.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

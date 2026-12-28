@@ -83,7 +83,7 @@ const RegisterCache={
   maxAge:24*60*60*1000,
   fresh:45000,
   sources:{
-    contracts:["documents","forms","transfers"],letters:["documents","transfers"],
+    contracts:["documents","forms","transfers"],letters:["documents","transfers"],settlements:["documents","transfers"],
     ownership:["documents","transfers"],agent:["documents","transfers"],
     banks:["documents","banks"],forms:["forms","form_drafts","documents"],drafts:["drafts","form_drafts","forms","documents"],
     trash:["documents","transfers","forms","form_drafts","drafts"],
@@ -200,7 +200,7 @@ const RegisterCache={
     if(action.startsWith("agency_"))return this.changed("agencies");
     if(action==="bank_append")return this.changed("banks","home-banks");
     if(["qr_change","qr_read","ownership_remove","ownership_correct"].includes(action))
-      return this.changed("ownership","agent","contracts","letters","home-ownership","trash");
+      return this.changed("ownership","agent","contracts","letters","settlements","home-ownership","trash");
     this.changed();
   },
   remember(key,top,shown){

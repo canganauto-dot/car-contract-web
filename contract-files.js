@@ -587,7 +587,7 @@ const ContractFiles = {
   },
   refreshSigned(entry) {
     if(Cloud.formsReady){
-      SalesForms.registerCache?.changed("contracts","letters","ownership","banks","agent");
+      SalesForms.registerCache?.changed("contracts","letters","settlements","ownership","banks","agent");
       for(const row of SalesForms.displayedRows||[]){
         const sameTransfer=entry.transferId&&row.ownership&&(row.ownership.unit_id||row.ownership.id)===entry.transferId;
         for(const item of [row.entry,row.source]){

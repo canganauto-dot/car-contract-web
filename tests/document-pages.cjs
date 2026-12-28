@@ -132,7 +132,7 @@ async function run(browser, directory, paged, size, verify){
     }
     if(verify&&paged){
       const bar=page.locator("#workspaceHeader"),rail=page.locator(".bk-rail"),archive=rail.locator(".bk-nested");
-      assert.deepEqual(await archive.getByRole("button").allTextContents(),["العقود","نقل الملكية","الكتب","المصارف","الوكالات"]);
+      assert.deepEqual(await archive.getByRole("button").allTextContents(),["العقود","نقل الملكية","الكتب","التسويات","المصارف","الوكالات"]);
       assert.equal(await archive.getByRole("button",{name:"العقود",exact:true}).getAttribute("aria-current"),"page");
       assert.equal(await bar.locator(".workspace-navigation").isVisible(),false);
       await rail.locator(".bk-collapse").click();

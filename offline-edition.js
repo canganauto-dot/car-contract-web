@@ -83,8 +83,13 @@ const OfflineEdition = {
   },
   restrict(config,{offlineCatalog,offlineDocumentAccess}){
     const allowed=new Set(offlineCatalog),design=config.design;
+    const contacts=config.companies.find(c=>c.id===BranchBrands.cars)?.transferContacts;
     config.companies=config.companies.filter(c=>offlineDocumentAccess[c.id]);
     if(!config.companies.length)throw Error("حدّث بيانات الفروع قبل تنزيل النسخة.");
+    // Only the shared directory entry is needed by an ordinary transfer letter.
+    // Do not keep a disallowed brand just to render the agent's phone number.
+    if(contacts&&!offlineDocumentAccess[BranchBrands.cars])
+      config.companies[0].transferContacts={transferSulName:contacts.transferSulName,transferSulPhone:contacts.transferSulPhone};
     config.letterTemplates=config.letterTemplates.filter(t=>allowed.has("book:"+t.id));
     const keepPage=p=>p.addedFor?allowed.has(p.addedFor):p.id<12000||allowed.has("book:"+p.id);
     if(config.extraPages)config.extraPages=config.extraPages.filter(keepPage);

@@ -7,6 +7,8 @@ import { jsonObject, sha256 } from "./data.mjs";
 import { salesFigures } from "./sales-figures.mjs";
 import { hasDepartmentSQL } from "./departments.mjs";
 
+// Same stable template as BookModels.isSettlement, including renamed editions.
+const settlementKey = "184105";
 const fields =
   "recordId companyId printCompanyId number numberYear numberBranch buyer externalBuyer externalSeller externalBuyerCompany externalSellerCompany bookTitle standaloneBook templateId contractType vin car total organizer cashReceived deposit cashPayments extras exchangeManual plate model color".split(
     " ",
@@ -295,17 +297,21 @@ export async function documents(db, id, p, linkLimit = 25) {
   const filters = [];
   const branchKeys = JSON.stringify(branches);
   const nominations = mode === "archive" && p.collection === "banks";
+  const settlements = mode === "archive" && p.collection === "settlements";
+  const letters = mode === "archive" && (p.collection === "letters" || settlements || nominations);
   const report = (mode==="archive" || mode==="links") && p.report===true;
+  const fullFields = mode==="entry" || report;
+  const splitBooks = letters && !nominations;
   // Only issued contracts need the original installment terms. Never expose
   // the report's contact details, notes or identity fields on the dashboard.
   const dashboard = mode==="archive" && !report && p.collection==="contracts" && p.dashboard===true;
   const overview = mode==="archive" && !report && p.overview===true && (nominations || p.collection==="contracts");
   const figures = overview && !nominations && p.figures===true;
   // Only older imports without a financial projection require the original form.
-  const useIndex = dashboard
+  const useIndex = fullFields ? "0" : dashboard
     ? "(json_extract(ix.fields,'$.contractType') IN ('cash','external') OR rf.mode IN ('installment','exchange_manual'))"
     : "1";
-  const fallback = dashboard ? `(ix.revision_id IS NULL OR NOT coalesce(${useIndex},0))` : "ix.revision_id IS NULL";
+  const fallback = fullFields ? "1" : dashboard ? `(ix.revision_id IS NULL OR NOT coalesce(${useIndex},0))` : "ix.revision_id IS NULL";
   const args = [branchKeys];
   if (mode === "drafts" || mode === "picker")
     filters.push("w.draft IS NOT NULL");
@@ -313,7 +319,6 @@ export async function documents(db, id, p, linkLimit = 25) {
     // Select the page before joining files, sales and staff. Imported UTC
     // timestamps have variable fractional precision, including microseconds.
     const key = utcOrder("r.finalized_at");
-    const letters = p.collection === "letters" || nominations;
     const conditions = [
       `c.branch_id IN (${placeholders})`,
       "c.archive_removed_at IS NULL",
@@ -356,6 +361,13 @@ export async function documents(db, id, p, linkLimit = 25) {
       JOIN contract_private__workspace_records w ON w.client_key=c.client_key
       WHERE ${conditions.join(" AND ")} ${limit ? "ORDER BY " + key + " DESC,c.client_key DESC LIMIT ?" : ""})`);
     if (limit) args.push(size + 1);
+    // Old letter_key values can disagree with the issued document. Classify
+    // by current revision, even for exports, before loading large snapshots.
+    // Unindexed imports are classified below, before counting the page.
+    if (splitBooks) {
+      filters.push(`(ix.revision_id IS NULL OR CAST(ix.fields->>'$.standaloneBook' AS TEXT) IS ${settlements ? "" : "NOT "}?)`);
+      args.push(settlementKey);
+    }
   }
   if (mode === "entry") {
     filters.push("a.client_key=?");
@@ -410,7 +422,7 @@ export async function documents(db, id, p, linkLimit = 25) {
     )
     .bind(
       mode === "entry" ? (p.revision ?? null) : null,
-      +(mode !== "entry" && !report),
+      +(!fullFields || splitBooks),
       ...args,
     )
     .all();
@@ -512,8 +524,9 @@ export async function documents(db, id, p, linkLimit = 25) {
     const book = !["", "false"].includes(String(data.standaloneBook ?? ""));
     if (
       mode === "archive" &&
-      (book !== (p.collection === "letters" || nominations) ||
+      (book !== letters ||
         BankTerms.is(data) !== nominations ||
+        (String(data.standaloneBook) === settlementKey) !== settlements ||
         (book && row.pages?.split(",").includes(String(data.standaloneBook))))
     )
       continue;

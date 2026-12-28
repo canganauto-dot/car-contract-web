@@ -265,10 +265,10 @@ const Archive = {
   },
   refresh() {
     if(Cloud.formsReady)return;
-    const entries = Services.library.entries.filter(
-      (e) => BankTerms.is(e.data) ? Workbench.archiveKind === "banks"
-        : Workbench.archiveKind !== "banks" && PrintPlan.isBook(e.data) === (Workbench.archiveKind === "books"),
-    );
+    const entries = Services.library.entries.filter(({data})=>{
+      const collection=BookModels.archiveCollection(data);
+      return Workbench.archiveKind==="books" ? collection==="letters"||collection==="ownership" : collection===Workbench.archiveKind;
+    });
     const form = $("archiveFilters"),
       select = form.elements.company,
       previous = select.value;

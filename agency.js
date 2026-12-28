@@ -105,7 +105,41 @@ const AgencyChoice={
 // The server scopes the shared register and validates every branch in each
 // request. The branch filter here only narrows the already authorized rows.
 const AgencyRegister={
-  allowed(){return Cloud.formsReady&&!Cloud.agent&&!Cloud.restricted&&Cloud.canBrowseArchive(null,null,"agencies");},
+  registries(){
+    if(!Cloud.formsReady||Cloud.agent||Cloud.restricted)return [];
+    const master=Cloud.brands.find(c=>c.id==="bakheet")||Cloud.company;
+    const options=[];
+    if(master.agencyAccess??Cloud.canBrowseArchive(null,null,"agencies"))
+      options.push(["regular","الوكالات العامة"]);
+    if(Cloud.brands.some(c=>c.id===BranchBrands.cars&&c.agencyAccess))
+      options.push([BranchBrands.cars,"وكالات أحمد شهاب"]);
+    if(options.length===2&&master.role==="administrator")options.push(["all","السجلّان معاً"]);
+    return options;
+  },
+  allowed(){return this.registries().length>0;},
+  registry(){
+    const options=this.registries();
+    return options.find(([key])=>this.owner===Cloud.account.userId&&key===this.selected)?.[0]||options[0]?.[0];
+  },
+  async records(registry,signal){
+    const scopes=this.registries();
+    if(!scopes.some(([id])=>id===registry))throw Error("هذا السجل غير متاح.");
+    const read=async id=>{
+      const data=await Cloud.request("agency_list",{workspace:Cloud.company.id,registry:id},true,signal);
+      if((data.registry||"regular")!==id)throw Error("تعذر مطابقة سجل الوكالات. حدّث الصفحة.");
+      return data;
+    };
+    if(registry!=="all")return read(registry);
+    // The general manager can compare or export both registers. Each print
+    // or update still starts from one specific register, with its own number.
+    const results=await Promise.all(scopes.filter(([id])=>id!=="all").map(([id])=>read(id)));
+    const names=new Set(results.flatMap(r=>r.branches.map(b=>b.name)));
+    return {registry,currentYear:results[0].currentYear,nextNumber:0,
+      branches:[...names].sort((a,b)=>a.localeCompare(b,"ar")).map(name=>({name,write:false})),
+      items:results.flatMap(r=>r.items).sort((a,b)=>b.created.localeCompare(a.created)),
+      batches:results.flatMap(r=>r.batches.map(b=>({...b,printable:false,deletable:false,editable:false,
+        registerName:scopes.find(([id])=>id===r.registry)?.[1]}))).sort((a,b)=>b.date.localeCompare(a.date))};
+  },
   company(row){
     return row.companyName||Cloud.brands.find(c=>c.id===row.company)?.name||
       cfg.companies.find(c=>c.id===row.company)?.name||seed.config.companies.find(c=>c.id===row.company)?.name||row.company||"—";
@@ -159,7 +193,8 @@ const AgencyRegister={
   },
   date(value){return String(value||"").slice(0,10).split("-").reverse().join("/");},
   async open(ui,ticket,quiet,slot=ui.registerSlot("archive","agencies")){
-    const scope={workspace:Cloud.company.id};
+    const scope={workspace:Cloud.company.id,registry:this.registry()};
+    if(!scope.registry)return;
     const call=(op,p={},silent=false)=>Cloud[silent?"request":"call"]("agency_"+op,{...p,...scope},true,ticket);
     const version=this.lastChange;
     const show=(records,at)=>{
@@ -170,24 +205,25 @@ const AgencyRegister={
         return ui.open("archive");
       };
       const names=records.branches.map(b=>b.name),writing=records.branches.filter(b=>b.write).map(b=>b.name);
-      const key=Cloud.accessScope();
+      this.visibleBranches=names;
+      const key=Cloud.accessScope()+":"+scope.registry;
       if(this.scope!==key){
         this.scope=key;this.query="";this.filter="";this.branch="";
       }
       if(!names.includes(this.branch))this.branch="";
-      const api={records,call,writing,ui,reload,ticket,openedYear:today().slice(0,4)};
+      const api={records,call,writing,ui,reload,ticket,registry:scope.registry,openedYear:today().slice(0,4)};
       ui.displayedRows=[];ui.listing=true;
       ui.showContent("agencies",this.register(api,names));
     };
-    const cached=!quiet&&Number.isSafeInteger(slot?.value?.nextNumber)&&
+    const cached=!quiet&&slot?.value?.registry===scope.registry&&Number.isSafeInteger(slot?.value?.nextNumber)&&
       slot.value.currentYear===Number(today().slice(0,4))&&this.allowed();
     try{
       if(cached){
         show(slot.value,slot.time);
         if(slot.fresh)return;
       }
-      const records=await call("list",{},true);
-      if(ticket.aborted||ui.listTicket!==ticket||!this.allowed())return;
+      const records=await this.records(scope.registry,ticket);
+      if(ticket.aborted||ui.listTicket!==ticket||this.registry()!==scope.registry)return;
       if(version!==this.lastChange||((quiet||cached)&&(ui.content.contains(document.activeElement)||document.querySelector(".agency-dialog[open],.agency-register[data-changing]"))))return;
       const at=Date.now();
       if(slot?.put(records,at)&&ui.contentView==="agencies"){ui.listUpdated=at;return;}
@@ -261,7 +297,7 @@ const AgencyRegister={
     },true);
     const paint=()=>{
       this.query=search.value;this.filter=filter.value;this.branch=branches.value;
-      const waiting=this.candidates(api).length;
+      const waiting=api.registry==="all"?items.filter(r=>!r.batch&&!r.completed&&r.received).length:this.candidates(api).length;
       const term=normalize(search.value),groups=new Map(),finished=[];let n=0;
       for(const row of items){
         if(this.branch&&row.branch!==this.branch)continue;
@@ -279,7 +315,7 @@ const AgencyRegister={
       const group=(b,rows,done=false)=>{
         if(!rows?.length)return;
         const line=m("header","agency-group");
-        const title=b?"طلب رقم "+b.number+" / "+b.year:done?"منجزة دون طلب":"بانتظار الطلب";
+        const title=b?[b.registerName,"طلب رقم "+b.number+" / "+b.year].filter(Boolean).join(" · "):done?"منجزة دون طلب":"بانتظار الطلب";
         const detail=b?[this.date(b.date),rows.length+" وكالة",b.revision>1?"تعديل "+(b.revision-1):""].filter(Boolean).join(" · "):
           done?rows.length+" وكالة":waiting+" جاهزة";
         line.append(m("strong","",title),m("span",b||done?"":"agency-ready-count",detail));
@@ -321,6 +357,22 @@ const AgencyRegister={
       if(index!==-1)items.splice(index,1);
       paint();
     };
+    const choices=this.registries();
+    if(choices.length>1||api.registry===BranchBrands.cars){
+      const nav=m("nav","agency-registers");
+      nav.ariaLabel="سجل الوكالات";
+      for(const [key,label] of choices){
+        const btn=ui.button(label,()=>{
+          if(api.busy||root.hasAttribute("data-changing")||key===api.registry)return;
+          this.owner=Cloud.account.userId;this.selected=key;
+          return ui.open("archive");
+        });
+        btn.setAttribute("aria-pressed",String(api.registry===key));
+        nav.append(btn);
+      }
+      root.append(nav);
+      if(api.registry==="all")nav.append(m("small","agency-muted","للتعديل أو إصدار طلب، اختر أحد السجلّين."));
+    }
     root.append(bar,grid,body);search.oninput=filter.onchange=branches.onchange=paint;paint();
     return root;
   },
@@ -345,7 +397,10 @@ const AgencyRegister={
       }
       name.append(actions);
     }
-    cell(this.branchName(row),"agency-branch");cell(this.company(row),"agency-brand");
+    const branchName=this.branchName(row);
+    api.ui.markBranch?.(item,branchName);
+    cell("","agency-branch").replaceChildren(m("span","branch-tag",branchName));
+    cell(this.company(row),"agency-brand");
     const vehicle=m("span","agency-identifiers"),plate=m("bdi","",Plate.printed(row.plate)||"—"),vin=m("bdi","agency-vin",row.vin||"—");
     plate.dir=Plate.direction(row.plate||"");vin.dir="ltr";vehicle.append(plate,vin);item.append(vehicle);
     const setBusy=busy=>{
@@ -449,7 +504,8 @@ const AgencyRegister={
   edit(api,row={},batch){
     const m=this.make;
     if(batch&&!batch.editable)return;
-    const branch=row.branch||[this.branch,Cloud.documentBranch(Cloud.company.id),"الدورة",api.writing[0]].find(n=>api.writing.includes(n));
+    const regional=api.registry===BranchBrands.cars;
+    const branch=row.branch||[this.branch,Cloud.documentBranch(Cloud.company.id),regional?"أربيل":"الدورة",api.writing[0]].find(n=>api.writing.includes(n));
     const {dlg,run}=this.dialog(api,row.id?"متابعة الوكالة · "+this.branchName(row):"إضافة وكالة");
     const form=m("form","agency-edit"),controls={};
     const add=(key,title,input,wide=false)=>{
@@ -471,14 +527,22 @@ const AgencyRegister={
       const options=[...new Set(names.filter(Boolean))];
       Workspace.bindChoices(input,q=>options.filter(n=>searchKey(n).includes(searchKey(q))).map(value=>({value})));
     };
-    choice("branchLabel","الفرع",row.branchLabel||branch,api.records.branches.map(b=>b.name),true);
-    controls.branchLabel.after(m("small","","للسجل والطباعة فقط. تبقى الوكالة تابعة لفرع "+branch+"."));
+    if(regional&&!row.id){
+      add("branchLabel","الفرع",api.ui.select("الفرع",api.writing.map(b=>[b,b]),branch),true);
+      controls.branchLabel.value=branch;
+    }
+    else{
+      choice("branchLabel","الفرع",row.branchLabel||branch,api.records.branches.map(b=>b.name),true);
+      controls.branchLabel.after(m("small","","للسجل والطباعة فقط. تبقى الوكالة تابعة لفرع "+branch+"."));
+    }
     text("name","اسم الزبون");controls.name.required=true;
-    const available=Cloud.writingBrands(branch);
+    const available=regional?Cloud.brands.filter(c=>c.id===BranchBrands.cars):
+      Cloud.writingBrands(branch).filter(c=>c.id!==BranchBrands.cars);
     const brands=new Map(available.map(c=>[c.name,c.id]));
     if(row.company)brands.set(this.company(row),row.company);
     const manual=api.records.items.filter(r=>r.company==="").map(r=>r.companyName);
     choice("companyName","الشركة",this.company(row.id?row:{company:available.find(c=>c.id===Cloud.company.id)?.id||available[0]?.id}),[...brands.keys(),...manual]);
+    if(regional)controls.companyName.readOnly=true;
     text("plate","اللوحة");Plate.bind(controls.plate);
     text("vin","الشاصي");controls.vin.dir="ltr";
     text("car","المركبة");text("model","الموديل");
@@ -502,7 +566,8 @@ const AgencyRegister={
         for(const [k,v] of Object.entries(controls))if(!v.disabled)fields[k]=v.type==="checkbox"?v.checked:v.value.trim();
         if(!fields.branchLabel||!fields.companyName)throw Error("أدخل اسم الفرع والشركة.");
         if(fields.memo.length>1000)throw Error("يجب ألّا تتجاوز الملاحظات ١٠٠٠ حرف.");
-        if(fields.branchLabel===branch)fields.branchLabel="";
+        if(regional&&!row.id)fields.branch=fields.branchLabel;
+        if(fields.branchLabel===fields.branch)fields.branchLabel="";
         fields.company=brands.get(fields.companyName)||"";
         if(fields.company)delete fields.companyName;
         const saved=await api.call("save",fields);dlg.close();
@@ -738,7 +803,8 @@ const AgencyRegister={
     const branches=new Set(view.rows.map(row=>this.branchName(row)));
     const text=view.requestText||AgencyChoice.defaults;
     const heading=el("div");
-    heading.append(el("h1",text.title),el("small",branches.size===1?"فرع "+this.branchName(view.rows[0]):"طلب موحّد للفروع"));
+    const branchText=branches.size===1?"فرع "+this.branchName(view.rows[0]):"طلب موحّد للفروع";
+    heading.append(el("h1",text.title),el("small",(view.rows[0]?.company===BranchBrands.cars?"لؤلؤة البخيت لتجارة السيارات · ":"")+branchText));
     header.append(logo,heading,meta);
     main.append(header,el("p",text.wording));
     const table=el("table"),head=table.createTHead().insertRow();

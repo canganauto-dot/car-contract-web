@@ -1,4 +1,5 @@
 import { branchPolicy } from "./access.mjs";
+import { agencyBranches, northernCompany } from "./agency-access.mjs";
 import { stillAdmin } from "./accounts.mjs";
 import { AuthError } from "./auth.mjs";
 import { Conflict } from "./management.mjs";
@@ -50,18 +51,21 @@ function project(d, brand) {
   );
 }
 async function scope(db, id, p) {
+  if (p.registry != null && !["regular", northernCompany].includes(p.registry))
+    throw new AuthError(400);
+  const regional = p.registry === northernCompany;
   const co = await db
     .prepare(
+      regional ? `SELECT id,code,shared_brand FROM app__companies WHERE active AND shared_brand AND code=?` :
       `SELECT c.id,c.code,c.shared_brand FROM app__companies s JOIN app__companies c
  ON c.id=s.id AND s.shared_brand=0 OR (s.shared_brand=1 AND c.shared_brand=1 AND c.code='bakheet')
  WHERE s.active=1 AND c.active=1 AND s.code=?`,
     )
-    .bind(p.workspace ?? p.company)
+    .bind(regional ? northernCompany : p.workspace ?? p.company)
     .first();
   if (!co) throw new AuthError(403);
   const all = await branchPolicy(db, id, co.code);
-  const read = new Map([...all].filter(([, b]) =>
-    b.contracts && b.archive && (b.admin || b.defaults.agencies !== false)));
+  const read = await agencyBranches(db, all, regional);
   const write = new Set(
     [...read].filter(([, b]) => b.writing).map(([key]) => key),
   );
@@ -76,11 +80,14 @@ async function scope(db, id, p) {
     .all();
   return {
     co: co.id,
+    policyWorkspace: all.values().next().value.workspace,
+    regional,
     agencyAdmin: [...read.values()][0].admin,
     read,
     write,
     branch,
-    brands: new Map(brands.results.map((r) => [r.code, r.name])),
+    northernName: brands.results.find(r=>r.code===northernCompany)?.name,
+    brands: new Map(brands.results.filter(r => (r.code === northernCompany) === regional).map((r) => [r.code, r.name])),
   };
 }
 function audit(db, s, id, action, type, key, detail, branch = null) {
@@ -366,7 +373,7 @@ async function readItems(db, s, map, ids = null, replace = null) {
     .bind(...args)
     .all();
   for (const r of results) r.item = await projectItem(db, s, map, r);
-  return results;
+  return results.filter(r=>(r.item.company===northernCompany)===s.regional);
 }
 async function save(db, id, s, p, map) {
   const branch = s.branch;
@@ -393,7 +400,7 @@ async function save(db, id, s, p, map) {
   if (Object.hasOwn(p, "companyName")) {
     if (p.company !== "" || typeof p.companyName !== "string") throw new AuthError(400);
     const name = p.companyName.trim();
-    if (!name || name.length > 180) throw new AuthError(400);
+    if (!name || name.length > 180 || name === s.northernName) throw new AuthError(400);
     if (row.company !== "") changes.company = "";
     if (row.company !== "" || name !== row.companyName) changes.companyName = name;
   } else if (changes.company === "") throw new AuthError(400);
@@ -416,6 +423,7 @@ async function save(db, id, s, p, map) {
   )
     throw new AuthError(400);
   const next = { ...row, ...changes, memo, received, completed };
+  if ((next.company === northernCompany) !== s.regional) throw new AuthError(400);
   if (
     !locked &&
     (!next.name?.trim() ||
@@ -457,7 +465,7 @@ async function save(db, id, s, p, map) {
   // A memo edit or completion update must not move a checked name. SQLite
   // serializes the counter and item version together, including same-ms taps.
   const selection = received === row.received ? [] : [received
-    ? db.prepare("INSERT INTO cf_agency_selection(item_id) VALUES(?) RETURNING position").bind(key)
+    ? db.prepare("INSERT OR REPLACE INTO cf_agency_selection(item_id) VALUES(?) RETURNING position").bind(key)
     : db.prepare("DELETE FROM cf_agency_selection WHERE item_id=?").bind(key)];
   const writes = await atomic(db, [
     ...(row.batch && s.agencyAdmin ? [stillAdmin(db, id, s.co)] : []),
@@ -517,13 +525,17 @@ export async function agencies(db, id, p) {
       .prepare(
         "SELECT minimum,maximum,title,wording,version FROM contract_private__agency_preferences WHERE workspace=?",
       )
-      .bind(co)
+      .bind(s.policyWorkspace)
       .first()) ?? fallback;
-  if (p.action === "agency_settings") return settings(db, id, s, p, old);
+  if (p.action === "agency_settings") {
+    if (s.regional) throw new AuthError(400);
+    return settings(db, id, s, p, old);
+  }
   const { map, currentYear, nextNumber } = await fetchBatches(db, s);
   if (p.action === "agency_list")
     return {
       currentYear, nextNumber,
+      registry: s.regional ? northernCompany : "regular",
       unlimitedEdits: s.agencyAdmin,
       branches: [...s.read.values()]
         .map((b) => ({ name: b.name, write: b.writing }))

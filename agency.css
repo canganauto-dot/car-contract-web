@@ -3,6 +3,10 @@ body :is(#salesWorkspace,#contractPaper) select[data-key="agencyChoice"][data-re
  background:#d4f4e4!important;color:#075337!important;-webkit-text-fill-color:#075337!important;font-weight:700!important;
 }
 #salesWorkspace .agency-register{inline-size:min(100%,1400px);margin-inline:auto;overflow:hidden;container:agency / inline-size}
+#salesWorkspace .agency-registers{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:7px 12px}
+#salesWorkspace .agency-registers button{padding:5px 14px;border:0;border-radius:8px;font-weight:700;background:var(--ui-button);font-size:.92em}
+#salesWorkspace .agency-registers button[aria-pressed=true]{background:var(--ui-primary);color:var(--ui-accent-ink)}
+#salesWorkspace .agency-registers button:only-child{background:transparent;color:var(--ui-ink);cursor:default;padding-inline:2px}
 .agency-bar,.agency-group,.agency-group>div,.agency-dialog>header,.agency-dialog>footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .agency-bar,.agency-group{padding:10px 14px}
 .agency-bar input{flex:1;min-inline-size:180px!important;padding-inline:10px}

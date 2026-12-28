@@ -1,5 +1,6 @@
 #archiveKinds {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin: 10px;
 }

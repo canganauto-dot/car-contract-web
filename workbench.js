@@ -307,7 +307,9 @@ const Workbench = {
     tabs.id = "archiveKinds";
     tabs.innerHTML =
       '<button data-kind="contracts">أرشيف العقود</button><button data-kind="books">أرشيف الكتب</button>';
-    if(BookModels.types().some(t=>t.id===BankTerms.id))tabs.insertAdjacentHTML("beforeend",'<button data-kind="banks">المصارف</button>');
+    const books=BookModels.types();
+    if(books.some(t=>BookModels.isSettlementId(t.id)))tabs.insertAdjacentHTML("beforeend",'<button data-kind="settlements">التسويات</button>');
+    if(books.some(t=>t.id===BankTerms.id))tabs.insertAdjacentHTML("beforeend",'<button data-kind="banks">المصارف</button>');
     $("archiveSearch").closest("div").before(tabs);
     for (const b of tabs.querySelectorAll("[data-kind]"))
       b.onclick = () => {
@@ -328,7 +330,7 @@ const Workbench = {
       ["draftArchive", "المعلقة"],
     ]) {
       const h = $(id).parentElement.querySelector("h2");
-      const heading = (this.archiveKind === "banks" ? "الترشيحات " : this.archiveKind === "books" ? "الكتب " : "العقود ") + label + " ";
+      const heading = ({banks:"الترشيحات",settlements:"التسويات",books:"الكتب"}[this.archiveKind]||"العقود") + " " + label + " ";
       for (const n of h.childNodes)
         if (n.nodeType === 3 && n.textContent !== heading) n.textContent = heading;
     }

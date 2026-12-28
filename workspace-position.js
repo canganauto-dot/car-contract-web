@@ -105,6 +105,11 @@ const WorkspacePosition={
       for(const k of ["query","collection","period","from","to","transferApproval","balance","signed","delivery"])
         if(typeof from[k]==="string")state[k]=from[k].slice(0,512);
       for(const key of ui.registerChoiceKeys)state[key]=choices(from[key]);
+      // Restore an older saved "books > settlement" filter in the new register.
+      if(tab==="archive"&&state.collection==="letters"&&state.kind.some(BookModels.isSettlementId)){
+        if(state.kind.length===1)state.collection="settlements";
+        state.kind=state.kind.filter(id=>!BookModels.isSettlementId(id));
+      }
       if(state.period==="custom"){
         const month=typeof from.custom==="string"&&/^\d{4}-(0[1-9]|1[0-2])$/.test(from.custom)?from.custom:today().slice(0,7);
         state.period="range";state.from=month+"-01";
@@ -220,7 +225,7 @@ const WorkspacePosition={
         BakheetDesk.query=BakheetDesk.search.value=String(view.query||"").slice(0,250);
         BakheetDesk.paint();
       }
-      if(!hosted&&["contracts","books","banks"].includes(p.collection)){Workbench.archiveKind=p.collection;Archive.refresh();Workbench.labels();}
+      if(!hosted&&["contracts","books","settlements","banks"].includes(p.collection)){Workbench.archiveKind=p.collection;Archive.refresh();Workbench.labels();}
       if(hosted&&!Cloud.agent&&p.form){
         await this.form(p.form);
         if(ui.active&&["home","archive","drafts","forms"].includes(p.form.returnTab))ui.formReturn=p.form.returnTab;

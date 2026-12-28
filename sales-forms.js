@@ -1,5 +1,22 @@
 // Published forms retain their submitted data when a contract clerk creates a working copy.
 const SalesForms = {
+  branchColors:{
+    "الدورة":"#2376dc","البياع":"#00857b","الجادرية":"#9956bd","أربيل":"#c15c13",
+    "السليمانية":"#087ca8","دهوك":"#b73974","كركوك":"#358641","الموصل":"#5761ce",
+    "النجف":"#ad3844","كربلاء":"#98730b"
+  },
+  markBranch(row,label,nameButton){
+    const branch=String(label||"").trim().replace(/^فرع\s+/u,"");
+    if(!branch)return;
+    const color=this.branchColors[branch]||"hsl("+[...branch].reduce((h,c)=>(h*31+c.charCodeAt(0))%360,0)+" 58% 43%)";
+    row.style.setProperty("--branch-color",color);
+    row.classList.add("branch-row");
+    if(nameButton){
+      const line=this.el("span"),tag=this.el("span",branch);
+      line.className="branch-line";tag.className="branch-tag";tag.title="فرع "+branch;
+      nameButton.replaceWith(line);line.append(nameButton,tag);
+    }
+  },
   registerCache:RegisterCache,
   selected:new Set(), rows:[], tail:Promise.resolve(), types:{installment:"أقساط",cash:"نقدي",exchange:"استبدال",external:"شراء / خارجي"},
   el(tag,text){const el=document.createElement(tag);if(text!=null)el.textContent=text;return el;},
@@ -214,6 +231,7 @@ const SalesForms = {
       ["contracts",compact?"عقود":"العقود","face","doc"],
       ["ownership",compact?"نقل ملكية":"نقل الملكية","transfer","transfer"],
       ["letters",compact?"كتب":"الكتب","sheets","letter"],
+      ["settlements",compact?"تسويات":"التسويات","cash","cash"],
       ["banks","المصارف","sheets","banks"]
     ];
     if(AgencyRegister.allowed())items.push(["agencies","الوكالات","clipboard","agencies"]);
@@ -542,11 +560,11 @@ const SalesForms = {
   },
   registerSlot(tab,collection){
     if(!Cloud.documentPages||tab==="home")return null;
-    if(collection==="agencies")return this.registerCache.open("agencies",[]);
+    if(collection==="agencies")return this.registerCache.open("agencies",[AgencyRegister.registry()]);
     const state=this.filterState(tab);
     return this.registerCache.open(collection||tab,[
       tab,tab==="forms"?this.formTab==="history":[...this.selectedBranches].sort(),
-      state.period,this.registerDates(state)
+      state.period,this.registerDates(state),...(collection==="letters"?["without-settlements"]:[])
     ]);
   },
   async open(tab="forms",useLoaded=false,quiet=false,returning=false){
@@ -741,7 +759,7 @@ const SalesForms = {
     return WorkspaceChrome.tabs(nav);
   },
   header(tab){
-    const archive={contracts:"أرشيف العقود",letters:"أرشيف الكتب",ownership:"أرشيف نقل الملكية",agencies:"أرشيف الوكالات",banks:"ترشيحات المصارف"};
+    const archive={contracts:"أرشيف العقود",letters:"أرشيف الكتب",settlements:"أرشيف التسويات",ownership:"أرشيف نقل الملكية",agencies:"أرشيف الوكالات",banks:"ترشيحات المصارف"};
     const titles={home:"أعمال اليوم",forms:Cloud.hr?"كشف المبيعات":"الفورمات",drafts:"مسودات العقود والكتب",
       archive:archive[this.filterState("archive").collection]||archive.contracts};
     this.shell(titles[tab],tab,undefined,true);
@@ -795,9 +813,10 @@ const SalesForms = {
       const body=table.createTBody();for(const r of visible){
         const tr=body.insertRow(),name=r.fields?.find(f=>f.key==="buyer")?.value||r.fields?.[0]?.value||"نقل ملكية";
         const open=this.button(name,()=>this.openOwnership(r));open.className="forms-name archive-open";
-        const details=this.el("small",[r.title||"نقل ملكية",r.branch].filter(Boolean).join(" · "));
+        const details=this.el("small",r.title||"نقل ملكية");
         details.className="agent-ownership-meta";
         tr.insertCell().append(open,details);this.dateCell(tr.insertCell(),r.issued_at);tr.insertCell().textContent=this.transferStatus(r);
+        this.markBranch(tr,r.branch,open);
       }if(body.rows.length)list.append(table);else list.append(this.el("p","لا توجد كتب نقل ملكية مطابقة."));
       if(visible.length<rows.length||next)list.append(this.moreButton(()=>{
         if(visible.length<rows.length){state.shown=(state.shown||25)+25;draw();return;}
@@ -1287,6 +1306,7 @@ const SalesForms = {
   filters(state,reload,paint,tab,salesReport,contractArchive){
     const ownership=tab==="archive"&&state.collection==="ownership";
     const letters=tab==="archive"&&state.collection==="letters";
+    const settlements=tab==="archive"&&state.collection==="settlements";
     const tools=this.el("div");tools.className="forms-actions";
     const search=this.el("input");search.type="search";search.placeholder=tab==="archive"&&state.collection==="banks"?"بحث بالزبون أو الهاتف أو الشاصي أو العدد":"بحث بالاسم أو الشاصي أو الرقم";search.ariaLabel="بحث";search.value=state.query;search.oninput=()=>{state.query=search.value;paint();};
     const options=this.el("div");options.className="register-filters";options.id="registerFilters";
@@ -1363,9 +1383,10 @@ const SalesForms = {
       selectFilter("nomState","الحالة",BankTerms.statuses.map(s=>[s,s]),"كل الحالات");
       segment("delivery","التسليم",[["yes","مسلّم"],["no","غير مسلّم"]]);
     }else state.delivery="";
-    const seller=banks||tab==="forms"&&this.ownSalesForms?null:selectFilter("seller","البائع",[],"كل البائعين");
+    const seller=banks||settlements||tab==="forms"&&this.ownSalesForms?null:selectFilter("seller","البائع",[],"كل البائعين");
     if(!seller)state.seller=[];
-    const publisher=contractArchive?selectFilter("publisher","كاتب العقد",[],"كل الكتّاب"):null;
+    const publisher=settlements?selectFilter("publisher","المنظّم",[],"كل المنظّمين"):
+      contractArchive?selectFilter("publisher","كاتب العقد",[],"كل الكتّاب"):null;
     const branch=salesReport?selectFilter("formBranch","الفرع",[],"كل الفروع"):null;
     const updateChoices=(control,values,key,loading,pinned)=>{
       if(!loading&&tab==="forms"&&!salesReport)state[key]=state[key].filter(v=>v===pinned?.[0]||values.has(v));
@@ -1376,7 +1397,7 @@ const SalesForms = {
     };
     if(!banks)selectFilter("company","الشركة",Cloud.archiveBrands.map((c,_,brands)=>[c.id,BranchBrands.choice(c,brands)]));
     const letterType=letters?selectFilter("kind","نوع المستند",[],"كل أنواع الكتب"):null;
-    if(!letters&&!ownership&&!banks)selectFilter("kind","نوع المستند",[...Object.entries(this.types),...(tab==="drafts"?[["letter","كتاب"]]:[])]);
+    if(tab!=="archive"||contractArchive)selectFilter("kind","نوع المستند",[...Object.entries(this.types),...(tab==="drafts"?[["letter","كتاب"]]:[])]);
     const updateFilters=(rows,loading)=>{
       if(letterType){
         // Use the template ID across renamed editions and numeric/string legacy IDs.
@@ -1419,7 +1440,7 @@ const SalesForms = {
       ...(this.managesBranches?[["attention","تحتاج متابعتي"]]:[]),
     ]);
     else if(tab!=="forms"){
-      if(!letters&&!ownership&&!banks)
+      if(tab!=="archive"||contractArchive)
         segment("balance","الرصيد",[["paid","واصل كامل"],["due","متبقي"]]);
       if(tab==="archive")segment("signed","النسخة الموقعة",[["yes","مرفوعة"],["no","غير مرفوعة"]]);
     }
@@ -1573,14 +1594,14 @@ const SalesForms = {
       rows.push(row);
     };
     const documentRow=entry=>{
-      const v=entry.data,book=v.standaloneBook!=null&&v.standaloneBook!==""&&v.standaloneBook!==false;
+      const v=entry.data,scope=BookModels.archiveCollection(v),book=scope!=="contracts";
       const balance=book||stats?null:Archive.balances(v);
-      return {...v,scope:book?(BankTerms.is(v)?"banks":DocumentQR.transferBook(v)?"ownership":"letters"):"contracts",
+      return {...v,scope,settlementAmount:scope==="settlements"?amount(v.total):null,
         bank:BankTerms.is(v)?[v.bookValues?.nomBank,v.bookValues?.nomBranch,BankTerms.terms(v).price,BankTerms.terms(v).margin,BankTerms.terms(v).finance,entry.bankUpdate?.status||BankTerms.statuses[0]]:null,
         kind:book?"":v.contractType,title:book?v.bookTitle||"كتاب":this.types[v.contractType]||"عقد",
         buyer:ContractFiles.customer(v),number:v.number,vin:v.vin,car:v.car,branch:v.numberBranch,
         company:printedCompany(v),when:entry.updatedAt,seller:v.formSellerName||entry.seller,sellerId:v.formSellerId,
-        publisher:entry.organizer||v.organizer||entry.publisher,total:book?null:amount(v.total),
+        publisher:entry.organizer||v.organizer||entry.publisher||(scope==="settlements"?entry.seller:null),total:book?null:amount(v.total),
         followNote:entry.bankUpdate?.note,followAuthor:entry.bankUpdate?.author,followWhen:entry.bankUpdate?.stamp,
         paid:balance?.paid,remaining:balance?.remaining,signed:!!(entry.cloudSigned||Archive.signed(entry))};
     };
@@ -1590,7 +1611,7 @@ const SalesForms = {
       seller:r.seller,publisher:r.organizer,when:r.when,approved:r.approved,signed:this.registerSigned(r)});
     if(scopes.some(key=>!["forms","agencies"].includes(key))){
       if(Cloud.documentPages){
-        for(const collection of ["contracts","letters","banks"]){
+        for(const collection of ["contracts","letters","settlements","banks"]){
           if(!scopes.includes(collection))continue;
           const figures=!!stats&&collection==="contracts";
           const filters={mode:"archive",collection,size:figures?500:250,bulk:true,report:!stats,
@@ -1613,7 +1634,10 @@ const SalesForms = {
             if(figures&&doc.category)rows.push(doc);
             else if(stats&&collection==="banks")add({scope:"banks",recordId:doc.record,branch:doc.branch,when:doc.changed,
               bankName:doc.data.bookValues?.nomBank,bankStatus:doc.bankUpdate?.status});
-            else add(documentRow(Cloud.documentEntry(doc,true)));
+            else {
+              const row=documentRow(Cloud.documentEntry(doc,true));
+              if(row.scope===collection)add(row);
+            }
           }
         }
         if(stats&&scopes.includes("ownership")){
@@ -1643,7 +1667,7 @@ const SalesForms = {
       }
     }
     if(scopes.includes("agencies")&&AgencyRegister.allowed()){
-      const result=await Cloud.request("agency_list",{workspace:Cloud.company.id},true,signal);
+      const result=await AgencyRegister.records(AgencyRegister.registry(),signal);
       const batches=new Map(result.batches.map(b=>[b.id,b]));
       for(const item of result.items){
         const batch=batches.get(item.batch);
@@ -1693,6 +1717,7 @@ const SalesForms = {
       ["approved","الاعتماد",r=>r.approved==null?"":r.rejected?"مرفوضة":r.approved?"معتمد":r.scope==="forms"?"بانتظار الاعتماد":"غير معتمد"],
       ["publisher","المنظّم"]
     ];
+    if(active.includes("settlements"))fields.push(["settlementAmount","مبلغ التسوية (د.ع)"]);
     if(active.includes("banks")){
       ["المصرف","فرع المصرف","سعر المصرف","الهامش","التمويل","حالة الترشيح"].forEach((title,i)=>fields.push(["bank"+i,title,r=>r.bank?.[i]]));
       fields.push(["followNote","آخر ملاحظة للمصرف"],["followAuthor","كاتب المتابعة"],["followWhen","آخر متابعة",r=>r.followWhen?this.time(r.followWhen):""]);
@@ -1722,9 +1747,12 @@ const SalesForms = {
     const online=Cloud.formsReady,brands=online?Cloud.archiveBrands:cfg.companies;
     const catalogs=[];
     if(!online||!Cloud.restricted&&Cloud.canBrowseArchive())
-      catalogs.push(["contracts","العقود"],["letters","الكتب"],["ownership","نقل الملكية"],["banks","المصارف"]);
+      catalogs.push(["contracts","العقود"],["letters","الكتب"],["settlements","التسويات"],["ownership","نقل الملكية"],["banks","المصارف"]);
     if(online)catalogs.push(["forms","الاستمارات المنشورة"]);
-    if(online&&AgencyRegister.allowed())catalogs.push(["agencies","الوكالات"]);
+    if(online&&AgencyRegister.allowed()){
+      const title=AgencyRegister.registries().find(([id])=>id===AgencyRegister.registry())?.[1];
+      catalogs.push(["agencies",AgencyRegister.registries().length>1?"الوكالات · "+title:"الوكالات"]);
+    }
     const branchNames=online?this.registerBranches("forms"):[...new Set(Services.library.entries
       .filter(e=>e.kind==="printed").map(e=>e.data.numberBranch).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"ar"));
     const archiveBranches=online?this.registerBranches("archive","contracts"):branchNames;
@@ -1774,7 +1802,8 @@ const SalesForms = {
     const changed=()=>{
       status.textContent="";
       const active=scopes(),contracts=active.includes("contracts"),forms=active.includes("forms"),transfer=active.includes("ownership");
-      const branches=[...new Set(active.flatMap(k=>k==="forms"?branchNames:k==="banks"&&online?Cloud.bankBranches:archiveBranches))].sort((a,b)=>a.localeCompare(b,"ar"));
+      const agencyNames=online&&active.includes("agencies")&&AgencyRegister.scope===Cloud.accessScope()+":"+AgencyRegister.registry()?AgencyRegister.visibleBranches:null;
+      const branches=[...new Set(active.flatMap(k=>k==="forms"?branchNames:k==="banks"&&online?Cloud.bankBranches:k==="agencies"&&agencyNames?agencyNames:archiveBranches))].sort((a,b)=>a.localeCompare(b,"ar"));
       const columns=this.reportColumns(active,brands);
       state.columns=state.columns.filter(key=>columns.some(([id])=>id===key));
       controls.columns.update(columns.map(([key,label])=>[key,label]));
@@ -1866,7 +1895,7 @@ const SalesForms = {
   },
   contractRow(entry){
     const d=entry.data;
-    return {id:entry.id,entry,kind:d.standaloneBook!=null&&d.standaloneBook!==""&&d.standaloneBook!==false?"letter":d.contractType,buyer:ContractFiles.customer(d)||d.bookTitle||"مستند",vin:d.vin,car:d.car,total:d.total,branch:d.numberBranch,number:d.number,seller:entry.seller||d.formSellerName,organizer:entry.organizer||d.organizer||entry.publisher,when:entry.updatedAt,company:d.companyId};
+    return {id:entry.id,entry,kind:PrintPlan.isBook(d)?"letter":d.contractType,buyer:ContractFiles.customer(d)||d.bookTitle||"مستند",vin:d.vin,car:d.car,total:d.total,branch:d.numberBranch,number:d.number,seller:entry.seller||d.formSellerName,organizer:entry.organizer||d.organizer||entry.publisher||(BookModels.isSettlement(d)?entry.seller:null),when:entry.updatedAt,company:d.companyId};
   },
   registerFilters(tab){
     const state=this.filterState(tab);
@@ -2057,8 +2086,9 @@ const SalesForms = {
     const ownership=tab==="archive"&&state.collection==="ownership";
     const letters=tab==="archive"&&state.collection==="letters";
     const banks=tab==="archive"&&state.collection==="banks";
-    const showPrice=!letters&&!ownership&&!banks;
-    const contractArchive=tab==="archive"&&showPrice;
+    const settlements=tab==="archive"&&state.collection==="settlements";
+    const contractArchive=tab==="archive"&&(state.collection||"contracts")==="contracts";
+    const showSeller=forms||drafts||contractArchive,showPrice=showSeller||settlements;
     const isSale=contractArchive&&BakheetDesk.saleMatcher();
     const unassigned=r=>isSale&&!r.seller?.trim()&&isSale(r.entry.data);
     const sellerKey=r=>unassigned(r)?this.unassignedSeller:(salesReport&&r.seller_login||r.seller);
@@ -2111,7 +2141,7 @@ const SalesForms = {
     register.append(tools,options,summary,list);this.showContent(view,register);
     const inScope=r=>{
       if(this.selectedBranches.length&&!this.selectedBranches.includes(r.branch))return false;
-      if(tab==="archive"&&!ownership&&((r.kind==="letter")!==(letters||banks)||BankTerms.is(r.entry.data)!==banks||DocumentQR.transferBook(r.entry.data)))return false;
+      if(tab==="archive"&&!ownership&&BookModels.archiveCollection(r.entry.data)!==(state.collection||"contracts"))return false;
       if(!forms||this.formTab==="history")return true;
       return !!r.published===(this.formTab==="published");
     };
@@ -2172,7 +2202,7 @@ const SalesForms = {
         if(banks&&state.nomState.length&&!state.nomState.includes(r.entry.bankUpdate?.status||BankTerms.statuses[0]))return false;
         if(state.seller.length&&!state.seller.includes(sellerKey(r))&&
             !(forms&&r.mine===true&&state.seller.includes(this.ownSeller)))return false;
-        if(contractArchive&&state.publisher.length&&!state.publisher.includes(r.organizer))return false;
+        if((contractArchive||settlements)&&state.publisher.length&&!state.publisher.includes(r.organizer))return false;
         if(salesReport&&state.formBranch.length&&!state.formBranch.includes(r.branch))return false;
         if(state.company.length&&!state.company.includes(r.printCompanyId||r.entry?.data.printCompanyId||r.ownership?.printCompanyId||r.company))return false;
         if(state.kind.length&&!state.kind.includes(letters?String(r.entry.data.standaloneBook):r.kind))return false;
@@ -2223,9 +2253,10 @@ const SalesForms = {
       };
       const scroller=this.el("section"),table=this.el("table"),head=table.createTHead().insertRow(),body=table.createTBody();scroller.className="forms-table-scroll";table.className=(forms?"sales-register":"document-register")+(showPrice?"":" vehicle-register")+(ownership?" transfer-register":"");table.ariaLabel=forms?"سجل الاستمارات":"سجل المستندات";
       if(banks)table.classList.add("bank-register");
-      const columns={select:"ت",buyer:"الزبون",vin:"الشاصي",...(showPrice?{price:"السعر (د.ع)"}:{}),
+      if(settlements){table.classList.add("settlement-register");table.ariaLabel="أرشيف التسويات";}
+      const columns={select:"ت",buyer:"الزبون",vin:"الشاصي",...(showPrice?{price:settlements?"مبلغ التسوية (د.ع)":"السعر (د.ع)"}:{}),
         ...(banks?{bank:"المصرف والفرع",finance:"التمويل (د.ع)",follow:"المتابعة"}:{}),
-        seller:showPrice?"البائع":"المنظّم",...(ownership?{scan:"آخر مسح"}:{}),date:"التاريخ والوقت",...(forms?{number:"الاعتماد"}:{}),actions:"الإجراء"};
+        seller:showSeller?"البائع":"المنظّم",...(ownership?{scan:"آخر مسح"}:{}),date:"التاريخ والوقت",...(forms?{number:"الاعتماد"}:{}),actions:"الإجراء"};
       for(const [key,title] of Object.entries(columns)){
         const th=key==="date"?this.dateHeader(title,state,toggleDate):this.el("th",title);
         th.scope="col";th.dataset.column=key;head.append(th);
@@ -2271,13 +2302,14 @@ const SalesForms = {
           }
           const v=r.entry.data.bookValues||{};
           this.detail(cell("bank",v.nomBank||"—"),v.nomBranch);
-          this.detail(cell("finance",money(BankTerms.terms(r.entry.data).finance)),r.branch);
+          cell("finance",money(BankTerms.terms(r.entry.data).finance));
           const follow=cell("follow");
           follow.append(BankNominations.followButton(r.entry,()=>paint()));
           this.detail(follow,r.entry.bankUpdate?.note);
         }
+        this.markBranch(row,r.branch||r.entry?.data?.numberBranch||r.data?.numberBranch,open);
         const organizer=forms?r.organizer_name||r.organizer||r.author_name:r.organizer;
-        const seller=cell("seller",unassigned(r)?"غير محدد":(showPrice?r.seller:organizer||r.seller)||"—");
+        const seller=cell("seller",unassigned(r)?"غير محدد":(showSeller?r.seller:organizer||r.seller)||"—");
         if(forms||contractArchive)this.detail(seller,organizer);
         if(tab==="archive")this.showLastScan(ownership?cell("scan"):seller,r);
         this.dateCell(cell("date"),r.when);

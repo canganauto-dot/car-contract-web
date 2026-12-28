@@ -14,7 +14,14 @@ const BookModels = {
   },
   model(id){return this.templates.find(model=>model.id===Number(id));},
   isBank(data){return this.model(data.standaloneBook)?.bank===true;},
-  isSettlement(data){return String(data.standaloneBook)==="184105";},
+  isSettlementId(id){return String(id)==="184105";},
+  isSettlement(data){return BookModels.isSettlementId(data.standaloneBook);},
+  archiveCollection(data){
+    if(!PrintPlan.isBook(data))return "contracts";
+    if(this.isSettlement(data))return "settlements";
+    if(BankTerms.is(data))return "banks";
+    return DocumentQR.transferBook(data)?"ownership":"letters";
+  },
   transfer(template,config=cfg){
     const scope="book:"+template.id,design=config.design;
     const page=(design?.documentLayouts?.[scope]?.pages||design?.pages)?.find(p=>p.id===template.id);

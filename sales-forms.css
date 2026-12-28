@@ -196,6 +196,11 @@
 #salesWorkspace .forms-lists th:first-child{width:57px}
 #salesWorkspace .forms-lists td:first-child{padding-inline:4px;text-overflow:clip}
 #salesWorkspace .forms-lists th:nth-child(2){width:18%}
+#salesWorkspace .forms-lists .settlement-register th[data-column=buyer]{width:26%}
+#salesWorkspace .forms-lists .settlement-register th[data-column=price]{white-space:normal;line-height:1.35}
+@container workspace-shell (min-width:761px){
+ #salesWorkspace .forms-lists .settlement-register :is(.branch-line .forms-name,td[data-column=seller]){white-space:normal;overflow-wrap:anywhere}
+}
 #salesWorkspace .forms-lists th:nth-child(3){width:calc(6em + 16px)}
 #salesWorkspace .forms-lists td:nth-child(3)[dir=ltr]{white-space:nowrap}
 #salesWorkspace .forms-lists th:nth-child(6){width:16%}
@@ -244,6 +249,25 @@
 #salesWorkspace .forms-lists td small{margin-inline:3px;font-size:.8em}
 #salesWorkspace .forms-lists td:nth-last-child(2) small{display:block}
 #salesWorkspace .forms-name{display:block;max-width:100%;background:transparent;border:0;font-weight:700;text-align:start;padding:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#salesWorkspace .branch-line{display:flex;align-items:center;gap:.42em;min-width:0;max-width:100%}
+#salesWorkspace .branch-line .forms-name{min-width:0;flex:0 1 auto}
+#salesWorkspace :is(.branch-tag,.agency-branch.branch-tag){
+ display:inline-flex;align-items:center;justify-content:center;gap:.34em;flex:none;
+ font-size:.8em;font-weight:700;line-height:1.55;padding:.08em .55em;border-radius:6px;white-space:nowrap;
+ background:color-mix(in srgb,var(--branch-color) 15%,transparent);color:inherit
+}
+#salesWorkspace .branch-tag::before{content:"";width:.58em;height:.58em;border-radius:50%;background:var(--branch-color);flex:none}
+#salesWorkspace .branch-row{--branch-wash:color-mix(in srgb,var(--branch-color) 5%,transparent)}
+#salesWorkspace .forms-lists tbody tr.branch-row>td,#salesWorkspace .ownership-table tbody tr.branch-row>td,
+#salesWorkspace .agency-register .agency-grid.branch-row{background-image:linear-gradient(var(--branch-wash),var(--branch-wash))}
+#salesWorkspace .forms-lists tbody tr.branch-row>td:first-child,#salesWorkspace .ownership-table tbody tr.branch-row>td:first-child,
+#salesWorkspace .agency-register .agency-grid.branch-row{box-shadow:inset -3px 0 var(--branch-color)}
+@container workspace-shell (max-width:760px){
+ #salesWorkspace .forms-lists .branch-line{flex-wrap:wrap;gap:0 5px}
+ #salesWorkspace .forms-lists tbody tr.branch-row{box-shadow:inset -3px 0 var(--branch-color);background-image:linear-gradient(var(--branch-wash),var(--branch-wash))}
+ #salesWorkspace .forms-lists tbody tr.branch-row>td{background-image:none}
+ #salesWorkspace .forms-lists tbody tr.branch-row>td:first-child{box-shadow:none}
+}
 #salesWorkspace .form-print{display:inline-grid;place-items:center;vertical-align:middle;width:31px;min-height:31px;padding:0;border:0;background:var(--ui-button)}
 #salesWorkspace .register-upload{border-radius:8px}
 #salesWorkspace .form-state{display:inline-block;border:0;border-radius:20px;padding:3px 9px;background:var(--reg-soft);font-size:.9em;min-height:0}
@@ -259,6 +283,8 @@
 .forms-output iframe{width:min(75vw,760px);height:55vh;display:block}
 @media(max-width:760px){#salesWorkspace{padding:10px;--register-size:14px}}
 @container workspace-shell (min-width:761px) and (max-width:990px){
+ #salesWorkspace .forms-lists .settlement-register :is(th,td){padding-inline:4px}
+ #salesWorkspace .forms-lists .settlement-register th[data-column=price]{width:8.7em}
  #salesWorkspace .forms-lists .transfer-register :is(th,td){padding-inline:4px}
  #salesWorkspace .forms-lists .transfer-register th:nth-child(5){width:124px}
  #salesWorkspace .forms-lists .transfer-register th:nth-child(6){width:106px}

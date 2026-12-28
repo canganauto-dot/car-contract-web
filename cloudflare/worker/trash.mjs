@@ -1,4 +1,5 @@
 import { branchPolicy, canIssue } from "./access.mjs";
+import { agencyBranches, northernCompany } from "./agency-access.mjs";
 import { AuthError } from "./auth.mjs";
 import { Conflict } from "./management.mjs";
 import { jsonObject, unpack } from "./data.mjs";
@@ -59,8 +60,13 @@ export async function listTrash(db, id, p) {
     const policies =
       code === p.company ? requested : await branchPolicy(db, id, code);
     for (const [branch, g] of policies)
-      if (adminOrContracts(g) || agencyAccess(g))
-        access[branch] = { documents: adminOrContracts(g), archive: g.archive, agency: agencyAccess(g), purge: g.admin };
+      if (adminOrContracts(g))
+        access[branch] = { documents: true, archive: g.archive, agency: false, purge: g.admin };
+    const agencies = await agencyBranches(db, policies, code === northernCompany);
+    for (const [branch,g] of agencies) if (agencyAccess(g)) {
+      access[branch] ??= { documents:false, archive:false, purge:g.admin };
+      access[branch].agency = true;
+    }
   }
   let before = "9999-12-31 23:59:59+00";
   if (p.before != null) {
@@ -542,7 +548,10 @@ export async function manageTrash(db, id, p) {
     now,
   ).first();
   if (!t) conflict();
-  const g = (await branchPolicy(db, id, p.company)).get(t.branch_id);
+  const policies = await branchPolicy(db, id, p.company);
+  const g = (t.kind === "agency"
+    ? await agencyBranches(db, policies, p.company === northernCompany)
+    : policies).get(t.branch_id);
   if (
     (t.kind === "agency" ? !agencyAccess(g) : !adminOrContracts(g)) ||
     g.company !== t.company_id ||
@@ -562,6 +571,20 @@ export async function manageTrash(db, id, p) {
   ];
   if (p.action === "trash_restore") {
     if (t.kind === "agency") {
+      if (x.form) {
+        const source = await stmt(db,`SELECT f.data,f.version,c.code FROM contract_private__sales_forms f
+          JOIN app__companies c ON c.id=f.company_id WHERE f.id=?`, x.form).first();
+        if (!source) conflict();
+        // A linked form may be stored under another brand. For an issued
+        // contract use the same immutable receipt as the agency register.
+        const receipt = x.receipt && await stmt(db,
+          "SELECT company_id,branch_id,custom_fields,issued_form_id FROM app__revisions WHERE id=?",x.receipt).first();
+        if (x.receipt && !receipt) conflict();
+        const data = receipt ? await revisionData(db,receipt) : await jsonObject(db, source.data);
+        const printed = data.printCompanyId || data.companyId || source.code;
+        if ((printed===northernCompany)!==(p.company===northernCompany)) conflict();
+        jobs.push(expect(db,"EXISTS(SELECT 1 FROM contract_private__sales_forms WHERE id=? AND version=?)",x.form,source.version));
+      }
       if (x.form) jobs.push(
         stmt(db,`DELETE FROM cf_agency_form_exclusions WHERE form_id=? AND EXISTS(
           SELECT 1 FROM contract_private__sales_forms f JOIN app__branches b ON b.id=f.branch_id

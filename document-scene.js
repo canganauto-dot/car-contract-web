@@ -138,6 +138,10 @@ class DocumentSceneRenderer {
       )) {
         const n = original;
         if(n.tableSkip)continue;
+        if(!design&&ctx[VariableRules.hidden]&&["text","shape"].includes(n.type)){
+          const token=n.tokenRich?.token||/^\s*\{\{(\w+)\}\}\s*$/.exec(String(n.html||n.caption||"").replace(/<[^>]*>/g,""))?.[1];
+          if(token&&ctx[VariableRules.hidden].has(token))continue;
+        }
         if(n.id===BankDelivery.pledgeId&&(!BankDelivery.is(d)||(!design&&typeof d.bookValues?.nomLien!=="boolean")))continue;
         if (
           !design &&
@@ -293,6 +297,10 @@ class DocumentSceneRenderer {
           n.direction ||
           "rtl";
         TableTools.decorate(n, table);
+        if((n.directory||n.id==="transfer-agents")&&App.mode!=="design"){
+          TransferLetter.renderContacts(table,ctx,printedCompany(d));
+          if(printedCompany(d)===BranchBrands.cars)el.style.height=Math.min(n.h,25)+"mm";
+        }
         if (pageId < 0 && /^schedule-col-[0-2]$/.test(n.id)) {
           // Include the heading and leave room for collapsed borders even at
           // small preview scales. A short final column keeps the same pitch.

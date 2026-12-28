@@ -943,7 +943,7 @@ const Cloud = {
   accessScope(){
     const companies=this.account.companies.map(c=>[c.id,c.role,c.department,c.departments,c.readAs,c.sharedBrand,c.canTransfer,
       Object.entries(c.branchRoles||{}).sort(([a],[b])=>a.localeCompare(b)),c.branches.map(b=>b.id).sort(),
-      this.writingBranches(c).map(b=>b.id).sort(),c.defaultFormBranch,c.documentAccess,c.bankBranches]);
+      this.writingBranches(c).map(b=>b.id).sort(),c.defaultFormBranch,c.documentAccess,c.bankBranches,c.agencyAccess]);
     return JSON.stringify([this.account.userId,this.company.id,companies.sort(([a],[b])=>a.localeCompare(b))]);
   },
   storageKey(){
@@ -1067,7 +1067,7 @@ const Cloud = {
       headers:{Authorization:"Bearer "+token,"Content-Type":blob?"application/pdf":"application/json"},
       body:blob||JSON.stringify({...meta,action:"file"})})).catch(e=>{throw Diagnostics.failure(e,blob?"upload":"download");});
     if(!response.ok&&(blob||response.status!==404))throw this.serviceFailure(response.status,await response.json().catch(()=>null)||{error:"تعذّر نقل نسخة المستند."},blob?"upload":"download");
-    if(blob)this.registerCache?.changed("contracts","letters","ownership","banks","agent","home");
+    if(blob)this.registerCache?.changed("contracts","letters","settlements","ownership","banks","agent","home");
     return response;
   },
   async file(entry,purpose,blob,signal,upload){

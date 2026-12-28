@@ -2,6 +2,7 @@
 // None of the customer's data is parsed as a template or as executable code.
 const VariableRules = {
   ink:Symbol("variable ink"),
+  hidden:Symbol("hidden variables"),
   issues:Symbol("variable errors"),
   differences:Symbol("display differences"),
   company:{company:"fullName",shortCompany:"name",manager:"manager",address:"address",phone:"phone",transferAddressee:"transferAddressee",competentCourt:"competentCourt"},
@@ -60,8 +61,9 @@ const VariableRules = {
     if(!config.formulas?.length)return old;
     return {...old,...Object.fromEntries(config.formulas.map(f=>[f.key,{label:f.label,source:"formula",expression:f.expression,format:f.format}]))};
   },
-  companyKey(key){return Object.hasOwn(this.company,key)||/^headerCompany[012]$/.test(key)||cfg.companyFields?.some(f=>f.key===key);},
+  companyKey(key){return Object.hasOwn(this.company,key)||typeof TransferLetter!=="undefined"&&Object.hasOwn(TransferLetter.contactFields||{},key)||/^headerCompany[012]$/.test(key)||cfg.companyFields?.some(f=>f.key===key);},
   companyText(key,item){
+    if(typeof TransferLetter!=="undefined"&&Object.hasOwn(TransferLetter.contactFields||{},key))return TransferLetter.contact(key);
     if(key==="competentCourt")return item.competentCourt || (item.id===BranchBrands.cars?"محكمة أربيل":"محكمة بغداد/الكرادة");
     if(/^headerCompany[012]$/.test(key))return PaperLayout.companyLines(item)[Number(key.at(-1))];
     if(key==="company"&&!item.fullName)return item.id===BranchBrands.cars?item.name:"شركة "+item.name+" للتجارة العامة والوكالات التجارية محدودة المسؤولية";
@@ -69,8 +71,8 @@ const VariableRules = {
     if(key==="address"&&!item.address&&item.id!==BranchBrands.cars)return "بغداد - الدورة";
     return Object.hasOwn(this.company,key)?item[this.company[key]]:item.values?.[key];
   },
-  defaultText(key){
-    if(key==="warrantyService")return selectedBrand()==="deepal"?"{{deepalService}}":"{{changanService}}";
+  defaultText(key,brand){
+    if(key==="warrantyService")return (brand||selectedBrand())==="deepal"?"{{deepalService}}":"{{changanService}}";
     if(VariableWording.isPart(key))return VariableWording.parts[key][1];
     return this.templates[key]??this.clauses[key]??"{{value}}";
   },
@@ -82,6 +84,7 @@ const VariableRules = {
       text+="{{deepalService}}{{changanService}}";
     if((!spec?.expression||spec.format==="words")&&(text.includes("{{value}}")||key==="cashTransferNote"))
       for(const part of VariableWording.options(key))keys.add(part);
+    for(const row of spec?.cases||[])if(row.effect==="replace")text+=" "+row.text;
     for(const m of text.matchAll(/\{\{(\w+)\}\}/g))if(m[1]!=="value"&&!VariableWording.isLocal(key,m[1]))keys.add(m[1]);
     const expression=spec?.expression??this.outputs[key]??"";
     for(const m of expression.matchAll(/\b[A-Za-z_]\w*/g))if(m[0]!=="value"&&!/^\s*\(/.test(expression.slice(m.index+m[0].length)))keys.add(m[0]);
@@ -115,16 +118,24 @@ const VariableRules = {
     }
     return result;
   },
+  // The directory is a computed table. Its private contacts are available to
+  // template validation and editing, never to the QR / transfer field scanner.
+  pageKeys(page){
+    const keys=documentVariables(page);
+    if(page.nodes?.some(n=>n.directory||n.id==="transfer-agents"))
+      for(const id of Object.keys(TransferLetter.contactFields))keys.add(id);
+    return keys;
+  },
   errors(values,pages){
     const problems=values?.[this.issues];
     if(!problems?.size)return [];
-    const visible=pages&&new Set(pages.flatMap(page=>[...documentVariables(page)]));
+    const visible=pages&&new Set(pages.flatMap(page=>[...this.pageKeys(page)]));
     return [...problems].filter(([key])=>!visible||visible.has(key)).map(([k,e])=>FieldStudio.label(k)+" ("+k+") · "+e.message);
   },
   // Only references on rendered nodes count. A hidden condition or a skipped page
   // must not block the rest of the document.
   checkPage(values,nodes){
-    const keys=documentVariables({nodes}),warnings=new Set(),errors=[];
+    const keys=this.pageKeys({nodes}),warnings=new Set(),errors=[];
     for(const key of keys){
       const problem=values[this.issues]?.get(key);
       if(problem)errors.push(FieldStudio.label(key)+" ("+key+") · "+problem.message);
@@ -209,8 +220,30 @@ const VariableRules = {
       target.append(span);
     }
   },
-  resolve(base,balance,rules=this.rules(),previewKey=""){
+  contextFor(company,car){
+    const vehicle=car||vehicleByName(d.car||"",cfg.cars);
+    const brand=car?.brand||(!d.brand||d.brand==="auto"?detectBrand(d.car||""):d.brand);
+    return {company:company?.id??(d.bookNoCompany?"":printedCompany(d)),
+      brand,vehicle:vehicle?.id==null?"":String(vehicle.id)};
+  },
+  condition(spec,context){
+    if(!spec?.cases?.length)return;
+    return spec.cases.find(r=>(!r.company||r.company===context.company)&&
+      (!r.vehicle||r.vehicle===context.vehicle)&&(!r.brand||r.brand===context.brand))||
+      (spec.otherwise==="hide"?{effect:"hide"}:undefined);
+  },
+  resolve(base,balance,rules=this.rules(),previewKey="",sample=null){
     const values={...base},ink=Object.create(null),errors=new Map(),cache=new Map(),stack=[];
+    const hidden=new Set();
+    let live;
+    const context=()=>live||=sample||this.contextFor();
+    const effect=(key,spec,runs,lookup)=>{
+      if(!spec?.cases?.length||["number","numberBranch","branch"].includes(key))return runs;
+      const rule=this.condition(spec,context());
+      if(rule?.effect==="hide"){hidden.add(key);return [];}
+      if(rule?.effect==="replace")return this.rich(rule.text,null,id=>id==="value"?runs:lookup(id));
+      return runs;
+    };
     const chosen=rules[previewKey]?.scope;
     const scope=chosen?(chosen.includes(":")?chosen:"contract:"+chosen):ContractTemplates.scopeKey();
     const changed=this.affected(rules,scope),differences=new Map();
@@ -243,12 +276,11 @@ const VariableRules = {
         if(spec?.source==="toggle")raw=d.bookValues?.[key]?spec.on:spec.off;
         else if(input)raw=d.bookValues?.[key]??spec.value??"";
         if(spec?.source==="company"){
-          const id=printedCompany(d);
-          raw=d.bookNoCompany?"":spec.values?.[id]??raw;
+          const id=sample?.company??printedCompany(d);
+          raw=d.bookNoCompany&&!sample?.company?"":spec.values?.[id]??raw;
         }
         if(spec?.source==="vehicle"){
-          const car=cfg.cars.find(c=>[c.name,...(c.aliases||[])].some(name=>normalizeName(name)===normalizeName(d.car)));
-          raw=spec.values?.[car?.id]??"";
+          raw=spec.values?.[context().vehicle]??"";
         }
         const linked=changed.has(key)&&Object.hasOwn(this.outputs,key);
         const expression=spec?.expression||(linked?this.outputs[key]:null);
@@ -272,15 +304,16 @@ const VariableRules = {
             return Array.isArray(local)?local:scalar(local);
           };
           const source=rule?.text??template;
-          return this.rich(source,rule?.marks,name=>name==="value"?this.rich(template,null,lookup):lookup(name));
+          const runs=this.rich(source,rule?.marks,name=>name==="value"?this.rich(template,null,lookup):lookup(name));
+          return effect(id,rule,runs,lookup);
         };
-        const source=spec?.text??this.defaultText(key);
+        const source=spec?.text??this.defaultText(key,sample?.brand);
         const compose=row=>{
           const lookup=id=>row&&Object.hasOwn(row,id)?scalar(row[id]):read(id).runs;
           let original;
           return this.rich(source,spec?.marks,id=>{
             if(id!=="value")return lookup(id);
-            if(!original)original=built&&!expression?this.rich(this.defaultText(key),null,lookup):
+            if(!original)original=built&&!expression?this.rich(this.defaultText(key,sample?.brand),null,lookup):
               group&&(!expression||/Words\d*$/.test(key))?VariableWording.render(key,raw,base,balance,phrase,scalar):scalar(raw);
             return original;
           });
@@ -295,6 +328,8 @@ const VariableRules = {
         else if(key==="settleRows"&&base[BookModels.settlementLines]?.length)
           runs=base[BookModels.settlementLines].flatMap(row=>[...compose(row),{text:" "}]);
         else runs=compose();
+        if(!variant&&!dash&&(!conditional||key===previewKey||enabled))
+          runs=effect(key,spec,runs,id=>read(id).runs);
         if(key!==previewKey){
           if(key==="warrantyText"&&d.noWarranty)runs=[];
           if(key==="phaseFirstLine"&&!balance.earlyCount||key==="phaseSecondLine"&&!balance.secondCount)runs=scalar("—");
@@ -302,18 +337,19 @@ const VariableRules = {
         if(key==="cashTransferNote"&&TransferLetter.needsAutomaticNote(d,balance))
           values[VariableWording.transferLine]=phrase("transferDueText");
         const text=runs.map(r=>r.text).join("");
-        const item={runs,raw:source==="{{value}}"&&!built&&!group?raw:text,n,formatted:raw};
+        const item={runs,raw:source==="{{value}}"&&!built&&!group&&!spec?.cases?.length?raw:text,n,formatted:raw};
         if(input||spec?.source==="company"||spec?.source==="vehicle")item.input=raw;
         const amountKey=key.replace(/Words$/,"");
         if((spec||linked)&&Object.hasOwn(number,amountKey)&&number[amountKey]!=null){
-          const differs=expression&&n!==number[amountKey]||!source.includes("{{value}}")&&text!==String(originalValue);
+          const replaced=spec?.cases?.length&&this.condition(spec,context())?.effect==="replace";
+          const differs=expression&&n!==number[amountKey]||(replaced||!source.includes("{{value}}"))&&text!==String(originalValue);
           if(differs)warnings.add(FieldStudio.label(amountKey)+" · الأصل "+money(number[amountKey])+" · المعروض "+(expression?money(n):text.slice(0,60)));
         }
         if(warnings.size&&(text||key==="cashTransferNote"&&values[VariableWording.transferLine]?.length))differences.set(key,warnings);
         cache.set(key,item);
         if(spec||built||linked||group){
           values[key]=item.raw;
-          if(spec?.text!=null||spec?.marks?.length||runs.some(r=>r.bold||r.color))ink[key]=runs;
+          if(spec?.cases?.length||spec?.text!=null||spec?.marks?.length||runs.some(r=>r.bold||r.color))ink[key]=runs;
         }
         return item;
       }catch(error){errors.set(key,error);throw error;}
@@ -333,6 +369,7 @@ const VariableRules = {
       if(!this.validKey(key))continue;
       try{target(key);}catch(error){values[key]="—";errors.set(key,error);}
     }
+    if(hidden.size)values[this.hidden]=hidden;
     if(Object.keys(ink).length)values[this.ink]=ink;
     if(errors.size)values[this.issues]=errors;
     if(differences.size)values[this.differences]=differences;

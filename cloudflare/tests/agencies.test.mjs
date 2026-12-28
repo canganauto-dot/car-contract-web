@@ -5,6 +5,122 @@ import { fixture, staging } from "./db.mjs";
 import { agencies } from "../worker/agencies.mjs";
 import { listTrash, manageTrash, expireTrash } from "../worker/trash.mjs";
 import { agencyMutation } from "../worker/form-changes.mjs";
+import { profile } from "../worker/session.mjs";
+
+function twoRegisters(t){
+  const db=staging(t),sql=db.db;
+  const northern="bakheet_auto";
+  sql.exec(`
+    UPDATE app__branches SET name='الموصل',code='الموصل' WHERE id='br';
+    UPDATE app__branches SET name='الدورة',code='الدورة' WHERE id='br2';
+    INSERT INTO app__branches(id,company_id,code,name,active) VALUES
+       ('er','test','أربيل','أربيل',1),('su','test','السليمانية','السليمانية',1),
+       ('du','test','دهوك','دهوك',1),('ki','test','كركوك','كركوك',1);
+    INSERT INTO contract_private__branch_document_defaults SELECT id,'{"archive":true,"agencies":false}',3 FROM app__branches WHERE id IN ('er','du','su');
+    INSERT INTO app__companies(id,code,name,legal_name,active,created_at,shared_brand,brand_profile,plate_company_routing)
+        VALUES('north','bakheet_auto','أحمد شهاب','لؤلؤة',1,CURRENT_TIMESTAMP,1,'{}',1),
+              ('other','imad','عماد','عماد',1,CURRENT_TIMESTAMP,1,'{}',1);
+    INSERT INTO app__branches(id,company_id,code,name,active) SELECT 'n-'||id,'north',code,name,active FROM app__branches WHERE company_id='test';
+    INSERT INTO app__company_memberships VALUES('north','demo','staff',1,1,'contracts');
+    INSERT INTO app__branch_memberships VALUES('north','n-br','demo','employee',1);
+  `);
+  const migrate=readFileSync(new URL("../worker/northern-agencies.sql",import.meta.url),"utf8");
+  sql.exec(migrate);sql.exec(migrate);
+  assert.equal(sql.prepare("SELECT count(*) n FROM contract_private__branch_document_defaults WHERE version=4 AND json_extract(rules,'$.agencies')=1").get().n,3);
+  const as=(branch,department="contracts",manager=false,admin=false)=>{
+    sql.prepare("UPDATE app__company_memberships SET department=?,role=? WHERE employee_id='demo'").run(department,admin?"administrator":"staff");
+    sql.prepare(`UPDATE app__branch_memberships SET branch_id=(SELECT id FROM app__branches b
+      WHERE b.company_id=app__branch_memberships.company_id AND b.name=?),role=? WHERE employee_id='demo'`)
+      .run(branch,manager?"branch_manager":"employee");
+  };
+  const call=(registry,op="list",data={})=>agencies(db,"demo",{workspace:"bakheet",registry,action:"agency_"+op,...data});
+  const sync=async (id,printCompanyId,branch="الموصل")=>{
+    const data={buyer:"صاحب "+id,formFees:"525",companyId:"bakheet",printCompanyId,vin:"TEST-"+id};
+    sql.prepare(`INSERT INTO contract_private__sales_forms(id,company_id,branch_id,author,data,version,changed,published,created_at,editor_origin)
+       SELECT ?,'test',id,'demo',?,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,0 FROM app__branches
+       WHERE company_id='test' AND code=? ON CONFLICT(id) DO UPDATE SET data=excluded.data,version=version+1`)
+      .run(id,JSON.stringify(data),branch);
+    await db.batch(await agencyMutation(db,{workspace:"test",brand:"bakheet",code:branch},{id,data,published:true},"2026-02-01 10:00:00+00"));
+  };
+  const issue=async(registry,row)=>{
+    const {id}=await call(registry,"save",{id:row.id,branch:row.branch,version:row.version,received:true});
+    const ids=[id],{number,token}=await call(registry,"preview",{ids});
+    const job={token,ids,request:crypto.randomUUID()};
+    await call(registry,"prepare",job);
+    return {number,...await call(registry,"confirm",job)};
+  };
+  return {db,as,sync,call,issue,northern};
+}
+
+test("one Mosul branch, three printed companies, separate agency operators, batches and numbers",async t=>{
+  const {db,as,sync,call,issue,northern}=twoRegisters(t);
+  await sync("a",northern);await sync("b","bakheet");await sync("c","imad");
+  as("الدورة");
+  const regular=await call("regular");
+  assert.deepEqual(regular.items.map(i=>i.company).sort(),["bakheet","imad"]);
+  assert.ok(regular.items.every(r=>r.branch==="الموصل"));
+  assert.deepEqual((await profile(db,"demo")).companies.map(c=>c.agencyAccess),[true,false]);
+  await assert.rejects(call(northern),{status:403});
+  await assert.rejects(call("regular","save",{name:"x",vin:"1",company:northern,branch:"الموصل"}),{status:400});
+  const first=await issue("regular",regular.items[0]);
+  as("أربيل");
+  const north=await call(northern);
+  assert.deepEqual(north.items.map(i=>i.company),[northern]);
+  assert.equal(north.branches.length,5);
+  assert.equal(north.items[0].branch,"الموصل");
+  assert.deepEqual((await profile(db,"demo")).companies.map(c=>[c.agencyAccess,c.branches.length]),[[false,1],[true,1]]);
+  await assert.rejects(call("regular"),{status:403});
+  await assert.rejects(call(northern,"save",{company:"imad",name:"x",vin:"1",branch:"الموصل"}),{status:400});
+  await assert.rejects(call(northern,"preview",{batch:first.batch,original:true}),{status:403});
+  await assert.rejects(call(northern,"preview",{ids:[regular.items[0].id]}),{status:403});
+  const second=await issue(northern,north.items[0]);
+  assert.equal(first.number,1);assert.equal(second.number,1);
+  as("الدورة","management",true,true);
+  assert.deepEqual((await profile(db,"demo")).companies.map(c=>c.agencyAccess),[true,true]);
+  assert.deepEqual((await call(northern)).batches.map(b=>b.id),[second.batch]);
+  assert.deepEqual((await call("regular")).batches.map(b=>b.id),[first.batch]);
+  for(const registry of ["regular",northern])assert.equal((await call(registry)).nextNumber,2);
+});
+
+test("only Erbil contracts and the three northern managers operate the northern queue, including trash",async t=>{
+  const {db,as,sync,call,northern}=twoRegisters(t);
+  await sync("a",northern,"كركوك");
+  for(const branch of ["الموصل","كركوك","السليمانية","دهوك","الدورة"]){
+    as(branch);
+    await assert.rejects(call(northern),{status:403});
+  }
+  as("أربيل","sales");await assert.rejects(call(northern),{status:403});
+  for(const [branch,manager] of [["السليمانية",true],["دهوك",true],["أربيل",true],["أربيل",false]]){
+    as(branch,manager?"management":"contracts",manager);
+    const a=await call(northern,"save",{name:"وكالة",company:northern,vin:"A1",branch});
+    const b=await call(northern,"save",{id:a.id,branch,version:a.version,memo:"متابعة"});
+    await call(northern,"delete_item",{id:b.id,branch,version:b.version});
+    const [row]=await listTrash(db,"demo",{company:"bakheet"});
+    assert.equal(row.company,northern);
+    const restore=()=>manageTrash(db,"demo",{company:northern,id:row.id,action:"trash_restore"});
+    as("الدورة");
+    assert.deepEqual(await listTrash(db,"demo",{company:"bakheet"}),[]);
+    await assert.rejects(restore(),{status:403});
+    as("أربيل");await restore();
+    assert.equal((await call(northern)).items.find(r=>r.id===b.id).memo,"متابعة");
+  }
+});
+
+test("changing the printed company moves a pending agency without copying its old notes or tick",async t=>{
+  const {as,sync,call,northern}=twoRegisters(t);
+  as("الدورة","management",true,true);
+  await sync("a","bakheet");
+  const [r]=(await call("regular")).items;
+  await call("regular","save",{id:r.id,version:r.version,branch:r.branch,memo:"قديم",received:true});
+  await sync("a",northern);
+  assert.equal((await call("regular")).items.length,0);
+  const [moved]=(await call(northern)).items;
+  assert.equal(moved.id,r.id);assert.equal(moved.received,false);assert.equal(moved.memo,"");
+  await call(northern,"save",{id:r.id,version:moved.version,branch:r.branch,received:true});
+  await sync("a","imad");
+  assert.equal((await call(northern)).items.length,0);
+  assert.deepEqual((await call("regular")).items.map(a=>a.company),["imad"]);
+});
 
 function setup(t) {
   const db = fixture();

@@ -11,7 +11,7 @@ export async function seed(t,before=false,manager=true){
     ...(book?{standaloneBook:book,bookTitle:"كتاب",bookValues:{nomBank:"مصرف تجريبي",nomBranch:"A"}}:{})});
   db.exec("BEGIN");
   for(let i=1;i<=445;i++){
-    const book=i<=360?null:i<=405?"5":String(BankTerms.id);
+    const book=i<=360?null:i<=395?"5":i<=405?"184105":String(BankTerms.id);
     const key="sample"+i,rev="rev"+i,id="id"+i;
     db.prepare("INSERT INTO contract_private__reservations VALUES(?,'test','br','demo','A',?,0,?,1,2026)").run(key,i,String(i));
     db.prepare("INSERT INTO contract_private__workspace_records(client_key,version,modified) VALUES(?,1,CURRENT_TIMESTAMP)").run(key);

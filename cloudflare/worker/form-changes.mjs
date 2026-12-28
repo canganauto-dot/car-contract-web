@@ -3,6 +3,7 @@ import {
   paymentConflict,
 } from "../../supabase/functions/contract-access/money.js";
 import { formFields } from "./form-fields.mjs";
+import { northernCompany } from "./agency-access.mjs";
 import { canWithdrawForm, editorLink, formEditDeadline, hrReviewScope } from "./forms.mjs";
 import { stillAdmin } from "./accounts.mjs";
 import { planClaim } from "./numbers.mjs";
@@ -131,11 +132,15 @@ export async function agencyMutation(db, grant, row, now, receipt = null) {
     ),
   ];
   if (active) {
+    // Shared form ownership is independent of the company selected for print.
+    const regional = (row.data.printCompanyId || row.data.companyId || grant.brand) === northernCompany;
     const base = await db
       .prepare(
-        "SELECT id FROM app__branches WHERE code=? AND company_id=? AND active=1",
+        regional ? `SELECT b.id,b.company_id FROM app__branches b JOIN app__companies c ON c.id=b.company_id
+          WHERE b.code=? AND c.code=? AND b.active AND c.active AND c.shared_brand` :
+        "SELECT id,company_id FROM app__branches WHERE code=? AND company_id=? AND active=1",
       )
-      .bind(grant.code, grant.workspace)
+      .bind(grant.code, regional ? northernCompany : grant.workspace)
       .first();
     if (!base) deny();
     changes.push(
@@ -144,11 +149,15 @@ export async function agencyMutation(db, grant, row, now, receipt = null) {
           `INSERT INTO contract_private__agency_items(id,workspace,branch_id,form_id,receipt,overrides,received,completed,memo,active,version,created_at)
  SELECT ?,?,?,?,?,'{}',0,0,'',1,1,? WHERE NOT EXISTS(SELECT 1 FROM cf_agency_form_exclusions WHERE form_id=?)
  ON CONFLICT(form_id) DO UPDATE SET active=1,receipt=excluded.receipt,branch_id=excluded.branch_id,
+ overrides=CASE WHEN workspace=excluded.workspace THEN overrides ELSE '{}' END,
+ memo=CASE WHEN workspace=excluded.workspace THEN memo ELSE '' END,
+ received=CASE WHEN workspace=excluded.workspace THEN received ELSE 0 END,
+ completed=CASE WHEN workspace=excluded.workspace THEN completed ELSE 0 END,
  workspace=excluded.workspace,version=version+1 WHERE batch_id IS NULL`,
         )
         .bind(
           crypto.randomUUID(),
-          grant.workspace,
+          base.company_id,
           base.id,
           row.id,
           receipt,

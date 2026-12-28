@@ -2,6 +2,7 @@ import { bankReaders, readWithPolicies } from "./access.mjs";
 import { jsonObject } from "./data.mjs";
 import { AuthError } from "./auth.mjs";
 import { departments, extrasSQL } from "./departments.mjs";
+import { agencyRights, northernCompany } from "./agency-access.mjs";
 
 const membershipSQL = `
  SELECT e.display_name, h.username, ep.phone,ep.avatar,ep.tone,ep.avatar_at, c.code, c.name, c.brand_profile, c.shared_brand, c.id,
@@ -81,6 +82,7 @@ export async function profile(db, actorId) {
       sharedBrand: !!row.shared_brand,
       layoutRevision: row.layout_revision,
       brandProfile: await jsonObject(db, row.brand_profile),
+      agencyAccess: agencyRights(rights)[row.code === northernCompany ? "regional" : "regular"],
       canTransfer:
         admin || ["contracts", "management"].includes(row.department),
       companies: manageable,

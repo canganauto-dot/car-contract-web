@@ -6,6 +6,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import bcrypt from "bcryptjs";
 import { issue } from "../worker/issue.mjs";
+import { agencies } from "../worker/agencies.mjs";
 import { changeForm } from "../worker/form-changes.mjs";
 import BankTerms from "../../bank-terms.js";
 import { bankOperation } from "../worker/banks.mjs";
@@ -398,7 +399,7 @@ test("كتب filters by one or more document types including those beyond the fi
   const panel=page.locator("#salesWorkspace"), rows=panel.locator(".forms-lists tbody tr");
   const button=name=>panel.getByRole("button",{name,exact:true});
   const types=[[4,"تخويل قيادة"],[3,"التنازل"],[184101,"فتح حساب"],[184102,"غلق حساب"],
-    [184103,"تعهد استلام مركبة"],[184104,"تعهد تسليم مركبة"],[184105,"تسوية"],[99001,"كتاب مخصص"]];
+    [184103,"تعهد استلام مركبة"],[184104,"تعهد تسليم مركبة"],[184106,"عرض | نقل"],[99001,"كتاب مخصص"]];
   const pages=[], changed=new Date().toISOString();
   const letters=Array.from({length:28},(_,i)=>{
     const [id,name]=types[i===25?7:i===26?0:i===27?1:i%7];
@@ -471,6 +472,65 @@ test("كتب filters by one or more document types including those beyond the fi
   assert.deepEqual(errors,[]);
 });
 
+test("settlements have their own archive, search, cached navigation and export without duplicating books",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  for(const [record,number,standaloneBook,bookTitle,buyer] of [
+    ["agreement","2","184105","تسوية","اسم التجربة"],["other","3",4,"تخويل قيادة","اسم آخر"]
+  ]){
+    DB.db.prepare("INSERT INTO contract_private__reservations VALUES(?,'test','br','demo','A',?,0,?,0,2026)").run(record,Number(number),number);
+    await issue(DB,"demo",{action:"issue",record,version:0,company:"bakheet",printRequest:crypto.randomUUID(),
+      config:{design:{},fixed:{organizer:"منظّم تجريبي"}},data:{number,standaloneBook,bookTitle,buyer,recordId:record,
+        contractType:"cash",companyId:"bakheet",numberBranch:"A",contractDate:"2026-12-19",total:"1250000",vin:"TEST123456789"}});
+  }
+  const {page,errors,calls,ready}=await signIn(t,DB,"demofixture",password);
+  const visit=name=>page.locator(".bk-rail").getByRole("button",{name,exact:true}).click();
+  const panel=page.locator("#salesWorkspace"),rows=panel.locator(".forms-lists tbody tr");
+  const check=async name=>{await rows.getByRole("button",{name,exact:true}).waitFor();assert.equal(await rows.count(),1);};
+  await visit("الكتب");await check("اسم آخر");
+  await visit("التسويات");await check("اسم التجربة");
+  assert.match(await rows.innerText(),/1,250,000/);
+  assert.match(await panel.locator(".forms-lists thead").innerText(),/مبلغ التسوية/);
+  const search=panel.getByRole("searchbox",{name:"بحث",exact:true});
+  await search.fill("اسم آخر");assert.equal(await rows.count(),0);
+  await search.fill("123456789");await check("اسم التجربة");await search.fill("");
+  const baseline=calls.length;
+  await visit("الكتب");await check("اسم آخر");
+  await visit("التسويات");await check("اسم التجربة");
+  assert.ok(!calls.slice(baseline).includes("document_page"));
+  await page.reload();await ready();await check("اسم التجربة");
+  const report=await page.evaluate(async()=>{
+    const result=await SalesForms.reportRows(["letters","settlements"],[],"","",new AbortController().signal);
+    return result.map(r=>[r.scope,r.recordId,r.settlementAmount]);
+  });
+  assert.deepEqual(report.sort(),[["letters","other",null],["settlements","agreement",1250000]]);
+  await page.evaluate(()=>SalesForms.exportArchive());
+  const dialog=page.locator(".report-picker");
+  await dialog.getByRole("button",{name:"السجل",exact:true}).click();
+  await dialog.getByRole("checkbox",{name:"التسويات",exact:true}).check();
+  await page.keyboard.press("Escape");
+  await dialog.getByRole("button",{name:"أعمدة الكشف",exact:true}).click();
+  assert.equal(await dialog.getByRole("checkbox",{name:/مبلغ التسوية/}).count(),1);
+  await page.keyboard.press("Escape");
+  const saved=page.waitForEvent("download");
+  await dialog.getByRole("button",{name:"تنزيل Excel"}).click();
+  const workbook=await readFile(await (await saved).path());
+  assert.ok(workbook.includes(Buffer.from("اسم التجربة")));
+  assert.ok(workbook.includes(Buffer.from("1250000")));
+  assert.ok(!workbook.includes(Buffer.from("اسم آخر")));
+  const oldFilters=await page.evaluate(()=>{
+    const selections=[];
+    for(const kind of [["184105"],["4","184105"]]){
+      WorkspacePosition.register({filters:{archive:{collection:"letters",kind}}});
+      const state=SalesForms.filterState("archive");
+      selections.push([state.collection,state.kind]);
+    }
+    return selections;
+  });
+  assert.deepEqual(oldFilters,[["settlements",[]],["letters",["4"]]]);
+  assert.deepEqual(errors,[]);
+});
+
 test("dashboard seller links follow the published contracts when both live forms show the same name", async t=>{
   const DB=staging(t),q=DB.db,password=crypto.randomUUID();
   q.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
@@ -526,7 +586,7 @@ test("the monthly dashboard counts issued sales once and keeps search and branch
   assert.equal(await page.evaluate(()=>SalesForms.currentTab),"archive");
   await page.locator("#workspaceHeader .register-search input").waitFor();
   assert.equal(await page.locator(".bk-main").count(),0);
-  assert.deepEqual(await rail.locator(".bk-nested button").allTextContents(),["العقود","نقل الملكية","الكتب","المصارف","الوكالات"]);
+  assert.deepEqual(await rail.locator(".bk-nested button").allTextContents(),["العقود","نقل الملكية","الكتب","التسويات","المصارف","الوكالات"]);
   await rail.locator(".bk-template").first().waitFor();
   assert.deepEqual(await rail.locator(".bk-template-list").first().locator(".bk-template").allTextContents(),["كاش","أقساط","استبدال","خارجي","ترشيح"]);
   await rail.getByRole("button",{name:"الرئيسية",exact:true}).click();
@@ -1555,6 +1615,50 @@ test("agency branch labels and company suggestions are editable without transfer
   assert.deepEqual(errors,[]);
 });
 
+test("the director can compare both agency registers and export only the visible one, with branch labels on mobile",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  DB.db.exec(`
+    UPDATE app__branches SET name='الموصل',code='الموصل' WHERE id='br';
+    UPDATE app__branches SET name='الدورة',code='الدورة' WHERE id='br2';
+    UPDATE app__company_memberships SET role='administrator',department='management' WHERE employee_id='demo';
+    INSERT INTO app__companies(id,code,name,legal_name,active,created_at,shared_brand,brand_profile,plate_company_routing)
+      VALUES('north','bakheet_auto','شركة السيارات','شركة السيارات',1,CURRENT_TIMESTAMP,1,'{}',1);
+    INSERT INTO app__branches(id,company_id,code,name,active) VALUES('n','north','الموصل','الموصل',1);
+    INSERT INTO app__company_memberships VALUES('north','demo','administrator',1,1,'management');
+  `);
+  for(const [company,branch] of [["bakheet","الدورة"],["bakheet_auto","الموصل"]]){
+    await agencies(DB,"demo",{action:"agency_save",workspace:"bakheet",company,registry:company==="bakheet"?"regular":company,
+      name:"اختبار "+branch,branch,vin:"TEST1234",received:true});
+    DB.db.prepare(`INSERT INTO contract_private__sales_forms(id,company_id,branch_id,author,data,version,changed,published,created_at,editor_origin)
+      SELECT ?,'test',id,'demo',?,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,0 FROM app__branches
+      WHERE code=? AND company_id='test'`).run(crypto.randomUUID(),JSON.stringify({buyer:"مشتري",contractType:"cash",companyId:"bakheet",printCompanyId:company}),branch);
+  }
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  await page.locator(".bk-rail").getByText("الوكالات",{exact:true}).click();
+  const regular=["bakheet"],north=["bakheet_auto"],all=[...regular,...north];
+  for(const [label,companies] of [["وكالات أحمد شهاب",north],["السجلّان معاً",all],["الوكالات العامة",regular],["وكالات أحمد شهاب",north]]){
+    await page.locator(".agency-registers").getByText(label,{exact:true}).click();
+    await page.waitForFunction(label=>document.querySelector(".agency-registers button[aria-pressed=true]")?.textContent===label,label);
+    assert.equal(await page.locator(".agency-item").count(),companies.length);
+    assert.equal(await page.locator(".agency-details").count(),companies===all?0:1);
+    const rows=await page.evaluate(async()=> (await SalesForms.reportRows(["agencies"],[],"","",new AbortController().signal)).map(r=>r.company).sort());
+    assert.deepEqual(rows,companies);
+  }
+  await page.evaluate(()=>SalesForms.open("forms"));
+  await page.locator(".branch-line").first().waitFor();
+  for(const width of [1350,390]){
+    await page.setViewportSize({width,height:850});
+    const tags=await page.locator(".branch-line .branch-tag").evaluateAll(tags=>tags.map(b=>[
+      b.textContent,getComputedStyle(b).getPropertyValue("--branch-color"),b.offsetWidth>0&&b.scrollWidth<=b.clientWidth+1
+    ]));
+    assert.deepEqual(tags.map(t=>t[0]).sort(),["الدورة","الموصل"]);
+    assert.equal(new Set(tags.map(t=>t[1])).size,2);
+    assert.ok(tags.every(t=>t[2]));
+  }
+  assert.deepEqual(errors,[]);
+});
+
 test("agency notes combine presets and manual entry independently of the request checkbox",async t=>{
   const DB=staging(t),password=crypto.randomUUID();
   DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
@@ -2580,9 +2684,9 @@ test("phone archive picker switches collections without opening the full drawer 
   await page.setViewportSize({width:390,height:780});
   const bar=page.locator(".bk-bottom"),picker=page.getByRole("dialog",{name:"الأرشيف",exact:true});
   const trigger=bar.getByRole("button",{name:"الأرشيف",exact:true});
-  const names=["العقود","نقل الملكية","الكتب","المصارف","الوكالات"];
-  const keys=["contracts","ownership","letters","banks","agencies"];
-  for(const index of [1,2,3,4,0]){
+  const names=["العقود","نقل الملكية","الكتب","التسويات","المصارف","الوكالات"];
+  const keys=["contracts","ownership","letters","settlements","banks","agencies"];
+  for(const index of [1,2,3,4,5,0]){
     if(index===4)await page.setViewportSize({width:654,height:320});
     await trigger.click();
     await picker.waitFor();

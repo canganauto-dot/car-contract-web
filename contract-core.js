@@ -130,6 +130,7 @@ function variableBase(r = calculate(d),compact=false,inputs=FieldStudio.inputVal
     ...d,
     ...inputs,
     ...f,
+    ...Object.fromEntries(Object.keys(TransferLetter.contactFields).map(key=>[key,VariableRules.companyText(key,c)])),
     company: d.bookNoCompany?"":VariableRules.companyText("company",c),
     shortCompany: c.name,
     transferAddressee: (branchHasAgent(d.numberBranch||cfg.fixed.branch)&&(cfg.provinceAgents||[]).find(a=>a.branch===(d.numberBranch||cfg.fixed.branch))?.name) || VariableRules.companyText("transferAddressee",c),

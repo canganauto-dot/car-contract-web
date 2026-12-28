@@ -1,4 +1,40 @@
 const TransferLetter = {
+  contactFields:{
+    transferSulName:"اسم وكيل السليمانية",transferSulPhone:"هاتف وكيل السليمانية",
+    transferErbilName:"اسم وكيل أربيل",transferErbilPhone:"هاتف وكيل أربيل",
+    transferDuhokName:"اسم وكيل دهوك",transferDuhokPhone:"هاتف وكيل دهوك"
+  },
+  contact(key){
+    // Private phone numbers travel with the approved company profile, not a public script.
+    const saved=cfg.companies.find(c=>c.id===BranchBrands.cars)?.transferContacts??cfg.companies[0]?.transferContacts??
+      (typeof Cloud!=="undefined"&&Cloud.account?.companies?.find(c=>c.id===BranchBrands.cars)?.brandProfile?.transferContacts);
+    return saved?.[key]??"";
+  },
+  renderContacts(table,values,company){
+    const regional=company===BranchBrands.cars;
+    const root=table.tBodies[0];
+    if(!root)return;
+    const rows=[...root.rows],rules=VariableRules.rules();
+    const entries=[["Erbil","أربيل"],["Sul","السليمانية"],["Duhok","دهوك"]];
+    const contacts=entries.map(([id,city])=>{
+      const key="transfer"+id;
+      const original=rows.find(r=>searchKey(r.cells[0]?.textContent)===searchKey(city));
+      if(!regional&&!original&&id!=="Sul")return;
+      const row=original||document.createElement("tr");
+      while(row.cells.length<3)row.insertCell();
+      row.cells[0].textContent=city;
+      for(const [i,field] of [[1,"Name"],[2,"Phone"]]){
+        const value=values[key+field];
+        const hidden=values[VariableRules.hidden]?.has(key+field);
+        const explicit=Object.hasOwn(rules[key+field]?.values||{},company);
+        if(hidden||explicit||value||!original||id==="Sul")row.cells[i].textContent=hidden?"":value||"—";
+      }
+      if(regional)row.style.height="";
+      return row;
+    });
+    if(regional)root.replaceChildren(...contacts);
+    else for(const row of contacts)if(row&&!row.parentNode)root.append(row);
+  },
   paymentContract(data) {
     return !data.standaloneBook && ["cash", "exchange"].includes(data.contractType);
   },
@@ -82,7 +118,7 @@ const TransferLetter = {
     ["المحافظات", "زيد سعد", "07714322031"],
     ["أربيل", "نياز عبدالله", "07503274000"],
     ["الموصل", "وسام", "07716948820"],
-    ["السليمانية", "مدير الفرع: وميم", "07949637187"],
+    ["السليمانية", "—", "—"],
   ],
   vehicleFields: [
     ["نوع السيارة", "car"],

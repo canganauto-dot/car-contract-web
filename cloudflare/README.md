@@ -138,7 +138,11 @@ The existing session check reads that row when requested. A client with no token
 
 Apply `worker/runtime.sql` and then `worker/backfill-agency-selection.sql` to D1 before updating the Worker. The second script uses recorded checkbox changes to restore pending selections and can be rerun safely. It leaves existing positions and archived print rows untouched. The picker keeps the former branch and date order for selections without a recorded change.
 
-The agency request number is shared across branches for the Baghdad calendar year. A new request can skip forward. Only confirmation advances the number. Reprinting and correcting an issued request preserve its original number and year. Run `node --test tests/agencies.test.mjs` in `cloudflare` to check ordering, print reservations and rollover.
+Agency request numbers are shared across branches within each register and reset by Baghdad calendar year. A new request can skip forward. Only confirmation advances the number. Reprinting and correcting an issued request preserve its original number and year. Run `node --test tests/agencies.test.mjs tests/issue.test.mjs` in `cloudflare` to check routing, permissions, ordering, print reservations and rollover.
+
+Deploy the Worker with `agency-access.mjs` before applying `worker/northern-agencies.sql` to the Bakheet D1 database and deploying the matching Pages bundle. The SQL enables agencies for the three northern branches from the reviewed version 3 defaults and copies the active Sulaymaniyah agent's name and phone from the private directory. Check the three branch flags and contact presence after migration. A newer permissions revision or an existing contact is intentionally preserved.
+
+The printed company routes pending agency entries. `bakheet_auto` uses its own register, while `bakheet` and `imad` use the regular register. Switching registers before issue clears the old follow-up data and selection. Confirmed requests retain their original snapshot. The director's combined view reads both lists without combining print jobs. Cross-branch access is confined to agency operations and their trash entries.
 
 Deleting an individual agency sends it to the existing 72-hour trash. For an issued item the user must have both edit and delete access to the request. The last name requires explicit confirmation that the request itself will be retired. Restoring an item returns it outside the issued request. The `cf_agency_form_exclusions` table in `runtime.sql` prevents subsequent form edits from recreating a deleted agency until it is restored.
 

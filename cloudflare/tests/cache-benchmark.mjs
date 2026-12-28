@@ -32,6 +32,7 @@ test("register navigation benchmark",async t=>{
     assert.ok(stats.height>0);
     if(["home","refresh"].includes(scope))assert.deepEqual(stats.rows,[360,40,30]);
     if(scope==="agencies")assert.equal(stats.rows,12);
+    if(scope==="settlements")assert.equal(stats.rows,10);
     (samples[label]??=[]).push({ms:stats.ms,requests,session:calls.slice(start).filter(s=>s==="session").length,rows:stats.rows});
   }
   for(let i=0;i<5;i++){
@@ -41,9 +42,10 @@ test("register navigation benchmark",async t=>{
     if(i<4)await page.context().browser().close();
   }
   await run("contracts","prime-contracts");
-  for(const scope of ["forms","letters","banks","ownership","agencies","drafts"])await run(scope,"prime-"+scope);
+  const registers=["forms","letters","settlements","banks","ownership","agencies","drafts"];
+  for(const scope of registers)await run(scope,"prime-"+scope);
   for(let i=0;i<5;i++){
-    for(const scope of ["home","contracts","forms","letters","banks","ownership","agencies","drafts"])await run(scope);
+    for(const scope of ["home","contracts",...registers])await run(scope);
   }
   await run("home","pre-refresh");
   for(let i=0;i<5;i++)await run("refresh");
@@ -66,7 +68,7 @@ test("register navigation benchmark",async t=>{
     (samples.reload??=[]).push({...stats,requests:calls.slice(start).filter(k=>watched.includes(k))});
   }
   if(!before){
-    for(const name of ["home","contracts","forms","letters","banks","ownership","agencies","drafts"])
+    for(const name of ["home","contracts",...registers])
       assert.ok(samples[name].every(v=>!v.requests.length),name);
     assert.ok(samples.refresh.every(v=>v.requests.join()==="register_versions"));
     for(const sample of samples["bank-change"])assert.deepEqual(sample.requests,["register_versions","document_page"]);
