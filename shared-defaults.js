@@ -79,6 +79,7 @@ const SharedDefaults = {
       }
     }
     const current=normalizeConfig(clone(source));
+    if(!snapshot)BranchBrands.prepareCourts(current.design);
     if(current.design&&seed.config.design?.sharedLetterDefaults)current.design.sharedLetterDefaults=1;
     if(local?.fixed)Object.assign(current.fixed,local.fixed);
     current.setupComplete=!!local?.setupComplete;

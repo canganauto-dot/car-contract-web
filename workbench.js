@@ -683,10 +683,10 @@ const Workbench = {
     const company = document.createElement("select");
     company.id="bookCompany";
     if(brands.length>1&&!BookModels.isBank(d)&&!BankDelivery.is(d))company.add(new Option("بدون شركة", "none"));
-    for (const c of brands)if(!BookModels.isBank(d)||c.id==="bakheet")company.add(new Option(c.name,c.id));
+    for (const c of brands)if(!BookModels.isBank(d)||c.id==="bakheet")company.add(new Option(BranchBrands.choice(c,brands),c.id));
     company.disabled=BookModels.isBank(d)||brands.length<2;
     if(company.disabled)company.style.appearance="none";
-    if(!company.disabled&&fields.some(field=>["plate","oldPlate"].includes(field.key))){
+    if(!company.disabled&&BranchBrands.canRoute(brands)&&fields.some(field=>["plate","oldPlate"].includes(field.key))){
       company.add(new Option("الاختيار التلقائي","auto"));
       company.add(new Option("تثبيت الشركة الحالية","pin"));
     }

@@ -79,7 +79,7 @@ const Plate={
   suggestedCompany(data,key="plate",branch=data.numberBranch||cfg.fixed.branch){
     if(!this.routingEnabled||data.plateCompanyMode!=="auto"||data.bookNoCompany||BookModels.isBank(data))return "";
     const choices=Cloud.writingBrands(branch);
-    if(choices.length<2)return "";
+    if(!BranchBrands.canRoute(choices))return "";
     const available=id=>choices.some(b=>b.id===id)?id:"";
     const region=this.effective(data,key);
     if(region==="north")return available("bakheet");
@@ -134,6 +134,7 @@ function variableBase(r = calculate(d),compact=false,inputs=FieldStudio.inputVal
     shortCompany: c.name,
     transferAddressee: (branchHasAgent(d.numberBranch||cfg.fixed.branch)&&(cfg.provinceAgents||[]).find(a=>a.branch===(d.numberBranch||cfg.fixed.branch))?.name) || VariableRules.companyText("transferAddressee",c),
     manager: c.manager,
+    competentCourt: VariableRules.companyText("competentCourt",c),
     address: VariableRules.companyText("address",c),
     phone: c.phone || "",
     date: dateLabel(d.contractDate),
@@ -475,7 +476,7 @@ function companyOptions() {
     $(id).replaceChildren();
     const options=id==="companySelect"?Cloud.writingBrands(d.numberBranch||cfg.fixed.branch)
       .filter(c=>!Cloud.formsReady||!["sales","finance","hr"].includes(c.department)):cfg.companies;
-    for (const c of options) $(id).add(new Option(c.name, c.id));
+    for (const c of options) $(id).add(new Option(BranchBrands.choice(c,options), c.id));
     if(id==="companySelect")$(id).disabled=options.length<2;
     $(id).value = printedCompany(d);
   }

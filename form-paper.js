@@ -38,7 +38,8 @@ const FormPaper = {
     const lists={agencyChoice:AgencyChoice.options(v),companyId:brands.map(c=>[c.id,c.name]),contractType:Object.entries(types),branch:(brands.find(b=>b.id===selected)?.branches||[{name:cfg.fixed.branch}]).map(b=>[b.name,b.name]),
       brand:[["auto","تلقائي"],["changan","شانجان"],["deepal","ديبال"]],exchangePayer:[["0","الطرف الأول"],["1","الطرف الثاني"]]};
     if(contract)lists.companyId=Array.from($("companySelect").options,o=>[o.value,o.text]);
-    else if(editing)lists.companyId=Cloud.writingBrands(f.branch||v.numberBranch||cfg.fixed.branch,brands).map(c=>[c.id,c.name]);
+    else if(editing)lists.companyId=Cloud.writingBrands(f.branch||v.numberBranch||cfg.fixed.branch,brands)
+      .map((c,_,choices)=>[c.id,BranchBrands.choice(c,choices)]);
     if(contract)lists.contractType=Array.from($("archiveContractType").options).filter(o=>!o.disabled&&!o.hidden).map(o=>[o.value,o.text]);
     if(editing&&!contract&&Cloud.formsReady)lists.contractType=lists.contractType.filter(([id])=>
       id===v.contractType||(!SheetLibrary.retired("contract:"+id)&&!SheetLibrary.pending("contract:"+id)));
@@ -46,7 +47,7 @@ const FormPaper = {
       const template=ContractTemplates.find(id);
       return Cloud.canCreateDocument({...v,contractType:template?.baseType||id,templateId:template?.id});
     });
-    if(editing&&!f.first_release&&!f.revising&&lists.companyId.length>1){
+    if(editing&&!f.first_release&&!f.revising&&BranchBrands.canRoute(lists.companyId)){
       const automatic=v.plateCompanyMode==="auto";
       lists.companyId.push(automatic?["pin","تثبيت الشركة الحالية"]:["auto","العودة للاختيار التلقائي"]);
     }
@@ -71,6 +72,7 @@ const FormPaper = {
     const rowY=index=>y+headingHeight+index*rowHeight;
     const advance=rows=>{y=rowY(rows)+sectionGap;};
     const defaultBand=(label,width)=>Math.min(width*.44,Math.max(48,Math.ceil((label.length*6+6)/24)*24));
+    const longCompany=editing&&lists.companyId.some(([id])=>id===BranchBrands.cars);
     let totalBand;
     const field=(key,label,x,y,w,h=rowHeight,type="text",band=defaultBand(label,w))=>{
       if(type==="region")band=0;
@@ -81,7 +83,8 @@ const FormPaper = {
       const raw=key.startsWith("bookValues.")&&SalesForms.value(v,key)==null?FieldStudio.fields()[key.slice(11)]?.value:
         key==="branch"?f.branch:key==="contractType"&&contract?(v.templateId||v.contractType):key==="companyId"?selected:
         type==="date"?this.dateValue(v,key,!editing):SalesForms.value(v,key);
-      const size=Math.min(26,Math.max(12,Number(spec?.size)||18));
+      const compactTitle=longCompany&&!phone&&["companyId","contractType","branch","formSellerId","formSellerName"].includes(key);
+      const size=Math.min(26,Math.max(12,Number(spec?.size)||(compactTitle?16:18)));
       const ink=/^#[a-f0-9]{6}$/i.test(spec?.ink)?spec.ink:this.ink;
       sheet.push({kind:"field",key,label,type,x,y,w:w-band,h,size,ink,value:raw??"",options:lists[key]});
       if(band){rect(x+w-band,y,band,h,"#40596b",null);text(x+w-band+1,y,band-2,h,label,15,"center",true,"#ffffff");}
@@ -108,11 +111,14 @@ const FormPaper = {
     }
     if(seller)lists.formSellerId.push([seller,sellerName]);
     const sellerKey=documentEditor&&!Cloud.enabled?"formSellerName":"formSellerId";
-    const meta=[["companyId","الشركة",null,4],["contractType","نوع العقد",null,3],["branch","الفرع",null,3]];
-    if(contract&&editing)meta.push(["number","العدد","text",3]);
+    const meta=[["companyId","الشركة",null,longCompany?7:4],["contractType","نوع العقد",null,longCompany?4:3],["branch","الفرع",null,longCompany?3.5:3]];
+    if(contract&&editing)meta.push(["number","العدد","text",longCompany?2:3]);
     if(editing)meta.push([sellerKey,"البائع",null,5]);
     const split=editing?2:1;
-    if(phone){
+    if(phone&&longCompany){
+      grid(meta.splice(0,1),left,y,wide);y+=rowHeight;
+      grid(meta.splice(0,2),left,y,wide);y+=rowHeight;
+    }else if(phone){
       grid(meta.splice(0,split),left,y,wide);y+=rowHeight;
       if(contract&&editing){grid(meta.splice(0,2),left,y,wide);y+=rowHeight;}
     }
@@ -448,8 +454,12 @@ const FormPaper = {
     const brand=SalesForms.formBrands.find(b=>b.id===next);
     if(!brand?.branches?.some(b=>b.name===form.branch))return;
     form.data.printCompanyId=next===form.data.companyId?"":next;
-    const brandName=viewer.querySelector(".simple-brand");
-    if(brandName){brandName.textContent=brand.name;return;}
+    const simple=viewer.querySelector(".simple-meta");
+    if(simple){
+      const select=simple.querySelector('[data-key="companyId"]');
+      if(select)select.value=next;
+      return;
+    }
     // Refresh the printed header under the controls while preserving the focused input.
     const phone=viewer.phone,width=phone?this.phoneWidth:this.width;
     const sheets=this.layout(form,{phone,capture,editing:true});
@@ -475,11 +485,12 @@ const FormPaper = {
     const buyerIsCustomer=v.externalSellerCompany||(!v.externalBuyerCompany&&v.externalBuyer);
     const customer=!external?"buyer":buyerIsCustomer?"externalBuyer":"externalSeller";
     page.className="simple-form paper-editable";page.dir="rtl";
-    const meta=el("div"),brand=el("span",SalesForms.formBrands.find(b=>b.id===printedCompany(v))?.name);
-    meta.className="simple-meta";brand.className="simple-brand";
-    const type=fields.get("contractType");
+    const meta=el("div"),brand=fields.get("companyId"),type=fields.get("contractType");
+    meta.className="simple-meta";
     if(type)visible.push({...type,mount:meta});
-    meta.append(brand,el("span",f.branch));page.append(meta);
+    if(brand?.options?.length>1)visible.push({...brand,mount:meta});
+    else meta.append(el("span",SalesForms.formBrands.find(b=>b.id===printedCompany(v))?.name));
+    meta.append(el("span",f.branch));page.append(meta);
     let group;
     const section=(key,title,icon)=>{
       group=el("section");
@@ -596,7 +607,15 @@ const FormPaper = {
         const box=retained.get(s.key);
         if(box){
           position(box,s);
-          if(s.key==="companyId")box.querySelector("select").value=s.value;
+          box.style.setProperty("--paper-size",s.size/width*100+"cqw");
+          if(s.key==="companyId"){
+            const select=box.querySelector("select");
+            if(select.options.length!==s.options.length||s.options.some(([id,label],i)=>
+              select.options[i].value!==id||select.options[i].text!==label))
+              select.replaceChildren(...s.options.map(([id,label])=>new Option(label,id)));
+            select.value=s.value;
+            select.disabled=select.options.length<2;
+          }
           before=box.nextElementSibling;
           continue;
         }

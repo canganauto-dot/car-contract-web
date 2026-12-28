@@ -764,16 +764,18 @@ const StaffConsole = {
         const group=staffElement("details");
         group.open=true;
         group.append(staffElement("summary","شركات الفرع"),
-          staffElement("p","عند اختيار شركة واحدة تُثبّت في الفورمات والعقود والكتب، ويتوقف التبديل حسب اللوحة والموديل."));
-        for(const company of Cloud.brands.filter(b=>BranchBrands.eligible(b.id,name))){
+          staffElement("p","تُثبّت الشركة الوحيدة. عند إتاحة شركتين يعمل الاختيار حسب اللوحة والموديل، وعند إتاحة ثلاث شركات يكون الاختيار يدوياً."));
+        const eligible=Cloud.brands.filter(b=>BranchBrands.eligible(b.id,name));
+        for(const company of eligible){
+          const label=BranchBrands.choice(company,eligible);
           const line=staffElement("label"),input=staffElement("input"),status=staffElement("small");
           line.className="document-permission-row permission-toggle";
-          input.type="checkbox";input.value=company.id;input.setAttribute("aria-label",company.name);
+          input.type="checkbox";input.value=company.id;input.setAttribute("aria-label",label);
           input.defaultChecked=BranchBrands.allows(entry.rules,company.id,name);
           const paint=()=>{status.textContent=input.checked?"متاح":"محجوب";input.classList.toggle("is-allowed",input.checked);};
           input.onchange=()=>{paint();update();};
           paint();brandOptions.push(input);
-          line.append(staffElement("span",company.name),input,status);group.append(line);
+          line.append(staffElement("span",label),input,status);group.append(line);
         }
         if(brandOptions.length)options.append(group);
       }
@@ -785,6 +787,7 @@ const StaffConsole = {
         group.open=!!host||type==="contracts";group.append(summary);options.append(group);
         if(!selection)row(group,type,"القاعدة العامة");
         for(const [key,name] of catalog.filter(([key])=>key.startsWith(prefix))){
+          if(type==="books"&&!BranchBrands.canUseBook(branches.find(b=>b.id===shown)?.name,key.slice(5)))continue;
           const template=prefix==="contract:"&&ContractTemplates.find(key.slice(9));
           const base=template?"contract:"+template.baseType:undefined;
           if(selection)selection.add(group,key,name,type,base);

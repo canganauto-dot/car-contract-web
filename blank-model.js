@@ -23,7 +23,7 @@ const BlankModel={
       else{const t=ContractTemplates.find(id);d.contractType=t?.baseType||id;d.templateId=t?id:"";}
       SmartTables.parents=new Map();
       const standard=context();
-      ctx=Object.fromEntries(["company","shortCompany","manager","address","phone","warrantyText"].map(k=>[k,standard[k]]));
+      ctx=Object.fromEntries(["company","shortCompany","manager","competentCourt","address","phone","warrantyText"].map(k=>[k,standard[k]]));
       PaperLayout.companyLines(co()).forEach((line,i)=>ctx["headerCompany"+i]=line);
       ctx.scheduleIntro="تدفع أقساط شهرية عددها (        ) تبدأ بتاريخ …………";
       const scene=ContractTemplates.scoped(cfg.design,scope);
@@ -56,7 +56,8 @@ const BlankModel={
     dlg.innerHTML='<h3>طباعة نموذج فارغ</h3><label>القالب<select name="scope"><option disabled selected value="">اختر العقد أو الكتاب</option></select></label><label>الشركة<select name="company"></select></label><label>الطباعة<select name="sides"><option value="simplex">وجه واحد</option><option value="duplex">وجهان</option></select></label><div class="blank-pages"><label><input type="checkbox" name="all"> تحديد الكل</label><div class="blank-options"></div></div><footer><button name="print" disabled>طباعة المحدد</button><button name="close">إغلاق</button></footer>';
     const get=name=>dlg.querySelector('[name="'+name+'"]'),scope=get("scope"),company=get("company"),all=get("all"),print=get("print"),list=dlg.querySelector(".blank-options");
     const branch=Cloud.formsReady?(SalesForms.panel?.hidden&&!Services.home&&d.numberBranch||BakheetDesk.writingBranch(Cloud.company)):cfg.fixed.branch;
-    for(const c of Cloud.writingBrands(branch,cfg.companies))company.add(new Option(c.name,c.id));
+    const brands=Cloud.writingBrands(branch,cfg.companies);
+    for(const c of brands)company.add(new Option(BranchBrands.choice(c,brands),c.id));
     company.disabled=company.options.length<2;
     const initialCompany=printedCompany(d);
     if([...company.options].some(o=>o.value===initialCompany))company.value=initialCompany;

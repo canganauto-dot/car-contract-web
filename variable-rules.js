@@ -4,7 +4,7 @@ const VariableRules = {
   ink:Symbol("variable ink"),
   issues:Symbol("variable errors"),
   differences:Symbol("display differences"),
-  company:{company:"fullName",shortCompany:"name",manager:"manager",address:"address",phone:"phone",transferAddressee:"transferAddressee"},
+  company:{company:"fullName",shortCompany:"name",manager:"manager",address:"address",phone:"phone",transferAddressee:"transferAddressee",competentCourt:"competentCourt"},
   scheduleKey(key){return /^schedule(?:Page|(?:Value|Date|Label|Check)\d+)$/.test(key);},
   systemKey(key){
     return this.scheduleKey(key)||Object.hasOwn(BankNominations.titles,key)||VariableWording.isPart(key)||VariableWording.options(key).length>0||
@@ -62,6 +62,7 @@ const VariableRules = {
   },
   companyKey(key){return Object.hasOwn(this.company,key)||/^headerCompany[012]$/.test(key)||cfg.companyFields?.some(f=>f.key===key);},
   companyText(key,item){
+    if(key==="competentCourt")return item.competentCourt || (item.id===BranchBrands.cars?"محكمة أربيل":"محكمة بغداد/الكرادة");
     if(/^headerCompany[012]$/.test(key))return PaperLayout.companyLines(item)[Number(key.at(-1))];
     if(key==="company"&&!item.fullName)return item.id===BranchBrands.cars?item.name:"شركة "+item.name+" للتجارة العامة والوكالات التجارية محدودة المسؤولية";
     if(key==="transferAddressee"&&!item.transferAddressee)return "وكيل شركة "+item.name;

@@ -1,5 +1,6 @@
 const FieldStudio = {
   label(key,preferred,config=cfg,scene=App.scene){
+    if(key==="competentCourt")return "المحكمة المختصة";
     if(VariableWording.isPart(key))return VariableWording.parts[key][0];
     this.baseLabels??=Object.fromEntries([...Object.values(dataDefs).flat(),...fixedDefs,["buyerPhone2","الهاتف الثاني"]].map(([k,title])=>[k,title]));
     const named=[preferred,scene?.variableLabels?.[key],VariableRules.rules(config)[key]?.label,config.variableLabels?.[key],

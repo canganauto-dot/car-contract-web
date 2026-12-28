@@ -185,6 +185,7 @@ export function canWriteBrand(scope, data) {
 }
 export async function canIssue(db, scope, data) {
   if (!scope?.contracts || !scope.writing) return false;
+  if (!BranchBrands.canUseBook(scope.name, data?.standaloneBook)) return false;
   if (scope.admin) return true;
   const book = data?.standaloneBook;
   if (book != null && !["", "false"].includes(String(book))) {

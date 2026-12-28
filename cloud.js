@@ -459,6 +459,7 @@ const Cloud = {
   canCreateDocument(data){
     const book=PrintPlan.isBook(data),company=data.companyId||this.company?.id||cfg.companies[0]?.id;
     const branch=data.numberBranch||this.documentBranch(company);
+    if(book&&!BranchBrands.canUseBook(branch,data.standaloneBook))return false;
     let access;
     if(this.formsReady){
       const member=this.account.companies.find(c=>c.id===company);

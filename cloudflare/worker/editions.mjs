@@ -6,6 +6,7 @@ import { jsonObject } from "./data.mjs";
 import { hashBytes, packText } from "./print-layout.mjs";
 import { expect } from "./transaction.mjs";
 import { Conflict } from "./management.mjs";
+import BranchBrands from "../../branch-brands.js";
 
 // Rebuild from the registered seed, never a browser-supplied design bundle.
 // All statements commit together with the new head or none of them do.
@@ -159,6 +160,7 @@ export async function prepareEdition(
     });
   }
   if (!brands.length) throw new Conflict();
+  BranchBrands.prepareCourts(design);
   const key = seed.build + ":" + revision;
   const settings = JSON.stringify({
     ...config,

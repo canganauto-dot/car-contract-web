@@ -1374,7 +1374,7 @@ const SalesForms = {
       if(pinned)items.unshift(pinned);
       control.update(items);
     };
-    if(!banks)selectFilter("company","الشركة",Cloud.archiveBrands.map(c=>[c.id,c.name]));
+    if(!banks)selectFilter("company","الشركة",Cloud.archiveBrands.map((c,_,brands)=>[c.id,BranchBrands.choice(c,brands)]));
     const letterType=letters?selectFilter("kind","نوع المستند",[],"كل أنواع الكتب"):null;
     if(!letters&&!ownership&&!banks)selectFilter("kind","نوع المستند",[...Object.entries(this.types),...(tab==="drafts"?[["letter","كتاب"]]:[])]);
     const updateFilters=(rows,loading)=>{
@@ -1811,7 +1811,7 @@ const SalesForms = {
     multi("columns","أعمدة الكشف","جميع الأعمدة");
     row();
     multi("branch","الفرع","جميع الفروع");
-    multi("company","الشركة","كل الشركات",brands.map(c=>[c.id,c.name]));
+    multi("company","الشركة","كل الشركات",brands.map(c=>[c.id,BranchBrands.choice(c,brands)]));
     if(!this.ownSalesForms){
       multi("seller","البائع","كل البائعين",[],names("seller"));
       multi("publisher","المنظّم","كل المنظّمين",[],names("publisher"));
