@@ -149,6 +149,7 @@ function staffButton(text, action) {
   return button;
 }
 function staffField(text, input) {
+  if(input.type==="password")return PasswordEntry.field(text,input);
   const label = staffElement("label", text);
   label.append(input);
   return label;
@@ -751,6 +752,10 @@ const StaffConsole = {
       controls=new Map();
       options.replaceChildren();
       row(options,"archive","عرض الأرشيف");
+      if(!member){
+        row(options,"forms","كتابة الفورمات ونشرها");
+        row(options,"agencies","أرشيف الوكالات وطلباتها");
+      }
       row(options,"bankAll","عرض معاملات المصارف لجميع الفروع");
       selection=member&&entry.writing?employeeTemplateSelection(options,entry,update):null;
       const catalog=SheetLibrary.sources();
@@ -818,8 +823,8 @@ const StaffConsole = {
     name.value = member?.name || request?.name || "";
     email.value = member?.email || request?.subject || "";
     const phone=staffElement("input");phone.type="tel";phone.autocomplete="off";phone.dir="ltr";phone.name="phone";
-    phone.maxLength=24;phone.value=member?.phone||request?.phone||"";phone.required=Cloud.enabled&&!member;
-    const phoneField=staffField("رقم الهاتف",phone);
+    phone.maxLength=24;phone.value=member?.phone||request?.phone||"";
+    const phoneField=staffField("رقم الهاتف (اختياري)",phone);
     const pass=staffElement("input");
     if(Cloud.enabled){email.type="text";email.maxLength=40;email.readOnly=!!request||self;
       pass.type="password";pass.autocomplete="new-password";pass.minLength=8;pass.maxLength=128;pass.required=!member;}

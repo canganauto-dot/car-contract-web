@@ -343,6 +343,7 @@ const SalesForms = {
       if(seed.offline)return OfflineEdition.formChoices();
       const member=Cloud.brands.find(m=>m.id===d?.companyId&&this.canWriteForm(m))||this.formBrands.find(m=>this.canWriteForm(m));
       const selected=BakheetDesk.writingBranch(member);
+      if(!this.canWriteForm(member,selected))throw Error("كتابة الفورمات غير متاحة في هذا الفرع.");
       return this.typeChoices(type=>this.create(type,selected));
     });
   },
@@ -2504,13 +2505,18 @@ const SalesForms = {
   },
   get managesBranches(){return Cloud.brands.some(c=>c.role==="administrator"||Object.values(c.branchRoles||{}).includes("branch_manager"));},
   get canCreateForm(){return !Cloud.agent&&!Cloud.readOnlyForms&&Cloud.brands.some(member=>this.canWriteForm(member));},
-  canWriteForm(member){
-    return !!Cloud.writingBranches(member).length&&(member.role==="administrator"||["management","contracts","sales"].includes(member.department));
+  formBranches(member){
+    if(member?.role==="administrator")return Cloud.writingBranches(member);
+    if(!["management","contracts","sales"].includes(member?.department))return [];
+    return Cloud.writingBranches(member).filter(b=>member.documentAccess?.[b.name]?.defaults?.forms!==false);
+  },
+  canWriteForm(member,branch){
+    return this.formBranches(member).some(b=>!branch||b.name===branch);
   },
   canWriteRow(f){
     const member=Cloud.brands.find(b=>b.id===(f.company||f.data?.companyId));
     if(member?.department==="sales"&&f.published&&f.mine===false)return false;
-    return this.canWriteForm(member)&&Cloud.writingBranches(member).some(b=>b.name===f.branch);
+    return !!f.branch&&this.canWriteForm(member,f.branch);
   },
   canCopyForm(f){
     if(!this.canCreateForm||f.history_only||f.removed_at||f.revising||f.saveConflict||(!f.published&&f.mine===false))return false;
@@ -2696,7 +2702,7 @@ const SalesForms = {
         const [session]=await Promise.all([Cloud.request("session",{},true,signal),this.finishDraft(),SharedDefaults.ready(),WebResources.loadDocumentFont()]);
         if(signal.aborted||userId!==Cloud.account?.userId||session.userId!==userId)return;
         Cloud.setAccount(session);
-        const brands=this.formBrands.filter(member=>this.canWriteForm(member)&&(!branch||Cloud.writingBranches(member).some(b=>b.name===branch)));
+        const brands=this.formBrands.filter(member=>this.canWriteForm(member,branch));
         if(!this.canCreateForm)throw Error("حسابك لا يملك صلاحية إنشاء فورمة.");
         if(!brands.length)throw Error("الفرع المختار غير متاح لكتابة الفورمة. أعد اختيار الفرع.");
         if(SheetLibrary.retired("contract:"+type))throw Error("حُذف هذا القالب من خيارات الإضافة.");
@@ -2704,8 +2710,7 @@ const SalesForms = {
       }catch(error){if(!signal.aborted)throw error;}
     });
   },
-  defaultFormBranch(member){
-    const branches=Cloud.writingBranches(member);
+  defaultFormBranch(member,branches=Cloud.writingBranches(member)){
     const dora=b=>/^(?:فرع\s+)?الدور[ةه]$/u.test(b.name.trim());
     const preferred=b=>b.id===member?.defaultFormBranch;
     return branches.find(preferred)||branches.find(dora)||
@@ -2718,7 +2723,7 @@ const SalesForms = {
     const manages=(member,b)=>!!b&&(member?.role==="administrator"||member?.branchRoles?.[b.id]==="branch_manager");
     const privateDraft=!f.published&&!f.first_release&&!f.revising&&!f.linked&&f.mine!==false;
     const canMove=privateDraft&&manages(source,source?.branches.find(b=>b.name===saved));
-    const allowed=Cloud.writingBranches(destination);
+    const allowed=this.formBranches(destination);
     const available=(destination?.branches||[]).filter(b=>b.name===saved||
       (allowed.includes(b)&&privateDraft&&(!f.version||canMove&&manages(destination,b))));
     select.replaceChildren(...available.map(b=>new Option(b.name,b.name)));
@@ -2728,7 +2733,8 @@ const SalesForms = {
   newForm(id=crypto.randomUUID(),company=this.preferredBrand(),type,selectedBranch){
     if(this.recovered())throw Error("استعد الكتابة غير المحفوظة أولاً.");
     const member=Cloud.brands.find(b=>b.id===company);
-    const branch=selectedBranch?Cloud.writingBranches(member).find(b=>b.name===selectedBranch):this.defaultFormBranch(member);
+    const branches=this.formBranches(member);
+    const branch=selectedBranch?branches.find(b=>b.name===selectedBranch):this.defaultFormBranch(member,branches);
     if(!branch)throw Error("لا توجد صلاحية للكتابة في هذا الفرع.");
     if(!this.active)this.formReturn=this.currentTab||"forms";
     this.active={id,branch:branch.name,version:0,data:fresh(),dirty:false};

@@ -169,6 +169,14 @@ test("book distribution controls creation without granting administrative access
   assert.equal(await canIssue(db, scope, { standaloneBook: 50 }), false);
   assert.equal(scope.archive, true);
 });
+test("new books distributed to all respect branches restricted to selected transfers", async t=>{
+  const db=setup(t);
+  db.db.exec(`INSERT INTO contract_private__branch_document_defaults VALUES('br','{"books":false,"book:0":true,"book:12001":true}',1)`);
+  await review(db,"manager",{...base,action:"publish",layout:{...base.layout,initialBranches:"all"}});
+  const grant=(await branchPolicy(db,"demo","bakheet")).get("br");
+  for(const n of [0,12001,50])
+    assert.equal(await canIssue(db,grant,{standaloneBook:n}),n!==50);
+});
 test("switching a draft brand keeps its branch and number and clears document-bound codes", async (t) => {
   const db = setup(t);
   await saveBrand(db, "manager", { brand: { id: "second", name: "اسم آخر" } });

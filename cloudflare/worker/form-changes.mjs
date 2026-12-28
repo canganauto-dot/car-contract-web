@@ -380,7 +380,7 @@ async function resolveEditor(db, id, p) {
   const scope = (await branchPolicy(db, id, p.company)).get(ticket?.branch_id);
   if (
     !scope?.contracts ||
-    !scope.writing ||
+    !scope.formWriting ||
     scope.company !== ticket.company_id
   )
     deny();
@@ -456,7 +456,7 @@ export async function changeForm(db, id, p, assignment = null) {
     deny();
   if (
     (writes || action === "form_withdraw") &&
-    (!grant.writing || (old && !origin.writing))
+    (!grant.formWriting || (old && !origin.formWriting))
   )
     deny();
   const moved = old && old.branch_id !== grant.branch;
@@ -666,7 +666,7 @@ export async function changeForm(db, id, p, assignment = null) {
       action === "form_delete"
         ? old.published || !(grant.manager || old.author === id)
         : !old.published ||
-          !(grant.manager || (sale && owner === id && grant.writing))
+          !(grant.manager || (sale && owner === id && grant.formWriting))
     )
       deny();
     row.removed_at = now;

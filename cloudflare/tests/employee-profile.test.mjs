@@ -6,6 +6,7 @@ import {requestAccess} from "../worker/review.mjs";
 import {login,actor} from "../worker/auth.mjs";
 import {profile} from "../worker/session.mjs";
 import {operation} from "../worker/operations.mjs";
+import {editStaff} from "../worker/accounts.mjs";
 import {accountInfo, saveAvatar, requestChange, pendingAccounts, decideChange, requestDevices, markAccounts} from "../worker/employee-profile.mjs";
 const company="bakheet",ip="127.0.0.1";
 function setup(t){
@@ -17,9 +18,23 @@ function setup(t){
     INSERT INTO app__company_memberships VALUES('test','admin','administrator',1,1,'contracts');`);
   return {db,password};
 }
+test("phone is optional in requests, approval and direct staff creation",async t=>{
+  const {db}=setup(t),name="موظف تجريبي";
+  for(const [i,phone] of [undefined,"","  ",null].entries()){
+    const username="optional."+i;
+    await requestAccess(db,{company,name,username,...(phone===undefined?{}:{phone})});
+    const req=db.db.prepare("SELECT id,payload FROM contract_private__approvals WHERE subject=?").get(username);
+    assert.equal(JSON.parse(req.payload).phone,null);
+    await editStaff(db,"admin",{company,username,name,password:crypto.randomUUID(),action:"create",
+      active:true,role:"employee",department:"contracts",branchRoles:{br:"employee"},
+      requestId:req.id,...(i%2?{phone:""}:{})});
+    const {employee}=db.db.prepare("SELECT employee FROM contract_private__handles WHERE username=?").get(username);
+    assert.equal((await profile(db,employee)).phone,"");
+  }
+});
 test("access phone and weekly avatar are independent and survive login",async t=>{
   const {db}=setup(t),p={company,name:"شخص تجريبي",username:"hello"};
-  for(const phone of [null,"","abc",1234])await assert.rejects(requestAccess(db,{...p,phone}),{status:400});
+  for(const phone of ["abc",1234,"---","00000000000"])await assert.rejects(requestAccess(db,{...p,phone}),{status:400});
   await requestAccess(db,{...p,phone:"+٩٦٤ ٧٧٠ ١٢٣ ٤٥٦٧"});
   assert.equal(JSON.parse(db.db.prepare("SELECT payload FROM contract_private__approvals").get().payload).phone,"+9647701234567");
   const a={company,avatar:"uni-v",tone:"ruby"};

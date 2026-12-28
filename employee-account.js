@@ -156,7 +156,9 @@ const EmployeeAccount={
       const field=(label,type,autocomplete)=>{
         const wrap=el("label",null,label),input=el("input");input.required=true;input.type=type;
         input.dir="ltr";input.autocomplete=autocomplete;input.maxLength=type==="text"?40:72;
-        wrap.append(input);form.append(wrap);return input;
+        if(type==="password")form.append(PasswordEntry.field(label,input));
+        else{wrap.append(input);form.append(wrap);}
+        return input;
       };
       const current=field("كلمة المرور الحالية","password","current-password");
       const next=field(password?"كلمة المرور الجديدة":"اسم المستخدم الجديد",password?"password":"text",password?"new-password":"username");

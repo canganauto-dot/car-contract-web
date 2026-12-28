@@ -60,7 +60,8 @@ async function scope(db, id, p) {
     .first();
   if (!co) throw new AuthError(403);
   const all = await branchPolicy(db, id, co.code);
-  const read = new Map([...all].filter(([, b]) => b.contracts && b.archive));
+  const read = new Map([...all].filter(([, b]) =>
+    b.contracts && b.archive && (b.admin || b.defaults.agencies !== false)));
   const write = new Set(
     [...read].filter(([, b]) => b.writing).map(([key]) => key),
   );

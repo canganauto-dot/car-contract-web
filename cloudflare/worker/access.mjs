@@ -155,6 +155,7 @@ async function decodeGrants(db, results) {
       admin,
       manager: admin || row.branch_role === "branch_manager",
       writing,
+      formWriting: writing && (admin || defaults.forms !== false),
       archive,
       transfer,
       contracts,

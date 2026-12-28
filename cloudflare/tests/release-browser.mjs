@@ -873,6 +873,45 @@ test("admin can immediately change photo and background again and recover an old
   assert.deepEqual(errors,[]);
 });
 
+async function checkPasswordControls(root,expected){
+  const fields=root.locator("button[data-eye]:visible");
+  await fields.first().waitFor({timeout:5000});
+  assert.equal(await fields.count(),expected);
+  for(let i=0;i<expected;i++){
+    const eye=fields.nth(i),id=await eye.getAttribute("aria-controls"),input=root.locator("#"+id);
+    assert.equal(await input.getAttribute("type"),"password");
+    await eye.click();
+    assert.equal(await input.getAttribute("type"),"text");
+    assert.equal(await root.locator('button[data-eye][aria-pressed="true"]').count(),1);
+    assert.match(await eye.getAttribute("aria-label"),/^إخفاء /);
+    const button=await eye.boundingBox(),box=await input.boundingBox();
+    assert.ok(button.width>=30&&button.height>=28&&button.x>=box.x-1&&button.x+button.width<=box.x+box.width+1);
+    await eye.click();
+    assert.equal(await input.getAttribute("type"),"password");
+  }
+}
+test("temporary password controls work for first login, confirmation and design approval",async t=>{
+  const DB=staging(t),password="Initial1-"+crypto.randomUUID(),next="Changed2-"+crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  DB.db.exec("INSERT INTO contract_private__staff_password_deadlines(employee,company_id,due_at) VALUES('demo','test','2025-01-01T00:00:00Z')");
+  const {page,errors,ready}=await openLogin(t,DB);
+  await page.setViewportSize({width:375,height:760});
+  await page.locator("[name=username]").fill("demofixture");
+  await page.locator("[name=password]").fill(password);
+  await checkPasswordControls(page.locator(".staff-login"),1);
+  await page.getByRole("button",{name:"تسجيل الدخول",exact:true}).click();
+  await page.locator("[name=next]").fill(next);
+  await page.locator("[name=repeat]").fill(next);
+  await checkPasswordControls(page.locator("#startupThread form"),2);
+  await page.getByRole("button",{name:"حفظ ومتابعة",exact:true}).click();
+  await ready();
+  await page.evaluate(()=>{window.designApproval=PagesTemplates.editorKey();});
+  const design=page.locator(".studio-dialog[open]");
+  await checkPasswordControls(design,1);
+  await design.getByRole("button",{name:"إلغاء"}).click();
+  assert.equal(await page.evaluate(()=>window.designApproval),"");
+  assert.deepEqual(errors,[]);
+});
 test("admin login changes require current password, clear the session cookie and allow immediate sign-in",async t=>{
   const DB=staging(t),password="Test1-"+crypto.randomUUID(),next="New2-"+crypto.randomUUID();
   DB.db.exec("UPDATE app__company_memberships SET role='administrator' WHERE employee_id='demo'");
@@ -886,6 +925,7 @@ test("admin login changes require current password, clear the session cookie and
     assert.match(await dlg.innerText(),/يسري التغيير فوراً/);
     const current=dlg.locator("[autocomplete=current-password]");
     const submit=btn("حفظ التغيير");
+    await checkPasswordControls(dlg,isPassword?3:1);
     if(isPassword){
       await dlg.locator("[autocomplete=new-password]").first().fill(next);
       await dlg.locator("[autocomplete=new-password]").last().fill(next);
@@ -952,7 +992,7 @@ test("a new employee can request another role and sign in only after an administ
   const form=page.locator(".staff-request");
   await form.locator("[name=name]").fill("طلب تجريبي");
   await form.locator("[name=username]").fill("rejected.request");
-  await form.locator("[name=phone]").fill("07700000000");
+  assert.equal(await form.locator("[name=phone]").evaluate(input=>input.required),false);
   await form.locator("[name=requestedRole]").selectOption("branch_manager");
   await form.getByRole("button",{name:"إرسال للمدير"}).click();
   await page.locator(".staff-login output[data-state=success]").waitFor();
@@ -989,6 +1029,8 @@ test("a new employee can request another role and sign in only after an administ
   await editor.waitFor();
   assert.equal(state(),"pending");
   assert.equal(await editor.locator("[name=phone]").inputValue(),"07701234567");
+  await editor.locator("[name=phone]").clear();
+  await checkPasswordControls(editor,1);
   assert.equal(await editor.getByLabel("الدور",{exact:true}).inputValue(),"employee");
   await editor.getByRole("checkbox",{name:"المبيعات",exact:true}).check();
   await editor.getByRole("checkbox",{name:"A",exact:true}).check();
@@ -1008,6 +1050,29 @@ test("a new employee can request another role and sign in only after an administ
   await applicant.ready();
   assert.deepEqual(await page.evaluate(()=>[Cloud.company.role,Cloud.company.department,Cloud.company.branchIds,SalesForms.currentTab]),["employee","sales",["br"],"forms"]);
   assert.deepEqual([...admin.errors,...applicant.errors],[]);
+});
+
+test("northern staff see exactly two transfers on desk and in the book editor",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  DB.db.exec(`UPDATE app__branches SET name='دهوك',code='دهوك' WHERE id='br';
+    INSERT INTO contract_private__branch_document_defaults VALUES
+    ('br','{"archive":true,"bankAll":false,"forms":false,"agencies":false,"contracts":false,"books":false,"book:0":true,"book:12001":true}',1)`);
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  const desktop=page.locator(".bk-create-list");
+  await desktop.locator(".bk-template").first().waitFor({timeout:5000});
+  assert.equal(await desktop.locator(".bk-template").count(),2);
+  assert.deepEqual(await page.evaluate(()=>[
+    Workbench.bookChoices().map(b=>b[5]).sort(),SalesForms.canCreateForm,AgencyRegister.allowed(),
+    Cloud.canBrowseArchive("bakheet","دهوك"),Cloud.canBrowseArchive("bakheet","B"),
+    Cloud.canCreateDocument({standaloneBook:"12003"}),Cloud.canCreateDocument({contractType:"cash"})
+  ]),[[0,12001],false,false,true,false,false,false]);
+  assert.equal(await page.locator(".bk-write-form").count(),0);
+  await desktop.locator(".bk-template").filter({hasText:/زبون/}).click();
+  await page.waitForFunction(()=>String(d.standaloneBook)==="12001",null,{timeout:7000});
+  await page.locator("#bookType option").first().waitFor({state:"attached"});
+  assert.deepEqual(await page.locator("#bookType option").evaluateAll(opts=>opts.map(o=>o.value).filter(Boolean).sort()),["0","12001"]);
+  assert.deepEqual(errors,[]);
 });
 
 test("employee selection follows the writer across branches on desktop and phone without changing archive grants",async t=>{

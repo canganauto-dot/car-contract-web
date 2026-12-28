@@ -175,7 +175,7 @@ export async function requestAccess(db, p) {
   const handle = username(p.username),
     name = String(p.name ?? "").trim();
   if (!name || name.length > 120) throw invalid();
-  const payload = { name, phone:employeePhone(p.phone,true) };
+  const payload = { name, phone:employeePhone(p.phone) };
   // Older pages can still submit a request without a job.
   if (p.requestedRole !== undefined) {
     if (!requestedRoles.has(p.requestedRole)) throw invalid("اختر دوراً وظيفياً من القائمة.");
@@ -220,6 +220,9 @@ async function distribute(db, root, company, scope, audience, jobs) {
     throw invalid();
   for (const row of results) {
     const rules = await jsonObject(db, row.rules);
+    // A blanket release must not add an exception to an allow-list branch.
+    // An administrator can still explicitly select that branch for this book.
+    if (audience === "all" && rules.books === false) continue;
     rules[scope] = audience === "all" || audience.includes(row.original);
     jobs.push(
       stmt(

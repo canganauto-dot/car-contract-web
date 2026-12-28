@@ -1,3 +1,61 @@
+// One control per secret. Revealing an input never requests a stored password.
+const PasswordEntry = {
+  next:0,
+  bind(input,eye,description="كلمة المرور"){
+    const show=visible=>{
+      input.type=visible?"text":"password";
+      eye.setAttribute("aria-pressed",String(visible));
+      eye.title=eye.ariaLabel=(visible?"إخفاء ":"إظهار ")+description;
+    };
+    input.spellcheck=false;
+    input.autocapitalize="none";
+    eye.type="button";
+    eye.setAttribute("aria-controls",input.id);
+    eye.onmousedown=e=>e.preventDefault();
+    eye.onclick=()=>{
+      if(input.disabled)return;
+      const start=input.selectionStart,end=input.selectionEnd;
+      show(input.type==="password");
+      if(start!=null)input.setSelectionRange(start,end);
+    };
+    if(!this.watching){
+      this.watching=true;
+      const hide=root=>root.querySelectorAll('button[data-eye][aria-pressed="true"]').forEach(btn=>{
+        const field=document.getElementById(btn.getAttribute("aria-controls"));
+        if(field)field.type="password";
+        btn.setAttribute("aria-pressed","false");
+        btn.title=btn.ariaLabel=btn.dataset.showPassword;
+      });
+      document.addEventListener("visibilitychange",()=>{if(document.hidden)hide(document);});
+      window.addEventListener("pagehide",()=>hide(document));
+      for(const type of ["submit","reset"])document.addEventListener(type,e=>hide(e.target),true);
+    }
+    show(false);
+    eye.dataset.showPassword=eye.ariaLabel;
+    return show;
+  },
+  field(text,input){
+    const field=document.createElement("div"),label=document.createElement("label"),
+      line=document.createElement("span"),eye=document.createElement("button");
+    field.className="password-field";
+    line.className="password-entry";
+    input.id||="secret-field-"+(++this.next);
+    input.dir="ltr";
+    label.htmlFor=input.id;label.textContent=text;
+    eye.dataset.eye="";
+    eye.innerHTML='<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 12q10-16 20 0-10 16-20 0Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="M3 3l18 18"/></svg>';
+    this.bind(input,eye,text.replace(/\s*\(اختياري\)$/,""));
+    line.append(input,eye);field.append(label,line);
+    return field;
+  },
+  enhance(root){
+    for(const input of root.querySelectorAll('label > input[type="password"]')){
+      const label=input.parentElement;
+      label.replaceWith(this.field(label.textContent.trim(),input));
+    }
+  }
+};
+
 // Hosted workspace only. Offline exports and the local editor keep their own storage.
 const Activity = {
   pending:0,
@@ -409,11 +467,12 @@ const Cloud = {
     return [...new Set(this.brands.flatMap(c=>c.bankBranches??
       c.branches.filter(b=>this.canBrowseArchive(c.id,b.name)).map(b=>b.name)))].sort((a,b)=>a.localeCompare(b,"ar"));
   },
-  canBrowseArchive(company,branch){
+  canBrowseArchive(company,branch,section){
     if(!this.formsReady||this.agent)return true;
     return this.account.companies.some(member=>(!company||member.id===company)&&
       (member.role==="administrator"||["contracts","management"].includes(member.department))&&
-      member.branches.some(b=>(!branch||b.name===branch)&&member.documentAccess?.[b.name]?.archive!==false));
+      member.branches.some(b=>(!branch||b.name===branch)&&member.documentAccess?.[b.name]?.archive!==false&&
+        (!section||member.role==="administrator"||member.documentAccess?.[b.name]?.defaults?.[section]!==false)));
   },
   canTransfer(company){
     if(!this.formsReady)return !Array.isArray(seed.transferCompanies)||seed.transferCompanies.includes(company);
@@ -554,9 +613,10 @@ const Cloud = {
   askNewPassword(login,username,current){
     const form=document.createElement("form");
     form.innerHTML='<h1>تغيير كلمة المرور</h1><p>اختر كلمة مرور جديدة من ٨ أحرف على الأقل، تتضمن حرفاً ورقماً.</p><label>كلمة المرور الجديدة<input name="next" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label><label>تأكيد كلمة المرور<input name="repeat" type="password" autocomplete="new-password" required maxlength="128"></label><button>حفظ ومتابعة</button><button type="button">رجوع</button><output role="status"></output>';
+    PasswordEntry.enhance(form);
     login.replaceWith(form);form.elements.next.focus();
     return new Promise(resolve=>{
-      const back=form.querySelector('[type="button"]'),save=form.querySelector("button"),note=form.querySelector("output");
+      const back=form.querySelector(':scope > button[type="button"]'),save=form.querySelector(":scope > button:not([type=button])"),note=form.querySelector("output");
       const finish=result=>{form.reset();form.replaceWith(login);resolve(result);};
       back.onclick=()=>finish(null);
       form.onsubmit=async e=>{e.preventDefault();const next=form.elements.next.value;
@@ -692,12 +752,7 @@ const Cloud = {
     }
     const request=form.querySelector("[data-request]"),pending=form.dataset.pending;
     const password=form.elements.password,eye=form.querySelector("[data-eye]");
-    const setVisible=visible=>{
-      password.type=visible?"text":"password";
-      eye.setAttribute("aria-pressed",String(visible));
-      eye.setAttribute("aria-label",visible?"إخفاء كلمة المرور":"إظهار كلمة المرور");
-    };
-    eye.onclick=()=>setVisible(password.type==="password");
+    const setVisible=PasswordEntry.bind(password,eye);
     const note=form.querySelector("output");
     const inform=(message,state="error")=>{note.dataset.state=state;note.textContent=message;};
     delete form.dataset.pending;

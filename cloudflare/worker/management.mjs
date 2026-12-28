@@ -186,7 +186,8 @@ export async function permissions(db, actor, p) {
     Object.entries(rules).some(
       ([k, v]) =>
         typeof v !== "boolean" ||
-        (!["archive","bankAll","contracts","books"].includes(k) && !documentKey.test(k)),
+        (!["archive","bankAll","contracts","books"].includes(k) &&
+          (personal || !["forms","agencies"].includes(k)) && !documentKey.test(k)),
     )
   )
     throw new AuthError(400);

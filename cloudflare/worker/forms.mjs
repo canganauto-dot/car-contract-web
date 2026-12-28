@@ -289,7 +289,7 @@ export async function formsList(db, actor, p, detail = false) {
           r.published &&
           !r.rejected_at &&
           !r.contract_key &&
-          grant.writing && hasSales(grant) &&
+          grant.formWriting && hasSales(grant) &&
           owner === actor &&
           Date.now() < formEditDeadline(r)
         ),
@@ -482,7 +482,7 @@ export async function editorLink(db, id, p) {
   )
     throw new AuthError(403);
   if (
-    !grant.writing ||
+    !grant.formWriting ||
     (row.current_revision_id &&
       !grant.manager &&
       grant.department !== "contracts")
@@ -529,7 +529,7 @@ export function canWithdrawForm(grant, row, id, owner) {
   // Withdrawal moves a form into a private draft. Admins may correct others'
   // publications, but should never take over their drafts.
   if (grant.admin) return row.author === id;
-  return hasSales(grant) && grant.writing && owner === id &&
+  return hasSales(grant) && grant.formWriting && owner === id &&
     Date.now() < formEditDeadline(row);
 }
 

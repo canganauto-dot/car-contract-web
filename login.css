@@ -77,6 +77,9 @@ html[data-starting] body > #startupThread.cloud-signin{
 }
 #startupThread.cloud-signin svg{flex:none;vertical-align:middle;stroke-linecap:round;stroke-linejoin:round}
 #startupThread [data-eye][aria-pressed=false] .eye-slash{display:none}
+#startupThread .password-field{display:grid;gap:7px;min-width:0}
+#startupThread .password-entry{position:relative;display:block;min-width:0}
+#startupThread.cloud-signin form .password-entry input:not([type=checkbox]){padding-left:50px}
 #startupThread.cloud-signin .login-field>span>svg{
   position:absolute;right:16px;pointer-events:none;
 }

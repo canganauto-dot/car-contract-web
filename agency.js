@@ -105,7 +105,7 @@ const AgencyChoice={
 // The server scopes the shared register and validates every branch in each
 // request. The branch filter here only narrows the already authorized rows.
 const AgencyRegister={
-  allowed(){return Cloud.formsReady&&!Cloud.agent&&!Cloud.restricted&&Cloud.canBrowseArchive();},
+  allowed(){return Cloud.formsReady&&!Cloud.agent&&!Cloud.restricted&&Cloud.canBrowseArchive(null,null,"agencies");},
   company(row){
     return row.companyName||Cloud.brands.find(c=>c.id===row.company)?.name||
       cfg.companies.find(c=>c.id===row.company)?.name||seed.config.companies.find(c=>c.id===row.company)?.name||row.company||"—";

@@ -5,7 +5,60 @@ import {
 } from "../worker/branches.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fixture } from "./db.mjs";
+import { fixture, staging } from "./db.mjs";
+import { permissions } from "../worker/management.mjs";
+import { editStaff } from "../worker/accounts.mjs";
+import { branchPolicy, canIssue, bankReaders } from "../worker/access.mjs";
+import { agencies } from "../worker/agencies.mjs";
+import { profile } from "../worker/session.mjs";
+import { changeForm } from "../worker/form-changes.mjs";
+import { reserve } from "../worker/numbers.mjs";
+
+test("northern branches share transfer defaults across brands without sharing staff archives",async t=>{
+  const db=staging(t),q=db.db,company="bakheet";
+  q.exec(`
+    UPDATE app__company_memberships SET role='administrator' WHERE employee_id='demo';
+    INSERT INTO app__companies(id,code,name,legal_name,active,created_at,shared_brand,brand_profile,plate_company_routing)
+      VALUES('second','imad','imad','imad',1,CURRENT_TIMESTAMP,1,'{}',1);
+    INSERT INTO app__company_memberships VALUES('second','demo','administrator',1,1,'contracts');
+  `);
+  const names=["أربيل","السليمانية","دهوك"];
+  const rules={archive:true,bankAll:false,forms:false,agencies:false,contracts:false,books:false,"book:0":true,"book:12001":true};
+  for(const name of names){
+    await createBranch(db,"demo",{action:"province_create",company,name});
+    const {id:branch}=q.prepare("SELECT id FROM app__branches WHERE company_id='test' AND name=?").get(name);
+    await permissions(db,"demo",{action:"document_permissions_save",company,branch,version:0,rules});
+  }
+  for(const [i,name] of names.entries()){
+    const {id:branch}=q.prepare("SELECT id FROM app__branches WHERE company_id='test' AND name=?").get(name);
+    const username="north."+i;
+    await editStaff(db,"demo",{company,action:"create",name:"موظف التجربة",username,password:crypto.randomUUID(),
+      role:"employee",departments:["contracts"],active:true,branchRoles:{[branch]:"employee"},writingBranchIds:[branch]});
+    const {employee}=q.prepare("SELECT employee FROM contract_private__handles WHERE username=?").get(username);
+    const memberships=(await profile(db,employee)).companies;
+    assert.equal(memberships.length,2);
+    for(const brand of memberships){
+      assert.deepEqual(brand.branches.map(b=>b.name),[name]);
+      assert.deepEqual(brand.documentAccess[name].defaults,rules);
+      const policy=await branchPolicy(db,employee,brand.id), [grant]=policy.values();
+      assert.equal(policy.size,1);
+      assert.equal(grant.archive,true);
+      assert.equal(grant.formWriting,false);
+      assert.deepEqual([...(await bankReaders(db,policy)).keys()],[grant.branch]);
+      for(const book of [0,"0",12001,"12001",12003,12004,4,3,184106,999999])
+        assert.equal(await canIssue(db,grant,{standaloneBook:book}),[0,12001].includes(Number(book)));
+      for(const contractType of ["cash","installment","exchange","external"])
+        assert.equal(await canIssue(db,grant,{contractType}),false);
+      const request={company:brand.id,branch:name,mode:"claim",record:crypto.randomUUID()};
+      await assert.rejects(reserve(db,employee,{...request,document:{standaloneBook:12003}}),{status:403});
+      await assert.rejects(reserve(db,employee,{...request,document:{standaloneBook:0},branch:names[(i+1)%3]}),{status:403});
+      await assert.rejects(changeForm(db,employee,{company:brand.id,action:"form_save",id:crypto.randomUUID(),
+        version:0,branch:name,data:{contractType:"cash",buyer:"اختبار"}}),{status:403});
+      await assert.rejects(agencies(db,employee,{company:brand.id,action:"agency_list"}),{status:403});
+      assert.equal((await branchPolicy(db,"demo",brand.id)).get(grant.branch).formWriting,true);
+    }
+  }
+});
 function setup(t) {
   const db = fixture(),
     q = db.db;

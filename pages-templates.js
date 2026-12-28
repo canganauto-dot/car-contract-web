@@ -159,6 +159,7 @@ const PagesTemplates = {
     dialog.innerHTML='<form method="dialog"><label>رمز اعتماد التصاميم<input type="password" autocomplete="off" required></label><footer><button value="publish" class="primary">اعتماد</button><button value="cancel" formnovalidate>إلغاء</button></footer></form>';
     document.body.append(dialog);
     dialog.querySelector("label").firstChild.textContent=title;
+    PasswordEntry.enhance(dialog);
     return new Promise(resolve=>{
       dialog.addEventListener("close",()=>{
         const key=dialog.returnValue==="publish" ? dialog.querySelector("input").value.trim() : "";

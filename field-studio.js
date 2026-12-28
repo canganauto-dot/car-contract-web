@@ -125,7 +125,7 @@ const FieldStudio = {
     if(member){
       const label=document.createElement("label"),choices=document.createElement("div");
       target=document.createElement("select");target.ariaLabel="إتاحة الكتاب";
-      target.add(new Option("جميع الفروع","all"));target.add(new Option("فروع محددة","selected"));
+      target.add(new Option("جميع الفروع حسب صلاحياتها","all"));target.add(new Option("فروع محددة","selected"));
       label.append("إتاحة الكتاب",target);choices.className="book-branches";choices.hidden=true;
       for(const branch of member.branches){
         const line=document.createElement("label"),box=document.createElement("input");
