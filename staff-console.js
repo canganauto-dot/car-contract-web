@@ -35,7 +35,7 @@ function staffDepartmentPicker(role,member,request){
     if(list.includes("sales"))hint.push("يظهر اسمه في قائمة البائعين ويمكنه كتابة فورماته وتعديلها.");
     if(list.includes("finance")&&!list.includes("contracts"))
       hint.push("يمكنه الاطلاع على جميع الفورمات المنشورة في فروعه.");
-    if(list.includes("hr"))hint.push("كشف المبيعات لكل الفروع للقراءة والطباعة فقط.");
+    if(list.includes("hr"))hint.push("عرض فورمات جميع الفروع وطباعتها واعتمادها أو رفضها، وتنزيل كشف المبيعات. لا يمكن مراجعة فورمة كتبتها أو سُجّلت باسمك.");
     if(list.includes("agent"))hint.push("للوكيل حق الاطلاع على نقل الملكية ومسح الباركود في كل الفروع.");
     if(list.length>1&&list.some(key=>key==="agent"||key==="hr"))
       hint.push("تظهر صلاحيات جميع الفروع في عرض منفصل من قائمة الأدوات.");

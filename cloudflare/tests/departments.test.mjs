@@ -49,6 +49,56 @@ function seedForms(db) {
   return keys;
 }
 
+for (const duties of [["hr"],["sales","hr"]]) {
+  test("HR review is limited to independent published forms: "+duties.join("+"), async t=>{
+    const db=setup(t), keys=seedForms(db);
+    await editStaff(db,"admin",{...staff,departments:duties});
+    const view={company,...(duties.length>1?{readAs:"hr"}:{})};
+    const review=(action,id,version=1,fields={})=>changeForm(db,"demo",{
+      ...view,id,version,action,approval_note:"تم التحقق",note:"نقص في المستندات",...fields
+    });
+    const listed=async()=>Object.fromEntries((await formsList(db,"demo",view)).map(r=>[r.id,r]));
+    const before=await listed();
+    assert.equal(before[keys.remote].can_review,true);
+    assert.equal(before[keys.mine].can_review,false);
+    assert.equal(before[keys.other].can_review,false);
+    for (const action of ["form_reject","form_approve"]) {
+      for(const id of [keys.mine,keys.other,keys.draft,keys.private])
+        await assert.rejects(review(action,id),forbidden);
+      await assert.rejects(review(action,keys.remote,1,{company:"bogus"}),forbidden);
+      await assert.rejects(review(action,keys.remote,1,{note:" ",approval_note:" "}),{status:400});
+    }
+    for (const action of ["form_remove_published","form_withdraw","form_correct"])
+      await assert.rejects(review(action,keys.remote,1,{data:{contractType:"cash",buyer:"changed"}}),forbidden);
+    await review("form_approve",keys.remote);
+    const approved=(await listed())[keys.remote];
+    assert.ok(approved.approved);
+    assert.equal(approved.my_approval,true);
+    assert.equal(approved.approval_note,"تم التحقق");
+    assert.equal(approved.approved_by,staff.name);
+    await assert.rejects(review("form_reject",keys.remote,1));
+    await review("form_reject",keys.remote,2);
+    const rejected=(await listed())[keys.remote];
+    assert.ok(rejected.rejected_at);
+    assert.equal(rejected.approved,null);
+    assert.equal(rejected.rejected_by_name,staff.name);
+    assert.equal(rejected.rejection_note,"نقص في المستندات");
+    assert.equal(rejected.approval_note,null);
+    await assert.rejects(review("form_approve",keys.remote,3),forbidden);
+    const detail=await formDetail(db,"demo",{...view,id:keys.remote});
+    assert.equal(detail.can_edit_own,false);
+    assert.equal(detail.rejection_note,rejected.rejection_note);
+    assert.equal(detail.data.buyer,"remote");
+  });
+}
+test("requesting the HR view cannot authorize a reviewer without HR", async t=>{
+  const db=setup(t), keys=seedForms(db);
+  await editStaff(db,"admin",{...staff,departments:["contracts","finance"]});
+  for(const action of ["form_approve","form_reject"])
+    await assert.rejects(changeForm(db,"demo",{action,company,readAs:"hr",id:keys.remote,
+      version:1,approval_note:"نعم",note:"نقص"}),forbidden);
+});
+
 for (let bits=1; bits<32; bits++) {
   const duties=primary.filter((_,i)=>bits&(1<<i));
   test("department grants are order independent: "+duties.join("+"), async t=>{

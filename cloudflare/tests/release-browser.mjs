@@ -2535,6 +2535,60 @@ test("phone sales staff pick a form type before creation and keep its seller and
   assert.deepEqual(errors,[]);
 });
 
+test("HR can decide published forms and export the reviewer, time and notes with the decision",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=?").run(bcrypt.hashSync(password,4));
+  DB.db.exec(`
+    UPDATE app__employees SET display_name='مراجع المبيعات' WHERE id='demo';
+    UPDATE app__company_memberships SET role='staff',department='hr' WHERE employee_id='demo';
+    UPDATE app__branch_memberships SET role='employee' WHERE employee_id='demo';
+  `);
+  addPrintSeller(DB);
+  const insert=DB.db.prepare(`INSERT INTO contract_private__sales_forms
+    (id,company_id,branch_id,author,data,version,changed,published,first_release,created_at,editor_origin)
+    VALUES(?,'test',?,?,?,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,0)`);
+  for(const [buyer,branch] of [["الزبون الأول","br"],["الزبون الثاني","br2"],["الزبون الثالث","br"]])
+    insert.run(crypto.randomUUID(),branch,seller,JSON.stringify({buyer,contractType:"cash",formSellerId:seller,total:"30000000"}));
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  const dialog=page.locator(".review-dialog[open]");
+  for(const [buyer,choice,note,status] of [
+    ["الزبون الأول","اعتماد","تم التحقق","معتمدة"],
+    ["الزبون الثاني","رفض","مرفق غير واضح","مرفوضة"]
+  ]){
+    const row=page.locator("tr").filter({hasText:buyer});
+    if(choice==="رفض"){
+      await page.setViewportSize({width:390,height:824});
+      await row.getByRole("button",{name:buyer,exact:true}).click({timeout:5000});
+      await page.getByRole("button",{name:"مراجعة الاستمارة",exact:true}).click({timeout:5000});
+    }else await row.locator("button.form-state").click({timeout:5000});
+    await dialog.getByLabel("القرار").selectOption({label:choice});
+    await dialog.locator("textarea").fill(note);
+    await dialog.locator("button[type=submit]").click();
+    await row.locator(".form-state").filter({hasText:status}).waitFor({timeout:5000});
+  }
+  await page.setViewportSize({width:1280,height:900});
+  assert.equal(await page.locator('button[aria-label*="حذف الاستمارة"]').count(),0);
+  const downloading=page.waitForEvent("download",{timeout:5000});
+  await page.locator(".workspace-menu summary:visible").click();
+  await page.getByRole("button",{name:"تنزيل كشف المبيعات (Excel)"}).click({timeout:5000});
+  const file=await downloading;
+  assert.match(file.suggestedFilename(),/^كشف المبيعات .*\.xlsx$/);
+  // ExcelExport stores the worksheet XML uncompressed. Inspect the actual download.
+  const contents=await readFile(await file.path(),"utf8");
+  const report=Array.from(contents.matchAll(/<row [^>]*>(.*?)<\/row>/g),
+    row=>Array.from(row[1].matchAll(/<(?:t|v)>(.*?)<\/(?:t|v)>/g),cell=>cell[1]));
+  assert.deepEqual(report[0].slice(10),["الاعتماد","اسم المراجع","تاريخ القرار (بغداد)","ملاحظة الاعتماد أو سبب الرفض"]);
+  assert.equal(report.length,4);
+  const find=buyer=>report.find(row=>row[5]===buyer).slice(10);
+  for (const [buyer,status,note] of [["الزبون الأول","معتمدة","تم التحقق"],["الزبون الثاني","مرفوضة","مرفق غير واضح"]]){
+    const values=find(buyer);
+    assert.deepEqual(values,[status,"مراجع المبيعات",values[2],note]);
+    assert.match(values[2],/\d{2}:\d{2}/);
+  }
+  assert.deepEqual(find("الزبون الثالث"),["بانتظار الاعتماد","","",""]);
+  assert.deepEqual(errors,[]);
+});
+
 test("combined departments can be assigned, filtered, reopened on a phone and used in one session",async t=>{
   const DB=staging(t),password=crypto.randomUUID();
   DB.db.exec(`

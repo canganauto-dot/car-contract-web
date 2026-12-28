@@ -27,6 +27,24 @@ function hrView(member, p) {
   if (p.readAs === "hr" && !member.has_hr) throw new AuthError(403);
   return member.department === "hr" || p.readAs === "hr";
 }
+// HR reviews the same published records as the sales statement, even outside
+// its writing branches. A second duty must not let someone review their own sale.
+const independentReviewer = (actor, row, data) =>
+  ![row.author, row.original_author, data.formSellerId].includes(actor);
+
+export async function hrReviewScope(db, actor, p, row) {
+  if (!row.published || p.company !== row.brand ||
+      !independentReviewer(actor, row, row.data)) throw new AuthError(403);
+  const member = await staff(db, actor, p.company);
+  if (!hrView(member, p) || member.id !== row.company_id) throw new AuthError(403);
+  const scope = await db.prepare(`SELECT b.company_id AS company, b.id AS branch, b.code, b.name,
+    CASE WHEN ?=1 THEN (SELECT id FROM app__companies WHERE code='bakheet' AND shared_brand=1)
+    ELSE b.company_id END AS workspace
+    FROM app__branches b WHERE b.id=? AND b.company_id=? AND b.active=1`)
+    .bind(member.shared_brand, row.branch_id, member.id).first();
+  if (!scope?.workspace) throw new AuthError(403);
+  return {...scope, department:"hr"};
+}
 export const formEditDeadline = row => Date.parse(stamp(row.first_release)) + 7200000;
 
 // Imported UTC timestamps can carry different fractional precision. Always
@@ -135,6 +153,7 @@ export async function formsList(db, actor, p, detail = false) {
     ? "s.*"
     : `s.id,s.version,s.branch_id,s.author,s.approver,s.changed,s.published,
     s.created_at,s.approved,s.rejected_at,s.first_release,s.author_label,s.approver_label,s.contract_key,s.approval_note,
+    ${hr ? "s.original_author,s.rejection_note," : ""}
     CASE WHEN typeof(s.data)='text' THEN json_remove(s.data,'$.customerPhoto','$.formPhotos','$.bookValues') ELSE s.data END AS data`;
   const {
     rows: [results],
@@ -144,6 +163,7 @@ export async function formsList(db, actor, p, detail = false) {
       .prepare(
         `
  SELECT ${columns},b.name AS branch,c.code AS company,author.display_name AS authored,organizer.display_name AS organized,
+        ${hr ? "rejector.display_name AS rejected_by_name," : ""}
         approver.display_name AS reviewer,${hasDepartmentSQL("owner","sales")} AS author_sales
  FROM contract_private__sales_forms s JOIN app__companies c ON c.id=s.company_id AND c.active=1
  JOIN app__company_memberships role ON role.company_id=c.id AND role.active=1 AND role.employee_id=?
@@ -151,6 +171,7 @@ export async function formsList(db, actor, p, detail = false) {
  JOIN app__employees author ON author.id=s.author
  LEFT JOIN app__employees organizer ON organizer.id=s.original_author
  LEFT JOIN app__employees approver ON approver.id=s.approver
+ ${hr ? "LEFT JOIN app__employees rejector ON rejector.id=s.rejected_by" : ""}
  LEFT JOIN app__company_memberships owner ON owner.company_id=c.id AND owner.employee_id=s.author
  WHERE (c.id=? OR (?=1 AND c.shared_brand=1)) AND s.removed_at IS NULL
  AND NOT(s.first_release IS NULL AND s.contract_key IS NOT NULL AND EXISTS(
@@ -239,12 +260,15 @@ export async function formsList(db, actor, p, detail = false) {
         buyer,
         seller_name: null,
         seller_login: null,
+        can_review: independentReviewer(actor, r, data),
+        my_approval: r.approver === actor,
+        approval_note: r.approval_note,
+        rejection_note: r.rejection_note,
+        rejected_by_name: r.rejected_by_name,
         ...(detail
           ? {
               data,
               first_release: stamp(r.first_release),
-              approval_note: r.approval_note,
-              rejection_note: r.rejection_note,
               author_name: r.authored,
               can_edit_own: false,
               can_withdraw: false,

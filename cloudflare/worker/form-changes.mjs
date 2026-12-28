@@ -3,7 +3,7 @@ import {
   paymentConflict,
 } from "../../supabase/functions/contract-access/money.js";
 import { formFields } from "./form-fields.mjs";
-import { canWithdrawForm, editorLink, formEditDeadline } from "./forms.mjs";
+import { canWithdrawForm, editorLink, formEditDeadline, hrReviewScope } from "./forms.mjs";
 import { stillAdmin } from "./accounts.mjs";
 import { planClaim } from "./numbers.mjs";
 import { branchPolicy, canIssue } from "./access.mjs";
@@ -441,14 +441,18 @@ export async function changeForm(db, id, p, assignment = null) {
     : null;
   const desired =
     (action === "form_save" && p.branch) || old?.branch || link?.branch_name;
-  const grant = [...(await branchPolicy(db, id, company)).values()].find(
-    (b) => b.name === desired,
-  );
-  if (
+  const review = action === "form_approve" || action === "form_reject";
+  const hr = review && (p.readAs === "hr" || !origin || origin.department === "hr")
+    ? await hrReviewScope(db, id, p, old)
+    : null;
+  const grant = hr || (review && old.brand === company
+    ? origin
+    : [...(await branchPolicy(db, id, company)).values()].find(b => b.name === desired));
+  if (!hr && (
     !grant?.member ||
     !["management", "contracts", "sales"].includes(grant.department) ||
     (old && !origin?.member)
-  )
+  ))
     deny();
   if (
     (writes || action === "form_withdraw") &&
@@ -623,7 +627,7 @@ export async function changeForm(db, id, p, assignment = null) {
     }
   } else if (action === "form_approve") {
     if (
-      !grant.manager ||
+      !(grant.manager || hr) ||
       !old.published ||
       old.rejected_at ||
       (old.approved && old.approver !== id)
@@ -645,7 +649,7 @@ export async function changeForm(db, id, p, assignment = null) {
       approval_note: note,
     });
   } else if (action === "form_reject") {
-    if (!grant.manager || !old.published || old.rejected_at) deny();
+    if (!(grant.manager || hr) || !old.published || old.rejected_at) deny();
     const note = String(p.note ?? "").trim();
     if (!note || note.length > 240) invalid();
     Object.assign(row, resetReview, {
@@ -670,6 +674,12 @@ export async function changeForm(db, id, p, assignment = null) {
   if (row.version !== p.version) throw new Conflict();
   row.version += editor && !old ? 2 : 1;
   const tasks = assignment ? [assignment] : [];
+  if (hr) tasks.push(expect(db, `EXISTS(SELECT 1 FROM app__company_memberships m
+    JOIN app__employees e ON e.id=m.employee_id AND e.active=1
+    JOIN app__companies c ON c.id=m.company_id AND c.active=1
+    JOIN app__branches b ON b.company_id=c.id AND b.id=? AND b.active=1
+    WHERE m.employee_id=? AND m.company_id=? AND m.active=1 AND ${hasDepartmentSQL("m","hr")})`,
+    row.branch_id, id, row.company_id));
   if (grant.admin && (action === "form_withdraw" || (action === "form_publish" && old?.first_release)))
     tasks.push(stillAdmin(db, id, grant.company));
   if (link)

@@ -160,7 +160,7 @@ const Cloud = {
     if(member.readAs)return [member.readAs];
     return member.departments?.length?member.departments:[member.department||"contracts"];
   },
-  // HR and agent access cover all branches for one read-only purpose.
+  // HR reviews published forms across branches. Agents only read transfers.
   // Their views never contribute branches to the employee's normal workspace.
   get otherViews(){
     const c=this.company;
@@ -236,7 +236,7 @@ const Cloud = {
     // Agency saves carry the tenant in workspace. An omitted company keeps the
     // existing choice on inline edits, and an empty code means a typed name.
     const company=action==="agency_save"&&data.workspace?data.company:data.company||this.company?.id;
-    if(this.company?.readAs&&["forms_list","form_read","form_photo","ownership_list","ownership_open","ownership_branches","qr_read"].includes(action))
+    if(this.company?.readAs&&["forms_list","form_read","form_photo","form_approve","form_reject","ownership_list","ownership_open","ownership_branches","qr_read"].includes(action))
       data={...data,readAs:this.company.readAs};
     const body=JSON.stringify({...data,company,action});
     if(token&&["list","forms_list","document_page","ownership_list","alerts"].includes(action))return this.sharedList(body,token,signal,action);
