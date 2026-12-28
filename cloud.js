@@ -927,7 +927,7 @@ const Cloud = {
   },
   documentEntry(row,summary){
     return {
-      bankUpdate:row.bankUpdate,
+      bankUpdate:row.bankUpdate,linkedSeller:row.linkedSeller,
       summary,foreignDraft:!!row.foreignDraft,kind:row.type,id:row.type+":"+row.record,cloudVersion:row.version,cloudRevision:row.revision,
       cloudSigned:row.signed,last_scan:row.last_scan,seller:row.seller,publisher:row.publisher,organizer:row.organizer,updatedAt:Date.parse(row.changed),qrIds:row.codes,
       data:{...row.data,recordId:row.record,companyId:row.company,numberBranch:row.branch}

@@ -153,6 +153,10 @@ test("a seller reassignment on the form survives a replacement from an older con
   assert.equal(JSON.parse(row.data).formSellerId, otherSeller);
   assert.equal(JSON.parse(row.data).formSellerName, "البائع الجديد");
   assert.equal(JSON.parse(row.data).buyerPhone, "07700000000");
+  assert.deepEqual(replacement.linkedSeller,{id:otherSeller,name:"البائع الجديد"});
+  const stored=async revision=>revisionData(db,db.db.prepare("SELECT * FROM app__revisions WHERE id=?").get(revision));
+  assert.equal((await stored(first.revision)).formSellerId, seller);
+  assert.equal((await stored(replacement.revision)).formSellerId, otherSeller);
 });
 test("an unsuccessful replacement rolls back the form, history, alerts and archive source together", async (t) => {
   const db = setup(t);

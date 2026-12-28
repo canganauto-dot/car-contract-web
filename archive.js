@@ -147,7 +147,7 @@ const Archive = {
       if(Cloud.enabled)await Cloud.checkReplacement(data,!PrintPlan.isBook(data));
       if(!current())return false;
       this.editSource={entry:full,request:crypto.randomUUID()};
-      return Services.openEntry({kind:"draft",id:"draft:"+data.recordId,data,cloudVersion:full.cloudVersion},current);
+      return Services.openEntry({kind:"draft",id:"draft:"+data.recordId,data,cloudVersion:full.cloudVersion,linkedSeller:full.linkedSeller},current);
     };
     if($("archiveViewer").open)$("archiveViewer").close();
     return Cloud.formsReady?SalesForms.launchDocument("جارٍ فتح واجهة الملء",open):open();

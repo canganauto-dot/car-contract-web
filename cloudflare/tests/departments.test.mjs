@@ -12,7 +12,7 @@ import { issue } from "../worker/issue.mjs";
 import { sellers } from "../worker/management.mjs";
 import { transfers } from "../worker/ownership.mjs";
 import { saveBrand } from "../worker/review.mjs";
-import { documents } from "../worker/archive.mjs";
+import { documents, revisionData } from "../worker/archive.mjs";
 
 const company = "bakheet";
 const primary = ["contracts","sales","finance","hr","agent"];
@@ -111,7 +111,8 @@ for (let bits=1; bits<32; bits++) {
   });
 }
 
-for (const seller of ["demo","other"]) test("contracts and sales convert and issue once with seller "+seller,async t=>{
+for (const variant of ["demo","other","legacy"]) test("contracts and sales convert and issue once with seller "+variant,async t=>{
+  const seller=variant==="legacy"?"other":variant;
   const db=setup(t);
   await editStaff(db,"admin",{...staff,departments:["sales","contracts"]});
   if(seller!=="demo")db.db.exec(`
@@ -125,23 +126,42 @@ for (const seller of ["demo","other"]) test("contracts and sales convert and iss
   const change=(action,version)=>changeForm(db,seller,{action,version,id,company,branch:"A",data});
   await change("form_save",0);
   await change("form_publish",1);
+  if(variant==="legacy")db.db.prepare("UPDATE contract_private__sales_forms SET data=json_remove(data,'$.formSellerId') WHERE id=?").run(id);
   const form=await formDetail(db,"demo",{id,company});
   assert.equal(form.can_edit_own,seller==="demo");
   if(seller!=="demo")await assert.rejects(changeForm(db,"demo",
     {action:"form_correct",company,id,version:form.version,data:{...data,buyer:"اسم مختلف"}}),forbidden);
   const {record}=await convertForm(db,"demo",{company,id,version:form.version});
   assert.ok(record);
+  const expectedSeller={id:seller,name:seller==="demo"?"موظف الفرع":"بائع آخر"};
+  const draft=await documents(db,"demo",{company,mode:"entry",kind:"draft",record});
+  assert.deepEqual(draft.rows[0].linkedSeller,expectedSeller);
   const ticket=db.db.prepare("SELECT label FROM contract_private__reservations WHERE client_key=?").get(record);
+  // Older clients allow the writer to select themselves on somebody else's form.
   const result=await issue(db,"demo",{action:"issue",company,record,version:1,confirmedPrint:true,
-    printRequest:crypto.randomUUID(),config:{design:{}},data:{...data,companyId:company,recordId:record,
+    printRequest:crypto.randomUUID(),config:{design:{},fixed:{organizer:"موظف الفرع"}},
+    data:{...data,companyId:company,recordId:record,formSellerId:"demo",formSellerName:"موظف الفرع",
       contractDate:new Date().toISOString().slice(0,10),number:ticket.label,numberBranch:"A"}});
   assert.ok(result.revision);
+  assert.deepEqual(result.linkedSeller,expectedSeller);
+  const fields=await revisionData(db,db.db.prepare("SELECT * FROM app__revisions WHERE id=?").get(result.revision));
+  const index=JSON.parse(db.db.prepare("SELECT fields FROM cf_revision_index WHERE revision_id=?").get(result.revision).fields);
+  for(const v of [fields,index]){
+    assert.equal(v.formSellerId,seller);
+    assert.equal(v.formSellerName,expectedSeller.name);
+  }
   const linked=await formDetail(db,"demo",{id,company});
-  assert.equal(linked.data.formSellerId,seller);
+  if(variant==="legacy"){
+    assert.ok(!linked.data.formSellerId);
+    assert.equal(db.db.prepare("SELECT author FROM contract_private__sales_forms WHERE id=?").get(id).author,seller);
+  }else assert.equal(linked.data.formSellerId,seller);
   assert.equal(linked.can_edit_own,false);
   assert.equal(db.db.prepare("SELECT COUNT(*) n FROM contract_private__sales_forms").get().n,1);
   const archive=await documents(db,"demo",{company,mode:"archive",collection:"contracts"});
-  assert.equal(archive.rows.find(row=>row.record===record).seller,seller==="demo"?"موظف الفرع":"بائع آخر");
+  const archived=archive.rows.find(row=>row.record===record);
+  assert.equal(archived.seller,expectedSeller.name);
+  assert.equal(archived.data.formSellerId,seller);
+  assert.equal(archived.organizer,"موظف الفرع");
 });
 
 test("sales with finance has one alert per event, personal corrections only, no archive or approvals", async t=>{

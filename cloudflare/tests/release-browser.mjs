@@ -2053,6 +2053,7 @@ test("instalment overage warns before printing and keeps the final date without 
 test("converting an approved cash form and printing it without edits keeps the approval", async t => {
   const {DB,password}=await printWorkspace(t);
   addPrintSeller(DB);
+  DB.db.exec("INSERT INTO cf_employee_departments VALUES('test','demo','sales')");
   const {page,errors}=await signIn(t,DB,"demofixture",password);
   const form={id:crypto.randomUUID(),company:"bakheet",branch:"A",data:await page.evaluate(seller=>
     SalesForms.publication({...fresh(),companyId:"bakheet",contractType:"cash",buyer:"تجربة البيع",
@@ -2071,6 +2072,9 @@ test("converting an approved cash form and printing it without edits keeps the a
     };
   },form);
   const before=sale();
+  const sellerInput=page.locator('form-paper-viewer select[data-key="formSellerId"]:visible');
+  assert.equal(await sellerInput.inputValue(),seller);
+  assert.ok(await sellerInput.isDisabled());
   DB.db.prepare("UPDATE contract_private__print_layouts SET settings=? WHERE company_id='test' AND digest=X'01'")
     .run(await page.evaluate(()=>JSON.stringify({design:cfg.design})));
   await page.locator("#printShortcut").click();
@@ -2080,6 +2084,8 @@ test("converting an approved cash form and printing it without edits keeps the a
   const after=sale();
   assert.deepEqual(JSON.parse(after.data),JSON.parse(before.data));
   assert.deepEqual(after,before);
+  assert.ok(await sellerInput.isDisabled());
+  assert.equal(await page.evaluate(()=>d.formSellerId),seller);
   assert.deepEqual(errors,[]);
 });
 
@@ -2118,6 +2124,7 @@ test("contract print archives immediately, export replaces and a new number crea
   };
   const first=await issue();
   assert.equal(await page.locator("#contractNumber").isEditable(),false);
+  assert.ok(await page.locator('#contractPaper select[data-key="formSellerId"]:visible').isDisabled());
   assert.equal(await page.locator('#contractPaper [data-key="number"]').isEditable(),false);
   assert.equal(first.prints,1);
   assert.equal(calls.filter(k=>k==="issue").length,1);

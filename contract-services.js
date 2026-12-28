@@ -697,6 +697,18 @@ class ContractServices {
     }
     return d===next;
   }
+  // The link belongs to this document only. A new copy gets a new record ID.
+  bindFormSeller(seller, refresh=false){
+    const previous=this.sellerRecord;
+    this.sellerRecord=seller?.id?d.recordId:null;
+    const changed=previous!==this.sellerRecord||this.sellerRecord&&
+      (d.formSellerId!==seller.id||d.formSellerName!==seller.name);
+    if(this.sellerRecord){
+      d.formSellerId=seller.id;
+      d.formSellerName=seller.name||"";
+    }
+    if(refresh&&changed)ContractPaper.refresh(true);
+  }
   async openEntry(entry, current=()=>true, empty=false) {
     if(!current())return false;
     const checkAccess=()=>{
@@ -722,6 +734,7 @@ class ContractServices {
     const opened=normalizeData(clone(entry.data));
     d=opened;
     if (!d.recordId) d.recordId = "contract-" + crypto.randomUUID();
+    this.bindFormSeller(entry.kind==="draft"?entry.linkedSeller:null);
     this.home = false;
     document.body.classList.remove("home-mode");
     $("homeScreen").hidden = true;
@@ -817,9 +830,10 @@ class ContractServices {
     const previous=this.library.entries.find(e=>e.kind==="printed"&&e.data.recordId===data.recordId);
     const same=!!previous&&previous.cloudRevision===result.revision;
     const {rewriteRevision,...issued}=data;
+    if(result.linkedSeller)Object.assign(issued,{formSellerId:result.linkedSeller.id,formSellerName:result.linkedSeller.name});
     const entry={kind:"printed",id:"printed:"+data.recordId,data:result.transferExcluded?{...issued,transferExcluded:true}:issued,
       cloudRevision:result.revision,cloudVersion:result.version,cloudSigned:result.signed??(same&&!!previous.cloudSigned),
-      seller:data.formSellerName||previous?.seller,
+      linkedSeller:result.linkedSeller,seller:issued.formSellerName||previous?.seller,
       organizer:(same&&previous.organizer)||Cloud.account?.name||data.organizer,
       updatedAt:Date.parse(result.issuedAt)||(same?previous.updatedAt:Date.now())};
     this.library.entries=[entry,...this.library.entries.filter(e=>e.data.recordId!==data.recordId)];
@@ -912,6 +926,7 @@ class ContractServices {
     if(this.pendingData?.recordId===d.recordId)this.pendingData=null;
     d.rewriteRevision=entry.cloudRevision||String(entry.updatedAt);
     Archive.editSource={entry,request:crypto.randomUUID()};
+    this.bindFormSeller(entry.linkedSeller,true);
     Workbench.form();
     this.cleanDraft={id:d.recordId,signature:this.fingerprint(d)};
   }

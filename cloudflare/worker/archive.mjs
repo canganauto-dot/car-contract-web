@@ -386,6 +386,7 @@ export async function documents(db, id, p, linkLimit = 25) {
     ${overview && nominations ? `(SELECT n.status FROM cf_bank_updates n WHERE n.contract_id=c.id ORDER BY n.seq DESC LIMIT 1) AS bank_status,`
       : nominations ? `(SELECT json_object('status',n.status,'stamp',n.stamp,'author',n.author,'note',substr(n.note,1,${p.report===true ? 2000 : 140}))
       FROM cf_bank_updates n WHERE n.contract_id=c.id ORDER BY n.seq DESC LIMIT 1) AS bank_update,` : ""}
+    ${mode === "entry" ? "f.published IS NOT NULL AND f.removed_at IS NULL AND f.rejected_at IS NULL AS live_form," : ""}
     ${overview && nominations ? "" : `CASE WHEN typeof(f.data)='text' THEN json_object('formSellerId',f.data->>'$.formSellerId') ELSE f.data END AS form_data,f.author_label,f.author AS form_author,${hasDepartmentSQL("ms","sales")} AS author_sales,
     ${signed} AS signed,`}
     ${overview && !nominations ? "NULL" : "(SELECT group_concat(t.page_id) FROM contract_private__transfer_prints t WHERE t.revision_id=r.id)"} AS pages
@@ -528,7 +529,7 @@ export async function documents(db, id, p, linkLimit = 25) {
     }
     // Keep the dashboard's ID and label from the same published revision.
     // Only fall back to the linked form for legacy sales without either field.
-    let sellerId, seller;
+    let sellerId, seller, linkedSeller;
     if ((overview || dashboard) && (data.formSellerId || data.formSellerName)) {
       sellerId = data.formSellerId;
       seller = data.formSellerName;
@@ -536,6 +537,9 @@ export async function documents(db, id, p, linkLimit = 25) {
       const source = await jsonObject(db, row.form_data);
       sellerId = source.formSellerId || (row.author_sales ? row.form_author : null);
       seller = sellerId ? row.author_label : null;
+      // Keep the live assignment separate from the immutable printed version.
+      if (!book && row.live_form && sellerId && (source.formSellerId || data.contractType !== "external"))
+        linkedSeller = { id: sellerId, name: seller };
     }
     if (!seller && sellerId) {
       if (!missingNames.has(sellerId)) missingNames.set(sellerId, []);
@@ -561,6 +565,7 @@ export async function documents(db, id, p, linkLimit = 25) {
       revision: overview ? undefined : printed ? row.revision : null,
       seller:
         (seller || data.formSellerName || (book ? row.author : null)) ?? null,
+      ...(linkedSeller ? { linkedSeller } : {}),
       organizer:overview ? undefined : organizer,
       publisher:overview ? undefined : mode === "archive" && !book ? row.publisher : null,
       signed: printed && !!row.signed,
@@ -574,7 +579,7 @@ export async function documents(db, id, p, linkLimit = 25) {
           : null,
       data: mode === "entry" ? data : {
         ...(overview ? overviewData(data) : summary(data)),
-        ...(!book && (data.formSellerId||sellerId)?{formSellerId:data.formSellerId||sellerId}:{}),
+        ...(!book && (sellerId||data.formSellerId)?{formSellerId:sellerId||data.formSellerId}:{}),
         ...(dashboard ? {plan:schedule(row,data)} : report?reportFields(data):{}),
       },
       ...(nominations && row.bank_update ? {bankUpdate:JSON.parse(row.bank_update)} : {}),
@@ -596,6 +601,7 @@ export async function documents(db, id, p, linkLimit = 25) {
       if (!name) continue;
       for (const idx of missingNames.get(sellerId) || []) {
         rows[idx].seller = name;
+        if (rows[idx].linkedSeller) rows[idx].linkedSeller.name = name;
         if (mode === "entry" && !rows[idx].data.formSellerId)
           Object.assign(rows[idx].data, {
             formSellerId: sellerId,

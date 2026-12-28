@@ -2636,6 +2636,11 @@ const SalesForms = {
   async sellerOptions(select,f){
     const company=f.data.companyId||Cloud.company.id,branch=f.branch;
     try{
+      if(f.data.recordId&&f.data.recordId===Services.sellerRecord){
+        select.disabled=true;
+        select.title="البائع محدد في الفورمة المنشورة. يمكن للإدارة تغييره من الفورمة.";
+        return;
+      }
       if((f.published||f.first_release||f.revising||f.version&&f.data.formSellerId)&&Cloud.brands.find(b=>b.id===company)?.role!=="administrator"){
         select.disabled=true;return;
       }
@@ -3113,6 +3118,9 @@ const SalesForms = {
       }
       if(!result?.published)throw Error("تعذّر تأكيد نشر الفورمة.");
       entry.state=result;this.registerCache?.clear();
+      if(d===source&&source.formSellerId){
+        Services.bindFormSeller({id:source.formSellerId,name:source.formSellerName},true);
+      }
       if(d===source)$("saveStatus").textContent=result.unchanged?"الفورمة المنشورة مطابقة للبيانات الحالية":
         updating?"تم تعديل الفورمة وهي بانتظار الاعتماد":"تم نشر الفورمة وهي بانتظار الاعتماد";
     });

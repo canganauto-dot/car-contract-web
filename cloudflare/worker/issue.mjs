@@ -74,12 +74,21 @@ const ticketSql = `SELECT a.*,w.version,w.draft,w.draft_owner,w.draft_removed_at
  LEFT JOIN app__contracts c ON c.client_key=a.client_key LEFT JOIN app__revisions r ON r.id=c.current_revision_id
  LEFT JOIN contract_private__repeat_contracts rep ON rep.client_key=a.client_key WHERE a.client_key=?`;
 const changed = (db) => expect(db, "changes()=1");
-async function formPlan(db, g, id, p, r, now, jobs, out, confirm, revision) {
-  const data = p.data;
+function publishedSeller(sale) {
+  if (!sale?.published || sale.removed_at || sale.rejected_at) return null;
+  // Older sales forms used their author, before a separate seller ID existed.
+  return sale.data.formSellerId ||
+    (sale.author_sales && sale.data.contractType !== "external" ? sale.author : null);
+}
+// Resolve the link once, before validating the seller or comparing revisions.
+// Its version guard also protects the sale from a concurrent reassignment.
+async function linkedForm(db, g, id, p, r, jobs) {
   const sale = await stmt(
     db,
-    `SELECT f.*,co.code brand,e.display_name employee FROM contract_private__sales_forms f
-   JOIN app__companies co ON co.id=f.company_id LEFT JOIN app__employees e ON e.id=f.author WHERE f.id=?
+    `SELECT f.*,co.code brand,e.display_name employee,${hasDepartmentSQL("ms","sales")} AS author_sales
+   FROM contract_private__sales_forms f
+   JOIN app__companies co ON co.id=f.company_id LEFT JOIN app__employees e ON e.id=f.author
+   LEFT JOIN app__company_memberships ms ON ms.employee_id=f.author AND ms.company_id=f.company_id WHERE f.id=?
    OR (? IS NULL AND f.contract_key=?) LIMIT 1`,
     r.form_id,
     r.form_id,
@@ -93,8 +102,7 @@ async function formPlan(db, g, id, p, r, now, jobs, out, confirm, revision) {
       scope.workspace !== g.workspace ||
       scope.code !== g.code
     ) {
-      if (confirm) out.formPublicationHeld = true;
-      return null;
+      return { sale: null, scope: null };
     }
     jobs.push(
       expect(
@@ -106,6 +114,16 @@ async function formPlan(db, g, id, p, r, now, jobs, out, confirm, revision) {
       ),
     );
     sale.data = await jsonObject(db, sale.data);
+  } else if (r.form_id) deny();
+  return { sale, scope };
+}
+async function formPlan(db, { sale, scope }, id, p, r, now, jobs, out, confirm, revision) {
+  const data = p.data;
+  if (!scope) {
+    if (confirm) out.formPublicationHeld = true;
+    return null;
+  }
+  if (sale) {
     if (
       sale.removed_at ||
       sale.rejected_at ||
@@ -124,7 +142,7 @@ async function formPlan(db, g, id, p, r, now, jobs, out, confirm, revision) {
       if (confirm) out.formPublicationHeld = true;
       return sale;
     }
-  } else if (r.form_id) deny();
+  }
   const correcting = !!sale?.published;
   const clean = formFields(data, false);
   keepFormDetails(clean, sale, data);
@@ -539,7 +557,12 @@ async function perform(db, id, p) {
   );
   delete data.signedFile;
   delete data.updatedAt;
+  const link = book ? null : await linkedForm(db, g, id, p, r, jobs);
   if (!book) {
+    // The published form owns the sale. An administrator can reassign it on
+    // the form, including while another employee has an older draft open.
+    const assigned = publishedSeller(link.sale);
+    if (assigned) data.formSellerId = assigned;
     if (!(await canIssue(db, g, { standaloneBook: "0" })))
       data.transferExcluded = true;
     if (data.contractType !== "external" || data.formSellerId) {
@@ -599,7 +622,7 @@ async function perform(db, id, p) {
     ? null
     : await formPlan(
         db,
-        g,
+        link,
         id,
         { ...p, data },
         r,
@@ -789,6 +812,9 @@ async function perform(db, id, p) {
   }
   const answer = {
     ...out,
+    ...(publishedSeller(sale)
+      ? { linkedSeller: { id: data.formSellerId, name: data.formSellerName } }
+      : {}),
     revision: key,
     version: duplicate ? version : version + 1,
     layoutShared:
