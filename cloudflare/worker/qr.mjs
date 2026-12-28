@@ -3,6 +3,7 @@ import { branchPolicy } from "./access.mjs";
 import { jsonObject, unpack } from "./data.mjs";
 import { revisionData } from "./archive.mjs";
 import { hasValue, mergeFields, savedField } from "./transfer-values.mjs";
+import BranchBrands from "../../branch-brands.js";
 
 const staffKeys = new Set([
   "number",
@@ -203,6 +204,20 @@ export async function verifyCode(db, id, staff = null, scan = null, agentView = 
     (scope.manager || ["agent", "contracts", "management"].includes(scope.department))
   ) {
     const fallback = [];
+    const cars = result.brand?.code === BranchBrands.cars;
+    const customerTransfer = q.sheet_key?.startsWith("book:12001/");
+    // Use the issuer and signatory on the printed letter, even if the company
+    // profile is edited later. Do not add either field to the public selection.
+    if (cars && !hidden.has("company") && !hidden.has("shortCompany")) {
+      const name = ["company","shortCompany"].map(key => printed.find(f => f.key === key)?.value).find(hasValue);
+      if (name && !result.fields.some(f => f.key === "company")) result.brand.printedName = name;
+    }
+    if (customerTransfer) {
+      const previous = savedField(saved, "externalBuyer");
+      if (previous != null) fallback.push({key:"externalBuyer",label:"المشتري القديم",value:String(previous).slice(0,2000)});
+      const buyer = result.fields.find(f => f.key === "buyer");
+      if (buyer?.label === "المشتري") buyer.label = "الزبون الجديد";
+    }
     if (saved) {
       const labels = { plate:"رقم اللوحة", car:"المركبة", vin:"الشاصي", number:"العدد",
         cashTransferNote:"ملاحظة نقل الملكية", organizer:"المنظّم" };
@@ -214,7 +229,7 @@ export async function verifyCode(db, id, staff = null, scan = null, agentView = 
     }
     result.staffFields = mergeFields(printed, fallback).filter(
       (f) =>
-        staffKeys.has(f.key) &&
+        (staffKeys.has(f.key) || (cars && f.key === "manager") || (customerTransfer && f.key === "externalBuyer")) &&
         !hidden.has(f.key) &&
         !result.fields.some((shown) => shown.key === f.key),
     ).map(complete);

@@ -63,7 +63,7 @@ const VariableRules = {
   companyKey(key){return Object.hasOwn(this.company,key)||/^headerCompany[012]$/.test(key)||cfg.companyFields?.some(f=>f.key===key);},
   companyText(key,item){
     if(/^headerCompany[012]$/.test(key))return PaperLayout.companyLines(item)[Number(key.at(-1))];
-    if(key==="company"&&!item.fullName)return "شركة "+item.name+" للتجارة العامة والوكالات التجارية محدودة المسؤولية";
+    if(key==="company"&&!item.fullName)return item.id===BranchBrands.cars?item.name:"شركة "+item.name+" للتجارة العامة والوكالات التجارية محدودة المسؤولية";
     if(key==="transferAddressee"&&!item.transferAddressee)return "وكيل شركة "+item.name;
     if(key==="address"&&!item.address&&item.id!==BranchBrands.cars)return "بغداد - الدورة";
     return Object.hasOwn(this.company,key)?item[this.company[key]]:item.values?.[key];

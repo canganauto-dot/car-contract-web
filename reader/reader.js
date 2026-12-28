@@ -94,10 +94,12 @@ const ContractReader = (() => {
       if (issuer.hidden) return;
       const src=brand.logo ?? brandLogo?.(brand.code) ?? "";
       const local=/^assets\/media\/[a-f0-9]{64}\.(?:png|jpe?g|webp|gif)$/.test(src);
-      if (!local && !/^data:image\/(?:png|jpeg|webp|gif);base64,/.test(src)) { issuer.textContent=brand.name;return; }
+      const title=brand.printedName || brand.name;
+      if (!local && !/^data:image\/(?:png|jpeg|webp|gif);base64,/.test(src)) { issuer.textContent=title;return; }
       const img=new Image();img.alt=brand.name;
-      img.onerror=()=>{if(issuer.contains(img))issuer.textContent=brand.name;};
+      img.onerror=()=>{if(issuer.contains(img))issuer.textContent=title;};
       img.src=local?new URL(src,base):src;issuer.append(img);
+      if(brand.printedName)issuer.append(title);
     }
     async function check(code) {
       id=code;stop();checking?.abort();checking=new AbortController();

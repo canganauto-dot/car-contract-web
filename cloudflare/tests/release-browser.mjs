@@ -1124,6 +1124,18 @@ test("northern staff see exactly two transfers on desk and in the book editor",a
     return [printedCompany(d),co().manager,VariableRules.companyText("address",co()),$("bookCompany").disabled,
       [...$("bookCompany").options].map(o=>o.value),Plate.suggestedCompany(d),await Services.selectCompany("bakheet")];
   }),[cars,"مدير السيارات","",true,[cars],"",false]);
+  assert.deepEqual(await page.evaluate(()=>{
+    const background={type:"image",id:"transfer-letterhead",binding:"company",w:210,h:297,x:0,y:0};
+    const page={id:100000001,sourcePage:0,name:"نقل ملكية",nodes:[background]};
+    const box=document.createElement("div");
+    const values={...ctx,externalBuyer:"المالك الأول"};
+    DocumentQR.draw(box,{qrFields:["buyer","vin"]},page.id,values,false,page);
+    const payload=JSON.parse(box.dataset.qrPayload);
+    const privateValues=Object.fromEntries(payload.letter.map(f=>[f.key,f.value]));
+    const title=App.renderNode(background,page.id,false,page).textContent;
+    return [payload.fields.map(f=>f.key),privateValues.company,privateValues.manager,
+      privateValues.externalBuyer,title.trim(),page.nodes.length];
+  }),[["buyer","vin"],"شركة السيارات","مدير السيارات","المالك الأول","شركة السيارات",1]);
   await page.setViewportSize({width:390,height:780});
   const tools=page.locator("#workspaceHeader .workspace-menu");
   await tools.locator("summary").click();

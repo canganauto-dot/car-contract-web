@@ -79,6 +79,45 @@ test("a supplemental agent can scan out of branch in agent view without gaining 
   assert.ok(!(await run("ownership_list")).some(row=>row.id===id));
 });
 
+test("the northern issuer and signer follow the exact QR, including a customer transfer's second sheet",async t=>{
+  const {db,run,make,agent}=await setup(t);
+  db.exec(`INSERT INTO app__companies(id,code,name,legal_name,active,created_at,shared_brand,brand_profile,plate_company_routing)
+    VALUES('cars','bakheet_auto','شركة السيارات','اسم أحدث',1,CURRENT_TIMESTAMP,1,'{"manager":"مدير أحدث"}',1)`);
+  const letter=[
+    {key:"company",label:"الشركة",value:"شركة السيارات المطبوعة"},
+    {key:"manager",label:"المدير المفوض",value:"مدير وقت الطباعة"}
+  ];
+  for(const customer of [false,true]){
+    const page=customer?"100000001":"0",id=make({sheet:customer?"book:12001/"+page:"book:0/0"});
+    db.prepare("UPDATE app__revisions SET custom_fields=? WHERE id='rev'").run(JSON.stringify({
+      printCompanyId:"bakheet_auto",standaloneBook:customer?"12001":"0",externalBuyer:"الاسم السابق",
+      verificationCodes:{[page]:{id}}
+    }));
+    db.prepare("INSERT INTO contract_private__ownership_letter_content(id,fields) VALUES(?,?)").run(id,JSON.stringify(letter));
+    assert.deepEqual(await run("qr_verify",{id}),{locked:true});
+    for(const token of [undefined,agent]){
+      const info=await run("qr_read",{id},token);
+      assert.equal(info.brand.printedName,letter[0].value);
+      assert.equal(info.staffFields.find(f=>f.key==="manager").value,letter[1].value);
+      assert.equal(info.staffFields.find(f=>f.key==="externalBuyer")?.value,customer?"الاسم السابق":undefined);
+      assert.equal(info.fields.find(f=>f.key==="buyer").label,customer?"الزبون الجديد":"المشتري");
+    }
+    db.prepare("UPDATE public__ownership_qr SET app_only=0,hidden_keys=? WHERE id=?").run('["manager","company","externalBuyer"]',id);
+    const hidden=await run("qr_read",{id},agent);
+    assert.equal(hidden.brand.printedName,undefined);
+    assert.ok(!hidden.staffFields.some(f=>["company","externalBuyer","manager"].includes(f.key)));
+    db.prepare("UPDATE public__ownership_qr SET hidden_keys='[]' WHERE id=?").run(id);
+    const outside=await run("qr_verify",{id});
+    assert.equal(outside.brand.printedName,undefined);
+    assert.equal(outside.staffFields,undefined);
+    assert.ok(!outside.fields.some(f=>["company","externalBuyer","manager"].includes(f.key)));
+    db.prepare("UPDATE public__ownership_qr SET approved=0 WHERE id=?").run(id);
+    const revoked=await run("qr_read",{id},agent);
+    assert.equal(revoked.brand.printedName,undefined);
+    assert.equal(revoked.staffFields,undefined);
+  }
+});
+
 test("plate fallback is bound to the printed QR and respects hidden, private and revoked fields", async t=>{
   const {db,run,make,agent}=await setup(t);
   const id=make({locked:0}), other=make({locked:0});

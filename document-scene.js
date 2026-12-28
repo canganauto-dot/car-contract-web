@@ -242,6 +242,16 @@ class DocumentSceneRenderer {
       el.append(documentTextContent(n, ctx));
     } else if (n.type === "image") {
       const src = Images.source(n);
+      // The automotive company's stationery starts empty. Only use its vacant
+      // heading area, without writing a new element into the shared template.
+      if (!src && n.binding === "company" && page && n.y < 20 && n.w >= 180 &&
+          co().id === BranchBrands.cars && !d.bookNoCompany && ctx.company &&
+          DocumentQR.mandatory(page) && !documentVariables(page).has("company") &&
+          !page.removedBindings?.includes("company") &&
+          !page.nodes.some(other => other !== n && other.y < 25 && other.y + other.h > 8)) {
+        const heading=BookModels.text(n.id,"اسم الشركة","{{company}}",12,8,186,17,22);
+        return this.renderNode(heading,pageId,frozenCodes,page);
+      }
       if (src) {
         const img = document.createElement("img");
         let stock;

@@ -69,6 +69,10 @@ const OwnershipOutput={
     section.dataset.state=row.approved==null?"unknown":row.approved?"approved":"rejected";
     dlg.querySelector("h2").textContent=row.approved==null?"لا توجد حالة اعتماد":SalesForms.transferStatus(row);
     const keys=new Set(["number","buyer","externalBuyer","car","vin","plate","date","cashTransferNote","transferNote","organizer"]);
+    if(row.approved && (row.printCompanyId||row.company)===BranchBrands.cars){
+      keys.add(row.fields?.some(f=>f.key==="company"&&f.value)?"company":"shortCompany");
+      keys.add("manager");
+    }
     const fields=(row.fields||[]).filter(f=>keys.has(f.key));
     ContractReader.details(dlg.querySelector("dl"),{fields});
     if(!Cloud.agent && row.can_change && row.approved!=null){

@@ -18,7 +18,7 @@
   padding:clamp(14px,3vw,26px);border:1px solid var(--ui-divider,#a4adb6);border-block-start:3px solid var(--ui-accent,#384b60);
   border-radius:12px;background:var(--ui-panel,#f8f9fb);color:var(--ui-ink,#1d232a);font-size:calc(18px * var(--ui-scale,1));
 }
-.qr-view #issuer{display:grid;place-items:center;margin:0 auto;width:fit-content;max-width:100%;font-weight:700}
+.qr-view #issuer{display:grid;place-items:center;gap:.45em;margin:0 auto;width:fit-content;max-width:100%;font-weight:700;text-align:center;text-wrap:balance;overflow-wrap:anywhere}
 .qr-view #issuer img{display:block;max-width:100%;width:clamp(124px,36vw,180px);height:64px;object-fit:contain;border-radius:5px;background:#fff;padding:5px 9px}
 .qr-view :is(#verdict,.transfer-verdict){margin:.22em 0 .34em;text-align:center;font-size:1.42em;line-height:1.25;font-family:var(--bk-font)!important;font-weight:700!important}
 .qr-view [data-state=approved] :is(#verdict,.transfer-verdict),.qr-view [data-state=rejected] :is(#verdict,.transfer-verdict){font-size:clamp(46px,10vw,68px);font-weight:900!important}

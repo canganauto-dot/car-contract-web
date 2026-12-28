@@ -132,6 +132,13 @@ const DocumentQR={
       payload.vehicleVin=String(d.vin||"").trim().toUpperCase();
       if(this.transferBook(d)||String(d.standaloneBook)===String(pageId))payload.transferBook=String(d.standaloneBook);
       payload.letter=Object.entries(labels).filter(([key])=>!keys.includes(key)).map(([key,label])=>({key,label,value:field(key,label).value.slice(0,2000)}));
+      // A customer transfer can put its only QR on the attached regular letter.
+      // Keep these snapshots private, independent of the public field selection.
+      const remember=(key,label)=>{
+        if(!keys.includes(key))payload.letter.push({key,label,value:field(key,label).value.slice(0,2000)});
+      };
+      if(printedCompany(d)===BranchBrands.cars&&!d.bookNoCompany)remember("company","الشركة");
+      if(String(d.standaloneBook)==="12001")remember("externalBuyer","المشتري القديم");
     }
     el.dataset.qrPayload=JSON.stringify(payload);el.dataset.qrPage=pageId;
     const code=d.verificationCodes?.[pageId];
