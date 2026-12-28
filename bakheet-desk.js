@@ -204,6 +204,8 @@ const BakheetDesk={
       formLine.append(button);
     }
     menu.insertBefore(formLine,menu.querySelector(".bk-create-list"));
+    if(Cloud.enabled)for(const [key,label] of Cloud.otherViews)
+      shortcuts.append(nav(label,key==="agent"?"qr":"forms",()=>{this.drawer(false);return Cloud.switchView(key);}));
     if(!Cloud.hr)shortcuts.append(nav("قارئ الباركود","qr",()=>{this.drawer(false);WorkspaceShell.reader();}));
     const theme=()=>{
       const btn=this.action("المظهر",null,()=>UIPreferences.set("theme",UIPreferences.nextTheme()),"bk-mode",true);
@@ -212,9 +214,10 @@ const BakheetDesk={
     };
     const user=Cloud.account?.name||"المستخدم";
     const role=({administrator:"مدير النظام",branch_manager:"مسؤول الفرع"})[Cloud.company.role]||
-      ({hr:"الموارد البشرية",sales:"المبيعات",finance:"المالية",contracts:"العقود"})[Cloud.company.department]||Cloud.company.name;
+      Cloud.duties().filter(key=>key===Cloud.company.department||!["hr","agent"].includes(key)).map(k=>Cloud.accessRoles[k]).filter(Boolean).join(" · ")||Cloud.company.name;
     const profile=this.action("حسابي",null,()=>{this.drawer(false);return EmployeeAccount.open();},"bk-profile",true);
     const id=el("div","bk-id");id.append(el("strong",null,user),el("small",null,role));
+    profile.title=Cloud.duties().map(k=>Cloud.accessRoles[k]).filter(Boolean).join(" · ")||role;
     profile.append(EmployeeAccount.picture(Cloud.account),id);
     tail.append(profile,theme());
     if(!Cloud.restricted)tail.append(this.action("الإعدادات","settings",()=>{this.drawer(false);return ui.settings(tab);},"bk-mode",true));

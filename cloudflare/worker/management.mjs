@@ -2,6 +2,7 @@ import { branchPolicy, documentKey } from "./access.mjs";
 import { AuthError } from "./auth.mjs";
 import { jsonObject } from "./data.mjs";
 import { atomic, expect } from "./transaction.mjs";
+import { hasDepartmentSQL } from "./departments.mjs";
 export class Conflict extends Error {
   constructor() {
     super("تغيّرت البيانات. حدّث القائمة وأعد المحاولة.");
@@ -27,7 +28,7 @@ export async function branchSellers(db, branch) {
       `SELECT e.id,e.display_name AS name FROM app__branch_memberships b
   JOIN app__company_memberships m ON m.company_id=b.company_id AND m.employee_id=b.employee_id
   JOIN app__employees e ON e.id=b.employee_id WHERE b.company_id=? AND b.branch_id=?
-  AND b.active=1 AND m.active=1 AND e.active=1 AND m.department='sales' ORDER BY e.display_name,e.id`,
+  AND b.active=1 AND m.active=1 AND e.active=1 AND ${hasDepartmentSQL("m","sales")} ORDER BY e.display_name,e.id`,
     )
     .bind(branch.company, branch.branch)
     .all();

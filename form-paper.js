@@ -640,7 +640,11 @@ const FormPaper = {
         else if(s.key==="branch")input.onchange=()=>{
           if(SalesForms.active!==f||!page.isConnected||input.disabled||!input.value||input.value===f.branch)return;
           f.branch=input.value;
-          delete f.data.formSellerId;delete f.data.formSellerName;delete f.sellerDisplay;
+          // An employee who is the seller in both writing branches stays selected.
+          // A different seller may not belong to the destination branch.
+          if(f.data.formSellerId!==Cloud.account.userId||!Cloud.duties().includes("sales")){
+            delete f.data.formSellerId;delete f.data.formSellerName;delete f.sellerDisplay;
+          }
           SalesForms.dirty();
           Activity.transition("form-fields","جارٍ تحديث خانات الاستمارة",()=>{
             if(SalesForms.active===f&&page.isConnected)SalesForms.edit();

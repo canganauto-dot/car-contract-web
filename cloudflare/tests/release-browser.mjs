@@ -642,6 +642,8 @@ test("archive and forms scroll through the last record above the phone bar and k
     return route.fulfill({json:{rows:records.slice(start,end),more:end<records.length}});
   });
   await replaceArchiveFixture(DB,page);
+  // Dismiss the first-login install prompt before checking which element receives taps.
+  await page.keyboard.press("Escape");
   const viewport=async(width,height,visible,scale)=>{
     await page.setViewportSize({width,height});
     await page.evaluate(({visible,scale})=>{
@@ -988,7 +990,7 @@ test("a new employee can request another role and sign in only after an administ
   assert.equal(state(),"pending");
   assert.equal(await editor.locator("[name=phone]").inputValue(),"07701234567");
   assert.equal(await editor.getByLabel("الدور",{exact:true}).inputValue(),"employee");
-  await editor.getByLabel("القسم",{exact:true}).selectOption("sales");
+  await editor.getByRole("checkbox",{name:"المبيعات",exact:true}).check();
   await editor.getByRole("checkbox",{name:"A",exact:true}).check();
   if(process.env.LOGIN_SCREENSHOTS)await editor.screenshot({path:resolve(process.env.LOGIN_SCREENSHOTS,"approve.png"),animations:"disabled"});
   const save=editor.getByRole("button",{name:"اعتماد وإنشاء الحساب"});
@@ -1387,6 +1389,7 @@ test("agency branch labels and company suggestions are editable without transfer
   await row.locator(".agency-details").click();
   await branch.fill("الكرادة");
   await save();
+  await row.locator(".agency-branch").filter({hasText:"الكرادة"}).waitFor();
   assert.equal(await row.locator(".agency-branch").textContent(),"الكرادة");
   await row.locator(".agency-note-text").click();
   await row.getByRole("button",{name:"نقص بالرسوم",exact:true}).click();
@@ -2522,6 +2525,113 @@ test("phone sales staff pick a form type before creation and keep its seller and
     await page.locator("#workspaceHeader .shell-back").click();
     await create.waitFor();
   }
+  assert.deepEqual(errors,[]);
+});
+
+test("combined departments can be assigned, filtered, reopened on a phone and used in one session",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.exec(`
+    INSERT INTO auth__users(id,is_sso_user,is_anonymous) VALUES('manager',0,0);
+    INSERT INTO app__employees VALUES('manager','مدير تجريبي',1,CURRENT_TIMESTAMP);
+    INSERT INTO contract_private__handles VALUES('manager','profileadmin');
+    INSERT INTO app__company_memberships VALUES('test','manager','administrator',1,1,'contracts');
+    INSERT INTO contract_private__branch_document_defaults VALUES('br','{"contract:exchange":false}',1);
+  `);
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=?").run(bcrypt.hashSync(password,4));
+  const admin=await signIn(t,DB,"profileadmin",password);
+  await admin.page.locator(".bk-rail").getByRole("button",{name:"الإعدادات",exact:true}).click();
+  const settings=admin.page.locator("#settingsDrawer");
+  await settings.getByRole("button",{name:"المستخدمون والصلاحيات",exact:true}).click();
+  const row=settings.locator(".staff-table tr").filter({hasText:"demofixture"});
+  const edit=row.getByRole("button",{name:"تعديل",exact:true});
+  await edit.click();
+  const editor=admin.page.locator(".staff-dialog[open]");
+  const box=name=>editor.getByRole("checkbox",{name,exact:true});
+  assert.ok(await box("العقود").isChecked());
+  for(const name of ["المبيعات","المالية","الموارد البشرية","وكيل نقل الملكية"])await box(name).check();
+  await editor.getByRole("button",{name:"حفظ",exact:true}).click();
+  await row.getByText(/العقود، المبيعات، المالية/).waitFor();
+  const duties=["contracts","sales","finance","hr","agent"];
+  for(const key of duties){
+    await settings.getByLabel("تصفية القسم").selectOption(key);
+    assert.equal(await row.count(),1);
+  }
+  await admin.page.setViewportSize({width:390,height:824});
+  await edit.click();
+  assert.deepEqual(await editor.locator("[name=departments]:checked").evaluateAll(list=>list.map(i=>i.value)),duties);
+  assert.ok(await editor.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  assert.deepEqual(admin.errors,[]);
+
+  const {page,ready,errors}=await signIn(t,DB,"demofixture",password);
+  assert.deepEqual(await page.evaluate(()=>[
+    SalesForms.currentTab,Cloud.restricted,SalesForms.canCreateForm,Cloud.duties(),
+    ...["cash","exchange"].map(contractType=>Cloud.canCreateDocument({contractType,numberBranch:"A"})),
+    Cloud.canCreateDocument({contractType:"cash",numberBranch:"B"}),Cloud.otherViews.map(v=>v[0])
+  ]),["archive",false,true,duties,true,false,false,["hr","agent"]]);
+  await page.evaluate(async()=>{await SalesForms.open("forms");SalesForms.newForm(undefined,Cloud.company.id,"cash","A");});
+  await page.locator('form-paper-viewer select[data-key="contractType"]').waitFor({state:"attached"});
+  assert.equal(await page.evaluate(()=>SalesForms.active.data.formSellerId),"demo");
+  await page.locator("#workspaceHeader .shell-back").click();
+  await page.locator(".bk-rail").getByText("كشف مبيعات الفروع",{exact:true}).click();
+  await page.waitForURL(/duty=hr/);await ready();
+  assert.deepEqual(await page.evaluate(()=>[Cloud.hr,SalesForms.canCreateForm,Cloud.otherViews.map(v=>v[0])]),[true,false,[""]]);
+  await page.locator(".bk-rail").getByText("العودة إلى عملي",{exact:true}).click();
+  await page.waitForURL(origin+"/");await ready();
+  assert.deepEqual(await page.evaluate(()=>Cloud.duties()),duties);
+  await page.goto(origin+"/?duty=agent&agent-archive=1");
+  await page.waitForFunction(()=>typeof SalesForms!=="undefined"&&Cloud.agent&&SalesForms.agentRows);
+  assert.deepEqual(await page.evaluate(()=>[Cloud.agent,SalesForms.canCreateForm,Cloud.otherViews.map(v=>v[0])]),[true,false,[""]]);
+  assert.deepEqual(errors,[]);
+});
+
+for(const department of ["contracts","sales"]){
+  test("combined departments with finance on mobile keep "+department+" writing rights",async t=>{
+    const DB=staging(t),password=crypto.randomUUID();
+    DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+    DB.db.prepare("UPDATE app__company_memberships SET department=? WHERE employee_id='demo'").run(department);
+    DB.db.exec("INSERT INTO cf_employee_departments VALUES('test','demo','finance')");
+    const {page,errors}=await signIn(t,DB,"demofixture",password);
+    await page.setViewportSize({width:390,height:824});
+    assert.deepEqual(await page.evaluate(()=>[
+      SalesForms.currentTab,Cloud.restricted,SalesForms.canCreateForm,SalesForms.ownSalesForms,
+      Cloud.canCreateDocument({contractType:"cash",numberBranch:"A"}),Cloud.duties()
+    ]),[department==="contracts"?"archive":"forms",department==="sales",true,false,department==="contracts",[department,"finance"]]);
+    assert.deepEqual(errors,[]);
+  });
+}
+
+test("combined departments filter personal sales by owner even when two sellers have the same name",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  DB.db.exec(`
+    UPDATE app__company_memberships SET department='sales' WHERE employee_id='demo';
+    INSERT INTO cf_employee_departments VALUES('test','demo','finance');
+    INSERT INTO app__branch_memberships VALUES('test','br2','demo','employee',1);
+    INSERT INTO auth__users(id,is_sso_user,is_anonymous) VALUES('second',0,0);
+    INSERT INTO app__employees SELECT 'second',display_name,1,CURRENT_TIMESTAMP FROM app__employees WHERE id='demo';
+    INSERT INTO app__company_memberships VALUES('test','second','employee',1,1,'sales');
+    INSERT INTO app__branch_memberships VALUES('test','br','second','employee',1);
+  `);
+  for(const [buyer,author,formSellerId] of [["المشتري الأول","second","demo"],["المشتري الثاني","demo","second"]]){
+    DB.db.prepare(`INSERT INTO contract_private__sales_forms
+      (id,company_id,branch_id,author,data,version,changed,published,first_release,created_at,editor_origin)
+      VALUES(?,'test','br',?,?,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,0)`)
+      .run(crypto.randomUUID(),author,JSON.stringify({buyer,formSellerId,contractType:"cash"}));
+  }
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  const rows=page.locator(".forms-lists tbody tr");
+  await rows.nth(1).waitFor();
+  assert.deepEqual(await page.evaluate(()=>SalesForms.displayedRows.map(r=>[r.mine,SalesForms.canCorrect(r),SalesForms.canDeleteIssued(r),SalesForms.canCopyForm(r)]).sort()),
+    [[false,false,false,false],[true,true,true,true]]);
+  await page.locator(".published-seller .filter-select").click();
+  await page.getByRole("checkbox",{name:"فورماتي",exact:true}).check();
+  await page.keyboard.press("Escape");
+  assert.equal(await rows.count(),1);
+  assert.match(await rows.first().innerText(),/المشتري الأول/);
+  await page.evaluate(()=>SalesForms.newForm(undefined,Cloud.company.id,"cash","A"));
+  await page.locator('form-paper-viewer select[data-key="branch"]').selectOption({label:"B"});
+  await page.waitForFunction(()=>SalesForms.active?.branch==="B");
+  assert.equal(await page.evaluate(()=>SalesForms.active.data.formSellerId),"demo");
   assert.deepEqual(errors,[]);
 });
 

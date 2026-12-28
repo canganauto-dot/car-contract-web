@@ -63,6 +63,10 @@
       }catch{status.textContent="تعذّر تحميل الحساب. أعد المحاولة.";}
       finally{profile.disabled=false;}
     };
+    if(Cloud.company.readAs==="agent"){
+      archive.href="?duty=agent&agent-archive=1";
+      const back=document.createElement("a");back.href=location.pathname;back.textContent="العودة إلى عملي";links.append(back);
+    }
     links.append(archive,logout);header.append(profile,links,status);
     header.setAttribute("aria-label","قارئ الباركود");
     document.body.classList.add("qr-standalone","agent-scan");

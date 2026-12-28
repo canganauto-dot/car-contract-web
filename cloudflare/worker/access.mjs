@@ -1,19 +1,25 @@
 import { jsonObject } from "./data.mjs";
+import { departments, extrasSQL, hasDepartmentSQL } from "./departments.mjs";
 
 // Actor must come from a verified session. A brand can share configuration
 // without inheriting login, department or archive grants from the other brand.
-const permissionsSQL = (singleBrand) => `
+// Only transfer reads may request the separate, read-only agent projection.
+// Never give its all-branch visibility to a contract, bank or writing query.
+const permissionsSQL = (singleBrand, agentView = false) => `
 WITH member AS (
  SELECT c.id AS company, c.code AS brand, e.id AS actor,
         CASE WHEN c.shared_brand=1 THEN (SELECT id FROM app__companies WHERE code='bakheet' AND shared_brand=1) ELSE c.id END AS workspace,
-        m.role='administrator' AS admin,
-        CASE WHEN m.role='administrator' THEN 'management' ELSE m.department END AS department
+        ${agentView ? "0 AS admin,'agent' AS department,'[]' AS extra_departments" :
+          `m.role='administrator' AS admin,
+          CASE WHEN m.role='administrator' THEN 'management' ELSE m.department END AS department,
+          ${extrasSQL("m")} AS extra_departments`}
  FROM app__employees e JOIN app__company_memberships m ON m.employee_id=e.id AND m.active=1
  JOIN app__companies c ON c.id=m.company_id AND c.active=1
  WHERE e.id=? AND e.active=1 ${singleBrand ? "AND c.code=?" : ""}
+ ${agentView ? "AND " + hasDepartmentSQL("m","agent") : ""}
 )
 SELECT m.*, b.id AS branch, b.name, b.code,
-       bm.role AS branch_role,
+       ${agentView ? "NULL" : "bm.role"} AS branch_role,
        d.rules AS defaults_json, o.rules AS overrides_json,
        personal.allowed AS personal_keys, personal.version AS personal_version,
        (SELECT count(*) FROM contract_private__employee_writing_branches w
@@ -41,10 +47,10 @@ export function rule(defaults, overrides, ...keys) {
   return true;
 }
 
-export async function branchPolicy(db, actor, brand) {
+export async function branchPolicy(db, actor, brand, agentView = false) {
   if (!actor || !brand) return new Map();
   const { results } = await db
-    .prepare(permissionsSQL(true))
+    .prepare(permissionsSQL(true, agentView))
     .bind(actor, brand)
     .all();
   return decodeGrants(db, results);
@@ -72,9 +78,9 @@ export async function bankReaders(db, policies) {
 
 // Run independent reads in one D1 transaction. The caller still selects which
 // companies are in scope. Never share a policy between actors or requests.
-export async function readWithPolicies(db, actor, reads, brand) {
+export async function readWithPolicies(db, actor, reads, brand, agentView = false) {
   const one = brand !== undefined;
-  const query = db.prepare(permissionsSQL(one));
+  const query = db.prepare(permissionsSQL(one, agentView));
   const [policies, ...sets] = await db.batch([
     one ? query.bind(actor, brand ?? null) : query.bind(actor),
     ...reads,
@@ -144,6 +150,7 @@ async function decodeGrants(db, results) {
       hasWritingSet: row.has_writing_set > 0,
       selectedWriter: row.writer === 1,
       department: row.department,
+      departments: departments(row),
       member,
       admin,
       manager: admin || row.branch_role === "branch_manager",

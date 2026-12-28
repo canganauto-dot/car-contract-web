@@ -64,6 +64,21 @@ async function setup(t) {
   return { db, env, staff, agent, run, make, count, history, timeline };
 }
 
+test("a supplemental agent can scan out of branch in agent view without gaining contract access",async t=>{
+  const {db,run,make,count}=await setup(t);
+  const id=make({branch:"br2",record:"transfer-B"});
+  assert.equal(await run("qr_read",{id,readAs:"agent"}),null);
+  db.exec("INSERT INTO cf_employee_departments VALUES('test','demo','agent')");
+  assert.equal(await run("qr_read",{id}),null);
+  assert.equal((await run("qr_read",{id,readAs:"agent"})).approved,true);
+  assert.equal(count(),1);
+  const other=make({branch:"br2",record:"not-a-transfer",ownership:0,sheet:"contract:cash/4"});
+  assert.equal(await run("qr_read",{id:other,readAs:"agent"}),null);
+  const rows=await run("ownership_list",{readAs:"agent"});
+  assert.equal(rows.find(row=>row.id===id).can_change,false);
+  assert.ok(!(await run("ownership_list")).some(row=>row.id===id));
+});
+
 test("plate fallback is bound to the printed QR and respects hidden, private and revoked fields", async t=>{
   const {db,run,make,agent}=await setup(t);
   const id=make({locked:0}), other=make({locked:0});

@@ -156,7 +156,10 @@ const WorkspaceShell={
       item("المظهر","settings",()=>UIPreferences.showOfflineAppearance());
       if(!seed.offline&&!Cloud.restricted)item("تنزيل نسخة دون اتصال","download",()=>$("offlineEdition").click());
     }
-    if(Cloud.enabled)item("تسجيل الخروج","logout",()=>Cloud.logout());
+    if(Cloud.enabled){
+      for(const [key,label] of Cloud.otherViews)item(label,key==="agent"?"scan":key==="hr"?"clipboard":"back",()=>Cloud.switchView(key));
+      item("تسجيل الخروج","logout",()=>Cloud.logout());
+    }
     document.addEventListener("pointerdown",e=>{if(box.open&&!box.contains(e.target))box.open=false;});
     box.onkeydown=e=>{
       if(e.key==="Escape"){box.open=false;toggle.focus();return;}

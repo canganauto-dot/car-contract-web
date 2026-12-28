@@ -9,6 +9,7 @@ import { planClaim } from "./numbers.mjs";
 import { branchPolicy, canIssue } from "./access.mjs";
 import { AuthError } from "./auth.mjs";
 import { Conflict, sellers } from "./management.mjs";
+import { hasDepartmentSQL, hasSales } from "./departments.mjs";
 import { same, timestampUTC } from "./workspace.mjs";
 import { atomic, expect } from "./transaction.mjs";
 import { jsonObject, sha256, unpack } from "./data.mjs";
@@ -246,7 +247,7 @@ export function pushEvents(db, row, kind, now, id) {
  WHERE m.active=1 AND m.company_id=? AND (
    (?=1 AND (m.role='administrator' OR EXISTS(SELECT 1 FROM app__branch_memberships x WHERE x.employee_id=m.employee_id AND x.company_id=m.company_id AND x.active=1 AND x.role='branch_manager')))
    OR ((m.role='administrator' OR EXISTS(SELECT 1 FROM app__branch_memberships x WHERE x.employee_id=m.employee_id AND x.company_id=m.company_id AND x.branch_id=? AND x.active=1))
-     AND ((? IN ('approved','published','updated') AND m.role!='administrator' AND m.department IN ('contracts','finance'))
+     AND ((? IN ('approved','published','updated') AND m.role!='administrator' AND (m.department='contracts' OR ${hasDepartmentSQL("m","finance")}))
      OR (? IN ('approved','rejected') AND m.employee_id=?)))
  ) ON CONFLICT DO NOTHING`,
     )
@@ -466,9 +467,9 @@ export async function changeForm(db, id, p, assignment = null) {
   )
     deny();
   const owner = old?.data.formSellerId || old?.author;
-  const sale = grant.department === "sales";
+  const sale = hasSales(grant);
   const personal = canWithdrawForm(grant, old, id, owner);
-  if (sale && old?.published && owner !== id) deny();
+  if (sale && !grant.contracts && old?.published && owner !== id) deny();
   const row = old
     ? { ...old }
     : {
@@ -849,7 +850,7 @@ export async function convertForm(db, id, p) {
     const person = await db
       .prepare(
         `SELECT e.id,e.display_name FROM app__employees e JOIN app__company_memberships m ON m.employee_id=e.id
-    WHERE m.company_id=? AND (e.id=? OR (? IS NULL AND e.id=? AND m.department='sales'))`,
+    WHERE m.company_id=? AND (e.id=? OR (? IS NULL AND e.id=? AND ${hasDepartmentSQL("m","sales")}))`,
       )
       .bind(scope.company, seller || null, seller || null, row.author)
       .first();

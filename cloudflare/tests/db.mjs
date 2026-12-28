@@ -6,7 +6,7 @@ export function fixture() {
   db.exec(`
  CREATE TABLE app__employees (id TEXT PRIMARY KEY, active INTEGER);
  CREATE TABLE app__companies (id TEXT PRIMARY KEY, active INTEGER, code TEXT, shared_brand INTEGER);
- CREATE TABLE app__company_memberships (employee_id TEXT, company_id TEXT, active INTEGER, role TEXT, department TEXT);
+ CREATE TABLE app__company_memberships (employee_id TEXT, company_id TEXT, active INTEGER, role TEXT, department TEXT, PRIMARY KEY(company_id,employee_id));
  CREATE TABLE auth__users (id TEXT PRIMARY KEY, encrypted_password TEXT, deleted_at TEXT, banned_until TEXT,updated_at TEXT);
  CREATE TABLE contract_private__handles (employee TEXT, username TEXT);
  CREATE TABLE contract_private__staff_password_deadlines (employee TEXT PRIMARY KEY, due_at TEXT,valid_after TEXT,company_id TEXT,change_token TEXT,lease_until TEXT);

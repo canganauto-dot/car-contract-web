@@ -5,6 +5,7 @@ import { utcOrder, utcCursor } from "./list-time.mjs";
 import { bankReaders, canIssue, dashboardBranch, readWithPolicies } from "./access.mjs";
 import { jsonObject, sha256 } from "./data.mjs";
 import { salesFigures } from "./sales-figures.mjs";
+import { hasDepartmentSQL } from "./departments.mjs";
 
 const fields =
   "recordId companyId printCompanyId number numberYear numberBranch buyer externalBuyer externalSeller externalBuyerCompany externalSellerCompany bookTitle standaloneBook templateId contractType vin car total organizer cashReceived deposit cashPayments extras exchangeManual plate model color".split(
@@ -385,7 +386,7 @@ export async function documents(db, id, p, linkLimit = 25) {
     ${overview && nominations ? `(SELECT n.status FROM cf_bank_updates n WHERE n.contract_id=c.id ORDER BY n.seq DESC LIMIT 1) AS bank_status,`
       : nominations ? `(SELECT json_object('status',n.status,'stamp',n.stamp,'author',n.author,'note',substr(n.note,1,${p.report===true ? 2000 : 140}))
       FROM cf_bank_updates n WHERE n.contract_id=c.id ORDER BY n.seq DESC LIMIT 1) AS bank_update,` : ""}
-    ${overview && nominations ? "" : `CASE WHEN typeof(f.data)='text' THEN json_object('formSellerId',f.data->>'$.formSellerId') ELSE f.data END AS form_data,f.author_label,f.author AS form_author,ms.department AS form_department,
+    ${overview && nominations ? "" : `CASE WHEN typeof(f.data)='text' THEN json_object('formSellerId',f.data->>'$.formSellerId') ELSE f.data END AS form_data,f.author_label,f.author AS form_author,${hasDepartmentSQL("ms","sales")} AS author_sales,
     ${signed} AS signed,`}
     ${overview && !nominations ? "NULL" : "(SELECT group_concat(t.page_id) FROM contract_private__transfer_prints t WHERE t.revision_id=r.id)"} AS pages
   FROM contract_private__reservations a JOIN contract_private__workspace_records w USING(client_key)
@@ -533,7 +534,7 @@ export async function documents(db, id, p, linkLimit = 25) {
       seller = data.formSellerName;
     } else {
       const source = await jsonObject(db, row.form_data);
-      sellerId = source.formSellerId || (row.form_department === "sales" ? row.form_author : null);
+      sellerId = source.formSellerId || (row.author_sales ? row.form_author : null);
       seller = sellerId ? row.author_label : null;
     }
     if (!seller && sellerId) {
@@ -622,7 +623,7 @@ export async function listRecords(db, id, p) {
   CASE WHEN w.draft_owner=? THEN w.draft END AS draft,
   CASE WHEN w.draft_owner=? THEN w.modified ELSE r.finalized_at END AS changed,
   r.id AS revision,r.finalized_at,r.custom_fields,r.issued_form_id,${signed} AS signed,
-  emp.display_name AS author,CASE WHEN typeof(s.data)='text' THEN json_object('formSellerId',s.data->>'$.formSellerId') ELSE s.data END AS form_data,s.author_label,s.author AS form_author,cm.department
+  emp.display_name AS author,CASE WHEN typeof(s.data)='text' THEN json_object('formSellerId',s.data->>'$.formSellerId') ELSE s.data END AS form_data,s.author_label,s.author AS form_author,${hasDepartmentSQL("cm","sales")} AS author_sales
  FROM contract_private__reservations a JOIN contract_private__workspace_records w USING(client_key)
  JOIN app__employees emp ON emp.id=a.assigned_by
  LEFT JOIN app__contracts c ON c.client_key=a.client_key AND c.company_id=a.company_id AND c.branch_id=a.branch_id
@@ -654,7 +655,7 @@ export async function listRecords(db, id, p) {
     if (!seller && row.form_data) {
       const data = await jsonObject(db, row.form_data);
       const uid =
-        data.formSellerId || (row.department === "sales" && row.form_author);
+        data.formSellerId || (row.author_sales && row.form_author);
       if (uid)
         seller =
           row.author_label ||

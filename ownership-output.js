@@ -41,7 +41,7 @@ const OwnershipOutput={
     const token=Cloud.tokens.access_token;
     const response=await Cloud.withSession(token,signal,()=>fetch(Cloud.endpoint,{method:"POST",credentials:"same-origin",redirect:"error",signal:Cloud.readTimeout(signal,90000),
       headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},
-      body:JSON.stringify({action:"ownership_file",company:packet.company,id:packet.id,revision:packet.revision})}));
+      body:JSON.stringify({action:"ownership_file",company:packet.company,id:packet.id,revision:packet.revision,readAs:Cloud.company?.readAs})}));
     if(!response.ok)throw Object.assign(Error("تعذّر فتح النسخة الموقعة."),{status:response.status});
     return response.blob();
   },

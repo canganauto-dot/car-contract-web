@@ -1,10 +1,11 @@
 import { attachLastScans, markScanned, scanHistory, scanTarget } from "./qr-scans.mjs";
 import { AuthError } from "./auth.mjs";
-import { utcOrder, utcCursor } from "./list-time.mjs";
+import { utcOrder, utcCursor, utcStamp as toISO } from "./list-time.mjs";
 import { dashboardBranch, readWithPolicies } from "./access.mjs";
 import { jsonObject, unpack, sha256, searchKey as normalize } from "./data.mjs";
 import { documents, revisionData } from "./archive.mjs";
 import { mergeFields, savedField } from "./transfer-values.mjs";
+import { hasDepartmentSQL } from "./departments.mjs";
 
 const captions = {
   buyer: "المشتري",
@@ -19,10 +20,6 @@ const captions = {
 };
 // SQLite CURRENT_TIMESTAMP has no suffix. Keep the cursor in UTC even
 // when the reader runs in Baghdad and many rows share the same second.
-function toISO(s) {
-  const stamp = s.replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00");
-  return /(?:Z|[+-]\d\d:?\d\d)$/i.test(stamp) ? stamp : stamp+"Z";
-}
 const issuedKey = utcOrder("t.issued_at");
 
 async function transferAccess(db, actor, company, agentOnly) {
@@ -36,11 +33,11 @@ async function transferAccess(db, actor, company, agentOnly) {
  SELECT c.code FROM app__companies req JOIN app__companies c ON c.id=req.id OR (c.shared_brand=1 AND req.shared_brand=1)
  JOIN app__company_memberships m ON m.company_id=req.id AND m.active=1
  WHERE req.active=1 AND req.code=? AND c.active=1 AND m.employee_id=?
- AND (CASE WHEN ? THEN m.department='agent' ELSE m.department IN ('contracts','agent','management') OR m.role='administrator' END)
+ AND (CASE WHEN ? THEN ${hasDepartmentSQL("m","agent")} ELSE m.department IN ('contracts','agent','management') OR m.role='administrator' END)
  `,
       )
       .bind(company, actor, agentOnly ? 1 : 0),
-  ]);
+  ], undefined, agentOnly);
   const grants = new Map();
   for (const r of results) {
     const policies = await policy(r.code);
@@ -86,7 +83,7 @@ async function display(db, row, data) {
 }
 export async function transfers(db, actor, p) {
   const branches = p.action === "ownership_branches";
-  const grants = await transferAccess(db, actor, p.company, branches);
+  const grants = await transferAccess(db, actor, p.company, branches || p.readAs === "agent");
   if (branches)
     return [...new Set([...grants.values()].map((b) => b.name))].sort();
   if (!grants.size) throw new AuthError(403);

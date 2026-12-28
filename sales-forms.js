@@ -106,7 +106,7 @@ const SalesForms = {
     },true);
     if(Cloud.agent){
       this.panel.classList.add("agent-workspace");
-      this.mountRegister();this.shell("أرشيف نقل الملكية","",()=>location.assign(new URL(location.pathname,location.href)));
+      this.mountRegister();this.shell("أرشيف نقل الملكية","",()=>location.assign(location.pathname+(Cloud.company.readAs==="agent"?"?duty=agent":"")));
       const reader=this.tool("قارئ الباركود","scan",()=>WorkspaceShell.reader());
       reader.classList.add("agent-reader-button");
       this.panel.append(reader);
@@ -220,6 +220,7 @@ const SalesForms = {
     return items;
   },
   unassignedSeller:":unassigned-sale",
+  ownSeller:":my-published-forms",
   setArchiveCollection(target){
     const state=this.filterState("archive");
     if(target===(state.collection||"contracts"))return;
@@ -1281,7 +1282,7 @@ const SalesForms = {
     }
     return [...names].sort((a,b)=>a.localeCompare(b,"ar"));
   },
-  get ownSalesForms(){return Cloud.restricted&&Cloud.company?.department==="sales";},
+  get ownSalesForms(){return Cloud.restricted&&Cloud.company?.department==="sales"&&!Cloud.duties().includes("finance");},
   filters(state,reload,paint,tab,salesReport,contractArchive){
     const ownership=tab==="archive"&&state.collection==="ownership";
     const letters=tab==="archive"&&state.collection==="letters";
@@ -1366,7 +1367,7 @@ const SalesForms = {
     const publisher=contractArchive?selectFilter("publisher","كاتب العقد",[],"كل الكتّاب"):null;
     const branch=salesReport?selectFilter("formBranch","الفرع",[],"كل الفروع"):null;
     const updateChoices=(control,values,key,loading,pinned)=>{
-      if(!loading&&tab==="forms"&&!salesReport)state[key]=state[key].filter(v=>values.has(v));
+      if(!loading&&tab==="forms"&&!salesReport)state[key]=state[key].filter(v=>v===pinned?.[0]||values.has(v));
       for(const value of state[key])if(value!==pinned?.[0]&&!values.has(value))values.set(value,value);
       const items=[...values].sort((a,b)=>a[1].localeCompare(b[1],"ar")||a[0].localeCompare(b[0]));
       if(pinned)items.unshift(pinned);
@@ -1399,7 +1400,9 @@ const SalesForms = {
           else if(r.seller?.trim())sellers.set(r.seller,r.seller);
         }
         // Keep the option available even if all unassigned sales are on later pages.
-        updateChoices(seller,sellers,"seller",loading,contractArchive&&[this.unassignedSeller,"غير محدد"]);
+        const shortcut=published&&Cloud.duties().includes("sales")?[this.ownSeller,"فورماتي"]:
+          contractArchive&&[this.unassignedSeller,"غير محدد"];
+        updateChoices(seller,sellers,"seller",loading,shortcut);
       }
       if(branch)updateChoices(branch,new Map(rows.filter(r=>r.branch).map(r=>[r.branch,r.branch])),"formBranch",loading);
       if(publisher){
@@ -2162,7 +2165,8 @@ const SalesForms = {
         if(banks&&state.nomBank.length&&!state.nomBank.includes(r.entry.data.bookValues?.nomBank))return false;
         if(banks&&state.delivery&&(BankTerms.delivered(r.entry.bankUpdate?.status)?"yes":"no")!==state.delivery)return false;
         if(banks&&state.nomState.length&&!state.nomState.includes(r.entry.bankUpdate?.status||BankTerms.statuses[0]))return false;
-        if(state.seller.length&&!state.seller.includes(sellerKey(r)))return false;
+        if(state.seller.length&&!state.seller.includes(sellerKey(r))&&
+            !(forms&&r.mine===true&&state.seller.includes(this.ownSeller)))return false;
         if(contractArchive&&state.publisher.length&&!state.publisher.includes(r.organizer))return false;
         if(salesReport&&state.formBranch.length&&!state.formBranch.includes(r.branch))return false;
         if(state.company.length&&!state.company.includes(r.printCompanyId||r.entry?.data.printCompanyId||r.ownership?.printCompanyId||r.company))return false;
@@ -2400,7 +2404,8 @@ const SalesForms = {
   canDeleteIssued(row){
     if(!row.entry){
       if(!row.published||row.removed_at||row.history_only||Cloud.readOnlyForms)return false;
-      return this.canApprove(row)||(this.ownSalesForms&&row.mine===true&&this.canWriteRow(row));
+      const member=Cloud.brands.find(b=>b.id===row.company);
+      return this.canApprove(row)||(member&&Cloud.duties(member).includes("sales")&&row.mine===true&&this.canWriteRow(row));
     }
     return Cloud.canEditDocument(row.source||row.entry);
   },
@@ -2500,6 +2505,7 @@ const SalesForms = {
   },
   canWriteRow(f){
     const member=Cloud.brands.find(b=>b.id===(f.company||f.data?.companyId));
+    if(member?.department==="sales"&&f.published&&f.mine===false)return false;
     return this.canWriteForm(member)&&Cloud.writingBranches(member).some(b=>b.name===f.branch);
   },
   canCopyForm(f){
@@ -2716,7 +2722,7 @@ const SalesForms = {
     this.active={id,branch:branch.name,version:0,data:fresh(),dirty:false};
     this.active.data.companyId=company;
     if(type)this.active.data.contractType=type;
-    if(member.department==="sales"&&member.role!=="administrator"){this.active.data.formSellerId=Cloud.account.userId;this.active.data.formSellerName=Cloud.account.name;}
+    if(Cloud.duties(member).includes("sales")&&member.role!=="administrator"){this.active.data.formSellerId=Cloud.account.userId;this.active.data.formSellerName=Cloud.account.name;}
     this.edit();
   },
   async view(row,edit=false){

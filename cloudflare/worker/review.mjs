@@ -511,6 +511,11 @@ export async function saveBrand(db, id, p) {
         dest,
         scope.id,
       ),
+      stmt(db,
+        "INSERT INTO cf_employee_departments(company_id,employee_id,department) SELECT ?,employee_id,department FROM cf_employee_departments WHERE company_id=?",
+        dest,
+        scope.id,
+      ),
       stmt(
         db,
         `INSERT INTO app__branch_memberships(company_id,branch_id,employee_id,role,active) SELECT ?,d.id,m.employee_id,m.role,m.active FROM app__branch_memberships m JOIN app__branches b ON m.branch_id=b.id JOIN app__branches d ON d.company_id=? AND d.code=b.code WHERE m.company_id=?`,

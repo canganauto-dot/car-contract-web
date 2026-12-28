@@ -126,7 +126,7 @@ async function printedRevision(db, q, page) {
   return data.verificationCodes?.[page]?.id === q.id ? data : null;
 }
 
-export async function verifyCode(db, id, staff = null, scan = null) {
+export async function verifyCode(db, id, staff = null, scan = null, agentView = false) {
   if (
     typeof id !== "string" ||
     !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)
@@ -146,7 +146,7 @@ export async function verifyCode(db, id, staff = null, scan = null) {
     .first();
   if (!q) return null;
   if (q.app_only && !staff) return { locked: true };
-  const policies = staff ? await branchPolicy(db, staff, q.company) : null;
+  const policies = staff ? await branchPolicy(db, staff, q.company, agentView) : null;
   const scope = policies?.get(q.branch_id);
   const builtIn = /^(book|contract):[^/]+\/(0|12001)$/.test(q.sheet_key);
   if (

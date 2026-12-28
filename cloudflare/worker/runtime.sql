@@ -115,6 +115,16 @@ BEGIN
  UPDATE cf_account_changes SET state='superseded',pending_hash=NULL WHERE employee=NEW.id AND state='pending';
 END;
 
+-- The original membership retains its primary department. Only supplemental
+-- duties live here. Single-department accounts need no backfill.
+CREATE TABLE IF NOT EXISTS cf_employee_departments(
+ company_id TEXT NOT NULL,
+ employee_id TEXT NOT NULL,
+ department TEXT NOT NULL CHECK(department IN ('sales','finance','hr','agent')),
+ PRIMARY KEY(company_id,employee_id,department),
+ FOREIGN KEY(company_id,employee_id) REFERENCES app__company_memberships(company_id,employee_id) ON DELETE CASCADE
+) WITHOUT ROWID;
+
 -- A personal template selection spans the employee's writing branches and brands.
 -- NULL explicitly restores branch inheritance. An empty JSON list grants nothing.
 CREATE TABLE IF NOT EXISTS cf_employee_document_access(

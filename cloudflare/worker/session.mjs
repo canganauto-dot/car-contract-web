@@ -1,10 +1,11 @@
 import { bankReaders, readWithPolicies } from "./access.mjs";
 import { jsonObject } from "./data.mjs";
 import { AuthError } from "./auth.mjs";
+import { departments, extrasSQL } from "./departments.mjs";
 
 const membershipSQL = `
  SELECT e.display_name, h.username, ep.phone,ep.avatar,ep.tone,ep.avatar_at, c.code, c.name, c.brand_profile, c.shared_brand, c.id,
-        m.department,m.role,m.version, pref.code AS preferred_branch,
+        m.department,${extrasSQL("m")} extra_departments,m.role,m.version, pref.code AS preferred_branch,
         coalesce(lh.revision,'0') AS layout_revision,
         master.form_priority_id AS priority_id,master.plate_company_routing AS routing,
         a.minimum,a.maximum,a.version AS policy_version,a.title,a.wording
@@ -71,6 +72,7 @@ export async function profile(db, actorId) {
       email: row.username,
       version: row.version,
       department: row.department,
+      departments: departments(row),
       role: admin
         ? "administrator"
         : assigned.some((b) => b.manager)

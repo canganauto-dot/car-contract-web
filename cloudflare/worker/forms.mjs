@@ -1,14 +1,15 @@
 import { AuthError } from "./auth.mjs";
-import { utcOrder, utcCursor } from "./list-time.mjs";
+import { utcOrder, utcCursor, utcStamp as stamp } from "./list-time.mjs";
 import { documents, reportFields } from "./archive.mjs";
 import { jsonObject, unpack } from "./data.mjs";
 import { branchPolicy, readWithPolicies, readWithBranch } from "./access.mjs";
+import { hasDepartmentSQL, hasSales, readsBranchForms } from "./departments.mjs";
 
 function staffQuery(db, actor, company) {
   return db
     .prepare(
       `
-  SELECT c.id,c.code,c.shared_brand,m.role,m.department
+  SELECT c.id,c.code,c.shared_brand,m.role,m.department,${hasDepartmentSQL("m","hr")} AS has_hr
   FROM app__company_memberships m JOIN app__companies c ON c.id=m.company_id AND c.active=1
   JOIN app__employees e ON e.id=m.employee_id AND e.active=1
   WHERE m.employee_id=? AND c.code=? AND m.active=1`,
@@ -22,12 +23,10 @@ function requireStaff(member) {
 async function staff(db, actor, company) {
   return requireStaff(await staffQuery(db, actor, company).first());
 }
-const stamp = (v) =>
-  !v
-    ? null
-    : String(v)
-        .replace(" ", "T")
-        .replace(/([+-]\d\d)$/, "$1:00");
+function hrView(member, p) {
+  if (p.readAs === "hr" && !member.has_hr) throw new AuthError(403);
+  return member.department === "hr" || p.readAs === "hr";
+}
 export const formEditDeadline = row => Date.parse(stamp(row.first_release)) + 7200000;
 
 // Imported UTC timestamps can carry different fractional precision. Always
@@ -115,13 +114,13 @@ async function historyList(db, actor, source, p) {
 
 export async function formsList(db, actor, p, detail = false) {
   const source = await staff(db, actor, p.company);
+  const hr = hrView(source,p);
   if (p.scope === "removed") return [];
-  if (p.scope === "history" && source.department === "hr") return [];
+  if (p.scope === "history" && hr) return [];
 
   if (p.month && !/^[1-9][0-9]{3}-(?:0[1-9]|1[0-2])$/.test(p.month))
     throw new AuthError(400);
   if (p.scope === "history") return historyList(db, actor, source, p);
-  const hr = source.department === "hr";
   const page = formPage(
     p,
     "s.changed",
@@ -145,7 +144,7 @@ export async function formsList(db, actor, p, detail = false) {
       .prepare(
         `
  SELECT ${columns},b.name AS branch,c.code AS company,author.display_name AS authored,organizer.display_name AS organized,
-        approver.display_name AS reviewer,owner.department AS owner_department,role.department AS staff_department
+        approver.display_name AS reviewer,${hasDepartmentSQL("owner","sales")} AS author_sales
  FROM contract_private__sales_forms s JOIN app__companies c ON c.id=s.company_id AND c.active=1
  JOIN app__company_memberships role ON role.company_id=c.id AND role.active=1 AND role.employee_id=?
  JOIN app__branches b ON b.id=s.branch_id AND b.company_id=c.id AND b.active=1
@@ -156,9 +155,9 @@ export async function formsList(db, actor, p, detail = false) {
  WHERE (c.id=? OR (?=1 AND c.shared_brand=1)) AND s.removed_at IS NULL
  AND NOT(s.first_release IS NULL AND s.contract_key IS NOT NULL AND EXISTS(
      SELECT 1 FROM app__contracts ct WHERE ct.client_key=s.contract_key AND ct.archive_removed_at IS NOT NULL))
- AND (role.role='administrator' OR (role.department='hr' AND s.published IS NOT NULL)
-    OR EXISTS (SELECT 1 FROM app__branch_memberships bm WHERE bm.company_id=s.company_id
-       AND bm.branch_id=s.branch_id AND bm.employee_id=role.employee_id AND bm.active=1))
+ AND ${hr ? `s.published IS NOT NULL AND ${hasDepartmentSQL("role","hr")}` :
+    `(role.role='administrator' OR EXISTS (SELECT 1 FROM app__branch_memberships bm WHERE bm.company_id=s.company_id
+       AND bm.branch_id=s.branch_id AND bm.employee_id=role.employee_id AND bm.active=1))`}
  ${detail ? "AND s.id=?" : ""}${page.where}
  ORDER BY ${page.order}`,
       )
@@ -182,7 +181,7 @@ export async function formsList(db, actor, p, detail = false) {
     const grant = memberships.get(r.company).get(r.branch_id);
     if (
       hr
-        ? !r.published || r.staff_department !== "hr"
+        ? !r.published
         : !grant?.member || ["agent", "hr"].includes(grant.department)
     )
       continue;
@@ -190,7 +189,7 @@ export async function formsList(db, actor, p, detail = false) {
     const owner = data.formSellerId || r.author;
     const mine = (r.published ? owner : r.author) === actor;
     if (!hr) {
-      if (grant.department === "sales" && !mine) continue;
+      if (!readsBranchForms(grant) && !mine) continue;
       if (
         !r.published &&
         !grant.manager &&
@@ -199,7 +198,7 @@ export async function formsList(db, actor, p, detail = false) {
         continue;
     }
     const seller =
-      data.formSellerId || (r.owner_department === "sales" ? r.author : null);
+      data.formSellerId || (r.author_sales ? r.author : null);
     if (seller) {
       if (!sellerRows.has(seller)) sellerRows.set(seller, []);
       sellerRows
@@ -266,7 +265,7 @@ export async function formsList(db, actor, p, detail = false) {
           r.published &&
           !r.rejected_at &&
           !r.contract_key &&
-          grant.department === "sales" &&
+          grant.writing && hasSales(grant) &&
           owner === actor &&
           Date.now() < formEditDeadline(r)
         ),
@@ -359,7 +358,7 @@ export async function alerts(db, actor, p) {
     const allowed =
       (release && (c.role === "administrator" || c.manager)) ||
       (g?.member &&
-        ["contracts", "finance"].includes(g.department) &&
+        (g.department === "contracts" || g.departments.includes("finance")) &&
         (release || r.kind === "approved"));
     const checkOwner =
       !allowed && g?.member && ["approved", "rejected"].includes(r.kind);
@@ -506,7 +505,7 @@ export function canWithdrawForm(grant, row, id, owner) {
   // Withdrawal moves a form into a private draft. Admins may correct others'
   // publications, but should never take over their drafts.
   if (grant.admin) return row.author === id;
-  return grant.department === "sales" && owner === id &&
+  return hasSales(grant) && grant.writing && owner === id &&
     Date.now() < formEditDeadline(row);
 }
 
@@ -522,7 +521,7 @@ export async function formDetail(db, id, p) {
       .prepare(
         `
   SELECT s.*,b.name AS branch,e.display_name AS employee,a.display_name AS reviewer,
-    h.username AS user_name,ah.username AS approved_login,m.department AS original_department
+    h.username AS user_name,ah.username AS approved_login,${hasDepartmentSQL("m","sales")} AS author_sales
   FROM contract_private__sales_forms s JOIN app__branches b ON b.id=s.branch_id AND b.company_id=s.company_id
   JOIN app__employees e ON e.id=s.author
   LEFT JOIN app__employees a ON a.id=s.approver
@@ -536,11 +535,11 @@ export async function formDetail(db, id, p) {
       .bind(p.id, source.id),
   );
   if (!row) throw new AuthError(403);
-  if (source.department === "hr") {
+  if (hrView(source,p)) {
     const [item] = await formsList(
       db,
       id,
-      { company: p.company, id: p.id },
+      { company: p.company, id: p.id, readAs: "hr" },
       true,
     );
     if (!item) throw new AuthError(403);
@@ -551,11 +550,11 @@ export async function formDetail(db, id, p) {
     throw new AuthError(403);
   const data = await jsonObject(db, row.data);
   const owner = data.formSellerId || row.author;
-  if (row.published && grant.department === "sales" && owner !== id)
+  if (row.published && !readsBranchForms(grant) && owner !== id)
     throw new AuthError(403);
   const sellerId =
     data.formSellerId ||
-    (row.original_department === "sales" ? row.author : null);
+    (row.author_sales ? row.author : null);
   const seller = sellerId
     ? await db
         .prepare("SELECT display_name FROM app__employees WHERE id=?")
@@ -637,7 +636,7 @@ export async function formPhoto(db, id, p) {
     fid = row.id;
     refs = (await jsonObject(db, row.data)).formPhotos ?? [];
   } else {
-    const form = await formDetail(db, id, { company: p.company, id: p.id });
+    const form = await formDetail(db, id, { company: p.company, id: p.id, readAs: p.readAs });
     fid = form.id;
     refs = form.data.formPhotos ?? [];
   }

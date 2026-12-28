@@ -218,7 +218,7 @@ export async function operation(env, p, bearer, address) {
   if (p.action === "alerts") return alerts(db, user.id, p);
   if (p.action === "qr_read") {
     const scan = env.WRITE_MODE === "enabled" ? scanRequest(p.scanId) : null;
-    return verifyCode(db, p.id, user.id, scan);
+    return verifyCode(db, p.id, user.id, scan, p.readAs === "agent");
   }
   if (p.action === "document_page") return documents(db, user.id, p);
   if (p.action === "read") return readDocument(db, user.id, p);

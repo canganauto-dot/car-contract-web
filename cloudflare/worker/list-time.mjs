@@ -10,13 +10,18 @@ export const utcOrder = (
     substr(replace(replace(rtrim(substr(${column},21),'Z'),'+00:00',''),'+00','')||'000000',1,6)
     ELSE '000000' END)`;
 
+// D1 CURRENT_TIMESTAMP is UTC but has no zone suffix. Parse it consistently
+// on the Worker, in local tests and on an employee's device in Baghdad.
+export function utcStamp(value) {
+  if (!value) return null;
+  if (value.length === 10) return value;
+  const stamp = String(value).replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00");
+  return /(?:Z|[+-]\d\d:?\d\d)$/i.test(stamp) ? stamp : stamp + "Z";
+}
+
 export function utcCursor(value) {
-  if (typeof value !== "string") throw new AuthError(400);
-  const normalized =
-    value.length === 10
-      ? value
-      : value.replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00");
-  const d = new Date(normalized);
+  if (typeof value !== "string" || !value) throw new AuthError(400);
+  const d = new Date(utcStamp(value));
   if (!Number.isFinite(d.getTime())) throw new AuthError(400);
   const fraction = value.match(/\.(\d+)/)?.[1] ?? "";
   return (

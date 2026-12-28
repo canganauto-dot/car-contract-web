@@ -5,6 +5,7 @@ import { admin, allManaged } from "./staff.mjs";
 import { Conflict } from "./management.mjs";
 import { timestampUTC } from "./workspace.mjs";
 import { expect, atomic } from "./transaction.mjs";
+import { extrasSQL, requestedDepartments } from "./departments.mjs";
 const stmt = (db, q, ...a) => db.prepare(q).bind(...a);
 const deny = () => {
   throw new AuthError(403);
@@ -39,19 +40,19 @@ export async function editStaff(db, id, p) {
     name = String(p.name ?? "")
       .trim()
       .replace(/\s+/g, " ");
-  const isAdmin = p.role === "administrator",
-    dept = p.role === "employee" ? (p.department ?? "contracts") : "contracts";
+  const isAdmin = p.role === "administrator";
+  const departments = requestedDepartments(p);
+  const [dept, ...extras] = departments;
   if (
     !name ||
     name.length > 120 ||
     typeof p.active !== "boolean" ||
-    !["administrator", "employee", "branch_manager"].includes(p.role) ||
-    !["contracts", "finance", "sales", "agent", "hr"].includes(dept)
+    !["administrator", "employee", "branch_manager"].includes(p.role)
   )
     invalid();
   if (
     (create || p.active) &&
-    (p.role !== "employee" || dept === "sales") &&
+    (p.role !== "employee" || departments.includes("sales")) &&
     !/^[^\s0-9٠-٩]+(?:\s+[^\s0-9٠-٩]+)+$/.test(name)
   )
     invalid();
@@ -159,11 +160,13 @@ export async function editStaff(db, id, p) {
   } else {
     const entry = await stmt(
       db,
-      "SELECT version FROM app__company_memberships WHERE employee_id=? AND company_id=?",
+      `SELECT version,${extrasSQL("m")} extras FROM app__company_memberships m WHERE employee_id=? AND company_id=?`,
       target,
       scope.id,
     ).first();
     if (entry?.version !== p.version) throw new Conflict();
+    // An old single-choice dialog cannot confirm removal of other duties.
+    if (p.departments === undefined && JSON.parse(entry.extras).length) throw new Conflict();
     jobs.push(
       expect(
         db,
@@ -199,6 +202,7 @@ export async function editStaff(db, id, p) {
         +p.active,
         dept,
       ),
+      stmt(db, "DELETE FROM cf_employee_departments WHERE company_id=? AND employee_id=?", b.id, target),
       stmt(
         db,
         "UPDATE app__branch_memberships SET active=0 WHERE company_id=? AND employee_id=?",
@@ -206,6 +210,10 @@ export async function editStaff(db, id, p) {
         target,
       ),
     );
+    if (extras.length)
+      jobs.push(stmt(db,
+        "INSERT INTO cf_employee_departments(company_id,employee_id,department) SELECT ?,?,value FROM json_each(?)",
+        b.id, target, JSON.stringify(extras)));
     if (assignments.length)
       jobs.push(
         stmt(
@@ -296,6 +304,7 @@ export async function editStaff(db, id, p) {
       JSON.stringify({
         role: p.role,
         department: dept,
+        departments,
         active: p.active,
         branchRoles,
         writing,

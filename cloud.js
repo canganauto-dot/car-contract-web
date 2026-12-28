@@ -155,6 +155,27 @@ const Cloud = {
   get endpoint(){return document.querySelector('meta[name="contract-cloud"]').content;},
   get company(){return this.account?.companies?.find(c=>c.sharedBrand && c.id==="bakheet") || this.account?.companies.find(c=>c.id===sessionStorage.getItem("contract-company")) || this.account?.companies[0];},
   get brands(){return this.company?.sharedBrand?this.account.companies.filter(c=>c.sharedBrand):[this.company];},
+  duties(member=this.company){
+    if(!member)return [];
+    if(member.readAs)return [member.readAs];
+    return member.departments?.length?member.departments:[member.department||"contracts"];
+  },
+  // HR and agent access cover all branches for one read-only purpose.
+  // Their views never contribute branches to the employee's normal workspace.
+  get otherViews(){
+    const c=this.company;
+    if(!c||!c.departments?.length)return [];
+    if(c.readAs)return [["","العودة إلى عملي"]];
+    return [["hr","كشف مبيعات الفروع"],["agent","نقل الملكية بصفة وكيل"]]
+      .filter(([key])=>c.department!==key&&c.departments.includes(key));
+  },
+  async switchView(key){
+    if(!this.otherViews.some(([value])=>value===key))return;
+    document.activeElement?.blur();
+    if(typeof SalesForms!=="undefined"&&SalesForms.active)await SalesForms.flush();
+    else if(!this.restricted&&typeof Services!=="undefined"&&!Services.home)await Services.flush();
+    location.assign(location.pathname+(key?"?duty="+key:""));
+  },
   async saveBrand(brand){
     await SharedDefaults.ready();
     SharedDefaults.requirePublisher();
@@ -215,6 +236,8 @@ const Cloud = {
     // Agency saves carry the tenant in workspace. An omitted company keeps the
     // existing choice on inline edits, and an empty code means a typed name.
     const company=action==="agency_save"&&data.workspace?data.company:data.company||this.company?.id;
+    if(this.company?.readAs&&["forms_list","form_read","form_photo","ownership_list","ownership_open","ownership_branches","qr_read"].includes(action))
+      data={...data,readAs:this.company.readAs};
     const body=JSON.stringify({...data,company,action});
     if(token&&["list","forms_list","document_page","ownership_list","alerts"].includes(action))return this.sharedList(body,token,signal,action);
     const changes=/^(?:form_(?:save|publish|delete|withdraw|correct|reject|remove_published|approve|convert)|assign_form_seller|repeat_create|ownership_(?:remove|correct)|draft|remove|remove_issued|issue|update|move_contract|qr_change|qr_read|bank_append|agency_(?:save|confirm|delete|delete_item|cancel|settings)|trash_(?:restore|purge|staff_draft)|document_permissions_save|logout)$/.test(action);
@@ -834,7 +857,7 @@ const Cloud = {
     catch(error){await Feedback.error(error);}
   },
   accessScope(){
-    const companies=this.account.companies.map(c=>[c.id,c.role,c.department,c.sharedBrand,c.canTransfer,
+    const companies=this.account.companies.map(c=>[c.id,c.role,c.department,c.departments,c.readAs,c.sharedBrand,c.canTransfer,
       Object.entries(c.branchRoles||{}).sort(([a],[b])=>a.localeCompare(b)),c.branches.map(b=>b.id).sort(),
       this.writingBranches(c).map(b=>b.id).sort(),c.defaultFormBranch,c.documentAccess,c.bankBranches]);
     return JSON.stringify([this.account.userId,this.company.id,companies.sort(([a],[b])=>a.localeCompare(b))]);
@@ -845,7 +868,15 @@ const Cloud = {
   },
   profile(account){
     if(!account?.userId||!Array.isArray(account.companies)||!account.companies.length)throw Error("لا توجد عضوية شركة نشطة لهذا الحساب.");
-    return {...account,companies:account.companies.map(c=>({...c,branches:Array.isArray(c.branches)?c.branches:[]}))};
+    const companies=account.companies.map(c=>({...c,branches:Array.isArray(c.branches)?c.branches:[]}));
+    const view=new URLSearchParams(location.search).get("duty");
+    if(["hr","agent"].includes(view)){
+      const eligible=companies.filter(c=>c.department!==view&&c.departments?.includes(view));
+      if(eligible.length)return {...account,companies:eligible.map(c=>({...c,readAs:view,department:view,role:"employee",
+        branchIds:[],branchRoles:{},branches:[],writingBranchIds:[],defaultFormBranch:null,
+        canTransfer:false,documentAccess:{},bankBranches:[],companies:[]}))};
+    }
+    return {...account,companies};
   },
   async paperSettings(config){
     const forms=await this.request("paper_fields");if(config!==cfg)return;

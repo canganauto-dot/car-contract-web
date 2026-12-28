@@ -9,6 +9,7 @@ import {
 import { branchPolicy, canIssue, readWithBranch } from "./access.mjs";
 import { AuthError } from "./auth.mjs";
 import { branchSellers, Conflict } from "./management.mjs";
+import { hasDepartmentSQL } from "./departments.mjs";
 import { atomic, expect } from "./transaction.mjs";
 import { indexFields, revisionData } from "./archive.mjs";
 import { savePrevious } from "./trash.mjs";
@@ -551,7 +552,7 @@ async function perform(db, id, p) {
         expect(
           db,
           `EXISTS(SELECT 1 FROM app__branch_memberships a JOIN app__company_memberships m ON m.company_id=a.company_id AND m.employee_id=a.employee_id
-     JOIN app__employees e ON e.id=m.employee_id AND e.active WHERE a.branch_id=? AND a.employee_id=? AND a.active AND m.active AND m.department='sales')`,
+     JOIN app__employees e ON e.id=m.employee_id AND e.active WHERE a.branch_id=? AND a.employee_id=? AND a.active AND m.active AND ${hasDepartmentSQL("m","sales")})`,
           g.branch,
           person.id,
         ),

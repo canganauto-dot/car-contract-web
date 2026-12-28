@@ -77,6 +77,8 @@ The original endpoint accepts passwords up to 128 characters. New credentials in
 
 Apply the additive definitions in `worker/runtime.sql` to the target D1 database before updating the Worker, then publish the frontend. Sign-in and employee management now read `cf_employee_profiles`. The request inbox uses `cf_account_changes` and its invalidation triggers. Existing employees can sign in without a phone number. New account requests require one.
 
+The same schema update creates `cf_employee_departments` for additional duties. Existing memberships retain their primary department and need no backfill. Assignments are saved together with the membership and take effect on the next sign-in. Contracts, sales and finance share the employee's assigned branches. Additional HR and transfer-agent access uses separate read-only views across branches. An older single-selection client cannot overwrite a multi-department assignment.
+
 Staff can change their avatar once every seven days. Username and password requests share a separate seven-day limit, including declined requests. A refusal keeps the old credentials, approval revokes existing sessions, and nobody can review their own request.
 
 Active company administrators can change photos and backgrounds without waiting and immediately retry the notification test on their own installed app. For a login they administer across all its companies, «حسابي» uses `account_apply`. It verifies the current password, applies the change, supersedes any outstanding request, records the type of change and revokes all sessions. Mixed-role accounts still need an authorized reviewer for shared credentials. The weekly request limit is waived in the admin company.

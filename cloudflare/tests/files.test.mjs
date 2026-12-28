@@ -113,6 +113,20 @@ test("multi-page transfer uses one unit, agent cannot download other archive fil
   );
   await assert.rejects(download(env, token, transfer), { status: 403 });
 });
+test("a second agent duty grants transfer files only, never the source contract PDF",async t=>{
+  const {env,db,params,sign}=await setup(t);
+  db.exec(`
+    UPDATE app__branch_memberships SET active=0;
+    INSERT INTO cf_employee_departments VALUES('co','user','agent');
+  `);
+  const token=await sign();
+  const transfer={...params,action:"ownership_file",id:"unit"};
+  await assert.rejects(download(env,token,transfer),{status:403});
+  await assert.rejects(download(env,token,{...params,readAs:"agent"}),{status:403});
+  assert.equal((await download(env,token,{...transfer,readAs:"agent"})).status,200);
+  db.exec("DELETE FROM cf_employee_departments");
+  await assert.rejects(download(env,token,{...transfer,readAs:"agent"}),{status:403});
+});
 test("corrupted file and revoked access during download both fail closed", async (t) => {
   const { env, db, params, sign } = await setup(t);
   const token = await sign();

@@ -32,7 +32,7 @@ const documentSql = `
 // Resolve all object paths server-side. Neither a storage key nor a caller's
 // claim to a branch, department or employee id can authorize a download.
 async function resolve(db, user, p) {
-  const scopes = await branchPolicy(db, user.id, p.company);
+  const scopes = await branchPolicy(db, user.id, p.company, p.action === "ownership_file" && p.readAs === "agent");
   if (!scopes.size) throw new AuthError(403);
   const transfer = p.action === "ownership_file";
   if (transfer) {

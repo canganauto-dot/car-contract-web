@@ -4,6 +4,48 @@ const staffRoles = {
   branch_manager: "مدير فرع",
   employee: "موظف",
 };
+const staffDepartments = {
+  contracts:"العقود", sales:"المبيعات", finance:"المالية",
+  hr:"الموارد البشرية", agent:"وكيل نقل الملكية",
+};
+function staffDepartmentPicker(role,member,request){
+  const area=staffElement("fieldset"),help=staffElement("small");
+  area.className="staff-departments";
+  area.append(staffElement("legend","الأقسام الوظيفية"));
+  const selected=new Set(member?Cloud.duties(member):[request?.requestedRole]);
+  const checks=new Map();
+  for(const [id,name] of Object.entries(staffDepartments)){
+    const label=staffElement("label"),box=staffElement("input");
+    box.type="checkbox";box.name="departments";box.value=id;
+    box.checked=selected.has(id);
+    label.append(box,name);checks.set(id,box);area.append(label);
+  }
+  help.setAttribute("aria-live","polite");area.append(help);
+  const values=()=>role.value==="administrator"?["contracts"]:
+    [...checks].filter(([,box])=>box.checked).map(([id])=>id);
+  let employeeContracts=checks.get("contracts").checked;
+  const update=()=>{
+    area.hidden=role.value==="administrator";
+    const contracts=checks.get("contracts");
+    if(!contracts.disabled)employeeContracts=contracts.checked;
+    contracts.disabled=role.value==="branch_manager";
+    contracts.checked=contracts.disabled||employeeContracts;
+    const list=values(),hint=[];
+    if(list.includes("contracts"))hint.push("العقود والكتب والأرشيف حسب صلاحيات الفروع والموظف.");
+    if(list.includes("sales"))hint.push("يظهر اسمه في قائمة البائعين ويمكنه كتابة فورماته وتعديلها.");
+    if(list.includes("finance")&&!list.includes("contracts"))
+      hint.push("يمكنه الاطلاع على جميع الفورمات المنشورة في فروعه.");
+    if(list.includes("hr"))hint.push("كشف المبيعات لكل الفروع للقراءة والطباعة فقط.");
+    if(list.includes("agent"))hint.push("للوكيل حق الاطلاع على نقل الملكية ومسح الباركود في كل الفروع.");
+    if(list.length>1&&list.some(key=>key==="agent"||key==="hr"))
+      hint.push("تظهر صلاحيات جميع الفروع في عرض منفصل من قائمة الأدوات.");
+    help.textContent=hint.join(" ")||"اختر قسماً واحداً أو أكثر حسب عمل الموظف.";
+  };
+  area.addEventListener("change",update);
+  role.addEventListener("change",update);
+  update();
+  return {area,values,first:checks.get("contracts")};
+}
 const staffRights = {
   archive: { label: "عرض الأرشيف والنسخ الموقعة", scope: "assigned" },
   drafts: { label: "إنشاء المسودات وتعديلها", scope: "assigned" },
@@ -542,7 +584,7 @@ const StaffConsole = {
     const state=this.directoryFilters;
     const query=staffElement("input");query.type="search";query.value=state.query||"";
     query.placeholder="ابحث بالاسم أو حساب الدخول";query.setAttribute("aria-label",query.placeholder);
-    const departments={contracts:"العقود",sales:"المبيعات",finance:"المالية",hr:"الموارد البشرية",agent:"وكيل نقل الملكية"};
+    const departments=staffDepartments;
     const role=staffSelect("تصفية الدور",[["","كل الأدوار"],...Object.entries(staffRoles)],state.role);
     const department=staffSelect("تصفية القسم",[["","كل الأقسام"],...Object.entries(departments)],state.department);
     const branch=staffSelect("تصفية الفرع",[["","كل الفروع"],...c.branches.map(b=>[b.id,b.name])],state.branch);
@@ -575,7 +617,7 @@ const StaffConsole = {
     const actions=staffElement("th","الإجراء");actions.scope="col";thead.append(actions);
     const entries=rows.map(member=>{
       const branch=member.role==="administrator"?"كل الفروع":c.branches.filter(b=>member.branchIds.includes(b.id)).map(b=>b.name).join("، ")||"—";
-      const dept=member.role==="employee"?departments[member.department||"contracts"]:"";
+      const dept=member.role==="administrator"?"":Cloud.duties(member).map(key=>departments[key]).filter(Boolean).join("، ");
       const role=[staffRoles[member.role],dept].filter(Boolean).join(" · ");
       return {member,name:member.name,role,branch,status:member.active?"نشط":"موقوف",search:searchKey([member.name,member.email,member.phone,role,branch].join("\u001f"))};
     });
@@ -587,7 +629,7 @@ const StaffConsole = {
       const search=searchKey(state.query);
       reset.disabled=!(search||state.role||state.department||state.branch||state.status);
       const visible=entries.filter(({member:m,search:text})=>
-        (!state.role||m.role===state.role)&&(!state.department||m.role==="employee"&&m.department===state.department)&&
+        (!state.role||m.role===state.role)&&(!state.department||m.role!=="administrator"&&Cloud.duties(m).includes(state.department))&&
         (!state.status||(state.status==="active")===m.active)&&(!state.branch||m.role==="administrator"||m.branchIds.includes(state.branch))&&
         text.includes(search));
       visible.sort((a,b)=>(state.desc?-1:1)*collator.compare(a[state.order],b[state.order])||collator.compare(a.member.email,b.member.email));
@@ -786,30 +828,22 @@ const StaffConsole = {
       Object.entries(staffRoles),
       member?.role || "employee",
     );
-    const departments=[["contracts","العقود"],["sales","المبيعات"],["finance","المالية"],["hr","الموارد البشرية"],["agent","وكيل نقل الملكية"]];
-    const department=staffSelect("القسم",departments,member?.department||"contracts");
+    const duties=staffDepartmentPicker(role,member,request);
     const requested=staffRequestInfo(request);
-    if(request){
-      // Suggest an ordinary department only. Manager rights always require an explicit decision.
-      const suggestion=departments.find(([key])=>key===request.requestedRole);
-      department.add(new Option("اختر القسم",""),0);
-      department.value=suggestion?.[0]||"";
-      department.required=true;
-    }
     const nameCaption=staffField("الاسم",name);
     const updateNameCaption=()=>{
-      const full=department.value==="sales"||["administrator","branch_manager"].includes(role.value);
+      const full=duties.values().includes("sales")||["administrator","branch_manager"].includes(role.value);
       const label=nameCaption.firstChild;label.textContent=full?"الاسم الثنائي":"الاسم";
       name.placeholder=full?"الاسم الأول واسم الأب أو العائلة":"";
     };
-    role.addEventListener("change",updateNameCaption);department.addEventListener("change",updateNameCaption);updateNameCaption();
+    role.addEventListener("change",updateNameCaption);duties.area.addEventListener("change",updateNameCaption);updateNameCaption();
     const scopes=staffElement("fieldset");scopes.append(staffElement("legend","الشركات المخوّلة"));
     const choices=(this.session.companies||[]).filter(x=>x.role==="administrator").map(x=>{
       const input=staffElement("input");input.type="checkbox";input.value=x.id;
       input.checked=x.id===c.id || !!member?.companies?.includes(x.id);
       scopes.append(staffField(x.name,input));return input;
     });
-    const scopeState=()=>{department.disabled=role.value!=="employee";for(const input of choices){input.disabled=input.value===c.id||role.value!=="employee";if(input.disabled)input.checked=true;}};
+    const scopeState=()=>{for(const input of choices){input.disabled=input.value===c.id||role.value!=="employee";if(input.disabled)input.checked=true;}};
     role.addEventListener("change",scopeState);scopeState();
     const status = staffSelect(
       "حالة العضوية",
@@ -821,12 +855,6 @@ const StaffConsole = {
     );
     const branches = staffElement("fieldset");
     branches.append(staffElement("legend", "الفروع المسندة"));
-    if(Cloud.formsReady){
-      const note=staffElement("p","للموارد البشرية صلاحية قراءة الاستمارات المنشورة في جميع فروع الشركة.");
-      const showScope=()=>{note.hidden=role.value!=="employee"||department.value!=="hr";};
-      department.addEventListener("change",showScope);role.addEventListener("change",showScope);showScope();
-      branches.append(note);
-    }
     const defaultBranchTitle = "الفرع الافتراضي للكتابة";
     const defaultBranch = staffSelect(defaultBranchTitle, []);
     const defaultBranchField = staffField(defaultBranchTitle, defaultBranch);
@@ -874,7 +902,7 @@ const StaffConsole = {
     });
     function refreshDefaultBranch() {
       const admin = role.value === "administrator";
-      const writer=role.value==="branch_manager"||["sales","contracts"].includes(department.value);
+      const writer=duties.values().some(d=>["sales","contracts"].includes(d));
       writing.hidden=admin||!Cloud.formsReady||!writer;
       const assigned=admin?assignments:assignments.filter(a=>a.input.checked&&(writing.hidden||a.write.checked));
       hint.textContent=assignments.some(a=>a.input.checked)
@@ -895,32 +923,34 @@ const StaffConsole = {
     branches.addEventListener("change",refreshDefaultBranch);
     writing.addEventListener("change",refreshDefaultBranch);
     role.onchange = () => {
-      branches.hidden = role.value === "administrator" || role.value === "employee"&&department.value==="agent";
+      branches.hidden = role.value === "administrator" || duties.values()[0]==="agent";
       assignments.forEach((a) => a.update());
       refreshDefaultBranch();
     };
-    department.addEventListener("change",role.onchange);
+    duties.area.addEventListener("change",role.onchange);
     role.onchange();
     const msg = staffElement("p");
     msg.setAttribute("role", "alert");
     const save = staffElement("button", request?"اعتماد وإنشاء الحساب":"حفظ"),
       cancel = staffButton("إلغاء", () => dialog.close());
+    save.type="submit";save.className="primary";
     const actions = staffElement("div");
     actions.className = "row-buttons";
     actions.append(save, cancel);
+    const pair=(first,second)=>{
+      const group=staffElement("div");group.className="staff-pair";group.append(first,second);return group;
+    };
     form.append(
       staffElement(
         "h3",
         (member ? "تعديل عضوية" : request?"اعتماد طلب حساب":"إضافة مستخدم") + " · " + c.name,
       ),
       ...(requested?[staffElement("p",requested)]:[]),
-      nameCaption,
-      staffField(Cloud.enabled ? "اسم المستخدم" : "البريد الإلكتروني", email),
-      ...(Cloud.enabled ? [phoneField,staffField(member?"كلمة مرور جديدة (اختياري)":"كلمة المرور",pass)] : []),
+      pair(nameCaption,staffField(Cloud.enabled ? "اسم المستخدم" : "البريد الإلكتروني", email)),
+      ...(Cloud.enabled ? [pair(phoneField,staffField(member?"كلمة مرور جديدة (اختياري)":"كلمة المرور",pass))] : []),
       ...(request?[staffElement("small","اختر كلمة مرور من ٨ رموز على الأقل وسلّمها للموظف مباشرة بعد الاعتماد. لا تُرسل إليه تلقائياً.")]:[]),
-      staffField("الدور", role),
-      ...(Cloud.formsReady ? [staffField("القسم",department),...(c.sharedBrand?[]:[scopes])] : []),
-      staffField("حالة العضوية", status),
+      pair(staffField("الدور", role),staffField("حالة العضوية", status)),
+      ...(Cloud.formsReady ? [duties.area,...(c.sharedBrand?[]:[scopes])] : []),
       branches,
       writing,
       defaultBranchField,
@@ -951,7 +981,9 @@ const StaffConsole = {
         ]),
       );
       const branchOnly=self&&!identityChanged();
-      if(!branchOnly&&(!member||status.value==="active")&&(department.value==="sales"||["administrator","branch_manager"].includes(role.value))&&!/^[^\s0-9٠-٩]+(?:\s+[^\s0-9٠-٩]+)+$/u.test(name.value.trim())){
+      const departments=Cloud.formsReady?duties.values():["contracts"];
+      if(!departments.length){msg.textContent="اختر قسماً وظيفياً واحداً على الأقل.";duties.first.focus();return;}
+      if(!branchOnly&&(!member||status.value==="active")&&(departments.includes("sales")||["administrator","branch_manager"].includes(role.value))&&!/^[^\s0-9٠-٩]+(?:\s+[^\s0-9٠-٩]+)+$/u.test(name.value.trim())){
         msg.textContent="أدخل الاسم الأول واسم الأب أو العائلة حتى يظهر الاسم على الاستمارة.";name.focus();return;
       }
       if (!name.value.trim() || (!branches.hidden && !branchIds.length)) {
@@ -993,7 +1025,7 @@ const StaffConsole = {
         await this.api.save(c, member, {
           name: name.value.trim(),
           email: email.value.trim(),
-          ...(Cloud.enabled ? {phone:phone.value.trim(),password:pass.value,requestId:request?.id,department:role.value==="employee"?department.value:"contracts",companies:choices.filter(x=>x.checked).map(x=>x.value)} : {}),
+          ...(Cloud.enabled ? {phone:phone.value.trim(),password:pass.value,requestId:request?.id,department:departments[0],departments,companies:choices.filter(x=>x.checked).map(x=>x.value)} : {}),
           role: role.value,
           branchIds,
           branchRoles,

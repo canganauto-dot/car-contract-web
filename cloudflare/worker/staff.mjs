@@ -1,4 +1,5 @@
 import { savePhone } from "./employee-contact.mjs";
+import { departments, extrasSQL } from "./departments.mjs";
 import bcrypt from "bcryptjs";
 import { AuthError, checkLimit } from "./auth.mjs";
 import { atomic, expect } from "./transaction.mjs";
@@ -37,7 +38,7 @@ export async function members(db, id, p) {
   const scope = await admin(db, id, p.company);
   const { results } = await db
     .prepare(
-      `SELECT m.employee_id AS id,e.display_name AS name,h.username,ep.phone,m.department,m.role,m.version,m.active AND e.active AS active,
+      `SELECT m.employee_id AS id,e.display_name AS name,h.username,ep.phone,m.department,${extrasSQL("m")} extra_departments,m.role,m.version,m.active AND e.active AS active,
   (SELECT json_group_array(co.code) FROM app__company_memberships peer JOIN app__companies co ON co.id=peer.company_id AND co.active=1
    JOIN app__company_memberships me ON me.company_id=co.id AND me.role='administrator' AND me.active=1 AND me.employee_id=?
    WHERE peer.employee_id=e.id AND peer.active=1) AS companies,
@@ -93,6 +94,7 @@ export async function members(db, id, p) {
       branchRoles,
       companies: JSON.parse(r.companies),
       department: r.department,
+      departments: departments(r),
       canTransfer,
       writingBranchIds,
       defaultFormBranch,
