@@ -10,6 +10,20 @@ const TransferLetter = {
       (typeof Cloud!=="undefined"&&Cloud.account?.companies?.find(c=>c.id===BranchBrands.cars)?.brandProfile?.transferContacts);
     return saved?.[key]??"";
   },
+  // Approved layouts and saved drafts can carry older copies of the agent table.
+  updateAgentRows(page) {
+    for (const node of page.nodes) {
+      if (node.type !== "table" || !(node.directory || node.id === "transfer-agents") || !node.html) continue;
+      const fragment = document.createElement("template");
+      fragment.innerHTML = node.html;
+      const retired = [...fragment.content.querySelectorAll("tr")].filter(row =>
+        searchKey(row.cells[0]?.textContent) === searchKey("الرستمية")
+      );
+      if (!retired.length) continue;
+      for (const row of retired) row.remove();
+      node.html = fragment.innerHTML;
+    }
+  },
   renderContacts(table,values,company){
     const regional=company===BranchBrands.cars;
     const root=table.tBodies[0];
@@ -113,7 +127,6 @@ const TransferLetter = {
     ["التاجيات", "رائد خضير", "77143949780"],
     ["الحسينية", "ثائر عبد الزهرة", "78410090110"],
     ["ملعب الشعب", "رائد حسين", "07736391679"],
-    ["الرستمية", "اثير جعفر", "07714285090"],
     ["البصرة", "أنور القيسي", "07705697678"],
     ["المحافظات", "زيد سعد", "07714322031"],
     ["أربيل", "نياز عبدالله", "07503274000"],

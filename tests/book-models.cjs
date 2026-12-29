@@ -55,6 +55,21 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     }
     for(const title of ["نقل ملكية","تخويل قيادة","تعهد استلام مركبة","تعهد تسليم مركبة"]){
       await addBook(title);
+      if(title==="نقل ملكية"){
+        const places=await page.locator("#pages .letter-directory tr").evaluateAll(rows=>rows.map(r=>r.cells[0].textContent));
+        assert(places.includes("ملعب الشعب")&&places.includes("البصرة")&&!places.includes("الرستمية"));
+        const kept=await page.evaluate(()=>{
+          const node=structuredClone(App.displayPages[0].nodes.find(n=>n.id==="transfer-agents"));
+          const row="<tr><td><span> الرستمية </span></td><td>قديم</td><td>٠</td></tr>";
+          node.html=node.html.replace("<tbody>","<tbody>"+row+row);
+          const copy={...node,id:"copy"},other={...node,id:"vehicle",directory:false};
+          const sheet={nodes:[node,copy,other]};
+          TransferLetter.updateAgentRows(sheet);
+          TransferLetter.updateAgentRows(sheet);
+          return sheet.nodes.map(n=>n.html.includes("قديم"));
+        });
+        assert.deepEqual(kept,[false,false,true]);
+      }
       assert.equal(await fields.locator("#bookCompany option[value=imad]").count(),1);
       const car=fields.locator("#bookInput-car");
       await car.fill("HUNTER");

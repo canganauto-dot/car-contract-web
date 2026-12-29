@@ -69,6 +69,10 @@ class DocumentSceneRenderer {
       for(const page of displayPages)BankDelivery.addPledge(page);
     if(BookModels.isSettlement(d))displayPages.splice(1,0,...BookModels.schedule(d,design,scene));
     Workbench.pages(displayPages, scene);
+    // Apply to every transfer sheet, including copies attached to other books.
+    // Issued records retain the directory as it appeared at signing.
+    if (!TransferLetter.archivedData)
+      for (const page of displayPages) TransferLetter.updateAgentRows(page);
     SmartTables.prepare(displayPages,archived);
     const mixed=!External.active()&&ContractTemplates.find(d.templateId,scene)?.pages.some(r=>r.source==="external");
     ctx=context(balance,archived&&!scene.cashTemplate?.fixedLayout,displayPages,design,mixed);
