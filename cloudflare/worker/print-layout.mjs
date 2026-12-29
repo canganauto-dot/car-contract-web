@@ -3,6 +3,11 @@ import { AuthError } from "./auth.mjs";
 import { sha256 } from "./data.mjs";
 import { same } from "./workspace.mjs";
 import { jsonObject } from "./data.mjs";
+// Once an edition is superseded its documents follow the live design.
+// Resolve by company, including when loading a retired document for editing.
+export const documentLayout = `coalesce(r.print_layout_digest,(
+  SELECT ed.digest FROM contract_private__print_editions ed
+  WHERE ed.company_id=r.company_id ORDER BY ed.rowid DESC LIMIT 1))`;
 export function asBlob(value) {
   if (value == null) return null;
   if (value instanceof ArrayBuffer) return value;
@@ -75,7 +80,7 @@ export async function pinLayout(db, g, p, previous, jobs) {
   } else if (p.layoutFrom != null) {
     const source = await db
       .prepare(
-        `SELECT r.print_layout_digest FROM app__contracts c JOIN app__revisions r ON r.contract_id=c.id AND r.state='finalized'
+        `SELECT ${documentLayout} AS print_layout_digest FROM app__contracts c JOIN app__revisions r ON r.contract_id=c.id AND r.state='finalized'
     WHERE r.id=? AND c.company_id=? AND c.branch_id=? AND c.archive_removed_at IS NULL AND c.voided_at IS NULL`,
       )
       .bind(p.layoutFrom, g.company, g.branch)
@@ -84,6 +89,13 @@ export async function pinLayout(db, g, p, previous, jobs) {
     digest = asBlob(source.print_layout_digest);
     config = minimum;
   } else if (config.design && typeof config.design === "object") {
+    // A legacy client must not reintroduce its cached layout after publication.
+    const live = await db.prepare("SELECT digest FROM contract_private__print_editions WHERE company_id=? ORDER BY rowid DESC LIMIT 1")
+      .bind(g.company).first();
+    if (live) return {
+      digest: asBlob(live.digest),
+      config: Object.fromEntries(Object.entries(config).filter(([k]) => metadata.includes(k))),
+    };
     const settings = JSON.stringify(
       Object.fromEntries(
         Object.entries(config).filter(([k]) => !baseKeys.includes(k)),

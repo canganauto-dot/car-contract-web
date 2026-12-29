@@ -262,6 +262,15 @@ export async function upload(env, bearer, p, bytes, charge) {
           at,
         ),
     );
+    if (row.object_key) {
+      // A restored document can inherit a scan from a different revision.
+      // Only retire files physically owned by this exact revision and unit.
+      const previous = p.transfer
+        ? "SELECT object_key FROM contract_private__transfer_scans WHERE object_key=? AND company_id=? AND branch_id=? AND revision_id IS ? AND unit_id=?"
+        : "SELECT object_key FROM app__documents WHERE object_key=? AND company_id=? AND branch_id=? AND revision_id=? AND purpose='signed_pdf'";
+      tasks.push(db.prepare(`INSERT OR IGNORE INTO cf_replaced_scans(object_key) ${previous} AND changes()=1`)
+        .bind(row.object_key,row.company_id,row.branch_id,row.revision_id,...(p.transfer ? [row.unit_id] : [])));
+    }
   }
   const [receipt] = await db.batch(tasks);
   if (!receipt.results.length && !(await completed(db, row, p.request, inputDigest)))

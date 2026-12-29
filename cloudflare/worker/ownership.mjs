@@ -3,6 +3,7 @@ import { AuthError } from "./auth.mjs";
 import { utcOrder, utcCursor, utcStamp as toISO } from "./list-time.mjs";
 import { dashboardBranch, readWithPolicies } from "./access.mjs";
 import { jsonObject, unpack, sha256, searchKey as normalize } from "./data.mjs";
+import { documentLayout } from "./print-layout.mjs";
 import { documents, revisionData } from "./archive.mjs";
 import { mergeFields, savedField } from "./transfer-values.mjs";
 import { hasDepartmentSQL } from "./departments.mjs";
@@ -357,7 +358,7 @@ async function openTransfer(db, row, data, fields, ids, signed, current) {
   const r = await db
     .prepare(
       `SELECT r.company_snapshot,r.contract_date,l.settings
- FROM app__revisions r LEFT JOIN contract_private__print_layouts l ON ?=0 AND l.company_id=r.company_id AND l.digest=r.print_layout_digest
+ FROM app__revisions r LEFT JOIN contract_private__print_layouts l ON ?=0 AND l.company_id=r.company_id AND l.digest=${documentLayout}
  WHERE r.id=? AND r.company_id=? AND r.branch_id=?`,
     )
     .bind(+!!edition, row.revision_id, row.company_id, row.branch_id)

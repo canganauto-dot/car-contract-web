@@ -4,6 +4,7 @@ import { stillAdmin } from "./accounts.mjs";
 import { imageScope, applyImageLibrary } from "./image-library.mjs";
 import { jsonObject } from "./data.mjs";
 import { hashBytes, packText } from "./print-layout.mjs";
+import { keepCurrentEdition } from "./print-retention.mjs";
 import { expect } from "./transaction.mjs";
 import { Conflict } from "./management.mjs";
 import BranchBrands from "../../branch-brands.js";
@@ -187,4 +188,5 @@ export async function prepareEdition(
         .bind(id, key, digest),
     );
   }
+  await keepCurrentEdition(db, jobs, results.map(row => row.id), root, change, key, digest);
 }

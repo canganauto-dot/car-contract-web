@@ -4,6 +4,7 @@ import { AuthError } from "./auth.mjs";
 import { utcOrder, utcCursor } from "./list-time.mjs";
 import { bankReaders, canIssue, dashboardBranch, readWithPolicies } from "./access.mjs";
 import { jsonObject, sha256 } from "./data.mjs";
+import { documentLayout } from "./print-layout.mjs";
 import { salesFigures } from "./sales-figures.mjs";
 import { hasDepartmentSQL } from "./departments.mjs";
 
@@ -156,7 +157,7 @@ export async function readDocument(db, id, p) {
     .prepare(
       `SELECT r.id,r.company_id,r.branch_id,r.contract_id,r.revision_no,r.company_snapshot,r.print_layout_digest,r.finalized_at,r.custom_fields,r.issued_form_id,c.kind,c.letter_key,c.voided_at,c.current_revision_id,l.settings,${signed} AS signed
  FROM app__contracts c JOIN app__revisions r ON c.id=r.contract_id AND c.company_id=r.company_id AND c.branch_id=r.branch_id
- LEFT JOIN contract_private__print_layouts l ON l.company_id=r.company_id AND l.digest=r.print_layout_digest
+ LEFT JOIN contract_private__print_layouts l ON l.company_id=r.company_id AND l.digest=${documentLayout}
  WHERE c.client_key=? AND r.id=? AND c.archive_removed_at IS NULL AND r.state='finalized'`,
     )
     .bind(p.record, p.revision)

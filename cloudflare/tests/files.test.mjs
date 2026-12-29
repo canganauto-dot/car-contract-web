@@ -149,6 +149,7 @@ test("corrupted file and revoked access during download both fail closed", async
 
 import { upload } from "../worker/upload.mjs";
 import { PDFDocument } from "pdf-lib";
+import { clearReplacedScans } from "../worker/replaced-scans.mjs";
 async function pdf(title) {
   const doc = await PDFDocument.create();
   doc.setTitle(title);
@@ -189,6 +190,32 @@ async function uploader(t) {
   const p = { ...params, request: crypto.randomUUID() };
   return { env, db, token, p, objects };
 }
+test("only verified replacements retire a scan, and a failed object deletion can be retried",async t=>{
+  const {env,db,token,p,objects}=await uploader(t);
+  db.exec(`ALTER TABLE app__revisions ADD COLUMN customer_photo_id TEXT;
+    CREATE TABLE contract_private__upload_jobs(object_key TEXT,document_id TEXT);
+    CREATE TABLE storage__objects(name TEXT);
+    DELETE FROM app__documents;`);
+  const one=await sizes(401);
+  await upload(env,token,p,one);
+  await upload(env,token,{...p,request:crypto.randomUUID(),append:"1"},await sizes(402));
+  const [old,latest]=[...objects.keys()];
+  const merged=objects.get(latest);
+  assert.equal(db.prepare("SELECT object_key FROM cf_replaced_scans").get().object_key,old);
+  objects.set(latest,one);
+  await clearReplacedScans(env);
+  assert.equal(db.prepare("SELECT count(*) n FROM app__documents").get().n,2);
+  objects.set(latest,merged);
+  env.ARCHIVE.delete=async()=>{throw Error("offline")};
+  await assert.rejects(clearReplacedScans(env),/offline/);
+  assert.equal(db.prepare("SELECT detached FROM cf_replaced_scans").get().detached,1);
+  env.ARCHIVE.delete=async key=>objects.delete(key);
+  await clearReplacedScans(env);
+  assert.deepEqual([...objects.keys()],[latest]);
+  assert.equal(db.prepare("SELECT count(*) n FROM cf_replaced_scans").get().n,0);
+  await upload(env,token,p,one);
+  assert.deepEqual(await widths(env,token,p),[401,402]);
+});
 test("signed uploads: immutable versions, lost reply, new request for the same content and retry of an older request", async (t) => {
   const { env, db, token, p, objects } = await uploader(t);
   const one = await pdf("one"),
@@ -272,10 +299,12 @@ test("append never replaces a missing, corrupt, or concurrently changed base", a
 
 test("a restored document and an older standalone transfer can append to the visible file",async t=>{
   const {env,db,p,token,objects}=await uploader(t);
+  db.exec("DELETE FROM app__documents");
   await upload(env,token,p,await sizes(501));
   db.exec("UPDATE app__documents SET revision_id='prior';INSERT INTO contract_private__restored_revisions VALUES('rev','prior')");
   const add=async n=>upload(env,token,{...p,request:crypto.randomUUID(),append:"1"},await sizes(n));
   await add(502);
+  assert.equal(db.prepare("SELECT count(*) n FROM cf_replaced_scans").get().n,0);
   assert.deepEqual(await widths(env,token,p),[501,502]);
   const old=await sizes(601);
   objects.set("original-scan",old);

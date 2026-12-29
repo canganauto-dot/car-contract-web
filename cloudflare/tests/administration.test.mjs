@@ -248,7 +248,7 @@ test("switching a draft brand keeps its branch and number and clears document-bo
   assert.equal(copy.companyId, "second");
 });
 
-test("publish and brand updates pin immutable editions for all shared brands", async (t) => {
+test("publish and brand updates keep a single current edition for each shared brand", async (t) => {
   const db = setup(t),
     printBuild = "a".repeat(64);
   await assert.rejects(
@@ -283,10 +283,11 @@ test("publish and brand updates pin immutable editions for all shared brands", a
       );
   }
   const after = versions();
-  assert.equal(after.length, 5);
-  assert.deepEqual(after[0], before[0]);
-  assert.equal(JSON.parse(after[1].settings).companies[1].name, "Second");
-  assert.equal(JSON.parse(after[4].settings).companies[1].name, "Edited");
+  assert.equal(after.length, 2);
+  for (const row of after) {
+    assert.notEqual(row.version_key, before[0].version_key);
+    assert.equal(JSON.parse(row.settings).companies[1].name, "Edited");
+  }
 });
 
 const imageScope = "contract:image-library";
@@ -336,9 +337,9 @@ async function edition(db, revision, company = "bakheet") {
     WHERE c.code=? AND version_key=?`,
     )
     .get(company, printBuild + ":" + revision);
-  return jsonObject(db, row.settings);
+  return row ? jsonObject(db, row.settings) : null;
 }
-test("image publication is admin-only, shared across companies and pinned to immutable editions", async (t) => {
+test("image publication is admin-only, shared and replaces the previous edition", async (t) => {
   const db = setup(t);
   db.db
     .prepare(
@@ -410,7 +411,7 @@ test("image publication is admin-only, shared across companies and pinned to imm
   assert.deepEqual(after.vehicleImages, images);
   assert.equal(after.companies[1].name, brand.name);
   assert.equal(after.companies[1].imageValues.headerLogo, png);
-  assert.deepEqual(await edition(db, first.revision), before);
+  assert.equal(await edition(db, first.revision), null);
 });
 
 test("versioned company saves validate new and existing brand images and preserve explicit blanks", async (t) => {
@@ -454,7 +455,7 @@ test("versioned company saves validate new and existing brand images and preserv
   const after = await edition(db, updated.revision, brand.id);
   assert.equal(after.companies[1].background, "");
   assert.deepEqual(after.companies[1].imageValues, blank.imageValues);
-  assert.deepEqual(await edition(db, added.revision, brand.id), first);
+  assert.equal(await edition(db, added.revision, brand.id), null);
 });
 
 test("slot deletion clears live company and QR images in the same transaction, preserving other fields and prior editions", async (t) => {
@@ -511,8 +512,7 @@ test("slot deletion clears live company and QR images in the same transaction, p
     assert.deepEqual(saved.values, profile.values);
     const original = await edition(db, first.revision, company);
     const current = await edition(db, next.revision, company);
-    for (const item of original.companies)
-      assert.deepEqual(item.imageValues, profile.imageValues);
+    assert.equal(original, null);
     for (const item of current.companies)
       assert.deepEqual(item.imageValues, saved.imageValues);
   }

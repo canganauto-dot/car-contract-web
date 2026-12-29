@@ -28,6 +28,7 @@ import { jsonObject, sha256 } from "./data.mjs";
 import { timestampUTC, same } from "./workspace.mjs";
 import {
   asBlob,
+  documentLayout,
   hashBytes,
   hex,
   pinLayout,
@@ -68,7 +69,7 @@ const stable = (x) =>
       : text(x);
 const hash = (x) => sha256(new TextEncoder().encode(x));
 
-const ticketSql = `SELECT a.*,w.version,w.draft,w.draft_owner,w.draft_removed_at,c.id doc,c.current_revision_id,c.kind,c.archive_removed_at,c.voided_at,r.custom_fields,r.print_layout_digest,r.company_snapshot,r.issued_form_id,r.revision_no,r.finalized_at,
+const ticketSql = `SELECT a.*,w.version,w.draft,w.draft_owner,w.draft_removed_at,c.id doc,c.current_revision_id,c.kind,c.archive_removed_at,c.voided_at,r.custom_fields,${documentLayout} AS print_layout_digest,r.company_snapshot,r.issued_form_id,r.revision_no,r.finalized_at,
  rep.form_id,rep.approved_terms,rep.pending_terms
  FROM contract_private__reservations a LEFT JOIN contract_private__workspace_records w ON w.client_key=a.client_key
  LEFT JOIN app__contracts c ON c.client_key=a.client_key LEFT JOIN app__revisions r ON r.id=c.current_revision_id

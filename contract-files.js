@@ -186,6 +186,29 @@ const ContractFiles = {
     if(!blob)throw Error("تعذّر تجهيز صورة الصفحة.");
     return blob;
   },
+  async signedPage(source){
+    // 150 dpi on the long edge of A4. Keep the higher-resolution source
+    // available only for the crop editor. Never enlarge a smaller capture.
+    const {width,height}=source,limit=Math.round(297*150/25.4);
+    const scale=Math.min(1,limit/Math.max(width,height));
+    let page=source;
+    try{
+      if(scale<1){
+        page=document.createElement("canvas");
+        page.width=Math.max(2,Math.round(width*scale));
+        page.height=Math.max(2,Math.round(height*scale));
+        const ctx=page.getContext("2d",{willReadFrequently:true});
+        ctx.imageSmoothingQuality="high";
+        ctx.drawImage(source,0,0,page.width,page.height);
+      }
+      this.enhanceScan(page);
+      const jpeg=await this.jpeg(page,.76);
+      // Avoid excessive loss on noisy scans and keep signatures in colour.
+      if(jpeg.size<=500000)return jpeg;
+      const smaller=await this.jpeg(page,.66);
+      return smaller.size<jpeg.size?smaller:jpeg;
+    }finally{if(page!==source)page.width=page.height=0;}
+  },
   photoCanvas(image){
     const width=image.naturalWidth,height=image.naturalHeight;
     const scale=Math.min(1,2340/Math.max(width,height)),canvas=document.createElement("canvas");
@@ -202,8 +225,7 @@ const ContractFiles = {
     const corrected=DocumentScan.rectify(image,corners);
     if(!corrected)throw Error("حرّك النقاط إلى زوايا الورقة الأربع.");
     try{
-      this.enhanceScan(corrected);
-      return await this.jpeg(corrected);
+      return await this.signedPage(corrected);
     }finally{corrected.width=corrected.height=0;}
   },
   async addPage(canvas,current){
@@ -212,8 +234,7 @@ const ContractFiles = {
     // apply a second correction to an already corrected or enhanced image.
     const blob=await this.jpeg(canvas,.94);
     if(!current())return;
-    this.enhanceScan(canvas);
-    const result=await this.jpeg(canvas);
+    const result=await this.signedPage(canvas);
     if(!current())return;
     const src=URL.createObjectURL(result);
     this.sources.set(src,{blob,corners:this.pageBounds(w,h),width:w,height:h});
@@ -391,8 +412,7 @@ const ContractFiles = {
     try{
       image.src=url;await image.decode();
       canvas=this.photoCanvas(image);
-      this.enhanceScan(canvas);
-      return (await this.jpeg(canvas)).arrayBuffer();
+      return (await this.signedPage(canvas)).arrayBuffer();
     }finally{
       if(canvas)canvas.width=canvas.height=0;
       URL.revokeObjectURL(url);

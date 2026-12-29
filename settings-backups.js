@@ -27,19 +27,19 @@ const SettingsBackups = {
   history(value) {
     if (!Array.isArray(value)) return [];
     return value.filter(item => item?.config && typeof item.config === "object")
-      .slice(0, 10).map(({id, time, config}) => ({id, time, config: this.layout(config)}));
+      .slice(0, 1).map(({id, time, config}) => ({id, time, config: this.layout(config)}));
   },
   async migrate() {
     // Clean legacy entries even for an employee who can no longer open this
     // section. Do not clear the current settings, design drafts or documents.
-    if (await getDB("settingsHistoryVersion") === 1) return;
-    const old = await getDB("backups");
-    if (old) await putDB("backups", this.history(old));
+    if (await getDB("settingsHistoryVersion") === 2) return;
+    const old = await getDB("backups"), kept = this.history(old);
     const prior = await getDB("beforeApprovalBackup");
-    if (prior?.config) await putDB("beforeApprovalBackup", {
-      time: prior.time, config: this.layout(prior.config),
-    });
-    await putDB("settingsHistoryVersion", 1);
+    if (!kept.length && prior?.config)
+      kept.push({id: crypto.randomUUID(), time: prior.time, config: this.layout(prior.config)});
+    if (old || kept.length) await putDB("backups", kept);
+    if (prior) await putDB("beforeApprovalBackup", {time: prior.time});
+    await putDB("settingsHistoryVersion", 2);
   },
   async list() {
     if (!this.allowed) return [];
@@ -51,8 +51,7 @@ const SettingsBackups = {
     id ??= crypto.randomUUID();
     const list = await this.list();
     if (!this.allowed || list.some(item => item.id === id)) return;
-    list.unshift({id, time: new Date().toISOString(), config: this.layout(config)});
-    await putDB("backups", list.slice(0, 10));
+    await putDB("backups", [{id, time: new Date().toISOString(), config: this.layout(config)}]);
   },
   async refresh() {
     const select = $("backupList");
@@ -64,8 +63,8 @@ const SettingsBackups = {
     for (const id of ["backupList", "downloadBackup", "restoreBackup"])
       $(id).disabled = !list.length;
     $("backupStatus").textContent = list.length
-      ? "يحتفظ المتصفح بآخر 10 نسخ من الإعدادات والتصاميم."
-      : "لا توجد نسخ محفوظة في هذا المتصفح.";
+      ? "يحتفظ المتصفح بنسخة احتياطية واحدة للإعدادات والتصاميم."
+      : "لا توجد نسخة محفوظة في هذا المتصفح.";
   },
   isFile(file, value) {
     // Older settings downloads used the contract file schema with a populated

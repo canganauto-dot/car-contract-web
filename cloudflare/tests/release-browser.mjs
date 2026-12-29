@@ -1405,7 +1405,7 @@ test("employee changes avatar and requests a new username from the account panel
   assert.deepEqual([...staff.errors,...admin.errors],[]);
 });
 
-test("brand and vehicle pictures sync across accounts and stay pinned to their print edition", async t => {
+test("brand and vehicle pictures sync across accounts with only the current print edition", async t => {
   const DB=staging(t), password=crypto.randomUUID();
   const build=JSON.parse(await readFile(resolve(root,"assets/template-sync.json"),"utf8")).build;
   DB.db.exec(`
@@ -1482,11 +1482,12 @@ test("brand and vehicle pictures sync across accounts and stay pinned to their p
   assert.notEqual(next,saved.key);
   assert.deepEqual(await read(),{...saved,key:next,logo:""});
   const { jsonObject }=await import("../worker/data.mjs");
-  const frozen=await jsonObject(DB, DB.db.prepare(
+  assert.equal(DB.db.prepare("SELECT 1 FROM contract_private__print_editions WHERE version_key=?").get(saved.key),undefined);
+  const current=await jsonObject(DB, DB.db.prepare(
     "SELECT settings FROM contract_private__print_editions JOIN contract_private__print_layouts USING(company_id,digest) WHERE version_key=?"
-  ).get(saved.key).settings);
-  assert.equal(frozen.companies.find(c=>c.id==="bakheet").imageValues.headerLogo,saved.logo);
-  assert.equal(frozen.vehicleImages["car:"+frozen.vehicleImageModels[0].id].receipt,saved.receipt);
+  ).get(next).settings);
+  assert.equal(current.companies.find(c=>c.id==="bakheet").imageValues.headerLogo,"");
+  assert.equal(current.vehicleImages["car:"+current.vehicleImageModels[0].id].receipt,saved.receipt);
   assert.deepEqual([...admin.errors,...staff.errors],[]);
 });
 
@@ -1581,8 +1582,8 @@ test("settings backups strip legacy and current customer data without changing t
     await SharedDefaults.ready();
     const data={buyer:"OLD-PRIVATE",vin:"OLD-PRIVATE-VIN",customerPhoto:"OLD-PRIVATE-IMAGE"};
     const config={...cfg,pin:"OLD-PRIVATE-PIN",fixed:{organizer:"OLD-PRIVATE"},draft:data,archive:[data]};
-    await removeDB("settingsHistoryVersion");
-    await putDB("backups",[{id:"old",time:new Date().toISOString(),config,data}]);
+    await putDB("settingsHistoryVersion",1);
+    await putDB("backups",["old","older"].map(id=>({id,time:new Date().toISOString(),config,data})));
     await putDB("beforeApprovalBackup",{config,data,time:Date.now()});
   });
   await page.reload();
@@ -1597,19 +1598,18 @@ test("settings backups strip legacy and current customer data without changing t
   DB.db.prepare("INSERT INTO contract_private__print_seeds VALUES(?,?,CURRENT_TIMESTAMP)")
     .run(build,JSON.stringify({config:{design:{}},hashes:{"*":hash}}));
   await page.locator("#saveBound").click();
-  await page.waitForFunction(()=>$("backupList").options.length===2);
+  await page.waitForFunction(()=>$("backupList").options.length===1 && $("backupList").value!=="old");
   assert.deepEqual(await page.evaluate(async()=>{
     const items=await getDB("backups"),previous=await getDB("beforeApprovalBackup");
-    return [items.map(item=>Object.keys(item).sort()),!!previous.config.design,JSON.stringify([items,previous]).includes("PRIVATE")];
-  }),[[["config","id","time"],["config","id","time"]],true,false]);
+    return [items.map(item=>Object.keys(item).sort()),Object.keys(previous),JSON.stringify([items,previous]).includes("PRIVATE")];
+  }),[[["config","id","time"]],["time"],false]);
   const download=async selector=>{
     const pending=page.waitForEvent("download");
     await page.locator(selector).click();
     const file=await pending;
     return JSON.parse(await readFile(await file.path(),"utf8"));
   };
-  for(const [selector,id] of [["#exportHTML"],["#downloadBackup"],["#downloadBackup","old"]]){
-    if(id)await page.locator("#backupList").selectOption(id);
+  for(const selector of ["#exportHTML","#downloadBackup"]){
     const json=await download(selector);
     assert.deepEqual(Object.keys(json).sort(),["format","layout","schemaVersion"]);
     assert.equal(json.format,"contract-settings");

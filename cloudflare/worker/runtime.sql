@@ -44,6 +44,12 @@ CREATE TABLE IF NOT EXISTS cf_upload_receipts(
  PRIMARY KEY(actor,request)
 );
 
+-- Only a committed replacement of the very same signed item can enqueue a key.
+CREATE TABLE IF NOT EXISTS cf_replaced_scans (
+  object_key TEXT PRIMARY KEY,
+  detached INTEGER NOT NULL DEFAULT 0 CHECK(detached IN (0,1))
+);
+
 -- A failed assertion aborts the entire D1 batch. It is a single constant row,
 -- never a session lock or a place to store business data.
 CREATE TABLE IF NOT EXISTS cf_guard (

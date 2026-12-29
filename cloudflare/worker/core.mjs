@@ -1,6 +1,7 @@
 import { admit, tooMany } from "./limits.mjs";
 import { startDiagnostic, dailyLimitResponse } from "./diagnostics.mjs";
 import { expireTrash } from "./trash.mjs";
+import { clearReplacedScans } from "./replaced-scans.mjs";
 import { drain, notifyAccountRequest } from "./notifications.mjs";
 import { upload } from "./upload.mjs";
 import { NumberError } from "./numbers.mjs";
@@ -68,12 +69,13 @@ export default class ContractCore extends WorkerEntrypoint {
       );
     }
   }
-  async scheduled() {
+  async scheduled(event) {
     if (this.env.WRITE_MODE !== "enabled") return;
     await Promise.all([
       drain(this.env),
       expireTrash(this.env),
       expire(this.env.DB),
+      new Date(event.scheduledTime).getUTCMinutes() === 15 && clearReplacedScans(this.env),
     ]);
   }
   async signedPDF(input, bearer, bytes, address = "previous-gateway") {

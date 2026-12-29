@@ -67,6 +67,36 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   });
   assert.ok(ink.paper[0]>235&&ink.text[0]<60&&ink.stamp[2]>ink.stamp[0]+80);
   assert.ok(ink.bytes<70000);
+  const compact=await page.evaluate(async()=>{
+   const sheet=document.createElement("canvas");sheet.width=1654;sheet.height=2340;
+   const pen=sheet.getContext("2d");
+   pen.fillStyle="white";pen.fillRect(0,0,sheet.width,sheet.height);
+   pen.fillStyle="black";pen.font="22px sans-serif";
+   for(let y=70;y<2150;y+=42)pen.fillText("عقد تجريبي  •  رقم المركبة  10458  •  ABC123456789  •  12,550,000  •  تاريخ البيع  01/12/2026",84,y);
+   pen.fillStyle="#1e48b8";pen.fillRect(200,2200,75,34);
+   const original=await ContractFiles.jpeg(sheet,.84);
+   const compact=await ContractFiles.signedPage(sheet);
+   const imported=await ContractFiles.imageBytes(original);
+   const cropped=await ContractFiles.renderPage(sheet,ContractFiles.pageBounds(sheet.width,sheet.height));
+   const result=[];
+   for(const source of [compact,new Blob([imported],{type:"image/jpeg"}),cropped]){
+    const im=await createImageBitmap(source);
+    const c=document.createElement("canvas");c.width=im.width;c.height=im.height;
+    const ctx=c.getContext("2d");ctx.drawImage(im,0,0);
+    const color=ctx.getImageData(177,1660,1,1).data;
+    const ink=ctx.getImageData(60,20,760,50).data;
+    result.push({width:im.width,height:im.height,size:source.size,blue:color[2]-color[0],
+     dark:ink.filter((v,i)=>i%4===0&&v<85).length});
+    im.close();
+   }
+   return {result,initial:original.size};
+  });
+  for(const shot of compact.result){
+    assert.equal(shot.height,1754);assert.ok(Math.abs(shot.width-1240)<=1);
+    assert.ok(shot.blue>90&&shot.dark>200,"small text and the coloured stamp survive compression");
+    assert.ok(shot.size<compact.initial,"camera, imported image and manual crop all shrink");
+  }
+  console.log("A4 fixture bytes before and after",compact.initial,compact.result.map(r=>r.size));
   // Switch content inside the same frame. A skewed sheet, thick border and
   // table lines must not change the selected region or straighten the image.
   await page.evaluate(()=>{window.skewedPaper=true;});

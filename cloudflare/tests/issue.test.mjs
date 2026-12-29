@@ -1,5 +1,6 @@
 import { staging } from "./db.mjs";
 import { issue } from "../worker/issue.mjs";
+import { review } from "../worker/review.mjs";
 import { agencies } from "../worker/agencies.mjs";
 import { assignSeller, changeForm } from "../worker/form-changes.mjs";
 import { readDocument, revisionData } from "../worker/archive.mjs";
@@ -123,6 +124,44 @@ test("replayed print preserves a single form, receipt, schedule, transfer, and a
     issue(db, "demo", { ...p, data: { ...p.data, buyer: "آخر" } }),
     { status: 409 },
   );
+});
+test("republishing twice updates an old print without reissuing or losing its form, signed file or selected pages", async t => {
+  const db = setup(t);
+  const first = await issue(db, "demo", p);
+  const one = sql => db.db.prepare(sql).get();
+  const saved = () => db.db.prepare("SELECT id,issued_form_id,custom_fields,company_snapshot,content_sha256 FROM app__revisions WHERE id=?").get(first.revision);
+  const revisionCount = one("SELECT count(*) n FROM app__revisions").n;
+  const original = saved();
+  const printBuild = "a".repeat(64), baseHash = "f".repeat(64);
+  db.db.exec(`INSERT INTO auth__users(id,is_sso_user,is_anonymous) VALUES('manager',0,0);
+    INSERT INTO app__employees VALUES('manager','مدير تجريبي',1,CURRENT_TIMESTAMP);
+    INSERT INTO app__company_memberships VALUES('test','manager','administrator',1,1,'contracts');`);
+  db.db.prepare("INSERT INTO app__documents VALUES('doc','test','br',?,'signed_pdf',1,'signed.pdf','hash',12,'application/pdf',1,'demo',CURRENT_TIMESTAMP)")
+    .run(first.revision);
+  db.db.prepare("INSERT INTO contract_private__print_seeds VALUES(?,?,CURRENT_TIMESTAMP)")
+    .run(printBuild,JSON.stringify({config:{design:{payload:"x".repeat(90000)}},hashes:{"*":baseHash}}));
+  let expected = "0";
+  for (const name of ["first", "second"]) {
+    const result = await review(db, "manager", {
+      action:"publish",company:p.company,scope:"book:50",expected,printBuild,baseHash,
+      layout:{pages:[{id:50,name,nodes:[]}]},
+    });
+    expected = result.revision;
+    const read = await readDocument(db,"demo",{...p,revision:first.revision});
+    assert.equal(read.config.design.documentLayouts["book:50"].pages[0].name, name);
+    assert.deepEqual(read.config.issuedOwnershipPages,p.config.issuedOwnershipPages);
+    assert.deepEqual(saved(),original);
+    assert.equal(one("SELECT object_key FROM app__documents").object_key,"signed.pdf");
+    assert.equal(one("SELECT count(*) n FROM app__revisions").n,revisionCount);
+    assert.equal(one("SELECT count(*) n FROM contract_private__print_layouts").n,1);
+    assert.equal(one("SELECT count(DISTINCT digest) n FROM cf_payload").n,1);
+    assert.equal(one("SELECT count(*) n FROM app__template_versions v JOIN app__templates t ON v.template_id=t.id WHERE t.template_key='book:50'").n,1);
+    assert.equal(one("SELECT count(*) n FROM pragma_foreign_key_check").n,0);
+  }
+  const legacy = await issue(db,"demo",{...p,printRequest:crypto.randomUUID(),baseRevision:first.revision});
+  assert.equal(legacy.revision,first.revision);
+  assert.equal(one("SELECT count(*) n FROM contract_private__print_layouts").n,1);
+  assert.equal((await issue(db,"demo",p)).revision,first.revision);
 });
 test("two cash contracts can print the same manual label without replacing either archive record",async t=>{
   const db=setup(t);

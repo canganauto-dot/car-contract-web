@@ -221,7 +221,7 @@ class ContractEditor extends DocumentSceneRenderer {
     SharedDefaults.requirePublisher();
     if(SettingsBackups.allowed)
       await SharedDefaults.localDesignCache(()=>putDB("beforeApprovalBackup", {
-        config: SettingsBackups.layout(cfg), time: Date.now(),
+        time: Date.now(),
       }));
     const scene = clone(this.scene);
     const originalDesign=cfg.design;
