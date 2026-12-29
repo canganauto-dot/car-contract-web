@@ -9,6 +9,10 @@ import { departments, extrasSQL, hasDepartmentSQL } from "./departments.mjs";
 const permissionsSQL = (singleBrand, agentView = false) => `
 WITH member AS (
  SELECT c.id AS company, c.code AS brand, e.id AS actor,
+        c.code='bakheet_auto' AND m.role<>'administrator' AND NOT EXISTS(
+          SELECT 1 FROM app__company_memberships peer JOIN app__companies other ON other.id=peer.company_id
+          WHERE peer.employee_id=e.id AND peer.active AND other.active AND other.shared_brand AND other.id<>c.id
+        ) AS cars_only,
         CASE WHEN c.shared_brand=1 THEN (SELECT id FROM app__companies WHERE code='bakheet' AND shared_brand=1) ELSE c.id END AS workspace,
         ${agentView ? "0 AS admin,'agent' AS department,'[]' AS extra_departments" :
           `m.role='administrator' AS admin,
@@ -117,7 +121,17 @@ async function decodeGrants(db, results) {
   let legacy = false;
   for (const row of results) {
     const defaults = await jsonObject(db, row.defaults_json);
+    // A regional-only employee may work in a mixed branch. Keep the
+    // branch's denials and restrict the printable letterhead as well.
+    if (row.cars_only) {
+      const allowed = BranchBrands.allows(defaults, row.brand, row.name);
+      for (const key of Object.keys(defaults))
+        if (key.startsWith("brand:")) defaults[key] = false;
+      defaults["brand:" + row.brand] = allowed;
+      defaults.bankAll = false;
+    }
     let overrides = await jsonObject(db, row.overrides_json);
+    if (row.cars_only) overrides.bankAll = false;
     if (writingVersion) {
       overrides = Object.fromEntries(Object.entries(overrides).filter(([key]) => key === "archive" || key === "bankAll"));
       if (allowed !== null) {
@@ -144,6 +158,7 @@ async function decodeGrants(db, results) {
     grants.set(row.branch, {
       company: row.company,
       brand: row.brand,
+      ...(row.cars_only ? { carsOnly: true } : {}),
       workspace: row.workspace,
       branch: row.branch,
       name: row.name,

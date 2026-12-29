@@ -70,6 +70,13 @@ export async function editStaff(db, id, p) {
     `SELECT co.id,co.code FROM app__companies c JOIN app__companies co ON c.id=co.id OR (c.shared_brand AND co.shared_brand) WHERE co.active AND c.id=?`,
     scope.id,
   ).all();
+  // An edit (including password reset) must not enrol a standalone
+  // regional employee in the other companies sharing the same stationery.
+  if (!create && scope.code === "bakheet_auto" &&
+      !(await stmt(db, "SELECT 1 FROM app__company_memberships WHERE employee_id=? AND company_id<>?",target,scope.id).first())) {
+    if (isAdmin || departments.some(d => d === "agent" || d === "hr")) deny();
+    brands.splice(0, brands.length, {id:scope.id,code:scope.code});
+  }
   for (const b of brands) await admin(db, id, b.code);
   const scopeRows = (
     await stmt(

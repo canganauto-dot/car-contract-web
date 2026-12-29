@@ -356,9 +356,12 @@ const StaffConsole = {
         this.login();
         return;
       }
-      const c =
-        session.companies.find((c) => c.id === (Cloud.enabled?Cloud.company?.id:this.companyId)) ||
+      const current = session.companies.find((c) => c.id === (Cloud.enabled?Cloud.company?.id:this.companyId)) ||
         session.companies[0];
+      const cars = Cloud.formsReady && current?.role==="administrator" && current.id!==BranchBrands.cars &&
+        session.companies.find(item=>item.id===BranchBrands.cars && item.role==="administrator");
+      this.regionalDirectory = !!cars && this.regionalDirectory === true;
+      const c = this.regionalDirectory ? cars : current;
       this.companyId = c?.id;
       const rows = staffCan(c, "memberships") ? await this.api.members(c) : [];
       if (ticket !== this.ticket) return;
@@ -381,7 +384,7 @@ const StaffConsole = {
   },
   canManage(company) {
     return staffCan(company,"memberships")&&(!Cloud.enabled||
-      (Cloud.tokens && Cloud.account?.userId===company.memberId && Cloud.company?.id===company.id && Cloud.company.memberId===company.memberId &&
+      (Cloud.tokens && Cloud.account?.userId===company.memberId && (Cloud.company?.id===company.id || (this.regionalDirectory && company.id===BranchBrands.cars && this.companyId===company.id)) && Cloud.company.memberId===company.memberId &&
        staffCan(Cloud.company,"memberships")));
   },
   revoke() {
@@ -522,7 +525,7 @@ const StaffConsole = {
     }
     if (staffCan(c,"memberships")){
       this.directory(c,rows);
-      if(Cloud.enabled)this.approvals(c);
+      if(Cloud.enabled&&!this.regionalDirectory)this.approvals(c);
       if(Cloud.formsReady&&c.sharedBrand){
         const details=staffElement("details");
         details.className="staff-personal";
@@ -615,7 +618,16 @@ const StaffConsole = {
     section.setAttribute("aria-label","دليل الموظفين");
     const add=staffButton("إضافة مستخدم",()=>this.edit(c));
     add.className="primary";add.prepend(icon("plus"));
-    heading.append(add);
+    if(!this.regionalDirectory)heading.append(add);
+    if(Cloud.formsReady && Cloud.company?.role==="administrator" && Cloud.company.id!==BranchBrands.cars &&
+       this.session.companies.some(item=>item.id===BranchBrands.cars && item.role==="administrator")){
+      const switchDirectory=staffButton(this.regionalDirectory?"العودة إلى الدليل الرئيسي":"دليل لؤلؤة البخيت لتجارة السيارات",()=>{
+        this.regionalDirectory=!this.regionalDirectory;
+        this.refresh();
+      });
+      heading.append(switchDirectory);
+      if(this.regionalDirectory)heading.append(staffElement("strong","لؤلؤة البخيت لتجارة السيارات"));
+    }
     const manages=Cloud.formsReady&&c.role==="administrator";
     if(manages){
       const policies=staffButton("صلاحيات الفروع",()=>this.editDocumentPermissions(c));

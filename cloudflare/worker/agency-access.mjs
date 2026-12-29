@@ -36,6 +36,7 @@ export async function agencyBranches(db, grants, regional) {
   for (const b of results) {
     if (regional ? !BranchBrands.eligible(northernCompany, b.name) : north.has(b.name)) continue;
     const assigned = grants.get(b.id);
+    if (sample.carsOnly && (!assigned || !permitted(assigned))) continue;
     if (!regional && assigned && !rights.admin && !permitted(assigned)) continue;
     access.set(b.id, {
       branch: b.id, code: b.code, name: b.name, company: sample.company,
