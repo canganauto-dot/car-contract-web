@@ -2124,6 +2124,23 @@ test("agency requests can be cancelled or deleted as a whole from a filtered reg
   assert.deepEqual(errors,[]);
 });
 
+test("a missing print edition recovers without a template edit or signing in again", async t=>{
+  const {DB,password}=await printWorkspace(t);
+  const {version_key}=DB.db.prepare("SELECT version_key FROM contract_private__print_editions WHERE company_id='test'").get();
+  DB.db.prepare("DELETE FROM contract_private__print_editions WHERE company_id='test'").run();
+  const {page,errors}=await signIn(t,DB,"demofixture",password);
+  assert.equal(await page.evaluate(async()=>{
+    await SharedDefaults.ready();
+    return PagesTemplates.latest.printAvailable;
+  }),false);
+  DB.db.prepare("INSERT INTO contract_private__print_editions VALUES('test',?,X'01')").run(version_key);
+  assert.equal(await page.evaluate(async()=>{
+    await PagesTemplates.read(SharedDefaults.revision);
+    return Cloud.designVersion(cfg);
+  }),version_key);
+  assert.deepEqual(errors,[]);
+});
+
 async function printWorkspace(t){
   const DB=staging(t), password=crypto.randomUUID();
   const build=JSON.parse(await readFile(resolve(root,"assets/template-sync.json"),"utf8")).build;

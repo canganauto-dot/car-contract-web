@@ -37,6 +37,7 @@ const BlankModel={
         const head=heads.get(ContractTemplates.code(page,scope,id==="external"));
         if(head&&head.sheetVersion>(page.sheetVersion||0))ContractTemplates.applySheet(page,head);
         if(DocumentQR.mandatory(page)&&(!Cloud.canTransfer(company)||kind==="contract"&&!allowTransfer))continue;
+        TransferLetter.updateAgentRows(page);
         EditorEnhancements.upgradePage(page);PaperLayout.apply(page);
         const paper=document.createElement("article");paper.className="paper scene-page";paper.dataset.page=page.id;
         for(const node of [...page.nodes].sort((a,b)=>(a.z||0)-(b.z||0))){

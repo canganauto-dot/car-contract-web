@@ -148,6 +148,12 @@ Deleting an individual agency sends it to the existing 72-hour trash. For an iss
 
 ## Production deployment
 
+### Print editions on Pages
+
+The main Pages build compares the generated seed digest to `cloudflare/approved-print-build.txt`. This file records the verified D1 release. Changing the file alone cannot register templates.
+
+For a new seed, build locally first and compare the old and new scoped hashes, including the wildcard. Rebase approved layouts with changed hashes as new versions, retaining previous layouts and issued editions. Check the rendered differences before registration. Register the seed and the matching print edition for every active shared company in D1 with a revision guard. Confirm the current build and revision resolve to a print layout for each company, then update the digest file and publish Pages. The legacy Postgres seed script does not register D1 editions.
+
 Production Pages builds set CONTRACT_HOSTED=1. Cloudflare sets CF_PAGES=1. For a direct production upload build with CONTRACT_CLOUDFLARE_API=1 as well. Keep wrangler.json at the root. Only production has the BAKHEET service binding. Preview environments must not be given the production service.
 
 Use the checked-in Worker dependencies and deploy the API separately when backend logic changes. A Pages push does not publish the private Worker. The one-minute job checks push delivery, trash retention and expired login sessions. The push identity is a Cloudflare secret. Never add its contents to a config file. Keep the synthetic test service separate and do not enable real notifications there.

@@ -90,7 +90,8 @@ const PagesTemplates = {
     if(Cloud.enabled){
       const key=this.approvedKey();
       if(this.cacheKey!==key){this.cacheKey=key;this.latest=null;previous=null;}
-      if(previous&&this.latest&&previous===build+":"+this.latest.revision){
+      // Print editions can be registered without changing the template revision.
+      if(previous&&this.latest&&this.latest.printAvailable!==false&&previous===build+":"+this.latest.revision){
         const head=await Cloud.request("layout_revision");if(String(head)===String(this.latest.revision))return null;
       }
       const layouts=await this.approvedLayouts(key);

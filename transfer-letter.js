@@ -12,7 +12,7 @@ const TransferLetter = {
   },
   // Approved layouts and saved drafts can carry older copies of the agent table.
   updateAgentRows(page) {
-    for (const node of page.nodes) {
+    for (const node of page.nodes || []) {
       if (node.type !== "table" || !(node.directory || node.id === "transfer-agents") || !node.html) continue;
       const fragment = document.createElement("template");
       fragment.innerHTML = node.html;

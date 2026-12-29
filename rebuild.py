@@ -163,8 +163,14 @@ def build(output):
     files['assets/css/contract-font.css'] = rules.encode('utf-8')
     files['assets/js/seed.js'] = ('const ContractSeed=' + json.dumps(seed, ensure_ascii=False,separators=(",",":"))
                                + ';\nconst ContractAssets=' + json.dumps(assets, ensure_ascii=False) + ';').encode('utf-8')
+    print_build = hashlib.sha256(files['assets/js/seed.js']).hexdigest()
+    # Keep the working site online if bundled templates change before D1 is ready.
+    if (hosted and CLOUDFLARE_API and os.environ.get('CF_PAGES') == '1'
+            and os.environ.get('CF_PAGES_BRANCH', 'main') == 'main'
+            and print_build != read('cloudflare/approved-print-build.txt').strip()):
+        raise ValueError(f'Unregistered print build {print_build}. See cloudflare/README.md before publishing.')
     files['assets/template-sync.json'] = json.dumps({
-        'build': hashlib.sha256(files['assets/js/seed.js']).hexdigest(),
+        'build': print_build,
         'endpoint': template_endpoint()
     }).encode('utf-8')
     for name in ['contract-math.js'] + SCRIPTS:
