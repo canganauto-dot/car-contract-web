@@ -22,8 +22,9 @@ const scan = `SELECT t.unit_id,t.revision_id,t.company_id,t.branch_id,s.object_k
    AND s.company_id=t.company_id AND s.branch_id=t.branch_id
  WHERE t.company=? AND t.unit_id=? AND t.revision_id IS ? AND t.standalone=0`;
 
-async function target(db, bearer, p) {
+async function target(db, bearer, p, charge) {
   const user = await actor(db, bearer);
+  await charge?.(user.id);
   const row = await (
     p.transfer
       ? db.prepare(scan).bind(p.company, p.transfer, p.revision || null)
@@ -101,7 +102,7 @@ async function appendPages(bucket, row, extra) {
 
 // Settlement in D1 is a single transaction after private object storage. No
 // deletion of an uncommitted object here: a concurrent retry can still use it.
-export async function upload(env, bearer, p, bytes) {
+export async function upload(env, bearer, p, bytes, charge) {
   if (env.WRITE_MODE !== "enabled") throw new AuthError(403);
   if (
     p.purpose !== "signed_pdf" ||
@@ -117,7 +118,7 @@ export async function upload(env, bearer, p, bytes) {
   )
     throw new AuthError(400);
   const db = env.DB,
-    first = await target(db, bearer, p);
+    first = await target(db, bearer, p, charge);
   // Receipts match the input even after the signed document has changed.
   const inputDigest = await sha256(bytes);
   if (await completed(db, first, p.request, inputDigest)) return true;

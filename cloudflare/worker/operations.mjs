@@ -57,7 +57,7 @@ async function registerClock(db, p) {
 }
 
 // Internal service entry only. Do not trust JSON user/role claims, endpoints or paths.
-export async function operation(env, p, bearer, address) {
+export async function operation(env, p, bearer, address, charge) {
   const db = env.DB;
   if (p.action === "request_access" && env.WRITE_MODE === "enabled")
     return requestAccess(db, p);
@@ -67,7 +67,7 @@ export async function operation(env, p, bearer, address) {
     return login(db, p, address, true);
   if (p.action === "logout") return logout(db, bearer);
   if (p.action === "file" || p.action === "ownership_file")
-    return download(env, bearer, p);
+    return download(env, bearer, p, charge);
   let tokens;
   if (p.action === "login" || p.action === "refresh") {
     tokens =
@@ -78,6 +78,7 @@ export async function operation(env, p, bearer, address) {
     bearer = tokens.access_token;
   }
   const user = await actor(db, bearer);
+  await charge?.(user.id);
   if (p.action === "register_versions") return {versions:await registerClock(db,{registerClock:true})};
   if (p.action === "password_status")
     return { dueAt: user.dueAt ?? null, passwordClock: Date.now(), registerClock:await registerClock(db,p) };

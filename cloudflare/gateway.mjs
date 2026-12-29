@@ -76,7 +76,12 @@ async function recover(secret, rotation) {
     (b) => b.toString(16).padStart(2, "0"),
   ).join("");
 }
-async function limited(request, limit) {
+class VolumeLimit extends Error {}
+function pause() {
+  return Response.json({code:"rate_limit", retryAfter:10, error:"طلبات كثيرة. أعد المحاولة بعد ١٠ ثوانٍ."},
+    {status:429,headers:{...noStore,"Retry-After":"10"}});
+}
+async function limited(request, limit, slot) {
   if (Number(request.headers.get("content-length")) > limit)
     throw new RangeError();
   const reader = request.body?.getReader();
@@ -91,6 +96,12 @@ async function limited(request, limit) {
       await reader.cancel();
       throw new RangeError();
     }
+    // Count actual streamed bytes rather than relying on Content-Length.
+    slot.bytes += value.byteLength;
+    if (slot.bytes > 64000000) {
+      await reader.cancel();
+      throw new VolumeLimit();
+    }
     chunks.push(value);
   }
   const out = new Uint8Array(total);
@@ -101,11 +112,28 @@ async function limited(request, limit) {
   }
   return out.buffer;
 }
+// Cheap, bounded per-isolate burst guard, including invalid requests. The
+// private service enforces the shared limits independently of this cache.
+const bursts = new Map();
+function bucket(address) {
+  const now = Date.now();
+  let slot = bursts.get(address);
+  if (!slot || now >= slot.until) {
+    if (bursts.size >= 4096) bursts.delete(bursts.keys().next().value);
+    slot = {until: now + 10000, count: 0, bytes: 0};
+    bursts.set(address, slot);
+  }
+  return slot;
+}
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname !== "/api/contract-access")
       return env.ASSETS.fetch(request);
+    const address = request.headers.get("CF-Connecting-IP");
+    if (!address || address.length > 128) return bad();
+    const slot = bucket(address);
+    if (++slot.count > 360 || slot.bytes > 64000000) return pause();
     if (request.method !== "POST") return failure(405, "عملية غير متاحة.");
     const origin = request.headers.get("origin");
     if (
@@ -128,8 +156,6 @@ export default {
     if (ref && origin !== url.origin)
       return failure(403, "مصدر الطلب غير مسموح.");
     const bearer = session?.access ?? ticket;
-    const address = request.headers.get("CF-Connecting-IP");
-    if (!address) return bad();
     try {
       if (type === "application/pdf") {
         if (!bearer) return failure(401, "سجّل الدخول.");
@@ -149,15 +175,17 @@ export default {
           )
         )
           return bad();
+        if (!keyFormat.test(bearer)) return failure(401, "سجّل الدخول.");
         return await env.BAKHEET.signedPDF(
           data,
           bearer,
-          await limited(request, 15000000),
+          await limited(request, 15000000, slot),
+          address,
         );
       }
       if (type !== "application/json")
         return failure(415, "نوع الطلب غير مدعوم.");
-      const raw = await limited(request, bearer ? 16000000 : 16384);
+      const raw = await limited(request, keyFormat.test(bearer) ? 16000000 : 16384, slot);
       const input = JSON.parse(new TextDecoder().decode(raw));
       if (
         !input ||
@@ -209,6 +237,7 @@ export default {
       }
       return reply;
     } catch (e) {
+      if (e instanceof VolumeLimit) return pause();
       if (e instanceof RangeError)
         return failure(413, "حجم الطلب أكبر من المسموح.");
       if (e instanceof SyntaxError) return bad();

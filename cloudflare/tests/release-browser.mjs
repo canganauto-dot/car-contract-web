@@ -47,6 +47,28 @@ test("a quota response keeps a remembered session and allows immediate recovery 
   assert.deepEqual(errors,[]);
 });
 
+test("a throttled browser keeps its session without a retry loop", async t => {
+  const DB=staging(t), password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  const {page,ready,errors}=await signIn(t,DB,"demofixture",password);
+  let blocked=true, attempts=0;
+  await page.route("**/api/contract-access",async route=>{
+    if(!blocked||!["session","refresh"].includes(route.request().postDataJSON().action))return route.fallback();
+    attempts++;
+    return route.fulfill({status:429,headers:{"Retry-After":"10"},json:{code:"rate_limit",retryAfter:10,error:"طلبات كثيرة. انتظر قليلاً."}});
+  });
+  await page.reload();
+  await page.getByText(/طلبات كثيرة/).waitFor({timeout:8000});
+  await page.evaluate(()=>window.dispatchEvent(new Event("online")));
+  await page.waitForTimeout(2100);
+  assert.equal(attempts,1);
+  assert.ok(await page.evaluate(()=>localStorage.getItem("contract-auth")));
+  blocked=false;
+  await page.getByRole("button",{name:"إعادة الاتصال"}).click();
+  await ready();
+  assert.deepEqual(errors,[]);
+});
+
 test("staff signs in, resumes a draft, issues once, reads the original form and signs out", async (t) => {
   const DB = staging(t);
   const password = crypto.randomUUID();

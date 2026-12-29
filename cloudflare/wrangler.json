@@ -1,6 +1,16 @@
 {
   "compatibility_date": "2026-11-01",
   "preview_urls": false,
+  "ratelimits": [
+    { "name": "RL_NETWORK", "namespace_id": "93200", "simple": { "limit": 360, "period": 10 } },
+    { "name": "RL_BURST", "namespace_id": "93201", "simple": { "limit": 60, "period": 10 } },
+    { "name": "RL_TOTAL", "namespace_id": "93202", "simple": { "limit": 240, "period": 60 } },
+    { "name": "RL_READ", "namespace_id": "93203", "simple": { "limit": 120, "period": 60 } },
+    { "name": "RL_WRITE", "namespace_id": "93204", "simple": { "limit": 60, "period": 60 } },
+    { "name": "RL_CHANGE", "namespace_id": "93205", "simple": { "limit": 30, "period": 60 } },
+    { "name": "RL_PRIVATE", "namespace_id": "93206", "simple": { "limit": 12, "period": 60 } },
+    { "name": "RL_SMALL", "namespace_id": "93207", "simple": { "limit": 5, "period": 60 } }
+  ],
   "r2_buckets": [
     {
       "binding": "ARCHIVE",

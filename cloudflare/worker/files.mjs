@@ -81,9 +81,10 @@ async function resolve(db, user, p) {
   return row;
 }
 
-export async function download(env, bearer, p) {
+export async function download(env, bearer, p, charge) {
   const db = env.DB;
   const user = await actor(db, bearer);
+  await charge?.(user.id);
   const row = await resolve(db, user, p);
   if (!row.object_key) return new Response(null, { status: 404 });
   const object = await env.ARCHIVE.get(row.object_key);

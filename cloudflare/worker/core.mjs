@@ -1,3 +1,4 @@
+import { admit, tooMany } from "./limits.mjs";
 import { startDiagnostic, dailyLimitResponse } from "./diagnostics.mjs";
 import { expireTrash } from "./trash.mjs";
 import { drain, notifyAccountRequest } from "./notifications.mjs";
@@ -26,7 +27,8 @@ export default class ContractCore extends WorkerEntrypoint {
       return finish(new Response(null, { status: 400 }));
     const headers = { "Cache-Control": "private, no-store" };
     try {
-      const data = await operation(this.env, input, bearer, clientAddress);
+      const charge = await admit(this.env, input.action, clientAddress);
+      const data = await operation(this.env, input, bearer, clientAddress, charge);
       if (input.action==="account_request" && data?.id)
         this.ctx.waitUntil(notifyAccountRequest(this.env,data.id).catch(()=>console.warn("Account push delivery failed")));
       if (data instanceof Response) return finish(data);
@@ -39,6 +41,7 @@ export default class ContractCore extends WorkerEntrypoint {
         );
       return finish(Response.json(data, { headers }));
     } catch (e) {
+      if (e instanceof AuthError && e.status === 429) return finish(tooMany(e), e);
       if (
         e instanceof AuthError ||
         e instanceof Conflict ||
@@ -73,13 +76,15 @@ export default class ContractCore extends WorkerEntrypoint {
       expire(this.env.DB),
     ]);
   }
-  async signedPDF(input, bearer, bytes) {
+  async signedPDF(input, bearer, bytes, address = "previous-gateway") {
     const finish = startDiagnostic(input, true);
     const headers = { "Cache-Control": "private, no-store" };
     try {
-      const ok = await upload(this.env, bearer, input, bytes);
+      const charge = await admit(this.env, "signed_pdf", address);
+      const ok = await upload(this.env, bearer, input, bytes, charge);
       return finish(Response.json(ok, { headers }));
     } catch (e) {
+      if (e instanceof AuthError && e.status === 429) return finish(tooMany(e), e);
       if (e instanceof AuthError || e instanceof Conflict)
         return finish(
           Response.json({ error: e.message }, { status: e.status, headers }),

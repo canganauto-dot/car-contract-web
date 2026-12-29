@@ -119,7 +119,7 @@ const ContractReader = (() => {
       } catch(error){
         if(request.signal.aborted)return;
         result.dataset.state="error";retry.hidden=false;
-        verdict.textContent=error?.dailyLimit?"تعذّر التحقق لبلوغ حدّ الاستخدام اليومي. يتجدد الساعة ٣ فجراً بتوقيت بغداد.":error?.status===409?"تغيّر المستند أثناء المسح. أعد التحقق.":error?.status===404?"الرمز غير موجود":error?.status===403?"لا تملك صلاحية قراءة هذا الرمز":"تعذّر الاتصال بخدمة التحقق";
+        verdict.textContent=error?.status===429?"طلبات تحقق كثيرة. انتظر دقيقة قبل إعادة المحاولة.":error?.dailyLimit?"تعذّر التحقق لبلوغ حدّ الاستخدام اليومي. يتجدد الساعة ٣ فجراً بتوقيت بغداد.":error?.status===409?"تغيّر المستند أثناء المسح. أعد التحقق.":error?.status===404?"الرمز غير موجود":error?.status===403?"لا تملك صلاحية قراءة هذا الرمز":"تعذّر الاتصال بخدمة التحقق";
       }
     }
     function decode(source,x,y,w,h,limit,read) {

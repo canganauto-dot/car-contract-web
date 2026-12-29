@@ -12,6 +12,16 @@
     },
     "traces": { "enabled": false }
   },
+  "ratelimits": [
+    { "name": "RL_NETWORK", "namespace_id": "93100", "simple": { "limit": 360, "period": 10 } },
+    { "name": "RL_BURST", "namespace_id": "93101", "simple": { "limit": 60, "period": 10 } },
+    { "name": "RL_TOTAL", "namespace_id": "93102", "simple": { "limit": 240, "period": 60 } },
+    { "name": "RL_READ", "namespace_id": "93103", "simple": { "limit": 120, "period": 60 } },
+    { "name": "RL_WRITE", "namespace_id": "93104", "simple": { "limit": 60, "period": 60 } },
+    { "name": "RL_CHANGE", "namespace_id": "93105", "simple": { "limit": 30, "period": 60 } },
+    { "name": "RL_PRIVATE", "namespace_id": "93106", "simple": { "limit": 12, "period": 60 } },
+    { "name": "RL_SMALL", "namespace_id": "93107", "simple": { "limit": 5, "period": 60 } }
+  ],
   "r2_buckets": [
     {
       "binding": "ARCHIVE",

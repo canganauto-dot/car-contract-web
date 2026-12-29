@@ -271,7 +271,7 @@ const Cloud = {
     this.refreshDue=Date.now()+45000;
     const tick=(event)=>{
       const now=Date.now();
-      if(now<this.backgroundPauseUntil)return;
+      if(now<this.backgroundPauseUntil||now<this.ratePauseUntil)return;
       if(now>=this.refreshDue)this.refreshDue=now+45000;
       for(const job of this.refreshJobs.values()){
         if(now<job.due||document.hidden&&!job.hidden?.())continue;
@@ -340,6 +340,13 @@ const Cloud = {
     return send();
   },
   serviceFailure(status,result,action){
+    if(status===429){
+      const seconds=Math.max(1,Math.min(3600,Math.ceil(Number(result?.retryAfter)||60)));
+      if(this.tokens&&action!=="request_access")this.ratePauseUntil=Math.max(this.ratePauseUntil||0,Date.now()+seconds*1000);
+      return Object.assign(Error(result?.error||"طلبات كثيرة. أعد المحاولة بعد "+seconds+" ثانية."),{
+        status,retryAfter:seconds,diagnostic:"request",reported:true,rateLimited:true
+      });
+    }
     if(status===503&&result?.code==="daily_limit"){
       // Keep the session and the document. Do not queue more reports to an
       // exhausted database. Manual retry must work immediately after recovery.
@@ -770,8 +777,8 @@ const Cloud = {
         break;
       }catch(error){
         if(!this.tokens||[400,401,403].includes(error.status))break;
-        if(!["offline","network","server","timeout","response"].includes(error.diagnostic))throw error;
-        if(!await this.retrySession(error,firstAttempt&&!error.dailyLimit))break;
+        if(!error.rateLimited&&!["offline","network","server","timeout","response"].includes(error.diagnostic))throw error;
+        if(!await this.retrySession(error,firstAttempt&&!error.dailyLimit&&!error.rateLimited))break;
         firstAttempt=false;
       }
     }
@@ -926,7 +933,7 @@ const Cloud = {
       };
       const online=()=>finish(true);
       form.onsubmit=e=>{e.preventDefault();finish(true);};login.onclick=()=>finish(false);
-      window.addEventListener("online",online,{once:true});
+      if(!error.rateLimited)window.addEventListener("online",online,{once:true});
       if(automatic&&navigator.onLine!==false)timer=setTimeout(online,1800);
     });
   },
