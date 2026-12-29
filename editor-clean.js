@@ -385,6 +385,11 @@ class ContractEditor extends DocumentSceneRenderer {
       check.disabled = d.noWarranty && [2, 5].includes(p.id);
       check.title = "تضمين الصفحة في الطباعة";
       check.onchange = () => {
+        if (p.id===7 && BookModels.isSettlement(d)) {
+          d.bookValues.settlementBill=check.checked;
+          if(!check.checked&&this.page===7)this.page=Number(d.standaloneBook);
+          return render();
+        }
         if (p.addedFor) {
           const skip=new Set(d.omittedSheets.split(",").filter(Boolean)); if(check.checked)skip.delete(String(p.id));else skip.add(String(p.id)); d.omittedSheets=[...skip].join(",");
         } else if (p.id === 0 && TransferLetter.paymentContract(d)) {

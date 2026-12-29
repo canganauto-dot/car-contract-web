@@ -1,7 +1,7 @@
 /* Public QR snapshots are issued by the server. A scan URL contains only its UUID. */
 const DocumentQR={
   uuid:/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
-  labels:{buyer:"المشتري",vin:"الشاصي",number:"العدد",date:"التاريخ",car:"المركبة",plate:"اللوحة",model:"الموديل",color:"اللون",shortCompany:"الشركة",manager:"المدير المفوض",organizer:"المنظّم",transferAddressee:"الوكيل المخاطب",cashTransferNote:"ملاحظة نقل الملكية"},
+  labels:{buyer:"المشتري",vin:"الشاصي",number:"العدد",date:"التاريخ",car:"المركبة",plate:"اللوحة",model:"الموديل",color:"اللون",shortCompany:"الشركة",manager:"المدير المفوض",organizer:"المنظّم",cashTransferNote:"ملاحظة نقل الملكية"},
   clean(source){
     const result={};
     for(const [key,v] of Object.entries(source||{})){
@@ -38,8 +38,10 @@ const DocumentQR={
     return key!=null && key!=="" && key!==false && this.mandatory({id:Number(key),name:data.bookTitle});
   },
   selection(page,node){
-    return [page?.qrFields,node?.qrFields].find(Array.isArray)??(page&&this.mandatory(page)
-      ?["number","buyer","car","plate","vin","cashTransferNote","organizer"]:["buyer","vin"]);
+    const saved=[page?.qrFields,node?.qrFields].find(Array.isArray);
+    if(saved)return saved.filter(key=>key!=="transferAddressee");
+    return page&&this.mandatory(page)
+      ?["number","buyer","car","plate","vin","cashTransferNote","organizer"]:["buyer","vin"];
   },
   make(page){
     const n={id:"verification-"+page.id,type:"image",name:"رمز التحقق",binding:"documentQR",w:30,h:30,x:12,y:101,z:50,fit:"contain",lockAspect:true,qrFields:[...this.selection(page)]};

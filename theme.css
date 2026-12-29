@@ -571,8 +571,18 @@
   #bookFields .settlement-payment{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;gap:.35rem;width:100%}
   #bookFields .settlement-modes button[aria-pressed=true]{background:var(--ui-primary);color:var(--ui-accent-ink)}
   #bookFields .settlement-controls button:hover{filter:brightness(1.1)}
-  :is(#fillPanel,.book-editor-surface) #bookFields .settlement-waiver{display:flex;align-items:center;padding-inline:4px;gap:.4rem}
-  #bookFields .settlement-waiver input{width:1em;align-self:center;accent-color:var(--ui-accent)}
+  #bookFields .settlement-options{display:flex;flex-wrap:wrap;gap:.4rem}
+  :is(#fillPanel,.book-editor-surface) #bookFields .settlement-options label{
+    display:flex;align-items:center;gap:.5rem;min-height:2.4rem;flex:1 0 auto;
+    margin:0;padding:.35rem .7rem;border-radius:.5rem;cursor:pointer;font-weight:700;
+    color:var(--ui-ink);background:color-mix(in srgb,currentColor 7%,transparent)
+  }
+  #bookFields .settlement-options input[type=checkbox]{
+    width:1.1rem;height:1.1rem;min-height:0;margin:0;accent-color:var(--ui-primary)
+  }
+  :is(#fillPanel,.book-editor-surface) #bookFields .settlement-options label:has(:checked){
+    background:color-mix(in srgb,var(--ui-primary) 19%,transparent)
+  }
   #bookFields .settlement-controls output{white-space:pre-line;color:var(--ui-ink)}
   @container (max-width:25rem){#bookFields .settlement-payment{grid-template-columns:minmax(0,1fr) auto}#bookFields .settlement-payment label:first-child{grid-column:1/-1}}
 }

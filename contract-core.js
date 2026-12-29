@@ -133,7 +133,6 @@ function variableBase(r = calculate(d),compact=false,inputs=FieldStudio.inputVal
     ...Object.fromEntries(Object.keys(TransferLetter.contactFields).map(key=>[key,VariableRules.companyText(key,c)])),
     company: d.bookNoCompany?"":VariableRules.companyText("company",c),
     shortCompany: c.name,
-    transferAddressee: (branchHasAgent(d.numberBranch||cfg.fixed.branch)&&(cfg.provinceAgents||[]).find(a=>a.branch===(d.numberBranch||cfg.fixed.branch))?.name) || VariableRules.companyText("transferAddressee",c),
     manager: c.manager,
     competentCourt: VariableRules.companyText("competentCourt",c),
     address: VariableRules.companyText("address",c),
@@ -490,11 +489,6 @@ function fillCompany() {
     ["editCompanyName", "اسم الشركة", c.name],
     ["editCompanyFull", "الاسم الكامل", c.fullName || ""],
     ["editCompanyManager", "المدير المفوض", c.manager],
-    [
-      "editTransferAddressee",
-      "المخاطَب في كتاب نقل الملكية",
-      c.transferAddressee || "",
-    ],
     ["editCompanyAddress", "العنوان", c.address || ""],
     ["editCompanyPhone", "الهاتف", c.phone || ""],
   ];
@@ -1035,7 +1029,6 @@ function bindEvents() {
       c.name = $("editCompanyName").value.trim();
       c.fullName = $("editCompanyFull").value.trim();
       c.manager = $("editCompanyManager").value;
-      c.transferAddressee = $("editTransferAddressee").value.trim();
       c.address = $("editCompanyAddress").value;
       c.phone = $("editCompanyPhone").value;
       if (!c.name) throw Error("اسم الشركة مطلوب");

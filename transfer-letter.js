@@ -10,6 +10,27 @@ const TransferLetter = {
       (typeof Cloud!=="undefined"&&Cloud.account?.companies?.find(c=>c.id===BranchBrands.cars)?.brandProfile?.transferContacts);
     return saved?.[key]??"";
   },
+  // The addressee is the company's transfer representative, not the branch
+  // signatory. Retire the old token in saved and copied sheets in place,
+  // preserving custom wording, styling and the separate agents directory.
+  upgradeAddressee(page){
+    for(const node of page.nodes||[]){
+      if(node.tokenRich?.token==="transferAddressee"){
+        delete node.tokenRich;
+        node.html||="{{transferAddressee}}";
+      }
+      if(node.html?.includes("transferAddressee"))
+        node.html=node.html.replace(/(?:وكيل\s+شركة\s+)?\{\{\s*transferAddressee\s*\}\}/g,"وكيل شركة {{shortCompany}}");
+    }
+    return page;
+  },
+  // Only the salutation uses the shared trading name. Keep the printed brand
+  // and its original values for the letterhead, signatures and QR payload.
+  addresseeValues(node,values){
+    if(!node.html?.includes("shortCompany")||d.bookNoCompany||printedCompany(d)!==BranchBrands.cars)return values;
+    if(node.id!=="transfer-to"&&!/وكيل\s+شركة\s*(?:<[^>]+>\s*)*\{\{shortCompany\}\}/u.test(node.html))return values;
+    return {...values,shortCompany:"لؤلؤة البخيت"};
+  },
   // Approved layouts and saved drafts can carry older copies of the agent table.
   updateAgentRows(page) {
     for (const node of page.nodes || []) {
@@ -265,8 +286,8 @@ const TransferLetter = {
   },
   template(scene) {
     const old = scene.transferLetter;
-    if (old?.layoutVersion === 3) return old;
-    if (old?.layoutVersion === 2) return this.arrangeBlocks(old);
+    if (old?.layoutVersion === 3) return this.upgradeAddressee(old);
+    if (old?.layoutVersion === 2) return this.upgradeAddressee(this.arrangeBlocks(old));
     const nodes = [];
     function text(key, name, html, x, y, w, h, options = {}) {
       nodes.push({
@@ -306,7 +327,7 @@ const TransferLetter = {
     text(
       "to",
       "الجهة المخاطبة",
-      "إلى / السيد {{transferAddressee}} المحترم",
+      "إلى / السيد وكيل شركة {{shortCompany}} المحترم",
       15,
       39,
       180,

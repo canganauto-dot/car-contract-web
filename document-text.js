@@ -173,6 +173,15 @@ function mapPaperRanges(root, pattern, replacement) {
   }
 }
 function emphasizePaperValues(content,node,values) {
+  // Only the bare name below the seller's signature needs a caption.
+  // Keep the original agent token (and its rich text) in the editable design.
+  if (node.id==="sig-agent" || node.id==="cash-sig-agent") {
+    const agent=String(values?.agent??"").trim();
+    if (agent && content.textContent.trim()===agent && !/^الوكيل\s*[:：]/u.test(agent) &&
+        (node.tokenRich?.token==="agent" || /\{\{agent\}\}/.test((node.html||"").replace(/<[^>]*>/g,""))))
+      content.prepend("الوكيل: ");
+    return;
+  }
   if(values?.[VariableRules.ink]&&["scheduleIntro","warrantyText","warrantyYears"].some(key=>
     variableInk(values,key)&&(node.tokenRich?.token===key||node.html?.includes("{{"+key+"}}")||key==="scheduleIntro"&&node.id==="installmentIntro")))return;
   if(!/scheduleIntro|warrantyText|warrantyYears|installmentIntro/.test((node.html || "")+" "+(node.tokenRich?.token || "")+" "+node.id))return;

@@ -18,9 +18,9 @@ const OwnershipOutput={
         const source=part.model||(packet.scope&&SheetLibrary.pages(packet.scope).find(p=>p.id===part.id))||
           (SheetLibrary.catalog().some(([scope])=>scope==="book:"+part.id)?SheetLibrary.pages("book:"+part.id).find(p=>p.id===part.id):null);
         if(!source)throw Error("لم يُحفظ تصميم هذه الصفحة مع إصدار نقل الملكية.");
-        const page=clone(source);
-        ctx={...fields,company:co().fullName,shortCompany:co().name,manager:co().manager,number:d.number,date:dateLabel(d.contractDate)||fields.date||"",
-          transferAddressee:fields.transferAddressee||"وكيل شركة "+(co().name||""),...part.values};
+        const page=TransferLetter.upgradeAddressee(clone(source));
+        ctx={...fields,company:co().fullName,manager:co().manager,number:d.number,date:dateLabel(d.contractDate)||fields.date||"",
+          ...part.values,shortCompany:part.values?.shortCompany||fields.shortCompany||co().name};
         const el=document.createElement("article");el.className="paper scene-page";el.dataset.page=part.id;
         if(part.qr&&!page.nodes.some(n=>n.binding==="documentQR"))page.nodes.push(DocumentQR.make(page));
         if(part.values?.branch)BookModels.branchHeader(page);

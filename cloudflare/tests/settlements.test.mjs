@@ -4,13 +4,25 @@ import { staging } from "./db.mjs";
 import { documents } from "../worker/archive.mjs";
 import { issue } from "../worker/issue.mjs";
 
-async function printBook(db,n,standaloneBook,bookTitle){
+async function printBook(db,n,standaloneBook,bookTitle,extra={}){
   const number=String(n),record="book-"+n;
   db.db.prepare("INSERT INTO contract_private__reservations VALUES(?,'test','br','demo','A',?,0,?,0,2026)").run(record,n,number);
   return issue(db,"demo",{action:"issue",record,company:"bakheet",version:0,printRequest:crypto.randomUUID(),
     data:{recordId:record,companyId:"bakheet",contractType:"cash",number,numberBranch:"A",contractDate:"2026-12-19",
-      buyer:"اختبار "+number,standaloneBook,bookTitle,total:"2400000"},config:{design:{}}});
+      buyer:"اختبار "+number,standaloneBook,bookTitle,total:"2400000",...extra},config:{design:{}}});
 }
+
+test("a debt-only settlement keeps its bill and payment terms but cannot index a stale vehicle",async t=>{
+  const db=staging(t);
+  const bookValues={settlementNoVehicle:true,settlementBill:true,settlementText:"على دفعتين"};
+  const vehicle={vin:"OLDVIN123",car:"old",plate:"11 X 32456",model:"2025",color:"green"};
+  for(const [number,without] of [[2,true],[3,false]]){
+    const result=await printBook(db,number,184105,"تسوية",{...vehicle,bookValues:{...bookValues,settlementNoVehicle:without}});
+    const {rows}=await documents(db,"demo",{mode:"entry",kind:"printed",company:"bakheet",record:"book-"+number,revision:result.revision});
+    assert.deepEqual(rows[0].data.bookValues,{...bookValues,settlementNoVehicle:without});
+    for(const [key,value] of Object.entries(vehicle))assert.equal(rows[0].data[key],without?"":value);
+  }
+});
 
 test("settlement archives follow current snapshots, not old keys or words in the title, with normal branch access",async t=>{
   const db=staging(t);

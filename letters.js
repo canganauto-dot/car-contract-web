@@ -16,6 +16,9 @@ const BookModels = {
   isBank(data){return this.model(data.standaloneBook)?.bank===true;},
   isSettlementId(id){return String(id)==="184105";},
   isSettlement(data){return BookModels.isSettlementId(data.standaloneBook);},
+  debtOnly(data){return this.isSettlement(data)&&data.bookValues?.settlementNoVehicle===true;},
+  withBill(data){return this.isSettlement(data)&&data.bookValues?.settlementBill===true;},
+  withWaiver(data){return !this.debtOnly(data)&&!!data.bookValues?.settlementWaiver;},
   archiveCollection(data){
     if(!PrintPlan.isBook(data))return "contracts";
     if(this.isSettlement(data))return "settlements";
@@ -66,6 +69,7 @@ const BookModels = {
   settlementLines:Symbol("settlement lines"),
   settlementPart(key){return Object.hasOwn(this.settlementClauses,key)||Object.hasOwn(this.settlementFields,key);},
   get defaultTerm(){return this.settlementClauses.settlementManual.text;},
+  get debtTerm(){return this.defaultTerm+" هذه التسوية.";},
   waiverText:"وأقرّ بتنازلي عن المركبة المبينة تفاصيلها أدناه إلى الشركة بمحض إرادتي.",
   mode(data){const mode=data.bookValues?.settlementMode;return ["installments","payments"].includes(mode)?mode:"manual";},
   repayment(data,withRows=true){
@@ -105,7 +109,8 @@ const BookModels = {
           settleLast:money(last.value),[this.settlementLines]:lines,settleRows:lines.map(line=>phrase("settleRows",line)+" ").join("")});
       }
     }else if(!custom)clause="settlementManual";
-    const text=clause?phrase(clause,fields):"";
+    let text=clause?phrase(clause,fields):"";
+    if(clause==="settlementManual"&&this.debtOnly(data))text=this.debtTerm;
     if(clause)fields[clause]=text;
     fields.settleNote=text&&custom?"\n"+custom:custom;
     return {text:text+fields.settleNote,fields,rows,errors:[...new Set(errors)]};
@@ -117,7 +122,7 @@ const BookModels = {
     const repayment=this.repayment(data,false);
     return {
       ...repayment.fields,settlementSummary:repayment.text,
-      settlementWaiverText:data.bookValues?.settlementWaiver?this.waiverText:"",
+      settlementWaiverText:this.withWaiver(data)?this.waiverText:"",
     };
   },
   errors(data){
@@ -127,6 +132,50 @@ const BookModels = {
       if(data.bookNoCompany||printedCompany(data)!=="bakheet")return ["هذا الكتاب مخصّص لشركة لؤلؤة البخيت."];
     }
     return this.isSettlement(data)?this.repayment(data,false).errors:[];
+  },
+  // Both the original book and the live custom layout have a vehicle clause
+  // inside the pledge. Build the debt variant on a copy, never on the shared page.
+  debtPage(page,data){
+    const prefix="book-184105-";
+    const nodes=[];
+    for(const n of page.nodes){
+      const key=n.id.startsWith(prefix)?n.id.slice(prefix.length):"";
+      if(key==="waiver"||n.condition==="book-waiver"||settlementVehicleFields.includes(key.replace(/-label$/,"")))continue;
+      if(key==="body"||key==="title"){
+        const company=data.bookNoCompany?"":" لصالح {{company}}";
+        const action=data.bookNoCompany?"":"، ويحق للشركة اتخاذ الإجراءات القانونية اللازمة";
+        const html=key==="title"?"م/ تسوية":
+          "أنا الموقّع أدناه ( {{buyer}} )، أتعهد بتسديد كامل المبلغ المستحق بذمتي"+company+" والبالغ {{total}} د.ع."+
+          "<br>{{settlementSummary}}<br>وأتعهد بالالتزام بمواعيد التسديد المتفق عليها، وفي حال امتناعي أو تأخري عن التسديد أتحمل التبعات القانونية والمالية المترتبة على ذلك"+action+"."+
+          "<br>ولأجله وقّعت.";
+        const item={...n,html};
+        if(key==="body"){
+          const bottom=Math.min(215,...page.nodes.filter(other=>other.y>n.y+n.h&&other.y<215&&
+            !/^book-184105-(?:car|color|model|plate|vin|waiver)(?:-label)?$/.test(other.id)).map(other=>other.y));
+          item.h=Math.max(n.h,bottom-n.y-3);
+        }
+        delete item.tokenRich;
+        nodes.push(item);
+      }else nodes.push(n);
+    }
+    return {...page,nodes};
+  },
+  settlementBill(scene){
+    // A settlement gets one note for its full principal. Ordinary contracts
+    // keep their two half-amount notes and their original editable bindings.
+    const source=[cfg.design?.documentLayouts?.["contract:installment"],scene,cfg.design]
+      .map(layout=>layout?.pages?.find(p=>p.id===7)).find(p=>p?.nodes?.length);
+    if(!source)throw Error("تعذّر العثور على نموذج الكمبيالة في تصميم عقد الأقساط.");
+    const nodes=clone(source.nodes.filter(n=>noteIndex(n,source)===0));
+    for(const node of nodes){
+      for(const prop of ["html","caption"]){
+        if(typeof node[prop]==="string")
+          node[prop]=node[prop].replace(/\{\{bill(Words)?0\}\}/g,(_,suffix)=>"{{total"+(suffix||"")+"}}");
+      }
+      if(node.tokenRich?.token==="bill0")node.tokenRich.token="total";
+      if(node.tokenRich?.token==="billWords0")node.tokenRich.token="totalWords";
+    }
+    return {id:7,name:"كمبيالة التسوية",nodes};
   },
   scheduleTemplate(scene){
     // A settlement has its own editable schedule, separate from the loan sheet.

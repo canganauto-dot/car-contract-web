@@ -21,6 +21,10 @@ const assert=require("node:assert/strict"),{chromium,devices}=require("playwrigh
     const results=await page.evaluate(async()=>{
       if(!FormPaper.isPhone())throw Error("Expected phone layout");
       const original=Object.fromEntries(cfg.companies.map(c=>[c.id,c.imageValues.headerLogo]));
+      const reviewed={
+        bakheet:"assets/media/fb3e070d2a1d39bf473ab6e53879f8b3fcbbc5b8cfd625d673fc3b913fefc847.png",
+        imad:"assets/media/8f625eb9642cf78fb699185c2b2e15bdc94b132a7fc3098c1ef1a77a56618043.png"
+      };
       const src=el=>el.src||el.getAttribute("href");
       const logos=root=>[...root.querySelectorAll("[data-print-logo]")];
       const report=[];
@@ -31,7 +35,7 @@ const assert=require("node:assert/strict"),{chromium,devices}=require("playwrigh
         if(headers.length!==faces||forms.length!==covers)throw Error(label+" logo count "+headers.length+"/"+forms.length);
         if(faces&&new Set(headers.map(src)).size!==1)throw Error(label+" copy mismatch");
         if(!covers&&root.querySelector(".archived-form"))throw Error(label+" unexpected form");
-        const asset=new Image();asset.src=original[id];await asset.decode();
+        const asset=new Image();asset.src=reviewed[id];await asset.decode();
         for(const logo of [headers[0],forms[0]].filter(Boolean)){
           const html=logo.localName==="img",box=logo.parentElement.style;
           const ratio=html?parseFloat(box.width)/parseFloat(box.height):logo.width.baseVal.value/logo.height.baseVal.value;
@@ -74,7 +78,8 @@ const assert=require("node:assert/strict"),{chromium,devices}=require("playwrigh
         };
         await prepareDocumentOutput(false);
         await Services.printPending;
-        if(src(logos(pages)[0])!==preview||preview!==WebResources.url(original[id]))throw Error("Preview changed");
+        if(src(logos(pages)[0])!==preview||preview!==WebResources.url(reviewed[id]))throw Error("Preview changed");
+        if(cfg.companies.find(c=>c.id===id).imageValues.headerLogo!==original[id])throw Error("Saved logo overwritten");
         await inspect(id+" editor",printed,id,2,0);
         const form=ArchiveOutput.formPages({data:clone(d)});
         await WebResources.preparePrintLogos(form);

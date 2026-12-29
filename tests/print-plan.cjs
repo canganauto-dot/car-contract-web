@@ -126,6 +126,7 @@ console.log(
 const attachment = 100000001, third = attachment + 1;
 ctx.SheetLibrary.isAdded = id => id >= 100000000;
 ctx.BookModels.isSettlement = data => String(data.standaloneBook) === "184105";
+ctx.BookModels.withBill = data => data.bookValues?.settlementBill===true;
 function plan(data, ids, sides = {}, order = [], mode = "duplex") {
   const key = PrintPlan.layoutKey(data), scene = {printLayouts:{[key]:order}};
   PrintPlan.setSides(scene, data, sides);
@@ -157,6 +158,11 @@ for(const standaloneBook of [0,"0",12001,"12001"]) {
 const settlement={standaloneBook:184105}, lease={contractType:"installment",guarantor:"X"};
 assert.deepEqual(plan(settlement,[184105,-1]),[184105,-1]);
 assert.deepEqual(plan(settlement,[184105,-1],{184105:true}),[184105,"_",-1]);
+const debtBill={...settlement,bookValues:{settlementBill:true}};
+assert.deepEqual(plan(debtBill,[184105,7]),[184105,"_",7,"_"]);
+assert.deepEqual(plan(debtBill,[184105,-1,7]),[184105,-1,7,"_"]);
+assert.deepEqual(plan(debtBill,[184105,-1,7],{},[],"simplex"),[184105,-1,7]);
+assert.deepEqual(plan(settlement,[184105,7]),[184105]);
 assert.deepEqual(plan(lease,[1,2,5,9002],{2:true,5:true}),[1,"_",2,"_",1,"_",2,"_",5,"_",9002,"_"]);
 assert.deepEqual(plan(lease,[1,2,5,9002],{1:true,9002:true}),[1,"_",2,"_",1,"_",2,"_",5,"_",9002,"_"]);
 assert.deepEqual(plan(lease,[1,2,4,attachment],{4:false,[attachment]:false}),[1,2,1,2,4,attachment]);

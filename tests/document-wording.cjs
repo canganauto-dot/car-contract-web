@@ -15,6 +15,21 @@ const serve=require("./server.cjs");
       await Services.createContract();
       await VariableStudio.open("exchangePaymentText");
     });
+    const signatures=await page.evaluate(()=>{
+      const label=(id,agent,html="{{agent}}",tokenRich=null)=>
+        documentTextContent({id,html,tokenRich},{agent}).textContent.trim();
+      const name="حسن كريم";
+      return [
+        label("sig-agent",name),label("cash-sig-agent",name),label("sig-agent",""),
+        label("value-agent",name),label("cash-value-agent",name),
+        label("sig-agent",name,"الوكيل: {{agent}}"),label("sig-agent",name,"توقيع {{agent}}"),
+        label("sig-agent",name,""),label("sig-agent",name,"<b>{{ag</b>ent}}"),
+        label("sig-agent",name,"",{token:"agent",runs:[{length:2,style:{color:"red"}},{length:7}]}),
+        label("sig-agent","الوكيل: "+name)
+      ];
+    });
+    assert.deepEqual(signatures,["الوكيل: حسن كريم","الوكيل: حسن كريم","","حسن كريم","حسن كريم",
+      "الوكيل: حسن كريم","توقيع حسن كريم","","الوكيل: حسن كريم","الوكيل: حسن كريم","الوكيل: حسن كريم"]);
     const root=page.locator("#variableStudio"),field=name=>root.locator('[name="'+name+'"]');
     const text=field("text"),part=field("settlementPart");
     const save=async()=>{

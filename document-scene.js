@@ -67,7 +67,14 @@ class DocumentSceneRenderer {
     }
     if(BankDelivery.is(d)&&(design||typeof d.bookValues?.nomLien==="boolean"))
       for(const page of displayPages)BankDelivery.addPledge(page);
-    if(BookModels.isSettlement(d))displayPages.splice(1,0,...BookModels.schedule(d,design,scene));
+    if(BookModels.isSettlement(d)){
+      if(!design&&BookModels.debtOnly(d))
+        displayPages=displayPages.map(p=>BookModels.isSettlementId(p.id)?BookModels.debtPage(p,d):p);
+      displayPages.splice(1,0,...BookModels.schedule(d,design,scene));
+      if(!design&&BookModels.withBill(d))displayPages.push(BookModels.settlementBill(scene));
+    }
+    // Includes live shared sheets, cached archive models and contract inserts.
+    for(const page of displayPages)TransferLetter.upgradeAddressee(page);
     Workbench.pages(displayPages, scene);
     // Apply to every transfer sheet, including copies attached to other books.
     // Issued records retain the directory as it appeared at signing.
@@ -162,7 +169,7 @@ class DocumentSceneRenderer {
           !n.condition ||
           ["phase", "standard"].includes(n.condition) ||
           (n.condition==="book-notes" ? !!d.notes?.trim() :
-            n.condition==="book-waiver" ? !!d.bookValues?.settlementWaiver :
+            n.condition==="book-waiver" ? BookModels.withWaiver(d) :
             n.condition === "cargo" ? cargoClauseApplies(d) : n.condition.startsWith("cash-due-")
             ? archived && !scene.cashTemplate?.fixedLayout
               ? !!balance.cashRows?.[Number(n.condition.slice(9))]
@@ -247,7 +254,7 @@ class DocumentSceneRenderer {
     if(n.binding==="documentQR"){DocumentQR.draw(el,n,pageId,ctx,frozenCodes,page);return el;}
     if (n.type === "text") {
       el.dataset.valign = n.verticalAlign || (n.vehicleCell ? "middle" : "top");
-      el.append(documentTextContent(n, ctx));
+      el.append(documentTextContent(n, TransferLetter.addresseeValues(n,ctx)));
     } else if (n.type === "image") {
       const src = Images.source(n);
       // The automotive company's stationery starts empty. Only use its vacant
@@ -288,7 +295,8 @@ class DocumentSceneRenderer {
       const text = document.createElement("div");
       text.className = "shape-text";
       el.dataset.valign = n.verticalAlign || "middle";
-      text.append(documentTextContent({ ...n, html: n.html || esc(n.caption || "") }, ctx));
+      const caption={...n,html:n.html||esc(n.caption||"")};
+      text.append(documentTextContent(caption,TransferLetter.addresseeValues(caption,ctx)));
       el.append(text);
     } else if (n.type === "table") {
       // Table values are already resolved. Pasted text is never template markup.

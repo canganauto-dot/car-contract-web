@@ -30,7 +30,7 @@ const PrintPlan = {
     else delete layouts[key];
   },
   singleDefault(id, data) {
-    if (this.isBook(data)) return !BookModels.isSettlement(data) && id >= 0 && !SmartTables.parents.has(id);
+    if (this.isBook(data)) return (id===7 || !BookModels.isSettlement(data)) && id >= 0 && !SmartTables.parents.has(id);
     return [3,4,6,7,8].includes(id) || id === 0 && data.contractType === "cash" ||
       id === 1 && data.contractType === "external";
   },
@@ -47,7 +47,8 @@ const PrintPlan = {
       if (book) {
         const parent = SmartTables.parents.get(id);
         return id === Number(data.standaloneBook) || (!face &&
-          (BookModels.isSettlement(data)&&id<0 || SheetLibrary.isAdded(id) || SheetLibrary.isAdded(parent) || parent === Number(data.standaloneBook)));
+          (BookModels.isSettlement(data)&&(id<0 || id===7 && BookModels.withBill(data)) ||
+            SheetLibrary.isAdded(id) || SheetLibrary.isAdded(parent) || parent === Number(data.standaloneBook)));
       }
       return (!face || id === 1) && (layoutEditor || (!Schedule.requiresGuarantor(id, data) &&
         !(data.noWarranty && id === 2))) && (id !== 0 || includeTransfer && TransferLetter.visibleToIssuer(data));

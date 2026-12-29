@@ -41,7 +41,7 @@ const WorkspaceShell={
           }
           return info;
         },
-        brandLogo:code=>cfg?.deletedCompanyImageSlots?.includes("headerLogo")?"":cfg?.companies?.find(c=>c.id===code)?.imageValues?.headerLogo??ContractAssets.logos?.[code]
+        brandLogo:code=>Images.companySource(cfg.companies.find(c=>c.id===code) || {id:code},"headerLogo")
       });
     }catch(error){dialog.close();throw error;}
   },

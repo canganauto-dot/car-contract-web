@@ -154,6 +154,7 @@ const SheetLibrary = {
       pages=t?t.pages.map(r=>ContractTemplates.resolve(scene,r)).filter(Boolean):ContractTemplates.catalog(scene,key);
     }
     const result=[...pages.filter(p=>!p.addedFor),...scene.pages.filter(p=>p.addedFor===scope)];
+    for(const page of result)TransferLetter.upgradeAddressee(page);
     if(scope==="book:"+BankDelivery.id)for(const page of result)BankDelivery.addPledge(page);
     return result;
   },

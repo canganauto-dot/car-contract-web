@@ -56,7 +56,7 @@ function vehicleTable(prefix) {
   );
 }
 function formLayer(mode) {
-  const bg = WebResources.image(safeImage(co().background));
+  const bg = WebResources.image(safeImage(Images.companySource(co(),"letterhead")));
   if (!bg) return "";
   return mode === "header"
     ? '<div class="header-crop"><img src="' + bg + '" alt=""></div>'

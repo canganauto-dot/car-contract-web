@@ -5,7 +5,7 @@ const VariableRules = {
   hidden:Symbol("hidden variables"),
   issues:Symbol("variable errors"),
   differences:Symbol("display differences"),
-  company:{company:"fullName",shortCompany:"name",manager:"manager",address:"address",phone:"phone",transferAddressee:"transferAddressee",competentCourt:"competentCourt"},
+  company:{company:"fullName",shortCompany:"name",manager:"manager",address:"address",phone:"phone",competentCourt:"competentCourt"},
   scheduleKey(key){return /^schedule(?:Page|(?:Value|Date|Label|Check)\d+)$/.test(key);},
   systemKey(key){
     return this.scheduleKey(key)||Object.hasOwn(BankNominations.titles,key)||VariableWording.isPart(key)||VariableWording.options(key).length>0||
@@ -56,10 +56,14 @@ const VariableRules = {
   },
   rules(config=cfg){
     const catalog=SheetLibrary.catalogLayout(config.design);
-    if(catalog.variableRules)return catalog.variableRules;
-    const old=config.design?.fieldRegistry||{};
-    if(!config.formulas?.length)return old;
-    return {...old,...Object.fromEntries(config.formulas.map(f=>[f.key,{label:f.label,source:"formula",expression:f.expression,format:f.format}]))};
+    let rules=catalog.variableRules??config.design?.fieldRegistry??{};
+    if(!catalog.variableRules&&config.formulas?.length)
+      rules={...rules,...Object.fromEntries(config.formulas.map(f=>[f.key,{label:f.label,source:"formula",expression:f.expression,format:f.format}]))};
+    if(Object.hasOwn(rules,"transferAddressee")){
+      rules={...rules};
+      delete rules.transferAddressee;
+    }
+    return rules;
   },
   companyKey(key){return Object.hasOwn(this.company,key)||typeof TransferLetter!=="undefined"&&Object.hasOwn(TransferLetter.contactFields||{},key)||/^headerCompany[012]$/.test(key)||cfg.companyFields?.some(f=>f.key===key);},
   companyText(key,item){
@@ -67,7 +71,6 @@ const VariableRules = {
     if(key==="competentCourt")return item.competentCourt || (item.id===BranchBrands.cars?"محكمة أربيل":"محكمة بغداد/الكرادة");
     if(/^headerCompany[012]$/.test(key))return PaperLayout.companyLines(item)[Number(key.at(-1))];
     if(key==="company"&&!item.fullName)return item.id===BranchBrands.cars?item.name:"شركة "+item.name+" للتجارة العامة والوكالات التجارية محدودة المسؤولية";
-    if(key==="transferAddressee"&&!item.transferAddressee)return "وكيل شركة "+item.name;
     if(key==="address"&&!item.address&&item.id!==BranchBrands.cars)return "بغداد - الدورة";
     return Object.hasOwn(this.company,key)?item[this.company[key]]:item.values?.[key];
   },
@@ -307,7 +310,8 @@ const VariableRules = {
           const runs=this.rich(source,rule?.marks,name=>name==="value"?this.rich(template,null,lookup):lookup(name));
           return effect(id,rule,runs,lookup);
         };
-        const source=spec?.text??this.defaultText(key,sample?.brand);
+        const source=spec?.text??(key==="settlementManual"&&BookModels.debtOnly(d)
+          ?BookModels.debtTerm:this.defaultText(key,sample?.brand));
         const compose=row=>{
           const lookup=id=>row&&Object.hasOwn(row,id)?scalar(row[id]):read(id).runs;
           let original;

@@ -69,6 +69,31 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
           return sheet.nodes.map(n=>n.html.includes("قديم"));
         });
         assert.deepEqual(kept,[false,false,true]);
+        const transfer=await page.evaluate(()=>{
+          const previous={cfg,d,ctx};
+          try{
+            const agent={branch:"أربيل",name:"وكيل توقيع تجريبي",agencyNo:"789"};
+            cfg={...cfg,offlineAgentConfigured:false,provinceAgents:[agent],
+              companies:cfg.companies.map(c=>({...c,transferAddressee:"اسم قديم"}))};
+            d={...d,numberBranch:agent.branch};
+            const sheet=clone(App.displayPages[0]);
+            const title=sheet.nodes.find(n=>n.id==="transfer-to");
+            title.html="إلى / السيد <b>{{transferAddressee}}</b> المحترم";
+            sheet.qrFields=["buyer","transferAddressee","vin"];
+            TransferLetter.upgradeAddressee(sheet);
+            TransferLetter.upgradeAddressee(sheet);
+            const lines=["bakheet","imad"].map(id=>{
+              d.printCompanyId=d.companyId=id;
+              ctx=context();
+              return App.renderNode(title,sheet.id,false,sheet).textContent;
+            });
+            return {lines,agent:ctx.agent,no:ctx.agencyNo,qr:DocumentQR.selection(sheet),
+              retired:"transferAddressee" in ctx||documentVariables(sheet).has("transferAddressee")||
+                !!$("editTransferAddressee")||!!$("bookInput-transferAddressee")};
+          }finally{({cfg,d,ctx}=previous);}
+        });
+        assert.deepEqual(transfer,{lines:["إلى / السيد وكيل شركة لؤلؤة البخيت المحترم","إلى / السيد وكيل شركة عماد الأرض المحترم"],
+          agent:"وكيل توقيع تجريبي",no:"789",qr:["buyer","vin"],retired:false});
       }
       assert.equal(await fields.locator("#bookCompany option[value=imad]").count(),1);
       const car=fields.locator("#bookInput-car");
@@ -79,8 +104,10 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
       const original=await identity();
       await set("model","٢٠٢٣");await set("plate","١١ A12345");
       assert.equal(await fields.locator("#bookCompany").inputValue(),"bakheet");
+      if(title==="نقل ملكية")assert.match(await page.locator('#pages [data-node="transfer-to"]').first().textContent(),/وكيل شركة لؤلؤة البخيت/);
       await set("model","2024");
       assert.equal(await fields.locator("#bookCompany").inputValue(),"imad");
+      if(title==="نقل ملكية")assert.match(await page.locator('#pages [data-node="transfer-to"]').first().textContent(),/وكيل شركة عماد الأرض/);
       await fields.locator("#bookCompany").selectOption("pin");
       await set("plate","٢٢ B45678");
       assert.equal(await fields.locator("#bookCompany").inputValue(),"imad");
@@ -99,6 +126,8 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     }
     await addBook("تسوية");
     const waiver=fields.getByLabel("إظهار فقرة التنازل");
+    const debt=fields.getByLabel("تسوية بدون مركبة"),bill=fields.getByLabel("طباعة كمبيالة");
+    assert(!await debt.isChecked()&&!await bill.isChecked());
     const waiverParagraph=page.locator('#pages [data-node="book-184105-waiver"]');
     assert(await waiver.isChecked());
     await page.waitForFunction(()=>ctx.settlementWaiverText?.includes("بتنازلي عن المركبة"));
@@ -148,6 +177,48 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     assert.deepEqual(data.rows.map(r=>r.value),[3000000,3000000,4000000]);
     assert.deepEqual(data.duplex,["184105","-1"]);assert.deepEqual(data.face,["184105"]);
     assert.deepEqual(data.errors,[]);assert.deepEqual(data.overflow,[]);
+    await set("buyer","زبون التسوية");
+    const enteredPlate=await fields.locator("#bookInput-plate").inputValue();
+    await debt.check();
+    assert.equal(await waiver.count(),0);
+    assert.equal(await fields.locator("#bookSection-vehicle").count(),0);
+    assert.equal(await page.evaluate(()=>ctx.settlementWaiverText),"");
+    await bill.check();
+    await fields.locator("#bookInput-buyerId").fill("123456789");
+    await fields.locator("#bookInput-buyerId").press("Tab");
+    await page.waitForFunction(()=>ctx.buyerId==="123456789");
+    const printed=await page.evaluate(()=>{
+      const data=Services.issueSnapshot().data;
+      const copy=JSON.parse(ContractFiles.pack(d)).data;
+      const entry={data,kind:"printed",config:cfg};
+      const pages=(mode,face=false)=>[...ArchiveOutput.papers(entry,face,true,mode).children];
+      const simple=pages("simplex");
+      return {plate:data.plate,stored:copy.plate,buyer:data.buyer,bill:data.bookValues.settlementBill,
+        text:simple.map(p=>p.textContent),overflow:overflowIssues(),
+        simple:simple.map(p=>p.dataset.page),duplex:pages("duplex").map(p=>p.dataset.page||"_"),
+        face:pages("simplex",true).map(p=>p.dataset.page),
+        notes:simple.at(-1).querySelectorAll('[data-node$="-title"]').length};
+    });
+    assert(!printed.plate&&!printed.stored&&printed.bill);
+    assert.equal(printed.buyer,"زبون التسوية");
+    assert.deepEqual(printed.simple,["184105","-1","7"]);
+    assert.deepEqual(printed.duplex,["184105","-1","7","_"]);
+    assert.deepEqual(printed.face,["184105"]);
+    assert.doesNotMatch(printed.text.join(" "),/المركبة|السيارة|التنازل|بتنازلي|حجز|الشاصي|اللوحة|12345A/);
+    assert.match(printed.text[0],/أتعهد بتسديد/);
+    assert.match(printed.text[0],/4,000,000/);
+    assert.match(printed.text[2],/10,000,000/);
+    assert.match(printed.text[2],/عشرة ملايين/);
+    assert.match(printed.text[2],/123456789/);
+    assert.equal(printed.notes,1);
+    assert.deepEqual(printed.overflow,[]);
+    await debt.uncheck();
+    assert.equal(await fields.locator("#bookInput-plate").inputValue(),enteredPlate);
+    assert(await waiver.isChecked()&&await bill.isChecked());
+    await page.locator('#pageRail [data-page="7"] input[type="checkbox"]').click();
+    assert(!await bill.isChecked());
+    assert(await page.locator('#pageRail [data-page="-1"] input[type="checkbox"]').isChecked());
+    assert.equal(await page.locator('#pages [data-page="7"]').count(),0);
     await waiver.uncheck();
     await page.waitForFunction(()=>ctx.settlementWaiverText==="");
     await waiverParagraph.waitFor({state:"detached"});
@@ -163,6 +234,24 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     await page.waitForFunction(()=>ctx.settlementSummary?.includes("6,000,000"));
     assert.deepEqual(await page.evaluate(()=>BookModels.errors(d)),[]);
     assert.equal((await bookValues()).settlementSummary.includes("عددها (2)"),true);
+    await debt.check();
+    await bill.check();
+    assert(await bill.isChecked());
+    const paymentPages=await page.evaluate(()=>{
+      const exported=JSON.parse(ContractFiles.pack(d)).data;
+      const imported=normalizeData(exported);
+      const papers=ArchiveOutput.papers({kind:"draft",data:imported,config:cfg},false,true,"simplex");
+      return {pages:[...papers.children].map(p=>p.dataset.page),text:[...papers.children].map(p=>p.textContent),
+        mode:BookModels.mode(imported),bill:BookModels.withBill(imported),skip:imported.skipSchedule};
+    });
+    assert.deepEqual([paymentPages.pages,paymentPages.mode,paymentPages.bill,paymentPages.skip],
+      [["184105","-1","7"],"payments",true,""]);
+    assert.match(paymentPages.text[0],/6,000,000/);
+    assert.match(paymentPages.text[2],/10,000,000/);
+    assert.doesNotMatch(paymentPages.text.join(" "),/المركبة|السيارة|التنازل|حجز/);
+    await bill.uncheck();
+    assert(await debt.isChecked());
+    await debt.uncheck();
     await fields.getByRole("button",{name:"حذف الدفعة 1"}).click();
     await page.waitForFunction(()=>BookModels.errors(d).some(e=>e.includes("مجموع الدفعات")));
     const dealer=await page.evaluate(()=>{

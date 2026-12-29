@@ -61,6 +61,19 @@ async function pinchAndPan(page,dialog,sheet){
    await page.goto(web.url+(department==="agent"?"?agent-archive=1":""));await page.locator("[name=username]").fill(department);await page.locator("[name=password]").fill("dummy");await page.getByRole("button",{name:"تسجيل الدخول",exact:true}).click();
    await page.waitForFunction(()=>typeof startReady!=="undefined"&&startReady);
    if(department==="contracts"){
+    const reprint=await page.evaluate(attachment=>{
+      const old=attachment.nodes[0];
+      old.html="السيد {{transferAddressee}} المحترم";
+      attachment.nodes.push({...old,id:"transfer-to",html:"إلى / السيد وكيل شركة  {{shortCompany}} المحترم"},
+        {...old,id:"stationery",html:"{{shortCompany}}"});
+      const packet={company:"bakheet_auto",brand:{id:"bakheet_auto",name:"لؤلؤة البخيت لتجارة السيارات"},
+        fields:[{key:"transferAddressee",value:"وكيل فرع قديم"}],
+        pages:[{id:attachment.id,model:attachment,values:{transferAddressee:"اسم محفوظ"}}]};
+      const paper=OwnershipOutput.papers(packet);
+      return [...["vehicle","transfer-to","stationery"].map(id=>paper.querySelector('[data-node="'+id+'"]').textContent.trim().replace(/\s+/g," ")),old.html];
+    },attachment);
+    assert.deepEqual(reprint,["السيد وكيل شركة لؤلؤة البخيت المحترم","إلى / السيد وكيل شركة لؤلؤة البخيت المحترم",
+      "لؤلؤة البخيت لتجارة السيارات","السيد {{transferAddressee}} المحترم"]);
     config=await page.evaluate(({root,attachment})=>{
      const c=clone(cfg),scope="book:12001",layout=c.design.documentLayouts[scope]||{pages:c.design.pages};
      layout.pages=[...layout.pages.filter(p=>![root.id,attachment.id].includes(p.id)),root,attachment];

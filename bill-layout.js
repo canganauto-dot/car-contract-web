@@ -1,18 +1,18 @@
 /* Two detachable notes per A4 page. All frames, guides and text are ordinary
    editable scene nodes. Keep existing field IDs, bindings and rich text. */
+function noteIndex(node, page) {
+  const standard = /^modern-bill-([0-3])-/.exec(node.id);
+  if (standard) return Number(standard[1]);
+  // A page-wide background or a guide spanning the cut belongs to the sheet.
+  if (node.y < 148.5 && node.y + node.h > 148.5) return null;
+  return (page.id - 7) * 2 + Number(node.y >= 148.5);
+}
 function arrangeBillPages(scene) {
   if (scene.billLayoutVersion >= 2) return;
   arrangeBillFrames(scene);
   const firstPage = scene.pages.find((page) => page.id === 7);
   const secondPage = scene.pages.find((page) => page.id === 8);
   const halfHeight = 148.5;
-  function noteIndex(node, page) {
-    const standard = /^modern-bill-([0-3])-/.exec(node.id);
-    if (standard) return Number(standard[1]);
-    // A page-wide background or a guide spanning the cut belongs to the sheet.
-    if (node.y < halfHeight && node.y + node.h > halfHeight) return null;
-    return (page.id - 7) * 2 + Number(node.y >= halfHeight);
-  }
   if (firstPage) {
     const master = firstPage.nodes.filter(
       (node) => noteIndex(node, firstPage) === 0,

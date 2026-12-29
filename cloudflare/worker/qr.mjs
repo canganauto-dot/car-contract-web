@@ -25,7 +25,7 @@ async function brand(db, code) {
     .first();
   if (!co) return null;
   const profile = await jsonObject(db, co.brand_profile);
-  const logo = profile?.imageValues?.headerLogo;
+  const logo = BranchBrands.logo(profile?.imageValues?.headerLogo);
   const result = { code, name: co.name };
   if (logo != null)
     result.logo =

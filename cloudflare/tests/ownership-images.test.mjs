@@ -45,7 +45,8 @@ async function open(t, data, nodes, config = {}) {
 }
 
 // Exercise the actual image resolver in the agent preview with a different live catalog.
-const browser = ["contract-math.js", "app-state.js", "image-library.js", "ownership-output.js"]
+const browser = ["contract-math.js", "app-state.js", "branch-brands.js", "transfer-letter.js",
+  "image-library.js", "ownership-output.js"]
   .map((file) => readFileSync(new URL("../../" + file, import.meta.url), "utf8"))
   .join("\n");
 function preview(packet) {

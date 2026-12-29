@@ -254,7 +254,6 @@ const VariableStudio={
       if(Object.hasOwn(TransferLetter.contactFields,key))
         return "جدول أحمد شهاب يعرض وكلاء أربيل والسليمانية ودهوك فقط. يمكنك تخصيص القيمة لكل شركة، وتُؤخذ الخانات غير المحدّدة من دليل الكتاب.";
       if(key==="competentCourt")return "تظهر محكمة أربيل لشركة أحمد شهاب ومحكمة بغداد/الكرادة للشركتين الأخريين ما لم تغيّر النص.";
-      if(key==="transferAddressee")return "يُستخدم اسم وكيل الفرع عند توفره، وإلّا يظهر المخاطَب المحدّد للشركة. القيمة المخصّصة هنا لها الأولوية.";
       if(key==="warrantyText"||owner==="warrantyService"||["deepalService","changanService"].includes(key))
         return "يختار النظام فقرة الصيانة لشانجان أو ديبال حسب علامة المركبة. يُحذف بند الضمان عند تحديد «خارج الضمان».";
       if(source==="company")return "تظهر القيمة المقابلة للشركة المطبوعة على الورقة.";
@@ -505,6 +504,7 @@ const VariableStudio={
           if(name!=="value"&&!native.has(name)&&!Object.hasOwn(rules,name)&&!VariableWording.isLocal(key,name)&&!VariableRules.systemKey(name))
             return fail("متغير غير معروف «"+name+"» في الشرط "+(i+1)+".");
       }
+      if(key==="transferAddressee")return fail("أُلغي هذا الرمز. استخدم «وكيل شركة {{shortCompany}}» في عنوان نقل الملكية.");
       if(!VariableRules.validKey(key)||(!current&&(keys().includes(key)||BookModels.settlementPart(key)||VariableWording.isPart(key)||$(key)||key in base)))return fail("اختر رمزاً فريداً يبدأ بحرف إنجليزي ويحتوي على حروف وأرقام وشرطة سفلية فقط.");
       if(!slot("math").hidden&&!q("expression").value.trim())return fail("أدخل معادلة الحساب.");
       if(spec.source==="text"&&!spec.text.trim())return fail("أدخل نص المتغير.");

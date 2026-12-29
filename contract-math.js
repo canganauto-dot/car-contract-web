@@ -148,10 +148,26 @@ function duration(n) {
   if (m === 6) return years + " ونصف";
   return years + " و" + months;
 }
+const settlementVehicleFields = [
+  "car","model","vin","plate","plateRegionOverride","color","mileage","brand",
+  "oldCar","oldModel","oldVin","oldPlate","oldPlateRegionOverride","oldColor","oldMileage",
+  "externalKeys","warrantyYears","noWarranty",
+];
 // Only fields for the active contract may leave the editor. Books have their
 // own bindings (including externalBuyer on ownership transfers and book 0).
 function activeContractData(source, asForm = false, switching = false) {
-  if (!asForm && (source.standaloneBook || source.standaloneBook === 0)) return source;
+  if (!asForm && (source.standaloneBook || source.standaloneBook === 0)) {
+    if (String(source.standaloneBook) !== "184105" || source.bookValues?.settlementNoVehicle !== true)
+      return source;
+    // Keep the editor reversible, but don't index a hidden vehicle in the
+    // archive or include its details in an exported debt-only settlement.
+    const data = { ...source, bookValues: { ...source.bookValues } };
+    for (const key of settlementVehicleFields) {
+      if (key in data) data[key] = typeof data[key] === "boolean" ? false : "";
+      delete data.bookValues[key];
+    }
+    return data;
+  }
   const data = { ...source };
   delete data.depositDate;
   delete data.depositAuto;

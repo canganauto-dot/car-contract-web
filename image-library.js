@@ -116,9 +116,21 @@ class ImageLibrary {
   }
   companySource(company,slot) {
     if(cfg.deletedCompanyImageSlots?.includes(slot))return "";
-    if(slot==="letterhead")return company.background ?? company.imageValues?.letterhead ?? "";
-    if(slot==="headerLogo"&&company.imageValues?.headerLogo==null)
-      return this.stockLogos?.[company.id]||"";
+    if(slot==="letterhead"){
+      const src=company.background ?? company.imageValues?.letterhead ?? "";
+      // Display the approved 45% clarity proofs without rewriting saved layouts.
+      if(company.id==="bakheet" && src==="assets/media/dacd5209ca4176cc55bd0ae66d0c67470b2ed122bb8200091d58e2a00f354892.png")
+        return "assets/media/6d5543534b02df468f5ac29289d37c84f14b5a76bc3dd19ab2299afe316e5c16.png";
+      if(company.id==="imad" && src==="assets/media/8787952a7b1a21f577b9e0f260f8e398f60a11e9d8911730adfa4827507b1cd7.png")
+        return "assets/media/6e8295fb9f953cda72ebafe6d492afa77b1b055ab9d5328e96c7426f8fd0134c.png";
+      if(company.id===BranchBrands.cars &&
+        (src==="assets/media/77960582daa277edef75b19784b6bbbc182389cec7faa04a8fc1ea886e7c550b.png" ||
+         src==="assets/media/26ae01d592daad62c7cefe55c1da062b34120c85eb335606c55f799a31c621ab.png"))
+        return "assets/media/58a1c52bf82692681f59d5bfdcdc588bd622b747867e8ad6e80bd666926e1fb5.png";
+      return src;
+    }
+    if(slot==="headerLogo")
+      return BranchBrands.logo(company.imageValues?.headerLogo ?? this.stockLogos?.[company.id] ?? "");
     return company.imageValues?.[slot] || "";
   }
   imageCompany(n) {

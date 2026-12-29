@@ -13,6 +13,34 @@ const serve = require("./server.cjs");
     await page.route("**/*", route => route.request().url().startsWith(web.url) ? route.continue() : route.abort());
     await page.goto(web.url);
     await page.waitForFunction(() => typeof startReady !== "undefined" && startReady);
+    const stationery=await page.evaluate(async()=>{
+      const original="assets/media/77960582daa277edef75b19784b6bbbc182389cec7faa04a8fc1ea886e7c550b.png";
+      const source=(id,background)=>Images.companySource({id,background},"letterhead");
+      const corrected=source("bakheet_auto",original);
+      const image=new Image();
+      image.src=WebResources.image(corrected);
+      await image.decode();
+      return [corrected!==original,image.naturalWidth,image.naturalHeight,
+        source("bakheet",original)===original,source("imad",original)===original,
+        source("bakheet_auto","custom.png"),source("bakheet_auto","")];
+    });
+    assert.deepEqual(stationery,[true,1418,2005,true,true,"custom.png",""]);
+    const proofs=await page.evaluate(async()=>{
+      const stock=cfg.companies.filter(c=>["bakheet","imad"].includes(c.id));
+      const results={};
+      for(const c of stock){
+        const logo=Images.companySource(c,"headerLogo"),paper=Images.companySource(c,"letterhead");
+        const size=async src=>{
+          const i=new Image();i.src=WebResources.image(src);await i.decode();
+          return [i.naturalWidth,i.naturalHeight];
+        };
+        results[c.id]=[logo!==c.imageValues.headerLogo,paper!==c.background,
+          await size(logo),await size(paper),BranchBrands.logo(logo)===logo];
+      }
+      return results;
+    });
+    assert.deepEqual(proofs,{bakheet:[true,true,[407,90],[1418,2005],true],
+      imad:[true,true,[436,357],[2592,3558],true]});
     await page.evaluate(async () => {
       if ($("setupDialog").open) $("setupDialog").close();
       cfg.fixed.branch = "الدورة";
@@ -176,7 +204,11 @@ const serve = require("./server.cjs");
       check(2, "receipt", override, printed);
       check(5, "maintenance", maintenance, printed);
       const logos = printed.querySelectorAll("[data-print-logo]");
-      if (logos.length !== 3) throw Error("Expected a cover and two contract logos");
+      // The sales form prints separately. Each contract original has one logo.
+      if (logos.length !== 2 || [...logos].some(el=>el.closest(".paper")?.dataset.page!=="1"))
+        throw Error("Expected one logo on each of the two contract originals");
+      for(const face of printed.querySelectorAll('.paper[data-page="1"]'))
+        if(face.querySelectorAll("[data-print-logo]").length!==1)throw Error("Missing or duplicate contract logo");
       for (const el of logos) {
         const image = new Image();
         image.src = el.src || el.getAttribute("href");
