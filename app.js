@@ -54,6 +54,7 @@ function render({persist = true} = {}) {
     }catch(error){OfflineTransfer.screen(error.message,true);return;}
   }
   if(!Cloud.account)await Cloud.gate();
+  if(!SettingsBackups.allowed)SettingsBackups.hide();
   if(Cloud.enabled)await WebResources.stylesheet("workspaceTheme");
   try{const previous=sessionStorage.getItem("contract-startup-interrupted");if(previous){Diagnostics.record("startup",previous);sessionStorage.removeItem("contract-startup-interrupted");}}catch{}
   WorkspacePosition.init();
@@ -75,6 +76,7 @@ function render({persist = true} = {}) {
   try {
     try{db=await openDB();}
     catch(e){if(!Cloud.enabled)throw e;sessionStore=new Map();console.warn("Browser storage unavailable",e.name);}
+    await SettingsBackups.migrate().catch(()=>Diagnostics.record("layouts","storage"));
     if(!Cloud.enabled)await removeTestArchives();
     let saved=await getDB("config");
     if(Cloud.enabled&&saved){try{normalizeConfig(clone(saved));}catch(e){
@@ -141,9 +143,6 @@ function render({persist = true} = {}) {
   await resume();
   saveDraft();
   if(sessionStore)$("saveStatus").textContent="التخزين المؤقت لهذا المتصفح غير متاح؛ تُحفظ مستنداتك على الخادم.";
-  await refreshBackups();
-  $("fileStatus").textContent =
-    Cloud.enabled ? "أرشيف الشركة متصل. تُحفظ المسودات ضمن الفرع." : "الحفظ محلي في هذا المتصفح. صدّر JSON للنسخ الاحتياطي.";
 })().catch(error=>{
   const cover=$("startupThread"),box=document.createElement("form"),detail=document.createElement("output");
   document.documentElement.setAttribute("data-starting","");cover.classList.add("cloud-signin");

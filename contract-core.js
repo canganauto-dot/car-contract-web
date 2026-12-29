@@ -819,36 +819,21 @@ async function saveConfig(approvedScope,{localOnly=false}={}) {
   writeQueue = writeQueue
     .catch(() => {})
     .then(async () => {
-      const backup = async () => {
-        const prev = await getDB("config");
-        if (prev) {
-          const backups = (await getDB("backups")) || [];
-          backups.unshift({
-            id: Date.now() + "-" + Math.random().toString(16).slice(2),
-            time: new Date().toISOString(),
-            config: prev,
-            data: clone(d),
-          });
-          await putDB("backups", backups.slice(0, 10));
-        }
-      };
-      if (approvedScope) await SharedDefaults.localDesignCache(backup);
-      else await backup();
+      if (SettingsBackups.allowed) {
+        const backup = async () => SettingsBackups.remember(await getDB("config"));
+        if (approvedScope) await SharedDefaults.localDesignCache(backup);
+        else await backup();
+      }
       if(!localOnly)await SharedDefaults.publish(saved,approvedScope);
       try{
         await putDB("config", saved);
-        await refreshBackups();
+        if (WorkspaceShell.settingsView?.current === "storage") await SettingsBackups.refresh();
       }catch(error){
         if(!approvedScope)throw error;
         console.warn("Approved design was saved on the host. Local cache update failed.",error);
       }
     }).finally(()=>{SharedDefaults.pendingWrites--;});
   return writeQueue;
-}
-function settingsJSON(config = cfg, data = fresh()) {
-  const layout = clone(config);
-  delete layout.pin;
-  return JSON.stringify({ schemaVersion: 4, layout, data });
 }
 
 function download(name, text, type) {
@@ -858,16 +843,6 @@ function download(name, text, type) {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(u), 1000);
-}
-async function refreshBackups() {
-  const list = (await getDB("backups")) || [];
-  $("backupList").replaceChildren();
-  for (const b of list)
-    $("backupList").add(
-      new Option(new Date(b.time).toLocaleString("ar-IQ"), b.id),
-    );
-  for(const id of ["backupList","downloadBackup","restoreBackup"]) $(id).disabled = !list.length;
-  $("backupStatus").textContent = list.length ? "يحتفظ المتصفح بآخر 10 نسخ من إعداداتك." : "لا توجد نسخ محفوظة في هذا المتصفح.";
 }
 function readImage(file) {
   return new Promise((resolve, reject) => {
@@ -1004,71 +979,38 @@ function bindEvents() {
     $("shade").hidden = false;
     $("catalogSearch").value = "";
     renderCatalog();
-    if (!WorkspaceShell.settingsView) {
-      Images.vehiclePanel();
-      refreshBackups();
-    }
+    if (!WorkspaceShell.settingsView) Images.vehiclePanel();
   };
   $("closeSettings").onclick = $("shade").onclick = () => {
     $("settingsDrawer").hidden = true;
     $("shade").hidden = true;
   };
-  $("saveData").onclick = () =>
-    download(
-      "contract-" + d.number + ".json",
-      JSON.stringify(
-        {
-          schemaVersion: 4,
-          data: d,
-          layout: {
-            companies: cfg.companies,
-            companyFields: cfg.companyFields,
-            companyImageSlots: cfg.companyImageSlots,
-            vehicleImageSlots: cfg.vehicleImageSlots,
-            vehicleImages: cfg.vehicleImages,
-            vehicleImageModels: cfg.vehicleImageModels,
-            deletedCompanyImageSlots: cfg.deletedCompanyImageSlots,
-            vehicleImageHistory: cfg.vehicleImageHistory,
-            imageSeparationVersion: cfg.imageSeparationVersion,
-            formulas: cfg.formulas,
-            cars: cfg.cars,
-            assets: cfg.assets,
-            design: cfg.design || null,
-            tables: cfg.tables || [],
-            frames: cfg.frames || {},
-            extraPages: cfg.extraPages || [],
-            objects: cfg.objects || [],
-            custom: cfg.custom,
-            edits: cfg.edits,
-            content: cfg.content,
-            variableLabels: cfg.variableLabels || {},
-          },
-        },
-        null,
-        2,
-      ),
-      "application/json",
-    );
+  $("saveData").onclick = () => ContractFiles.save();
   $("loadData").onclick = () => $("dataFile").click();
   $("dataFile").onchange = async () => {
     try {
       const file = $("dataFile").files[0];
       if (!file) return;
       const v = JSON.parse(await file.text());
+      if (v.format === "contracts-data") return await ContractFiles.load(file);
+      if (SettingsBackups.isFile(file, v)) return await SettingsBackups.restore(v.layout);
       if (![3, 4].includes(v.schemaVersion)) throw Error("إصدار ملف غير معروف");
       if (!(await Feedback.ask("استبدال بيانات العقد الحالي؟"))) return;
       await Promise.all([SharedDefaults.ready(),DocumentInk.ready()]);
       Services.saveCurrent(d);
       await Services.flush();
       if (App.mode === "design") App.leave();
-      const nextConfig = v.layout ? normalizeConfig({ ...cfg, ...v.layout }) : cfg;
+      // Legacy document exports may carry an embedded layout. It must not
+      // override a company's approved settings on an employee's device.
+      const useLayout = v.layout && (!Cloud.enabled || SettingsBackups.allowed);
+      const nextConfig = useLayout ? normalizeConfig({ ...cfg, ...v.layout }) : cfg;
       const imported=normalizeData(v.data);
       imported.numberBranch ||= nextConfig.fixed.branch;
       if(Cloud.formsReady||seed.offlineCatalog)Cloud.applyBranchBrand(imported);
       await BranchNumbers.imported(imported,v.origin==="offline");
       await DocumentQR.registerPending(imported,nextConfig);
       cfg=nextConfig;
-      d=v.layout ? normalizeData({...v.data,companyId:imported.companyId,printCompanyId:imported.printCompanyId,bookNoCompany:imported.bookNoCompany,recordId:imported.recordId,number:imported.number,
+      d=useLayout ? normalizeData({...v.data,companyId:imported.companyId,printCompanyId:imported.printCompanyId,bookNoCompany:imported.bookNoCompany,recordId:imported.recordId,number:imported.number,
         numberBranch:imported.numberBranch,numberYear:imported.numberYear,offlineNumber:imported.offlineNumber,verificationCodes:imported.verificationCodes,pendingQr:imported.pendingQr}) : imported;
       reserveNumber(d.number);
       Services.ensureSchemas();
@@ -1085,8 +1027,6 @@ function bindEvents() {
       $("dataFile").value = "";
     }
   };
-  $("exportHTML").onclick = () =>
-    download("contract-settings.json", settingsJSON(), "application/json");
   $("saveCompany").onclick = async () => {
     try {
       const original = cfg.companies.find((c) => c.id === $("settingsCompany").value);
@@ -1171,50 +1111,7 @@ function bindEvents() {
       );
     return Images.saveCatalog(arr);
   };
-  $("saveBound").onclick = async () => {
-    try {
-      await saveConfig();
-      $("fileStatus").textContent = "حُفظت الإعدادات في هذا المتصفح";
-    } catch (error) {
-      Feedback.error(error);
-    }
-  };
-  $("restoreBackup").onclick = async () => {
-    const b = ((await getDB("backups")) || []).find(
-      (x) => x.id === $("backupList").value,
-    );
-    if (!b) return;
-    const scope=ContractTemplates.scopeKey(),shared=SharedDefaults.enabled&&SharedDefaults.pages;
-    const restored=normalizeConfig(clone(b.config));
-    const name=SheetLibrary.sources().find(([key])=>key===scope)?.[1]||"المستند الحالي";
-    if (!await Feedback.ask(shared?"استعادة التصميم السابق لـ «"+name+"» واعتماده للمستخدمين؟":"استعادة الإعدادات المحفوظة مع إبقاء بيانات المستند المفتوح؟"))return;
-    const prior=cfg;
-    try{
-      if(shared){
-        SharedDefaults.requirePublisher();
-        const source=ContractTemplates.scoped(restored.design,scope);
-        if(!restored.design?.documentLayouts?.[scope])throw Error("لا تحتوي النسخة على تصميم محفوظ لهذا المستند.");
-        const previous=ContractTemplates.scoped(prior.design,scope);
-        ContractTemplates.stamp(source,previous,prior.design,scope);
-        const layout={approvedLayout:true};
-        for(const key of ContractTemplates.layoutKeys)if(source[key]!==undefined)layout[key]=source[key];
-        cfg={...prior,design:{...prior.design,documentLayouts:{...prior.design.documentLayouts,[scope]:layout}}};
-      }else cfg={...restored,fixed:prior.fixed,setupComplete:prior.setupComplete};
-      await saveConfig(shared?scope:undefined);
-      App.scene=null;buildInputs();render();$("backupStatus").textContent="استُعيدت النسخة السابقة.";
-    }catch(error){cfg=prior;Feedback.error(error);}
-  };
-  $("downloadBackup").onclick = async () => {
-    const b = ((await getDB("backups")) || []).find(
-      (x) => x.id === $("backupList").value,
-    );
-    if (b)
-      download(
-        "contract-backup.json",
-        settingsJSON(b.config, b.data),
-        "application/json",
-      );
-  };
+  SettingsBackups.bind();
   $("printAll").onclick = () => d.rewriteRevision ? Workbench.rewriteActions() : prepareDocumentOutput(false);
 }
 

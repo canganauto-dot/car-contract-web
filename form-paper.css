@@ -396,44 +396,6 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
   .archive-download-options footer .primary{background:var(--ui-primary);color:var(--ui-accent-ink)}
   .design-settings-actions {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:.45rem;margin:.5rem 0}
   .design-settings-actions button{min-height:2.4rem}
-  #staffSettings .staff-members{display:grid;gap:.6rem;min-width:0}
-  #staffSettings .staff-members header{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem;padding:0;background:transparent;color:inherit}
-  .staff-members header output{font-variant-numeric:tabular-nums;direction:ltr;color:var(--ui-muted);margin-inline-end:auto}
-  #staffSettings .staff-filters{display:grid;grid-template-columns:minmax(10rem,2fr) repeat(4,minmax(0,1fr));align-items:center;gap:.35rem}
-  #staffSettings .staff-filters :is(input,select){height:2.35rem;box-sizing:border-box}
-  .staff-filters button{justify-self:start}
-  .staff-table-scroll{overflow:auto}
-  #staffSettings .staff-table{margin:0;width:100%;border-spacing:0}
-  #staffSettings .staff-table :is(td,th){padding:.45rem .5rem;border-block-end:1px solid var(--ui-border);vertical-align:middle}
-  .staff-table th button{display:inline-flex;align-items:center;gap:.3rem;padding:.15rem .25rem;color:inherit;background:transparent;border:0;font:inherit}
-  .staff-table th button::after{content:"↕";font:12px system-ui;opacity:.5}
-  .staff-table th[aria-sort=ascending] button::after{content:"↑";opacity:1}
-  .staff-table th[aria-sort=descending] button::after{content:"↓";opacity:1}
-  .staff-table th:not([aria-sort]){font-size:.92em}
-  .staff-identity{display:grid;justify-content:start;align-items:center;gap:0 .4rem;text-align:start;overflow-wrap:anywhere}
-  .staff-identity small{color:var(--ui-muted);text-align:right}
-  .staff-table td[data-label] small{display:block;color:var(--ui-muted);line-height:1.45}
-  .staff-selectable{grid-template-columns:auto 1fr}
-  #staffSettings .staff-selectable input{grid-row:span 2;width:1rem;height:1rem;min-height:0;margin:0;padding:0}
-  .staff-state{display:inline-block;white-space:nowrap;font-size:.88em;padding:.08rem .5rem;border-radius:2rem;background:var(--ui-subtle)}
-  .staff-state[data-active=false]{color:var(--ui-danger);background:var(--ui-danger-wash)}
-  #staffSettings .staff-empty{text-align:center;padding:1rem}
-  @media(max-width:720px){
-    #staffSettings .staff-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
-    .staff-filters input{grid-column:1/-1}
-    #staffSettings .staff-table,:is(.staff-table thead,.staff-table tbody){display:block}
-    #staffSettings .staff-table thead tr{display:flex;align-items:center;gap:.15rem;flex-wrap:wrap;padding:.3rem;background:var(--ui-subtle);border-radius:6px}
-    #staffSettings .staff-table th{padding:0;border:0}
-    #staffSettings .staff-table th:last-child{display:none}
-    #staffSettings .staff-table tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:.25rem .5rem;
-      padding:.6rem .3rem;border-bottom:1px solid var(--ui-border)}
-    #staffSettings .staff-table td{display:block;min-width:0;border:0;padding:0;align-self:center}
-    .staff-table td:first-child{grid-area:1/1}.staff-table td:nth-child(4){grid-area:1/2}.staff-table td:nth-child(5){grid-area:1/3}
-    .staff-table td[data-label]{grid-column:1/-1;line-height:1.35}
-    .staff-table td[data-label]::before{content:attr(data-label);color:var(--ui-muted);margin-inline-end:.55em}
-    .staff-table td.staff-empty{grid-column:1/-1}
-    .staff-table th button{font-size:.92em;min-height:2rem}
-  }
 
   #editorPanel{--tool-size:max(30px,2rem);padding:10px;box-sizing:border-box;min-width:0}
   #editorPanel .panel-title{justify-content:flex-start;border-color:var(--ui-border);padding-bottom:.5rem}

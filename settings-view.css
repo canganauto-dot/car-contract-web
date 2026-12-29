@@ -143,11 +143,6 @@
     & .staff-access summary {font-size:13px;color:var(--ui-accent);font-weight:700}
     & .staff-access[open] summary {margin-bottom:10px}
     & #staffSettings :is(.staff-status:empty,output:empty) {display:none}
-    & .staff-members header h3 {margin:0}
-    & #staffSettings .staff-table th {background:var(--pref-soft)}
-    & #staffSettings .staff-table th button {background:transparent;padding:0;min-height:28px}
-    & #staffSettings .staff-table td button {padding:5px 9px;min-height:30px}
-    & .staff-state[data-active=true] {color:var(--ui-positive);background:color-mix(in srgb,var(--ui-positive) 11%,var(--ui-surface))}
     & .settings-option :is(#companyInputs,.company-selectors,#companyFieldValues) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
     & .settings-option :is(.company-selectors,#companyInputs,#companyFieldValues) label {display:grid;gap:5px}
     & .settings-option :is(.company-selectors,#companyInputs,#companyFieldValues) :is(input,select) {width:100%;max-width:none}
@@ -215,6 +210,158 @@
     #settingsDrawer.settings-screen .settings-layout {grid-template-columns:232px minmax(0,1fr);gap:14px;--pref-pad:16px}
     #settingsDrawer.settings-screen #settingsTabs .settings-link {font-size:13px;gap:6px;padding-inline:7px}
   }
+  /* The employee directory also lives beside the settings index on tablets.
+     Base the layout on the available column, including the user's zoom. */
+  #settingsDrawer.settings-screen #staffSettings {
+    --staff-secondary:color-mix(in srgb,var(--ui-ink) 72%,var(--ui-surface));
+    &>div,.staff-members {min-width:0;grid-template-columns:minmax(0,1fr);gap:12px}
+    & .staff-members {container:staff-list / inline-size;grid-template-columns:minmax(0,1fr) auto auto;column-gap:0}
+    & .staff-members>* {grid-column:1/-1;min-width:0}
+    & .staff-members [hidden] {display:none!important}
+    & .staff-members .bk-icon {width:17px;height:17px;stroke-width:1.8;margin:0}
+    & .staff-members button {min-height:36px;line-height:1.45;gap:7px;border-radius:9px}
+    & .staff-members button:not(:disabled):hover {filter:brightness(.95)}
+    & .staff-members header {
+      grid-area:1/2;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:start;
+      background:none;border:0;box-shadow:none;margin:0;padding:0;
+    }
+    & .staff-members header button {justify-content:center}
+    & .staff-bulk {grid-area:1/3;display:flex;align-items:center;gap:6px;margin-inline-start:8px}
+    & .staff-bulk output {font-weight:700;color:var(--ui-accent);min-width:22px;text-align:center}
+    & .staff-bulk button:last-child {padding:0;width:36px}
+    & .staff-bulk.has-selection {
+      grid-column:1/-1;grid-row:auto;position:sticky;bottom:max(4px,env(safe-area-inset-bottom));z-index:2;padding:8px;margin:0;
+      background:var(--ui-surface);border:1px solid var(--pref-edge);border-radius:12px;
+      box-shadow:0 3px 18px #1225451c;flex-wrap:wrap;
+    }
+    & .staff-bulk.has-selection .staff-schedule {color:var(--ui-accent-ink);background:var(--ui-action)}
+    & .staff-filters {display:grid;grid-template-columns:minmax(0,2.4fr) minmax(0,4fr);gap:8px}
+    & .staff-choices {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+    & .staff-find {display:flex;align-items:center;gap:8px;padding-inline:11px;min-width:0}
+    & :is(.staff-find,.staff-choices select) {
+      box-sizing:border-box;background:var(--pref-soft);color:var(--ui-ink);
+      border-radius:9px;border:1px solid var(--pref-line);font-size:13px;min-height:39px;
+    }
+    & .staff-choices select {padding-inline:7px 3px;text-overflow:ellipsis}
+    & .staff-find :is(input,.bk-icon) {margin:0;color:var(--staff-secondary)}
+    & .staff-find:focus-within {box-shadow:inset 0 0 0 1px var(--ui-accent)}
+    & .staff-find input {padding:0;border:0;background:transparent;box-shadow:none;outline:0;color:var(--ui-ink);font-size:13px}
+    & .staff-find input::placeholder {color:var(--staff-secondary);opacity:1}
+    & :is(.staff-filter-toggle,.staff-sort) {display:none}
+    & .staff-meta {grid-area:1/1;display:flex;align-items:center;gap:8px;min-height:24px;flex-wrap:wrap}
+    & .staff-meta output {font-size:13px;font-weight:650;font-variant-numeric:tabular-nums;color:var(--staff-secondary)}
+    & .staff-reset {min-height:24px;background:none;color:var(--ui-accent);font-size:12px;padding:0 4px;gap:4px}
+    & .staff-reset .bk-icon {width:14px;height:14px}
+    & .staff-table {margin:0;width:100%;border-spacing:0;border-collapse:separate;table-layout:fixed}
+    & .staff-table :is(th,td) {text-align:start;vertical-align:middle;box-sizing:border-box;line-height:1.55;border:0;padding:10px 6px}
+    & .staff-table th {font-size:13px;background:var(--pref-soft);padding-block:5px;font-weight:650;color:var(--staff-secondary)}
+    & .staff-table th:first-child {width:32%;border-start-start-radius:9px;border-end-start-radius:9px;padding-inline-start:12px}
+    & .staff-table th:nth-child(2) {width:22%}
+    & .staff-table th:nth-child(4) {width:96px;text-align:center}
+    & .staff-table th:last-child {width:96px;border-start-end-radius:9px;border-end-end-radius:9px;text-align:center}
+    & .staff-table th button {padding:0;min-height:28px;background:transparent;font:inherit;color:inherit}
+    & .staff-table th[aria-sort]:not([aria-sort=none]) {color:var(--ui-accent)}
+    & .staff-table th[aria-sort=ascending] button::after {content:"↑"}
+    & .staff-table th[aria-sort=descending] button::after {content:"↓"}
+    & .staff-table th[aria-sort=none] button:hover::after {content:"↕"}
+    & .staff-table tr+tr td {border-top:1px solid var(--pref-line)}
+    & .staff-table tr:has(.staff-selectable :checked) {background:var(--pref-wash)}
+    & .staff-identity {display:flex;align-items:flex-start;gap:8px;min-width:0}
+    & .staff-selectable {margin:0;cursor:pointer;padding:3px;display:inline-flex;flex:none;align-self:start}
+    & .staff-selectable input {cursor:pointer;margin:0;width:17px;height:17px;min-height:0;padding:0}
+    & .staff-person {display:grid;gap:2px;min-width:0;flex:1;grid-template-columns:minmax(0,1fr)}
+    & .staff-person strong {font-size:14px;font-weight:750;color:var(--ui-ink);word-break:normal;text-wrap:pretty}
+    & .staff-contact {display:flex;flex-wrap:wrap;align-items:center;gap:1px 10px;font-size:12px;color:var(--staff-secondary)}
+    & .staff-contact bdi {text-align:right;font-variant-numeric:tabular-nums;max-width:100%;min-width:0}
+    & .staff-phone {display:inline-flex;align-items:center;gap:4px}
+    & .staff-phone .bk-icon {width:13px;height:13px}
+    & .staff-title {display:block;font-weight:650;font-size:13px}
+    & .staff-duties,& .staff-branch small {display:block;color:var(--staff-secondary);font-size:12px}
+    & .staff-locations {display:flex;align-items:baseline;gap:5px;font-size:13px;font-weight:600}
+    & .staff-locations .bk-icon {width:14px;height:14px;align-self:flex-start;margin-top:3px;color:var(--ui-muted)}
+    & .staff-branch small {margin-inline-start:19px}
+    & .staff-table .staff-status-cell {text-align:center}
+    & .staff-state {
+      display:inline-flex;align-items:center;gap:5px;color:var(--ui-positive);font-size:12px;
+      font-weight:700;white-space:nowrap;background:color-mix(in srgb,currentColor 10%,var(--ui-surface));
+      padding:3px 8px;border-radius:18px;
+    }
+    & .staff-state::before {content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+    & .staff-state[data-active=false] {color:var(--ui-danger)}
+    & .staff-actions {display:flex;align-items:center;justify-content:center;gap:6px}
+    & .staff-actions button {padding:0;width:36px;min-height:36px;color:var(--ui-accent);background:var(--pref-wash)}
+    & .staff-actions button span {display:none}
+    & .staff-actions button:hover {background:var(--ui-action);color:var(--ui-accent-ink)}
+    & .staff-table .staff-empty {padding:24px;text-align:center;font-weight:600;color:var(--staff-secondary)}
+    & .staff-personal {background:transparent;padding:0;border:0}
+    & .staff-personal>summary {font-weight:650;color:var(--ui-accent);background:var(--pref-soft);border-radius:10px;padding:10px 13px}
+    & .staff-head {margin:0}
+    & .staff-access summary {margin:0;padding:5px 0}
+    & .staff-directory:not(.staff-members) h3 {font-size:14px;margin-bottom:0}
+    & .staff-directory:not(.staff-members) li {padding:10px 12px;border-radius:9px;font-size:13px}
+    & .staff-directory:not(.staff-members) li:only-child:not(:has(button)) {color:var(--staff-secondary)}
+  }
+  @container staff-list (max-width:675px) {
+    #settingsDrawer.settings-screen #staffSettings {
+      & .staff-members header {grid-area:1/1/auto/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr))}
+      & .staff-members header button {padding:7px 5px;min-height:40px}
+      & .staff-bulk:not(.has-selection) {grid-area:auto/1/auto/-1;margin:0}
+      & .staff-bulk.has-selection {display:grid;grid-template-columns:auto minmax(0,1fr) auto;padding:6px}
+      & .staff-bulk .staff-schedule {flex:1;padding-inline:6px;gap:5px}
+      & .staff-filters {grid-template-columns:minmax(0,1fr) auto}
+      & .staff-find input {font-size:16px}
+      & .staff-find input::placeholder {font-size:13px}
+      & .staff-filter-toggle {display:inline-flex;min-width:42px;padding:4px 10px}
+      & .staff-filter-toggle span:empty {display:none}
+      & .staff-filter-toggle:is([aria-expanded=true],:has(span:not(:empty))) {color:var(--ui-accent-ink);background:var(--ui-action)}
+      & .staff-filter-toggle[aria-expanded=false]+.staff-choices {display:none}
+      & .staff-choices {grid-column:1/-1;grid-template-columns:repeat(2,minmax(0,1fr))}
+      & .staff-sort {display:flex;align-items:center;gap:4px;margin-inline-start:auto}
+      & .staff-sort :is(select,button) {padding:3px 6px;min-height:34px;font-size:13px;font-weight:650;background:var(--pref-soft);border:0;color:var(--ui-ink)}
+      & .staff-sort select {width:auto;max-width:115px}
+      & .staff-sort button {min-width:34px}
+      & .staff-meta {grid-area:auto/1/auto/-1;gap:6px}
+      & .staff-table {display:block}
+      & .staff-table thead {display:none}
+      & .staff-table tbody {display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+      & .staff-table tr {
+        display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;
+        gap:6px 8px;border:1px solid var(--pref-edge);border-radius:12px;overflow:hidden;
+        padding-top:11px;background:var(--ui-surface);
+      }
+      & .staff-table tr:has(.staff-selectable :checked) {border-color:var(--ui-accent)}
+      & .staff-table tbody tr td {display:block;min-width:0;grid-column:1/-1;padding:0 12px;border:0}
+      & .staff-table tr td:first-child:not(.staff-empty) {grid-area:1/1;padding-inline-end:0}
+      & .staff-identity {gap:7px}
+      & .staff-person strong {font-size:15px}
+      & .staff-selectable {margin-inline-start:-4px;padding:4px}
+      & .staff-table tr .staff-status-cell {grid-area:1/2;padding-inline-start:0}
+      & .staff-table tr .staff-role {display:flex;flex-wrap:wrap;align-items:center;gap:4px 9px}
+      & .staff-title {font-weight:700;color:var(--ui-accent);font-size:13px}
+      & .staff-duties {font-size:13px}
+      & .staff-table tr .staff-branch {display:flex;flex-wrap:wrap;gap:1px 10px;align-items:baseline}
+      & .staff-branch small {margin:0}
+      & .staff-table tr .staff-action-cell {padding:0;margin-top:4px}
+      & .staff-actions {gap:0;background:var(--pref-soft)}
+      & .staff-actions button {flex:1;width:auto;min-height:40px;gap:7px;border-radius:0;background:none;color:var(--ui-ink)}
+      & .staff-actions button span {display:inline}
+      & .staff-actions button .bk-icon {color:var(--ui-accent)}
+      & .staff-actions button+button {border-inline-start:1px solid var(--pref-edge)}
+      & .staff-actions button:hover .bk-icon {color:inherit}
+      & .staff-table tr .staff-empty {padding:12px 4px 22px}
+    }
+  }
+  @container staff-list (max-width:305px) {
+    #settingsDrawer.settings-screen #staffSettings {
+      & .staff-meta .staff-reset span,& .staff-members header button .bk-icon,& .staff-bulk .staff-schedule .bk-icon {display:none}
+      & .staff-members header {grid-template-columns:repeat(2,minmax(0,1fr))}
+      & .staff-person strong {font-size:14px}
+      & .staff-table tbody tr td {padding-inline:8px}
+      & .staff-table tbody tr .staff-action-cell {padding:0}
+      & .staff-members .staff-sort select {max-width:90px}
+      & .staff-choices {grid-template-columns:repeat(auto-fit,minmax(min(116px,100%),1fr))}
+    }
+  }
   @container settings (max-width:780px) {
     #settingsDrawer.settings-screen {
       & .settings-layout {display:block;max-width:660px}
@@ -230,8 +377,6 @@
   }
   @container settings-pane (max-width:690px) {
     #settingsDrawer.settings-screen {
-      & #staffSettings .staff-filters {grid-template-columns:repeat(2,minmax(0,1fr))}
-      & #staffSettings .staff-filters input {grid-column:1/-1}
       & #catalogActions {flex-basis:100%}
       & #catalogActions button {flex-grow:1;padding-inline:9px}
       & .theme-tiles {grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -257,15 +402,19 @@
       & #vehicleSettings td:nth-child(4) {display:flex;align-items:center;justify-content:center;gap:4px;grid-column:3/5}
       & #vehicleSettings td:nth-child(4)::after {content:"حمل";font-size:13px}
       & #vehicleSettings td:last-child {grid-column:4;grid-row:1}
-      & .settings-option .staff-members header {gap:6px}
-      & .settings-option .staff-members header button {flex-grow:1;padding-inline:7px}
       & .settings-option .staff-head h3 {flex-basis:100%}
       & .settings-option .staff-head label {grid-template-columns:1fr}
-      & .settings-option .staff-table td:last-child {display:flex;flex-wrap:wrap;gap:5px;justify-content:end}
-      & .settings-option .staff-table td button {margin:0}
     }
   }
   @container workspace-shell (max-width:640px){
     #settingsDrawer.settings-screen > #settingsContent {padding:12px 10px 0}
+  }
+  @media (max-width:760px) {
+    #settingsDrawer.settings-screen > #workspaceHeader:has(.shell-utilities>.workspace-menu) {
+      display:flex;flex-wrap:nowrap;gap:8px;
+      & .shell-identity {flex:1;order:4;justify-content:end}
+      & .shell-identity>div {flex:0 1 auto}
+      & .shell-center {display:none}
+    }
   }
 }

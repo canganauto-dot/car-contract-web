@@ -241,7 +241,7 @@ const serve = require("./server.cjs");
     });
     panel = connected.locator("#staffSettings");
     await panel.getByLabel("البريد الإلكتروني").fill("user@example.test");
-    await panel.getByLabel("كلمة المرور").fill("test-password");
+    await panel.locator("input[autocomplete=current-password]").fill("test-password");
     await panel.getByRole("button", { name: "تسجيل الدخول" }).click();
     await panel.getByRole("button", { name: "تسجيل الخروج" }).waitFor();
     assert.equal(

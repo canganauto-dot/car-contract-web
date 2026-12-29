@@ -531,6 +531,7 @@ const Cloud = {
   get restricted(){return ["agent","sales","finance","hr"].includes(this.company?.department) && this.company?.role==="employee";},
   clearLogin(){
     clearTimeout(this.passwordTimer);
+    if(typeof StaffConsole!=="undefined"&&StaffConsole.panel)StaffConsole.revoke();
     sessionStorage.removeItem("contract-print-layout");
     this.pendingLists.clear();
     this.clearRegisterAccess();
@@ -564,6 +565,7 @@ const Cloud = {
   },
   setAccount(value){
     const previous=this.documentPages&&this.company?this.accessScope():null;
+    const priorCompany=this.company;
     const {registerKey,...profile}=value;
     this.account=this.profile(profile);Diagnostics.schedule();
     // Initial authentication runs before the workspace loads. prepare() sets its first branch.
@@ -571,7 +573,13 @@ const Cloud = {
       cfg.fixed.branch=this.documentBranch(this.company.id);
     if(value.passwordRotation)this.watchPasswordDeadline(value.passwordChangeAt,value.passwordClock);
     const reset=previous&&previous!==this.accessScope();
-    if(reset)this.clearRegisterAccess();
+    if(reset){
+      this.clearRegisterAccess();
+      if(typeof SettingsBackups!=="undefined"&&!SettingsBackups.allowed)SettingsBackups.hide();
+      if(typeof StaffConsole!=="undefined"&&StaffConsole.panel&&
+        (priorCompany?.id!==this.company?.id||priorCompany?.memberId!==this.company?.memberId||
+         priorCompany?.role==="administrator"&&this.company?.role!=="administrator"))StaffConsole.revoke();
+    }
     if(typeof RegisterCache!=="undefined")RegisterCache.configure(registerKey,value.registerClock);
     return this.account;
   },
@@ -1115,13 +1123,14 @@ const Cloud = {
     return receipt;
   },
   staff(){
-    return {session:async()=>Cloud.setAccount(await Cloud.call("session")),logout:()=>Cloud.logout(),
+    return {session:()=>Cloud.call("session"),logout:()=>Cloud.logout(),
       members:c=>Cloud.call("members",{company:c.id}),
       save:async(c,m,changes)=>{
         const {password,...fields}=changes;
         const data={...fields,company:c.id,username:fields.email,target:m?.id,version:m?.version};
-        await Cloud.call(m?"update":"create",m?data:{...data,password});
-        if(m && password)await Cloud.call("reset",{company:c.id,target:m.id,password});
+        if(!m)return Cloud.call("create",{...data,password});
+        const result=await Cloud.call("update",password?{...data,newPassword:password}:data);
+        if(password&&!result?.passwordChanged)throw Error("حُفظت بيانات الموظف دون تغيير كلمة المرور. حدّث الصفحة وأعد المحاولة.");
       }};
   }
 };

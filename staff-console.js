@@ -57,7 +57,7 @@ const staffRights = {
 function staffCan(company, action, branchId) {
   const right = staffRights[action];
   if (
-    !right ||
+    !Object.hasOwn(staffRights,action) ||
     !company ||
     company.active === false ||
     !Object.hasOwn(staffRoles, company.role)
@@ -337,8 +337,13 @@ const StaffConsole = {
     this.body.replaceChildren();
     this.notice.textContent = "جارٍ تحميل الحساب…";
     try {
-      const session = await this.api.session();
+      let session = await this.api.session();
       if (ticket !== this.ticket) return;
+      if(Cloud.enabled){
+        if(!session?.userId||session.userId!==Cloud.account?.userId){this.revoke();return;}
+        session=Cloud.setAccount(session);
+        if(ticket!==this.ticket)return;
+      }
       if (session)
         session.companies = (
           session.active === false ? [] : session.companies
@@ -352,7 +357,7 @@ const StaffConsole = {
         return;
       }
       const c =
-        session.companies.find((c) => c.id === (Cloud.enabled?Cloud.company.id:this.companyId)) ||
+        session.companies.find((c) => c.id === (Cloud.enabled?Cloud.company?.id:this.companyId)) ||
         session.companies[0];
       this.companyId = c?.id;
       const rows = staffCan(c, "memberships") ? await this.api.members(c) : [];
@@ -362,7 +367,7 @@ const StaffConsole = {
     } catch (error) {
       if (ticket !== this.ticket) return;
       if (error.status === 401) {
-        this.session = null;
+        this.revoke();
         this.login();
         this.notice.textContent = error.message;
         return;
@@ -373,6 +378,22 @@ const StaffConsole = {
       if (!this.preview && this.session) this.body.append(this.logoutButton());
       this.notice.textContent = error.message;
     }
+  },
+  canManage(company) {
+    return staffCan(company,"memberships")&&(!Cloud.enabled||
+      (Cloud.tokens && Cloud.account?.userId===company.memberId && Cloud.company?.id===company.id && Cloud.company.memberId===company.memberId &&
+       staffCan(Cloud.company,"memberships")));
+  },
+  revoke() {
+    this.ticket=(this.ticket||0)+1;
+    this.session=null;
+    this.directoryFilters=this.directoryScope=null;
+    this.body?.replaceChildren();
+    if(this.notice)this.notice.textContent="تغيّرت الصلاحيات. أعد فتح الإعدادات.";
+    document.querySelectorAll("dialog.staff-dialog[open],dialog.review-dialog[open]").forEach(dialog=>dialog.close());
+    document.querySelectorAll("details.branch-option.document-permissions").forEach(host=>{
+      host.open=false;host.querySelector("form")?.remove();
+    });
   },
   logoutButton() {
     return staffButton("تسجيل الخروج", async () => {
@@ -502,6 +523,12 @@ const StaffConsole = {
     if (staffCan(c,"memberships")){
       this.directory(c,rows);
       if(Cloud.enabled)this.approvals(c);
+      if(Cloud.formsReady&&c.sharedBrand){
+        const details=staffElement("details");
+        details.className="staff-personal";
+        details.append(staffElement("summary","حسابي وصلاحياتي"),head);
+        this.body.append(details);
+      }
     }
     if(Cloud.formsReady)return;
     const details = staffElement("details");
@@ -535,7 +562,7 @@ const StaffConsole = {
     section.append(title,list);this.body.append(section);
     try{
       const [rows,accounts]=await Promise.all([Cloud.call("pending",{company:c.id}),Cloud.call("account_pending",{company:c.id})]);
-      if(!section.isConnected)return;
+      if(!section.isConnected||!this.canManage(c))return;
       const count=rows.length+(accounts?.length||0);
       if(count){
         title.textContent+=" ("+count+")";
@@ -559,7 +586,16 @@ const StaffConsole = {
           await Cloud.call(action,{company:c.id,requestId:q.id});
           decisionSaved=true;
         };
-        if(q.kind==="design")row.append(staffButton("تنزيل التصميم للمراجعة",async()=>{try{download("design.json",JSON.stringify(await Cloud.call("inspect",{company:c.id,requestId:q.id}),null,2),"application/json");}catch(error){this.notice.textContent=error.message;}}));
+        if(q.kind==="design")row.append(staffButton("تنزيل التصميم للمراجعة",async event=>{
+          const button=event.currentTarget;
+          if(button.disabled||!this.canManage(c))return;
+          button.disabled=true;
+          try{
+            const design=await Cloud.call("inspect",{company:c.id,requestId:q.id});
+            if(section.isConnected&&this.canManage(c))download("design.json",JSON.stringify(design,null,2),"application/json");
+          }catch(error){if(section.isConnected)this.notice.textContent=error.message;}
+          finally{button.disabled=false;}
+        }));
         row.append(staffButton("مراجعة الطلب",()=>ReviewDialog.open({
           title:q.kind==="access"?"مراجعة طلب الحساب":"مراجعة التصميم",subject:[identity,requested].filter(Boolean).join("\n"),
           choices:[q.kind==="access"
@@ -574,109 +610,179 @@ const StaffConsole = {
     }catch(error){list.textContent=error.message;}
   },
   directory(c, rows) {
-    const section=staffElement("section"),bar=staffElement("div"),heading=staffElement("header");
-    section.className="staff-directory staff-members";bar.className="staff-filters";
-    const count=staffElement("output");count.setAttribute("aria-live","polite");
-    heading.append(staffElement("h3","دليل الموظفين"),count,staffButton("إضافة مستخدم",()=>this.edit(c)));
-    if(Cloud.formsReady&&c.role==="administrator")
-      heading.append(staffButton("صلاحيات الفروع",()=>this.editDocumentPermissions(c)));
+    const {el,icon}=DeskControls;
+    const section=el("section","staff-directory staff-members"),heading=el("header");
+    section.setAttribute("aria-label","دليل الموظفين");
+    const add=staffButton("إضافة مستخدم",()=>this.edit(c));
+    add.className="primary";add.prepend(icon("plus"));
+    heading.append(add);
+    const manages=Cloud.formsReady&&c.role==="administrator";
+    if(manages){
+      const policies=staffButton("صلاحيات الفروع",()=>this.editDocumentPermissions(c));
+      policies.prepend(icon("shield"));heading.append(policies);
+    }
     const scopeKey=JSON.stringify([c.id,c.memberId]);
     if(this.directoryScope!==scopeKey){this.directoryScope=scopeKey;this.directoryFilters={order:"name",desc:false};}
     const state=this.directoryFilters;
-    const query=staffElement("input");query.type="search";query.value=state.query||"";
-    query.placeholder="ابحث بالاسم أو حساب الدخول";query.setAttribute("aria-label",query.placeholder);
-    const departments=staffDepartments;
+    const bar=el("div","staff-filters"),searchBox=el("div","staff-find"),filters=el("div","staff-choices");
+    const query=staffElement("input");query.type="search";query.maxLength=120;query.value=state.query||"";
+    query.placeholder="بحث بالاسم أو الهاتف";query.setAttribute("aria-label","بحث بالاسم أو الحساب أو الهاتف");
+    searchBox.append(icon("search"),query);
+    const toggle=staffButton("",()=>{
+      state.expanded=!state.expanded;
+      toggle.setAttribute("aria-expanded",String(state.expanded));
+    });
+    toggle.className="staff-filter-toggle";toggle.title="تصفية الموظفين";
+    toggle.setAttribute("aria-label",toggle.title);toggle.setAttribute("aria-expanded",String(!!state.expanded));
+    toggle.setAttribute("aria-controls","staffFilters");filters.id="staffFilters";
+    const filterCount=el("span");toggle.append(icon("sliders"),filterCount);
     const role=staffSelect("تصفية الدور",[["","كل الأدوار"],...Object.entries(staffRoles)],state.role);
-    const department=staffSelect("تصفية القسم",[["","كل الأقسام"],...Object.entries(departments)],state.department);
+    const department=staffSelect("تصفية القسم",[["","كل الأقسام"],...Object.entries(staffDepartments)],state.department);
     const branch=staffSelect("تصفية الفرع",[["","كل الفروع"],...c.branches.map(b=>[b.id,b.name])],state.branch);
     const status=staffSelect("حالة العضوية",[["","كل الحالات"],["active","نشط"],["inactive","موقوف"]],state.status);
-    const reset=staffButton("مسح التصفية",()=>{for(const el of [query,role,department,branch,status])el.value="";draw();});
-    bar.append(query,role,department,branch,status,reset);
+    const reset=staffButton("",()=>{for(const field of [query,role,department,branch,status])field.value="";draw();query.focus();});
+    reset.className="staff-reset";reset.title="مسح التصفية";reset.setAttribute("aria-label",reset.title);
+    reset.append(icon("x"),el("span","","مسح التصفية"));
+    filters.append(role,department,branch,status);
+    bar.append(searchBox,toggle,filters);
+    const meta=el("div","staff-meta"),count=el("output");
+    count.setAttribute("aria-live","polite");
     const selected=new Set();
-    const rotation=Cloud.enabled&&Cloud.account?.passwordRotation&&c.role==="administrator";
+    let scheduling=false;
+    const rotation=Cloud.enabled&&Cloud.account?.passwordRotation&&manages;
+    const bulk=el("div","staff-bulk"),clear=staffButton("",()=>{selected.clear();draw();});
+    clear.title="إلغاء التحديد";clear.setAttribute("aria-label",clear.title);clear.append(icon("x"));
     const schedule=staffButton("طلب تغيير كلمة المرور",async()=>{
-      if(!selected.size)return;
-      if(!await Feedback.ask("عند منتصف الليل بتوقيت بغداد تنتهي جلسات الحسابات المحددة ويُطلب منها تغيير كلمة المرور. عدد الحسابات: "+selected.size))return;
-      schedule.disabled=true;
+      if(scheduling||!selected.size||!this.canManage(c))return;
+      const targets=[...selected];
+      const names=rows.filter(m=>selected.has(m.id)).map(m=>m.name);
+      scheduling=true;syncSelection();
       try{
-        const result=await Cloud.call("schedule_passwords",{company:c.id,targets:[...selected]});
+        const confirm=await Feedback.ask("عند منتصف الليل بتوقيت بغداد تنتهي جلسات الحسابات المحددة ويُطلب منها تغيير كلمة المرور.\n"+
+          "عدد الحسابات "+targets.length+"\n"+names.slice(0,6).join("، ")+(names.length>6?"…":""));
+        if(!confirm||!section.isConnected||!this.canManage(c)||selected.size!==targets.length||!targets.every(id=>selected.has(id)))return;
+        const result=await Cloud.call("schedule_passwords",{company:c.id,targets});
+        if(!section.isConnected)return;
         selected.clear();draw();
         this.notice.textContent="تم تأكيد طلب تغيير كلمة المرور للحسابات المحددة ("+result.count+").";
-      }catch(error){this.notice.textContent=error.message;}finally{schedule.disabled=!selected.size;}
+      }catch(error){if(section.isConnected)this.notice.textContent=error.message;}
+      finally{scheduling=false;syncSelection();}
     });
-    if(rotation){schedule.disabled=true;heading.append(schedule);}
-    const table=staffElement("table"),thead=table.createTHead().insertRow(),tbody=table.createTBody();
-    table.className="staff-table";table.setAttribute("aria-label","دليل الموظفين");
+    schedule.setAttribute("aria-label","طلب تغيير كلمة المرور");
+    schedule.replaceChildren(icon("lock"),el("span","","تغيير كلمة المرور"));schedule.className="staff-schedule";
+    const selectedCount=el("output");selectedCount.setAttribute("aria-label","عدد الحسابات المحددة");
+    const syncSelection=()=>{
+      schedule.disabled=scheduling||!selected.size;clear.disabled=scheduling;
+      clear.hidden=!selected.size;
+      bulk.classList.toggle("has-selection",selected.size>0);
+      selectedCount.textContent=selected.size?String(selected.size):"";
+      section.querySelectorAll(".staff-selectable input").forEach(box=>box.disabled=scheduling);
+    };
+    bulk.append(selectedCount,schedule,clear);
+    const table=el("table","staff-table"),thead=table.createTHead().insertRow(),tbody=table.createTBody();
+    table.setAttribute("aria-label","دليل الموظفين");
     const columns={name:"الموظف",role:"الدور والقسم",branch:"الفرع",status:"الحالة"};
     const headers=new Map(),collator=new Intl.Collator("ar",{numeric:true,sensitivity:"base"});
+    const sortBy=key=>{state.desc=state.order===key&&!state.desc;state.order=key;draw();};
+    const mobileSort=el("div","staff-sort");
+    const order=staffSelect("ترتيب الموظفين",Object.entries(columns),state.order);
+    const direction=staffButton("",()=>sortBy(state.order));
+    order.onchange=()=>sortBy(order.value);
+    mobileSort.append(order,direction);
+    meta.append(count,reset,mobileSort);
     for(const [key,title] of Object.entries(columns)){
-      const th=staffElement("th"),sort=staffButton(title,()=>{
-        state.desc=state.order===key&&!state.desc;state.order=key;draw();
-      });
+      const th=staffElement("th"),sort=staffButton(title,()=>sortBy(key));
       sort.setAttribute("aria-label",title);th.scope="col";th.append(sort);thead.append(th);headers.set(key,th);
     }
     const actions=staffElement("th","الإجراء");actions.scope="col";thead.append(actions);
     const entries=rows.map(member=>{
-      const branch=member.role==="administrator"?"كل الفروع":c.branches.filter(b=>member.branchIds.includes(b.id)).map(b=>b.name).join("، ")||"—";
-      const dept=member.role==="administrator"?"":Cloud.duties(member).map(key=>departments[key]).filter(Boolean).join("، ");
-      const role=[staffRoles[member.role],dept].filter(Boolean).join(" · ");
-      return {member,name:member.name,role,branch,status:member.active?"نشط":"موقوف",search:searchKey([member.name,member.email,member.phone,role,branch].join("\u001f"))};
+      const duties=Cloud.duties(member),admin=member.role==="administrator";
+      const assigned=c.branches.filter(b=>admin||member.branchIds.includes(b.id));
+      const all=admin||duties[0]==="agent";
+      const branch=all?"كل الفروع":assigned.map(b=>b.name).join("، ")||"غير مسند";
+      const dept=admin?"":duties.map(key=>staffDepartments[key]).filter(Boolean).join("، ");
+      const role=staffRoles[member.role]||"موظف";
+      const account=member.username||member.email||"";
+      let writing="";
+      if(Cloud.formsReady&&member.active&&(admin||duties.some(d=>["contracts","sales","management"].includes(d)))){
+        const user={...member,branches:assigned};
+        const preferred=SalesForms.defaultFormBranch(user);
+        const allowed=Cloud.writingBranches(user);
+        if(!preferred)writing="لا توجد فروع للكتابة";
+        else if(admin||assigned.length>1)writing="الكتابة في "+preferred.name+(allowed.length>1?" و"+(allowed.length-1)+" أخرى":"");
+      }
+      const mobile=/^(?:00964|\+?964|0)?(7\d{9})$/.exec(searchKey(member.phone).replace(/[-()]/g,""));
+      const phoneAliases=mobile?["0"+mobile[1],"+964"+mobile[1],"00964"+mobile[1]]:[];
+      return {member,account,name:member.name,role,dept,branch,writing,all,duties,status:member.active?"نشط":"موقوف",
+        search:searchKey([member.name,account,member.phone,...phoneAliases,role,dept,branch].join("\u001f"))};
     });
     const draw=()=>{
       Object.assign(state,{query:query.value,role:role.value,department:department.value,branch:branch.value,status:status.value});
-      for(const [key,th] of headers){
+      for(const [key,th] of headers)
         th.setAttribute("aria-sort",key!==state.order?"none":state.desc?"descending":"ascending");
-      }
-      const search=searchKey(state.query);
-      reset.disabled=!(search||state.role||state.department||state.branch||state.status);
-      const visible=entries.filter(({member:m,search:text})=>
-        (!state.role||m.role===state.role)&&(!state.department||m.role!=="administrator"&&Cloud.duties(m).includes(state.department))&&
-        (!state.status||(state.status==="active")===m.active)&&(!state.branch||m.role==="administrator"||m.branchIds.includes(state.branch))&&
+      order.value=state.order;
+      direction.title=state.desc?"ترتيب تنازلي، اضغط للترتيب التصاعدي":"ترتيب تصاعدي، اضغط للترتيب التنازلي";
+      direction.setAttribute("aria-label",direction.title);
+      direction.replaceChildren(icon(state.desc?"down":"up"));
+      const search=searchKey(state.query),n=[state.role,state.department,state.branch,state.status].filter(Boolean).length;
+      reset.hidden=!(search||n);filterCount.textContent=n?String(n):"";
+      const visible=entries.filter(({member:m,search:text,all,duties})=>
+        (!state.role||m.role===state.role)&&(!state.department||m.role!=="administrator"&&duties.includes(state.department))&&
+        (!state.status||(state.status==="active")===m.active)&&(!state.branch||all||m.branchIds.includes(state.branch))&&
         text.includes(search));
-      visible.sort((a,b)=>(state.desc?-1:1)*collator.compare(a[state.order],b[state.order])||collator.compare(a.member.email,b.member.email));
-      count.textContent=visible.length+" / "+entries.length;
+      visible.sort((a,b)=>(state.desc?-1:1)*collator.compare(a[state.order],b[state.order])||collator.compare(a.name,b.name)||collator.compare(a.account,b.account));
+      const targets=new Set(visible.filter(item=>item.member.active).map(item=>item.member.id));
+      for(const id of selected)if(!targets.has(id))selected.delete(id);
+      count.textContent=visible.length===entries.length?"الموظفون ("+entries.length+")":"النتائج "+visible.length+" من "+entries.length;
       tbody.replaceChildren();
       for(const item of visible){
-        const m=item.member,row=tbody.insertRow(),identity=staffElement("div");
-        const account=staffElement("small",m.email);account.dir="auto";
-        identity.className="staff-identity";identity.append(staffElement("strong",m.name),account);
-        if(m.phone){const phone=staffElement("small",m.phone);phone.dir="ltr";identity.append(phone);}
-        row.insertCell().append(identity);
-        const roleCell=row.insertCell(),branchCell=row.insertCell();roleCell.textContent=item.role;branchCell.textContent=item.branch;
-        if(Cloud.formsReady&&(m.role!=="employee"||["contracts","sales"].includes(m.department))){
-          const user={...m,branches:c.branches.filter(b=>m.role==="administrator"||m.branchIds.includes(b.id))};
-          const writing=SalesForms.defaultFormBranch(user);
-          const count=Cloud.writingBranches(user).length;
-          const summary=writing?"الكتابة في "+writing.name+(count>1?" و"+(count-1)+" أخرى":""):"لا توجد فروع للكتابة";
-          branchCell.append(staffElement("small",summary));
+        const m=item.member,row=tbody.insertRow(),identity=el("div","staff-identity");
+        const info=el("div","staff-person"),contact=el("div","staff-contact");
+        const account=el("bdi","staff-handle",item.account);account.dir="ltr";
+        contact.append(account);
+        if(m.phone){
+          const phone=el("bdi","staff-phone",m.phone);phone.dir="ltr";
+          phone.prepend(icon("phone"));contact.append(phone);
         }
-        roleCell.dataset.label="الدور";branchCell.dataset.label="الفرع";
-        const badge=staffElement("span",item.status);badge.className="staff-state";badge.dataset.active=String(m.active);
-        row.insertCell().append(badge);
+        info.append(staffElement("strong",m.name),contact);
         if(rotation&&m.active){
           const box=staffElement("input");box.type="checkbox";box.checked=selected.has(m.id);
           box.setAttribute("aria-label","تحديد "+m.name+" لتغيير كلمة المرور");
-          box.onchange=()=>{if(box.checked)selected.add(m.id);else selected.delete(m.id);schedule.disabled=!selected.size;};
-          identity.classList.add("staff-selectable");identity.prepend(box);
+          box.onchange=()=>{if(box.checked)selected.add(m.id);else selected.delete(m.id);syncSelection();};
+          const check=el("label","staff-selectable");check.title=box.getAttribute("aria-label");check.append(box);identity.append(check);
         }
-        const cell=row.insertCell();
-        if(m.id!==c.memberId||Cloud.formsReady&&c.role==="administrator")cell.append(staffButton("تعديل",()=>this.edit(c,m)));
-        if(Cloud.formsReady&&c.role==="administrator"){
-          const button=staffButton("الصلاحيات",()=>this.editDocumentPermissions(c,m));
-          button.setAttribute("aria-label","صلاحيات "+m.name);
-          cell.append(button);
-        }
+        identity.append(info);
+        row.insertCell().append(identity);
+        const roleCell=row.insertCell(),branchCell=row.insertCell();
+        roleCell.className="staff-role";branchCell.className="staff-branch";
+        roleCell.append(el("span","staff-title",item.role));
+        if(item.dept)roleCell.append(el("span","staff-duties",item.dept));
+        const locations=el("div","staff-locations");locations.append(icon("pin"),el("span","",item.branch));branchCell.append(locations);
+        if(item.writing)branchCell.append(el("small","",item.writing));
+        const badge=el("span","staff-state",item.status);badge.dataset.active=String(m.active);
+        const statusCell=row.insertCell();statusCell.className="staff-status-cell";statusCell.append(badge);
+        const cell=row.insertCell(),actions=el("div","staff-actions");cell.className="staff-action-cell";cell.append(actions);
+        const action=(label,symbol,run)=>{
+          const button=staffButton("",run);
+          button.title=label+" "+m.name;
+          button.setAttribute("aria-label",label==="تعديل"?label:"صلاحيات "+m.name);
+          button.append(icon(symbol),el("span","",label));actions.append(button);
+        };
+        if(m.id!==c.memberId||manages)action("تعديل","edit",()=>this.edit(c,m));
+        if(manages)action("الصلاحيات","shield",()=>this.editDocumentPermissions(c,m));
       }
       if(!visible.length){const empty=tbody.insertRow().insertCell();empty.colSpan=5;empty.textContent="لا توجد نتائج مطابقة.";empty.className="staff-empty";}
+      syncSelection();
     };
     query.oninput=role.onchange=department.onchange=branch.onchange=status.onchange=draw;
-    const scroll=staffElement("div");scroll.className="staff-table-scroll";scroll.append(table);
-    section.append(heading,bar,scroll);
+    const scroll=el("div","staff-table-scroll");scroll.append(table);
+    section.append(heading,bar,meta,scroll);
+    if(rotation)section.append(bulk);
     this.body.append(section);
     draw();
   },
   editDocumentPermissions(c, member, host=null) {
-    if(!Cloud.formsReady||c.role!=="administrator")return;
+    if(!Cloud.formsReady||!this.canManage(c))return;
     const branches=c.branches.filter(b=>!member||member.branchIds.includes(b.id)||member.branchRoles?.[b.id]);
     const restricted=member&&member.role!=="branch_manager"&&!["contracts","management"].includes(member.department||"contracts");
     const reason=member?.role==="administrator"?"يمتلك مدير النظام صلاحيات الإدارة لجميع الفروع.":
@@ -707,7 +813,7 @@ const StaffConsole = {
     }
     const args={company:c.id,...(member?{employee:member.id}:{})};
     let shown,entry,controls,selection,brandOptions;
-    const active=()=>form.isConnected&&branch.value===shown;
+    const active=()=>form.isConnected&&branch.value===shown&&this.canManage(c);
     const edits=()=>Object.fromEntries([...controls].filter(([,control])=>control.value!=="")
       .map(([key, control])=>[key,control.value==="allow"]));
     const changed=()=>entry&&(selection?.change()||brandOptions.some(input=>input.checked!==input.defaultChecked)||[...controls].some(([key,control])=>
@@ -816,7 +922,7 @@ const StaffConsole = {
     form.onsubmit=async event=>{
       event.preventDefault();
       if(!entry||!active()||save.disabled)return;
-      branch.disabled=save.disabled=options.inert=true;
+      branch.disabled=save.disabled=options.inert=close.disabled=true;
       state.textContent="جارٍ حفظ الصلاحيات";
       try{
         const rules={...entry.rules,...edits()};
@@ -825,6 +931,7 @@ const StaffConsole = {
         for(const [key,control] of controls)if(!control.value)delete rules[key];
         const writing=selection?.change();
         entry=await Cloud.call("document_permissions_save",{...args,branch:shown,version:entry.version,rules,...(writing?{writing}:{})});
+        if(!active())return;
         if(!member){
           const name=branches.find(b=>b.id===shown).name;
           for(const brand of Cloud.brands){
@@ -832,16 +939,16 @@ const StaffConsole = {
             if(access)access.defaults=entry.defaults;
           }
         }
-        if(!active())return;
         state.textContent="حُفظت الصلاحيات.";draw();
       }catch(error){state.textContent=error.status===409?"تغيّرت الصلاحيات. أعد فتح القائمة لعرض النسخة الحالية.":error.message;update();}
-      finally{branch.disabled=options.inert=false;}
+      finally{branch.disabled=options.inert=close.disabled=false;}
     };
+    dialog.oncancel=event=>{if(close.disabled)event.preventDefault();};
     load();
   },
   edit(c, member, request) {
     const self=!!member&&member.id===c.memberId;
-    if (!staffCan(c,"memberships") || self&&!(Cloud.formsReady&&c.role==="administrator"))return;
+    if (!this.canManage(c) || self&&!(Cloud.formsReady&&c.role==="administrator"))return;
     const dialog = staffElement("dialog"),
       form = staffElement("form");
     dialog.className = "app-ui staff-dialog";
@@ -1007,6 +1114,7 @@ const StaffConsole = {
     }
     form.onsubmit = async (e) => {
       e.preventDefault();
+      if(save.disabled||!dialog.open||!this.canManage(c))return;
       const selected = branches.hidden
         ? []
         : assignments.filter((a) => a.input.checked);
@@ -1040,7 +1148,11 @@ const StaffConsole = {
         msg.textContent = "حدّد فرعاً يديره المستخدم أو اختر دور موظف.";
         return;
       }
-      save.disabled = cancel.disabled = true;
+      if(Cloud.enabled&&!self&&(!member||pass.value)&&([...pass.value].length<8||new TextEncoder().encode(pass.value).length>72)){
+        msg.textContent="كلمة المرور تحتاج إلى ٨ رموز على الأقل ولا تتجاوز ٧٢ بايت.";
+        pass.focus();return;
+      }
+      save.disabled = cancel.disabled = form.inert = true;
       try {
         if(self){
           if(!branchOnly)await Cloud.call("rename_self",{company:c.id,name:name.value.trim(),username:email.value.trim(),phone:phone.value.trim(),version:member.version,current:pass.value});
@@ -1055,10 +1167,6 @@ const StaffConsole = {
             }
           }
           dialog.close();await this.refresh(branchOnly?"حُفظ فرع الكتابة.":"حُفظت بيانات الحساب.");cfg.fixed.organizer=Cloud.account.name;return;
-        }
-        if(Cloud.enabled&&!member&&([...pass.value].length<8||new TextEncoder().encode(pass.value).length>72)){
-          msg.textContent="كلمة المرور تحتاج إلى ٨ رموز على الأقل ولا تتجاوز ٧٢ بايت.";
-          pass.focus();return;
         }
         await this.api.save(c, member, {
           name: name.value.trim(),
@@ -1080,7 +1188,7 @@ const StaffConsole = {
           await this.refresh(error.message);
         }
       } finally {
-        save.disabled = cancel.disabled = false;
+        save.disabled = cancel.disabled = form.inert = false;
       }
     };
     dialog.oncancel = (e) => {

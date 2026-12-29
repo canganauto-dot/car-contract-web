@@ -133,6 +133,45 @@ test("staff requests require an administrator and deactivation invalidates activ
   await assert.rejects(actor(db, tokens.access_token), { status: 401 });
   assert.equal((await branchPolicy(db, target, "second")).size, 0);
 });
+test("employee edits apply the branch, identity and optional password together, or save nothing",async t=>{
+  const db=setup(t),password=crypto.randomUUID(),next=crypto.randomUUID();
+  const input={...p,action:"create",role:"employee",department:"contracts",active:true,
+    branchIds:["br"],branchRoles:{br:"employee"},password};
+  await editStaff(db,"manager",input);
+  const token=await login(db,input,"test");
+  const target=(await actor(db,token.access_token)).id;
+  const update={...p,action:"update",role:"employee",department:"contracts",active:true,
+    target,version:1,branchIds:["br2"],branchRoles:{br2:"employee"},name:"موظف آخر",newPassword:next};
+  const snapshot=()=>db.db.prepare("SELECT display_name AS name,version FROM app__employees JOIN app__company_memberships ON id=employee_id WHERE employee_id=?").get(target);
+  await assert.rejects(editStaff(db,"manager",{...update,newPassword:"123"}),{status:400});
+  await assert.rejects(editStaff(db,"manager",{...update,version:0}),{status:409});
+  await assert.rejects(editStaff(db,"manager",{...update,branchIds:["br"]}),{status:400});
+  await assert.rejects(editStaff(db,"manager",{...update,role:"branch_manager"}),{status:400});
+  await assert.rejects(editStaff(db,"demo",update),{status:403});
+  assert.deepEqual({...snapshot()},{name:p.name,version:1});
+  assert.equal((await actor(db,token.access_token)).id,target);
+  assert.deepEqual(await editStaff(db,"manager",update),{passwordChanged:true});
+  assert.deepEqual({...snapshot()},{name:update.name,version:2});
+  await assert.rejects(actor(db,token.access_token),{status:401});
+  const fresh=await login(db,{username:p.username,password:next},"test");
+  assert.equal((await actor(db,fresh.access_token)).id,target);
+  assert.deepEqual([...(await branchPolicy(db,target,p.company)).keys()],["br2"]);
+  assert.equal(JSON.stringify(db.db.prepare("SELECT detail FROM app__audit_events").all()).includes(next),false);
+});
+test("a new membership outside the administrator's scope cancels a pending employee edit",async t=>{
+  const db=setup(t),batch=db.batch;
+  db.db.exec(`INSERT INTO app__companies(id,code,name,legal_name,active,created_at,shared_brand,brand_profile,plate_company_routing)
+    VALUES('other','separate','Other','Other',1,CURRENT_TIMESTAMP,0,'{}',0)`);
+  db.batch=jobs=>{
+    db.db.exec("INSERT INTO app__company_memberships VALUES('other','demo','staff',1,1,'contracts')");
+    return batch(jobs);
+  };
+  await assert.rejects(editStaff(db,"manager",{...p,action:"update",target:"demo",role:"employee",
+    version:1,active:true,branchIds:["br2"],branchRoles:{br2:"employee"}}),{status:409});
+  assert.equal(db.db.prepare("SELECT username FROM contract_private__handles WHERE employee='demo'").get().username,"demofixture");
+  assert.equal(db.db.prepare("SELECT count(*) n FROM app__audit_events").get().n,0);
+  assert.deepEqual([...(await branchPolicy(db,"demo",p.company)).keys()],["br"]);
+});
 test("approved layout is visible across brands, stale approval cannot overwrite newer versions", async (t) => {
   const db = setup(t);
   await review(db, "demo", { ...base, action: "propose" });

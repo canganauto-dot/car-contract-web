@@ -219,11 +219,10 @@ class ContractEditor extends DocumentSceneRenderer {
     this.persist();
     await this.draftQueue;
     SharedDefaults.requirePublisher();
-    // The hosted service also preserves each approved version if this cache is full.
-    await SharedDefaults.localDesignCache(()=>putDB("beforeApprovalBackup", {
-      config: clone(cfg),
-      time: Date.now(),
-    }));
+    if(SettingsBackups.allowed)
+      await SharedDefaults.localDesignCache(()=>putDB("beforeApprovalBackup", {
+        config: SettingsBackups.layout(cfg), time: Date.now(),
+      }));
     const scene = clone(this.scene);
     const originalDesign=cfg.design;
     const scope=ContractTemplates.scopeKey();

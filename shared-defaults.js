@@ -7,13 +7,9 @@ const SharedDefaults = {
     const scopes=Object.entries(saved.design.documentLayouts || {}).filter(([scope,layout])=>
       JSON.stringify(layout)!==JSON.stringify(base.design.documentLayouts?.[scope]));
     if(!scopes.length)return;
-    // Retain the complete local approval in the existing backup UI. Never publish it during startup.
-    const backups=await getDB("backups") || [];
+    // Preserve a pending design independently of the open document.
     const id="before-server-templates-"+(saved.sharedRevision || saved.updatedAt || "local");
-    if(!backups.some(b=>b.id===id)){
-      backups.unshift({id,time:new Date().toISOString(),config:saved,data:await getDB("draft")});
-      await putDB("backups",backups);
-    }
+    await SettingsBackups.remember(saved,id);
     const compatible=saved.sharedRevision===base.sharedRevision ||
       this.pages && saved.sharedRevision===PagesTemplates.base?.sharedRevision;
     if(!compatible)return;

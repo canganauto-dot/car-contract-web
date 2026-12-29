@@ -89,6 +89,7 @@ const ContractFiles = {
     try {
       if (file.size > 15000000) throw Error("حجم الملف أكبر من الحد المسموح");
       const text=await file.text(), value = JSON.parse(text);
+      if (SettingsBackups.isFile(file, value)) return await SettingsBackups.restore(value.layout);
       if (
         value.format !== "contracts-data" ||
         !value.data ||

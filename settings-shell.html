@@ -33,15 +33,7 @@
     >
       قوالب المستندات</button
     ><button aria-controls="fillSettings" data-settings-tab="fill" id="tab-fill" role="tab">
-      الملء والحسابات</button
-    ><button
-      aria-controls="storageSettings"
-      data-settings-tab="storage"
-      id="tab-storage"
-      role="tab"
-    >
-      الحفظ والنسخ
-    </button>
+      الملء والحسابات</button>
   </nav>
   <div id="settingsContent">
     <details
@@ -143,6 +135,7 @@
 
     </section>
     <details
+      hidden
       aria-labelledby="tab-storage"
       data-settings-panel="storage"
       id="storageSettings"
@@ -155,7 +148,7 @@
           <button class="primary" id="saveBound">حفظ الإعدادات الآن</button>
           <button id="exportHTML">تصدير الإعدادات والتصميم JSON</button>
         </div>
-        <p class="mini" id="fileStatus"></p>
+        <p class="mini" id="fileStatus" role="status">تُحفظ الإعدادات والتصاميم فقط في هذا المتصفح، دون بيانات الزبائن أو المستندات.</p>
         <h3>النسخ المحفوظة على هذا الجهاز</h3>
         <label for="backupList">تاريخ النسخة</label>
         <select data-build="" id="backupList"></select>

@@ -184,8 +184,9 @@ const WorkspaceShell={
     this.options=view.panels;
     view.group("التفضيلات");
     view.add("appearance","المظهر","sun","ألوان الواجهة وحجمها","ثيمات ثيم لون ألوان سمة حجم الخط تكبير تصغير",[$("appearanceSettings")]);
-    view.add("storage","الحفظ والنسخ السابقة","clock","النسخ الاحتياطية","استعادة استرجاع تنزيل تصدير تصميم JSON",[$("storageSettings")],()=>refreshBackups());
     view.group("الإدارة");
+    if(SettingsBackups.allowed)
+      view.add("storage","النسخ الاحتياطية","clock","النسخ الاحتياطية","الحفظ والنسخ السابقة استعادة استرجاع تنزيل تصدير تصميم JSON",[$("storageSettings")],()=>SettingsBackups.refresh());
     view.add("staff","المستخدمون والصلاحيات","user","حسابات الموظفين","الموظفين موظف مستخدم حساب كلمة المرور طلبات الدخول",[$("staffSettings")],()=>StaffConsole.refresh());
     if(!Cloud.formsReady||SalesForms.managesBranches){
       const branches=view.add("device","الفروع","pin","إدارة الفروع","وكلاء وكيل المحافظات صلاحيات الفرع",[]);

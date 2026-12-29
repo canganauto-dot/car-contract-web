@@ -20,7 +20,7 @@ SCRIPTS = [
     'editor-enhancements.js', 'directory-source.js', 'unified-directory.js',
     'company-sheet-data.js', 'camera-view.js', 'document-scan.js', 'contract-files.js', 'print-plan.js', 'company-sheets.js',
     'app-state.js', 'motion.js', 'motion-chrome.js', 'motion-loading.js', 'motion-delete.js', 'motion-tactile.js',
-    'archive-cleanup.js', 'legacy-templates.js', 'entry-limits.js', 'contract-core.js', 'bill-layout.js',
+    'archive-cleanup.js', 'legacy-templates.js', 'entry-limits.js', 'settings-backups.js', 'contract-core.js', 'bill-layout.js',
     'payment-schedule.js', 'cash-contract.js', 'exchange-contract.js',
     'external-contract.js', 'transfer-letter.js', 'paper-layout.js',
     'image-library.js', 'settings-view.js', 'workspace-ui.js', 'contract-services.js', 'variable-wording.js', 'variable-rules.js', 'variable-studio.js', 'archive.js',

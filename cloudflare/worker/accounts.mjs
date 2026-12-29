@@ -1,7 +1,7 @@
 import { savePhone } from "./employee-contact.mjs";
 import bcrypt from "bcryptjs";
 import { AuthError } from "./auth.mjs";
-import { admin, allManaged } from "./staff.mjs";
+import { admin, allManaged, matchManagedEmployee, passwordResetJobs } from "./staff.mjs";
 import { Conflict } from "./management.mjs";
 import { timestampUTC } from "./workspace.mjs";
 import { expect, atomic } from "./transaction.mjs";
@@ -90,6 +90,10 @@ export async function editStaff(db, id, p) {
       invalid();
     return { code: b.code, role };
   });
+  if (p.role === "branch_manager" && !assignments.some(b=>b.role==="branch_manager")) invalid();
+  if (p.branchIds !== undefined && (!Array.isArray(p.branchIds) ||
+      p.branchIds.length !== assignments.length || new Set(p.branchIds).size !== assignments.length ||
+      p.branchIds.some(key=>typeof key!=="string" || !Object.hasOwn(branchRoles,key)))) invalid();
   const writing = p.writingBranchIds;
   if (
     writing !== undefined &&
@@ -315,6 +319,9 @@ export async function editStaff(db, id, p) {
       now,
     ),
   );
+  const reset = !create && Object.hasOwn(p,"newPassword");
+  if (reset) jobs.push(...await passwordResetJobs(db,id,scope,target,p.newPassword));
+  else if (!create) jobs.push(matchManagedEmployee(db,id,target));
   await atomic(db, jobs);
-  return true;
+  return reset ? {passwordChanged:true} : true;
 }

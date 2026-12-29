@@ -22,6 +22,8 @@ const belongs = `SELECT company_id FROM app__company_memberships target WHERE ta
 // Login credentials are shared across companies. Use the same coverage check
 // as allManaged for self-service reads and inside credential writes.
 export const selfAdminQuery = adminQuery + " AND NOT EXISTS(" + belongs + ")";
+export const matchManagedEmployee = (db, id, target) =>
+  expect(db, "NOT EXISTS(" + belongs + ")", target, id);
 export async function allManaged(db, id, company, target) {
   const scope = await admin(db, id, company);
   const present = await db
@@ -219,14 +221,14 @@ export async function confirm(db, id, current, address) {
   await finish(bcrypt.compareSync(current, row.pw));
   return row;
 }
-export async function changePassword(db, id, p, address) {
-  const target = p.target;
-  if(p.action!=="reset" || !target || target===id)throw new AuthError(403);
-  const scope=await allManaged(db,id,p.company,target);
+// Keep the credential write, its authority checks and the audit event in the
+// same transaction as the optional membership edit.
+export async function passwordResetJobs(db, id, scope, target, password) {
+  if (!target || target===id) throw new AuthError(403);
   if (
-    typeof p.password !== "string" ||
-    [...p.password].length < 8 ||
-    new TextEncoder().encode(p.password).length > 72
+    typeof password !== "string" ||
+    [...password].length < 8 ||
+    new TextEncoder().encode(password).length > 72
   )
     throw new AuthError(400);
   const previous = await db
@@ -236,14 +238,11 @@ export async function changePassword(db, id, p, address) {
         .bind(target)
         .first();
   if (!previous?.pw) throw new AuthError(403);
-  const guard = [
-        matchAdmin(db, id, p.company),
-        expect(db, "NOT EXISTS(" + belongs + ")", target, id),
-      ];
-  const hash = bcrypt.hashSync(p.password, 10);
+  const hash = bcrypt.hashSync(password, 10);
   const now = timestampUTC();
-  await atomic(db, [
-    ...guard,
+  return [
+    matchAdmin(db, id, scope.code),
+    matchManagedEmployee(db, id, target),
     db
       .prepare(
         "UPDATE auth__users SET encrypted_password=?,updated_at=? WHERE id=? AND encrypted_password=? AND deleted_at IS NULL",
@@ -255,7 +254,12 @@ export async function changePassword(db, id, p, address) {
         "INSERT INTO app__audit_events(company_id,actor_id,action,entity_type,entity_id,occurred_at,detail) VALUES(?,?,?,'employees',?,?,'{}')",
       )
       .bind(scope.id, id, "reset", target, now),
-  ]);
+  ];
+}
+export async function changePassword(db, id, p, address) {
+  if(p.action!=="reset" || !p.target || p.target===id)throw new AuthError(403);
+  const scope=await allManaged(db,id,p.company,p.target);
+  await atomic(db, await passwordResetJobs(db,id,scope,p.target,p.password));
   return true;
 }
 export async function renameSelf(db, id, p, address) {

@@ -477,11 +477,7 @@ fs.mkdirSync(output, { recursive: true });
         await App.approve();
       });
       assert.equal(await page.evaluate(() => App.mode), "fill");
-      assert(
-        await page.evaluate(
-          async () => !!(await getDB("beforeApprovalBackup")),
-        ),
-      );
+      assert.equal(await page.evaluate(() => getDB("beforeApprovalBackup")), undefined);
       await page.reload();
       await page.waitForFunction(() => startReady);
       assert(
@@ -619,12 +615,10 @@ fs.mkdirSync(output, { recursive: true });
         bookFace:[4], bookFull:[4,40000000], contractFace:[1,1],
       });
     });
-    await test("settings backup stays JSON and excludes archives", async () => {
-      const backup = await page.evaluate(() => JSON.parse(settingsJSON()));
-      assert.equal(backup.schemaVersion, 4);
-      assert.equal(backup.archive, undefined);
-      assert.equal(backup.layout.pin, undefined);
-      assert.equal(backup.data.buyer, "");
+    await test("an unauthenticated local editor cannot manage settings backups", async () => {
+      assert.equal(await page.locator("#storageSettings,#tab-storage").count(), 0);
+      assert.equal(await page.evaluate(() => getDB("backups")), undefined);
+      await assert.rejects(page.evaluate(() => settingsJSON()), /مدير النظام/);
     });
     assert.deepEqual(errors, []);
     assert.deepEqual(failed, []);

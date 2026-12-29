@@ -1519,6 +1519,110 @@ test("one-column published schedules expand for installment and exchange sheets,
   assert.deepEqual(errors,[]);
 });
 
+test("branch managers cannot create, export or restore settings backups",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  DB.db.exec("UPDATE app__branch_memberships SET role='branch_manager' WHERE employee_id='demo'");
+  const {page,errors,calls}=await signIn(t,DB,"demofixture",password);
+  await page.locator(".bk-rail").getByRole("button",{name:"الإعدادات",exact:true}).click();
+  assert.equal(await page.locator("#tab-storage,#storageSettings,#saveBound,#downloadBackup,#exportHTML").count(),0);
+  assert.equal(await page.evaluate(async()=>{
+    WorkspaceShell.settingsView.show("storage");
+    await saveConfig();
+    await SettingsBackups.remember(cfg);
+    return WorkspaceShell.settingsView.current;
+  }),"appearance");
+  assert.equal(await page.evaluate(()=>getDB("backups")),undefined);
+  // Catch inside the page so Firefox doesn't report the expected denial as
+  // an unhandled page error while passing the exception back to Playwright.
+  const denials=await page.evaluate(async()=>{
+    const denied=async run=>{try{await run();return "";}catch(error){return error.message;}};
+    return [await denied(()=>settingsJSON()),await denied(()=>SettingsBackups.restore(cfg))];
+  });
+  for(const message of denials)assert.match(message,/مدير النظام/);
+  assert.deepEqual(await page.evaluate(async()=>{
+    await removeDB("settingsHistoryVersion");
+    await putDB("backups",[{config:cfg,id:"old",time:new Date().toISOString(),data:{buyer:"OLD-PRIVATE"}}]);
+    await SettingsBackups.migrate();
+    return [(await SettingsBackups.list()).length,JSON.stringify(await getDB("backups")).includes("OLD-PRIVATE")];
+  }),[0,false]);
+  assert.ok(!calls.includes("publish")&&!calls.includes("propose"));
+  assert.deepEqual(errors,[]);
+});
+
+test("settings backups strip legacy and current customer data without changing the open document",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.exec("UPDATE app__company_memberships SET role='administrator' WHERE employee_id='demo'");
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  const {page,errors,calls,ready}=await signIn(t,DB,"demofixture",password);
+  await page.evaluate(async()=>{
+    await SharedDefaults.ready();
+    const data={buyer:"OLD-PRIVATE",vin:"OLD-PRIVATE-VIN",customerPhoto:"OLD-PRIVATE-IMAGE"};
+    const config={...cfg,pin:"OLD-PRIVATE-PIN",fixed:{organizer:"OLD-PRIVATE"},draft:data,archive:[data]};
+    await removeDB("settingsHistoryVersion");
+    await putDB("backups",[{id:"old",time:new Date().toISOString(),config,data}]);
+    await putDB("beforeApprovalBackup",{config,data,time:Date.now()});
+  });
+  await page.reload();
+  await ready();
+  await page.locator(".bk-rail").getByRole("button",{name:"الإعدادات",exact:true}).click();
+  await page.locator("#tab-storage").click();
+  await page.locator('#backupList option[value="old"]').waitFor({state:"attached"});
+  const {build,hash}=await page.evaluate(async()=>{
+    Object.assign(d,{buyer:"NEW-PRIVATE",vin:"NEW-PRIVATE-VIN",number:"NEW-PRIVATE-NUMBER"});
+    return {build:PagesTemplates.build,hash:await PagesTemplates.baseHash(ContractTemplates.scopeKey())};
+  });
+  DB.db.prepare("INSERT INTO contract_private__print_seeds VALUES(?,?,CURRENT_TIMESTAMP)")
+    .run(build,JSON.stringify({config:{design:{}},hashes:{"*":hash}}));
+  await page.locator("#saveBound").click();
+  await page.waitForFunction(()=>$("backupList").options.length===2);
+  assert.deepEqual(await page.evaluate(async()=>{
+    const items=await getDB("backups"),previous=await getDB("beforeApprovalBackup");
+    return [items.map(item=>Object.keys(item).sort()),!!previous.config.design,JSON.stringify([items,previous]).includes("PRIVATE")];
+  }),[[["config","id","time"],["config","id","time"]],true,false]);
+  const download=async selector=>{
+    const pending=page.waitForEvent("download");
+    await page.locator(selector).click();
+    const file=await pending;
+    return JSON.parse(await readFile(await file.path(),"utf8"));
+  };
+  for(const [selector,id] of [["#exportHTML"],["#downloadBackup"],["#downloadBackup","old"]]){
+    if(id)await page.locator("#backupList").selectOption(id);
+    const json=await download(selector);
+    assert.deepEqual(Object.keys(json).sort(),["format","layout","schemaVersion"]);
+    assert.equal(json.format,"contract-settings");
+    assert.equal(json.schemaVersion,4);
+    assert.ok(json.layout.design && json.layout.companies.length);
+    assert.ok(!json.layout.fixed&&!json.layout.pin&&!JSON.stringify(json).includes("PRIVATE"));
+  }
+  assert.equal(calls.includes("publish"),false);
+  await page.evaluate(async()=>{
+    const ask=Feedback.ask;
+    Feedback.ask=async()=>true;
+    try { await $("restoreBackup").onclick(); } finally { Feedback.ask=ask; }
+  });
+  assert.equal(calls.filter(action=>action==="publish").length,1);
+  assert.deepEqual(await page.evaluate(()=>[d.buyer,d.vin,d.number,$("backupStatus").textContent]),
+    ["NEW-PRIVATE","NEW-PRIVATE-VIN","NEW-PRIVATE-NUMBER","استُعيدت النسخة السابقة."]);
+  assert.deepEqual(await page.evaluate(async()=>{
+    const legacy={schemaVersion:4,layout:cfg,data:{buyer:"OLD-PRIVATE"}};
+    const ask=Feedback.ask;
+    let prompt;
+    Feedback.ask=async text=>{prompt=text;return false;};
+    try {
+      await ContractFiles.load(new File([JSON.stringify(legacy)],"contract-backup.json"));
+    } finally { Feedback.ask=ask; }
+    return [prompt?.includes("استعادة التصميم"),d.buyer,d.number];
+  }),[true,"NEW-PRIVATE","NEW-PRIVATE-NUMBER"]);
+  assert.deepEqual(await page.evaluate(async()=>{
+    const save=$("saveBound").onclick;
+    Cloud.setAccount({...Cloud.account,companies:Cloud.account.companies.map(c=>({...c,role:"employee"}))});
+    await save();
+    return [!!$("tab-storage"),!!$("storageSettings"),(await SettingsBackups.list()).length];
+  }),[false,false,0]);
+  assert.deepEqual(errors,[]);
+});
+
 test("settings directory filters sections and keeps staged changes on navigation and resize",async t=>{
   const DB=staging(t),password=crypto.randomUUID();
   DB.db.exec("UPDATE app__company_memberships SET role='administrator' WHERE employee_id='demo'");
@@ -2827,6 +2931,64 @@ test("HR can decide published forms and export the reviewer, time and notes with
     assert.match(values[2],/\d{2}:\d{2}/);
   }
   assert.deepEqual(find("الزبون الثالث"),["بانتظار الاعتماد","","",""]);
+  assert.deepEqual(errors,[]);
+});
+
+test("staff directory keeps the name readable, scopes bulk actions and closes stale edits",async t=>{
+  const DB=staging(t),password=crypto.randomUUID();
+  DB.db.exec(`
+    INSERT INTO auth__users(id,is_sso_user,is_anonymous) VALUES('manager',0,0);
+    INSERT INTO app__employees VALUES('manager','مدير تجريبي',1,CURRENT_TIMESTAMP);
+    INSERT INTO contract_private__handles VALUES('manager','profileadmin');
+    INSERT INTO app__company_memberships VALUES('test','manager','administrator',1,1,'contracts');
+    INSERT INTO cf_employee_profiles(employee,phone) VALUES('demo','+9647701234567');
+    UPDATE app__employees SET display_name='موظف فرع' WHERE id='demo';
+  `);
+  DB.db.prepare("UPDATE auth__users SET encrypted_password=?").run(bcrypt.hashSync(password,4));
+  const {page,errors,calls}=await signIn(t,DB,"profileadmin",password);
+  await page.locator(".bk-rail").getByRole("button",{name:"الإعدادات",exact:true}).click();
+  await page.locator("#tab-staff").click();
+  const root=page.locator("#staffSettings"),row=root.locator("tbody tr").filter({hasText:"demofixture"});
+  const select=row.locator(".staff-selectable input"),schedule=root.locator(".staff-schedule");
+  await select.waitFor();
+  await page.evaluate(()=>document.fonts.ready);
+  for(const [width,scale] of [[1320,100],[1024,100],[760,100],[320,130],[375,100]]){
+    await page.setViewportSize({width,height:820});
+    await page.evaluate(scale=>UIPreferences.apply({...UIPreferences.value,scale}),scale);
+    const fits=await row.evaluate(el=>{
+      const rect=s=>el.querySelector(s).getBoundingClientRect();
+      const name=rect("strong"),phone=rect(".staff-phone"),actions=rect(".staff-actions");
+      return {name:name.width>=100&&name.height<48,phone:phone.width>80,
+        fits:el.scrollWidth<=el.clientWidth+1,separate:actions.top>=phone.bottom||actions.right<=phone.left};
+    });
+    assert.ok(Object.values(fits).every(Boolean),width+" "+JSON.stringify(fits));
+  }
+  const search=root.locator('input[type="search"]');
+  await search.fill("٠٧٧٠ ١٢٣ ٤٥٦٧");
+  assert.equal(await row.count(),1);
+  await select.check();
+  assert.ok(await schedule.isEnabled());
+  await search.fill("profileadmin");
+  assert.equal(await row.count(),0);
+  assert.ok(await schedule.isDisabled());
+  await root.locator(".staff-reset").click();
+  assert.ok(!await select.isChecked());
+  await root.locator(".staff-filter-toggle").click();
+  await root.getByLabel("تصفية القسم").selectOption("contracts");
+  assert.equal(await row.count(),1);
+  await root.getByLabel("ترتيب الموظفين").selectOption("status");
+  const edit=row.getByRole("button",{name:"تعديل",exact:true});
+  await edit.click();
+  const editor=page.locator(".staff-dialog[open]");
+  await editor.locator('input[autocomplete="new-password"]').fill(crypto.randomUUID());
+  await editor.locator("form").evaluate(form=>{form.requestSubmit();form.requestSubmit();});
+  await editor.waitFor({state:"hidden",timeout:5000});
+  await edit.waitFor();
+  assert.deepEqual(calls.filter(c=>["update","reset"].includes(c)),["update"]);
+  await edit.click();
+  await page.evaluate(()=>Cloud.setAccount({...Cloud.account,companies:Cloud.account.companies.map(c=>({...c,role:"employee"}))}));
+  assert.equal(await editor.count(),0);
+  assert.equal(await root.locator(".staff-table").count(),0);
   assert.deepEqual(errors,[]);
 });
 

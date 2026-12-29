@@ -39,13 +39,4 @@ async function removeTestArchives() {
       "openWork",
       open.filter((item) => !matches(item)),
     );
-  const backups = await getDB("backups");
-  if (Array.isArray(backups) && backups.some((item) => matches(item.data))) {
-    await putDB(
-      "backups",
-      backups.map((item) =>
-        matches(item.data) ? { ...item, data: null } : item,
-      ),
-    );
-  }
 }
