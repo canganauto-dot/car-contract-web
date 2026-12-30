@@ -458,12 +458,17 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
   .form-photo-gallery section{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin:0 0 10px}
   .form-photo-gallery h3{margin:0;font:700 14px/1.4 var(--bk-font)}
   .phone-paper .form-photo-gallery{width:min(100%,var(--sheet-width,100%));margin:auto}
-  .phone-photo-slot{position:absolute;display:flex;align-items:center;justify-content:flex-start;direction:rtl}
+  .form-photo-actions{display:flex;align-items:stretch;gap:4px;min-width:0}
+  #salesWorkspace .form-photo-actions button.form-photo-pick{display:grid;place-items:center;flex:none;width:42px;min-height:40px;padding:0;border-radius:10px}
+  .form-photo-pick svg{width:20px;height:20px}
+  .phone-photo-slot{position:absolute;display:flex;align-items:center;justify-content:flex-start;direction:rtl;gap:10px}
+  #salesWorkspace .phone-photo-slot button.form-photo-pick{width:30px;min-height:28px;color:#19465a;background:#e4f0f4;border-radius:20px}
+  .phone-photo-slot .form-photo-pick svg{width:17px;height:17px}
   #salesWorkspace .phone-photo-slot button.form-photo-add{display:inline-flex;align-items:center;gap:5px;width:fit-content;min-height:26px;padding:1px 6px;font:600 13px/1.4 var(--bk-font);color:#19465a;background:#e4f0f4;border-radius:20px}
   .phone-photo-slot .form-photo-add svg{box-sizing:border-box;flex:none;width:23px;height:23px;padding:4px;background:#244f64;color:white;border-radius:50%}
   #salesWorkspace .form-photo-gallery button.form-photo-add{
-    display:flex;align-items:center;justify-content:flex-start;gap:9px;width:100%;min-height:44px;
-    padding:6px 10px;border-radius:10px;font:600 14px/1.4 var(--bk-font)
+    display:flex;align-items:center;justify-content:flex-start;gap:4px;flex:1;min-width:0;min-height:44px;
+    padding:6px 4px;border-radius:10px;font:600 14px/1.4 var(--bk-font)
   }
   .form-photo-gallery .form-photo-add svg{width:20px;height:20px;flex:none}
   @container workspace-shell (max-width:960px){
@@ -481,7 +486,7 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
   }
   #salesWorkspace .form-writing>.form-photo-gallery{
     grid-area:form;place-self:start;position:relative;z-index:1;
-    width:208px;max-height:100%;padding:6px 8px;background:transparent;
+    width:228px;max-height:100%;padding:6px 8px;background:transparent;
   }
   #salesWorkspace .form-writing>.form-photo-gallery section:last-child{margin-bottom:0}
   /* At higher zoom the gallery gets its own row. */
@@ -580,6 +585,8 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
   }
   #salesWorkspace .simple-form .simple-check input{order:-1;flex:none;width:24px;height:24px;margin:0;accent-color:var(--section-color)}
   .simple-cameras{display:flex;gap:8px}
+  .simple-cameras .form-photo-actions{flex:1 1 auto}
+  #salesWorkspace .simple-cameras button.form-photo-pick{background:var(--section-action);color:var(--section-ink)}
   #salesWorkspace .simple-form .simple-cameras button.form-photo-add{
     display:flex;align-items:center;justify-content:center;gap:6px;flex:1;
     background:var(--section-action);color:var(--section-ink);
@@ -604,6 +611,14 @@ body #toolbar:has(.workspace-menu[open]){z-index:9000;overflow:visible!important
   .form-attachments-dialog button{display:inline-flex;align-items:center;gap:4px}
   .form-attachments-dialog button svg{width:16px;height:16px}
   .form-photo-inspect{width:min(850px,96vw)}
+  .form-photo-inspect footer{flex-wrap:wrap;justify-content:center}
+  .form-photo-inspect footer button{justify-content:center;min-height:40px}
+  .form-photo-inspect footer .form-photo-pick{width:42px;padding:0}
+  @media(max-width:440px){
+    .form-photo-inspect footer{gap:5px}
+    .form-photo-inspect footer button{font:600 14px/1.4 var(--bk-font);padding-inline:6px}
+    .form-photo-inspect footer .form-photo-pick{width:36px}
+  }
   .form-photo-inspect>img{display:block;width:100%;height:auto;max-height:72dvh;object-fit:contain;margin-bottom:8px}
 }
 @media print{.form-photo-gallery,.form-photo-open,.phone-photo-slot,.form-phone-submit,.form-attachments-dialog,#formPhotoCamera{display:none!important}}

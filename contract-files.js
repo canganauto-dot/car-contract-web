@@ -137,7 +137,7 @@ const ContractFiles = {
       const files = [...e.target.files];
       e.target.value = "";
       if(!files.length)return;
-      if(files.every(file=>["image/jpeg","image/png"].includes(file.type)))await this.importPages(files);
+      if(files.every(file=>this.isPhoto(file)))await this.importPages(files);
       else await this.attach([...this.shots,...files]);
     };
     this.camera=new CaptureView($("signedDialog"),{
@@ -190,6 +190,9 @@ const ContractFiles = {
   signedPage(source){
     return DocumentScan.process(source,this.capturing?.signal);
   },
+  isPhoto(file){
+    return file.type.startsWith("image/")||(!file.type&&/\.(?:jpe?g|png|webp|avif|heic|heif)$/i.test(file.name));
+  },
   async addPage(source,current){
     const result=await this.signedPage(source);
     if(!current())return;
@@ -241,8 +244,9 @@ const ContractFiles = {
     $("signedDevice").disabled=busy;
     if(busy)camera.dialog.setAttribute("aria-busy","true");
     else camera.dialog.removeAttribute("aria-busy");
-    camera.lens.disabled=camera.retry.disabled=busy;
-    camera.shutter.disabled=busy||camera.dialog.dataset.cameraState!=="live"||camera.frame.hasAttribute("data-captured");
+    camera.wide.disabled=camera.lens.disabled=busy||!!camera.switching;
+    camera.retry.disabled=busy;
+    camera.shutter.disabled=busy||camera.switching||camera.dialog.dataset.cameraState!=="live"||camera.frame.hasAttribute("data-captured");
   },
   previewShot(src,pageNumber) {
     if(!this.shotReview){
@@ -351,7 +355,7 @@ const ContractFiles = {
           if(files.length===1){original=new Blob([bytes],{type});break;}
           for (const p of await pdf.copyPages(source, source.getPageIndices()))
             pdf.addPage(p);
-        } else if (/^image\/(png|jpeg)$/.test(type)) {
+        } else if (this.isPhoto(file)) {
           const bytes=prepared?await file.arrayBuffer():await this.imageBytes(file);
           await DocumentScan.appendPage(pdf,bytes);
         } else throw Error("اختر PDF أو صورة JPG / PNG");

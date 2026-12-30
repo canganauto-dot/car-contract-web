@@ -282,7 +282,10 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
   await checkNarrowEntry(panel.locator("form-paper-viewer"));
   console.log("PASS authenticated shell is navigable during startup and sales opens its own form draft");
   const fakePhotoCamera=()=>{
+    window.cameraCalls=0;
     navigator.mediaDevices.getUserMedia=async()=>{
+      window.cameraCalls++;
+      if(window.cameraBlocked)throw new DOMException("Denied","NotAllowedError");
       const canvas=document.createElement("canvas");canvas.width=960;canvas.height=720;
       const paint=()=>{const ctx=canvas.getContext("2d");ctx.fillStyle="#ddd";ctx.fillRect(0,0,960,720);ctx.fillStyle="#123";ctx.fillText("Camera fixture",40,40);};
       paint();const stream=canvas.captureStream(10);setTimeout(paint,90);return stream;
@@ -362,21 +365,54 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
       delete visualViewport.offsetTop;delete visualViewport.height;visualViewport.dispatchEvent(new Event("resize"));
     });
     const take=async(kind,initial=true)=>{
-      if(initial)await view.locator(".phone-photo-slot").getByRole("button",{name:kind==="identity"?"صورة الهوية الموحدة":"صورة الشاصي"}).click();
+      if(initial)await view.locator(".phone-photo-slot").getByRole("button",{name:kind==="identity"?"صورة الهوية الموحدة":"صورة الشاصي",exact:true}).click();
       const studio=mobile.locator("#formPhotoCamera[open]");
-      assert.equal(await studio.locator('input[type="file"]').count(),0);
+      assert.equal(await studio.locator('input[type="file"][accept="image/*"]:not([capture])').count(),1);
+      assert(await studio.getByRole("button",{name:"اختيار من الصور"}).isVisible());
       await studio.locator(".capture-shutter:enabled").click();
       const [w,h]=await studio.locator("canvas.capture-still").evaluate(c=>[c.width,c.height]);
-      assert(Math.abs(w/h-(kind==="identity"?85.6/53.98:1))<.01,kind+" preview "+w+"x"+h);
+      assert.deepEqual([w,h],[960,720],kind+" keeps the entire camera image when no boundary is visible");
       await studio.getByText("اعتماد الصورة",{exact:true}).click();
     };
     await take("identity");await take("vin");await take("identity");
+    const imageFile={name:"photo.png",mimeType:"image/png",buffer:Buffer.from(await mobile.evaluate(()=>{
+      const c=document.createElement("canvas");c.width=2400;c.height=600;
+      const g=c.getContext("2d");g.fillStyle="red";g.fillRect(0,0,80,600);g.fillRect(2320,0,80,600);
+      return c.toDataURL().split(",")[1];
+    }),"base64")};
+    const studio=mobile.locator("#formPhotoCamera[open]");
+    const choosePhoto=async(button,file=imageFile)=>{
+      const [chooser]=await Promise.all([mobile.waitForEvent("filechooser"),button.tap()]);
+      await chooser.setFiles(file);
+    };
+    const checkPreview=async()=>{
+      const still=studio.locator("canvas.capture-still");await still.waitFor();
+      assert.deepEqual(await still.evaluate(c=>[c.width,c.height,...[5,c.width-5].map(x=>c.getContext("2d").getImageData(x,10,1,1).data[1])]),[1600,400,0,0]);
+    };
+    const directPick=(area,subject)=>area.getByRole("button",{name:"اختيار صورة "+subject+" من الجهاز",exact:true});
+    await choosePhoto(directPick(view,"اللوحة"),{...imageFile,buffer:Buffer.from("invalid")});
+    await studio.getByText(/تعذّر فتح الصورة/).waitFor();
+    await choosePhoto(studio.locator("[data-choose-photo]"));await checkPreview();
+    await studio.locator("[data-close]").tap();
+    assert.equal(await mobile.evaluate(()=>window.cameraCalls),3);
     await mobile.evaluate(()=>SalesForms.flush());
     const album=view.locator(".form-photo-gallery");
     await album.scrollIntoViewIfNeeded();
     assert(await album.evaluate(el=>el.previousElementSibling?.classList.contains("sales-paper")||el.getBoundingClientRect().top>=el.parentElement.querySelector(".sales-paper").getBoundingClientRect().bottom-2));
     assert.equal(await album.locator(".form-photo-tile").count(),3);
     let before=await mobile.evaluate(()=>SalesForms.active.data.formPhotos.map(ref=>ref.id));
+    await mobile.evaluate(()=>window.cameraBlocked=true);
+    await album.locator('[data-kind="vin"]').click();await mobile.getByRole("button",{name:"تبديل الصورة",exact:true}).click();
+    await studio.getByText(/اسمح باستخدام الكاميرا/).waitFor();
+    await choosePhoto(studio.locator("[data-choose-photo]"));await checkPreview();
+    await studio.locator("[data-close]").tap();
+    assert.deepEqual(await mobile.evaluate(()=>SalesForms.active.data.formPhotos.map(ref=>ref.id)),before);
+    await album.locator('[data-kind="vin"]').click();
+    await choosePhoto(mobile.getByRole("button",{name:"تبديل الصورة من الجهاز",exact:true}));await checkPreview();
+    await studio.locator("[data-accept]").tap();
+    assert.equal(await mobile.evaluate(()=>window.cameraCalls),4);
+    assert.notEqual(await mobile.evaluate(()=>SalesForms.active.data.formPhotos[1].id),before[1]);
+    before=await mobile.evaluate(()=>{window.cameraBlocked=false;return SalesForms.active.data.formPhotos.map(ref=>ref.id);});
     await album.locator('[data-kind="identity"]').first().click();await mobile.getByRole("button",{name:"تبديل الصورة",exact:true}).click();
     await take("identity",false);
     const after=await mobile.evaluate(()=>SalesForms.active.data.formPhotos.map(ref=>ref.id));
@@ -407,10 +443,17 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     await field("mileage").fill("15000");
     await field("noWarranty").check();assert(await field("warrantyYears").isDisabled());
     await field("noWarranty").uncheck();await field("warrantyYears").fill("4");
-    for(const [label,kind] of [["تصوير الهوية","identity"],["تصوير الشاصي","vin"],["تصوير اللوحة","vin"]]){
-      await quick.getByRole("button",{name:label,exact:true}).tap();
-      await take(kind,false);
+    const cameraCalls=await mobile.evaluate(()=>window.cameraCalls);
+    for(const [i,subject] of ["الهوية","الشاصي","اللوحة"].entries()){
+      assert(await quick.getByRole("button",{name:"تصوير "+subject,exact:true}).isVisible());
+      await choosePhoto(directPick(quick,subject));await checkPreview();
+      if(!i){await choosePhoto(studio.getByText("اختيار صورة أخرى"));await checkPreview();}
+      assert.equal(await quick.locator(".form-photo-tile").count(),i);
+      await studio.locator("[data-accept]").tap();
     }
+    assert.equal(await mobile.evaluate(()=>window.cameraCalls),cameraCalls);
+    assert.deepEqual(await mobile.evaluate(()=>SalesForms.active.data.formPhotos.map(ref=>ref.kind)),["identity","vin","vin"]);
+    assert(await mobile.evaluate(()=>Object.values(SalesForms.active.photoData).every(jpeg=>jpeg.startsWith("/9j/")&&jpeg.length<=600000)));
     assert.equal(await quick.locator(".form-photo-tile").count(),3);
     for(const [key,value] of Object.entries({total:"26000000",formFees:"100000",deposit:"6000000",payment:"500000",count:"40",notes:"ملاحظة تجريبية"}))
       await field(key).fill(value);
@@ -446,7 +489,7 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
     assert.equal(forms.get(mobileId).data.formPhotos.length,3);
     assert(await mobile.locator("#bkShell .bk-bottom").isVisible());
     assert.equal(await mode.count(),0);
-    console.log("PASS optional mobile form preserves fields, vehicle choices, money, three captures, reload, navigation and publication");
+    console.log("PASS mobile form preserves fields, vehicle choices, money, three gallery photos, reload, navigation and publication");
     assert.equal(await sales.locator(".form-phone-submit").count(),0);
     forms.delete(mobileId);photos.delete(mobileId);
     console.log("PASS mobile pinned publish, two camera shapes, multiple photo acceptance, replacement and removal");
@@ -621,7 +664,8 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
          view.area.clientWidth>=view.clientWidth-1&&gallery.height<view.clientHeight/2&&
          (bar.right<=paper.left+1||bar.bottom<=area.top+1)&&
          (gallery.left>=paper.right-1||gallery.bottom<=area.top+1)&&
-         [tools,view.plus,view.minus,view.fit].every(node=>getComputedStyle(node).backgroundColor==="rgba(0, 0, 0, 0)");
+         getComputedStyle(tools).backgroundColor==="rgba(0, 0, 0, 0)"&&
+         [view.plus,view.minus].every(node=>getComputedStyle(node).backgroundColor===getComputedStyle(view.fit).backgroundColor);
      });
      await page.mouse.move(0,0);
      assert(await floatLayout());
@@ -629,6 +673,16 @@ const {PDFDocument}=require("../vendor/pdf-lib-1.17.1.min.js");
      await page.mouse.move(0,0);
      assert(await floatLayout());
      await panel.locator("#workspaceHeader").getByRole("button",{name:"ملاءمة الورقة للشاشة"}).click();
+     const photoFixture=await deskGallery.screenshot();
+     for(const subject of ["الهوية","الشاصي","اللوحة"]){
+       const pick=deskGallery.getByRole("button",{name:"اختيار صورة "+subject+" من الجهاز",exact:true});
+       const [chooser]=await Promise.all([page.waitForEvent("filechooser"),pick.click()]);
+       await chooser.setFiles({name:"fixture.png",mimeType:"image/png",buffer:photoFixture});
+       await page.locator("#formPhotoCamera .capture-still").waitFor();
+       await page.locator("#formPhotoCamera [data-close]").click();
+     }
+     assert.equal(await page.evaluate(()=>window.cameraCalls),0);
+     assert.equal(await deskGallery.locator(".form-photo-tile").count(),0);
      for(const label of ["صورة الهوية الموحدة","صورة الشاصي"]){
        assert.equal(await deskGallery.getByText(label,{exact:true}).count(),1);
        await deskGallery.getByRole("button",{name:label,exact:true}).click();

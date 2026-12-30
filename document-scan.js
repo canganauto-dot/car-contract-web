@@ -1,4 +1,4 @@
-// Signed pages use Contracts Scan processing and the approved JPEG quality.
+// Shared local scanner for signed pages and form attachments.
 // Inline the vision engine so offline copies need no server or extra imports.
 const DocumentScan = (() => {
   const captureSide=4000, maxSide=3200, quality=.50;
@@ -348,8 +348,39 @@ const DocumentScan = (() => {
           const effective=strength*(1-.82*fill)*(dim && Y>209 ? .35 : 1);
           const density=clamp(255-Y-cutoff*Y/255+effective*detail*(1-0.65*colour),0,255);
           const target=(255-density)*Math.max(0.055,1-(form?1.15:1.78)*effective*density/255*(1-0.88*colour));
-          const saturation=colour*(1+strength*0.09);
-          for(let c=t;c<t+3;c++)p[c]=target+(p[c]-Y)*saturation;
+          // A lone sensor speck on light paper also has a strong high-pass
+          // response. Suppress it before JPEG encoding, but keep connected
+          // strokes (including diagonal pencil lines) and coloured stamps.
+          let paper=0;
+          if(Y>155 && Y<255 && chroma<50 && whiten>0 && x>left && x+1<right && y>0 && y+1<h){
+            const l=gray[k-1],r=gray[k+1],u=gray[k-w],v=gray[k+w];
+            const ul=gray[k-w-1],ur=gray[k-w+1],dl=gray[k+w-1],dr=gray[k+w+1];
+            const along=Math.min(Math.max(l,r),Math.max(u,v),Math.max(ul,dr),Math.max(ur,dl));
+            const around=(l+r+u+v+ul+ur+dl+dr)/8;
+            paper=clamp((around-217)/21,0,1)*clamp((along-204)/23,0,1)*
+              clamp((Y-155)/55,0,1)*clamp((50-chroma)/24,0,1)*Math.min(1,whiten/70);
+            // A pale printed cell has consistent colour across adjacent pixels.
+            // Compare against the unprocessed half of the neighbourhood so
+            // random colour noise in underexposed white areas is still removed.
+            if(paper && chroma>8){
+              const nextRow=t+w*4;
+              const green=p[t+5]+p[nextRow-3]+p[nextRow+1]+p[nextRow+5];
+              const red=p[t+4]+p[nextRow-4]+p[nextRow]+p[nextRow+4]-green;
+              const blue=p[t+6]+p[nextRow-2]+p[nextRow+2]+p[nextRow+6]-green;
+              const match=(red*(p[t]-p[t+1])+blue*(p[t+2]-p[t+1]))/(4*chroma);
+              paper*=1-clamp((match-5)/8,0,1);
+            }
+            if(paper && around-along>2 && x>left+1 && x+2<right && y>1 && y+2<h){
+              const run=Math.min(Math.max(l,r,gray[k-2],gray[k+2]),
+                Math.max(u,v,gray[k-w*2],gray[k+w*2]),
+                Math.max(ul,dr,gray[k-w*2-2],gray[k+w*2+2]),
+                Math.max(ur,dl,gray[k-w*2+2],gray[k+w*2-2]));
+              paper*=1-clamp((around-run-2)/6,0,1);
+            }
+          }
+          const saturation=colour*(1+strength*0.09)*(1-paper);
+          const clean=target+(255-target)*paper;
+          for(let c=t;c<t+3;c++)p[c]=clean+(p[c]-Y)*saturation;
         }
       }
     }
@@ -358,6 +389,17 @@ const DocumentScan = (() => {
     // Use a continuous surface instead of a global threshold to handle shadows.
     function enhance(img,mode='scan',options={}) {
       if(mode==='original') return img;
+      if(mode==='photo'){
+        // A metal VIN, a painted plate and the colour photo on an ID do
+        // not have white paper as their reference. Keep their actual colours.
+        const light=exposure(img);
+        reduceGrain(img,light);
+        const gain=clamp(170/Math.max(1,light),1,1.45);
+        if(gain>1)for(let k=0;k<img.data.length;k+=4){
+          for(let c=k;c<k+3;c++)img.data[c]*=1+(gain-1)*(1-img.data[c]/255);
+        }
+        return img;
+      }
       if(mode==='scan'){
         const level=(v,defaultValue)=>Number.isFinite(v)?clamp(v,0,100):defaultValue;
         scanPaper(img,level(options.whiten,78),level(options.clarity,68),!!(options.form || options.guides));
@@ -1360,7 +1402,7 @@ const DocumentScan = (() => {
       image.src=url;
       await image.decode();
     } catch {
-      throw Error('المتصفح لم يفتح الصورة. جرّب تحويلها إلى JPG أو PNG.');
+      throw Error('تعذّر فتح الصورة. اختر صورة أخرى بصيغة JPG أو PNG.');
     }finally{URL.revokeObjectURL(url);}
     const w=image.naturalWidth,h=image.naturalHeight;
     if(Math.min(w,h)<64 || Math.max(w,h)/Math.min(w,h)>10)
@@ -1396,10 +1438,29 @@ const DocumentScan = (() => {
 
   // A single worker owns both passes. Use independent draws of the original:
   // detecting on a previously resized scan changes the selected edges.
-  function processSheet(source,preview,limit){
+  function processSheet(source,preview,limit,kind){
     const cv=createVision();
     const selection=cv.detect(preview);
     const corners=resizeCorners(selection.corners,preview,source);
+    if(kind==='identity'||kind==='vin'){
+      // Do not stretch an ID to A4 or crop the ends of a chassis number to
+      // fit a square. Only rectify a convincing, complete document outline.
+      let image=source;
+      if(selection.found && selection.confident && !selection.clipped &&
+         cv.valid(corners,source.width,source.height)){
+        const ratio=cv.aspect(corners,source.width,source.height);
+        const aspect=Math.max(ratio,1/ratio);
+        const card=kind==='identity' && aspect>=1.46 && aspect<1.78;
+        const sheet=aspect>=1.31 && aspect<1.46;
+        const plate=kind==='vin' && aspect>=1.6 && aspect<=5.8;
+        if(card||sheet||plate){
+          const shape=card?85.6/53.98:sheet?297/210:aspect;
+          image=cv.warp(source,corners,{paper:ratio>1?shape:1/shape,maxSide:1600});
+          if(sheet)return cv.enhance(image,'scan',{whiten:78,clarity:68});
+        }
+      }
+      return cv.enhance(image,'photo');
+    }
     const form=selection.found && selection.method==='form';
     const options={
       paper:'a4',whiten:78,clarity:68,
@@ -1413,14 +1474,14 @@ const DocumentScan = (() => {
 
   function receivePage({data}){
     try{
-      const img=processSheet(data.source,data.preview,data.limit);
+      const img=processSheet(data.source,data.preview,data.limit,data.kind);
       self.postMessage(img,[img.data.buffer]);
     }catch{
       self.postMessage(null);
     }
   }
 
-  function background(source,preview,signal){
+  function background(source,preview,signal,kind){
     return new Promise((resolve,reject)=>{
       let url,worker,timer;
       const finish=(error,value)=>{
@@ -1440,7 +1501,7 @@ const DocumentScan = (() => {
         worker.onmessage=e=>finish(null,e.data);
         worker.onerror=worker.onmessageerror=e=>{e.preventDefault();finish(Error('Scan worker unavailable'));};
         timer=setTimeout(()=>finish(null,null),30000);
-        worker.postMessage({source,preview,limit:maxSide},[source.data.buffer,preview.data.buffer]);
+        worker.postMessage({source,preview,limit:maxSide,kind},[source.data.buffer,preview.data.buffer]);
       }catch(error){finish(error);}
     });
   }
@@ -1462,28 +1523,32 @@ const DocumentScan = (() => {
     if(signal?.aborted)throw new DOMException('Scan cancelled','AbortError');
   }
 
-  async function process(input,signal){
+  async function process(input,signal,kind='signed'){
     checkCancelled(signal);
+    const attachment=kind==='identity'||kind==='vin';
     const photo=input instanceof Blob;
     const image=photo?await decode(input):input;
+    const limit=attachment?1600:captureSide;
     let page;
     try{
       checkCancelled(signal);
       const preview=pixels(drawSource(image,0,768),true);
-      const source=pixels(drawSource(image,0,captureSide),true);
+      const source=pixels(drawSource(image,0,limit),true);
       let result;
       if(typeof Worker!=='undefined'){
-        try{result=await background(source,preview,signal);}
+        try{result=await background(source,preview,signal,kind);}
         catch(e){if(e.name==='AbortError')throw e;}
       }
       checkCancelled(signal);
       // A blocked worker can fail before or after transferring its buffers.
       if(!result){
         try{
-          result=processSheet(source.data.byteLength?source:pixels(drawSource(image,0,captureSide),true),
-            preview.data.byteLength?preview:pixels(drawSource(image,0,768),true),maxSide);
+          result=processSheet(source.data.byteLength?source:pixels(drawSource(image,0,limit),true),
+            preview.data.byteLength?preview:pixels(drawSource(image,0,768),true),maxSide,kind);
         }catch{throw Error('تعذّرت معالجة الورقة. أعد تصويرها أو اختر صورة أوضح.');}
       }
+      // Form attachments are encoded once, only when the preview is accepted.
+      if(attachment)return outputCanvas(result);
       page=outputCanvas(result);
       const jpeg=await encode(page);
       checkCancelled(signal);

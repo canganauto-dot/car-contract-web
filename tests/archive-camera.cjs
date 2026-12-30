@@ -54,6 +54,11 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   await page.waitForFunction(()=>requestedLens==="front"&&firstTrack.readyState==="ended"&&fixtureTrack.readyState==="live"&&!$("signedCapture").disabled);
   await signed.getByRole("button",{name:"شبكة المحاذاة"}).click();
   assert(await signed.locator(".capture-grid").isVisible());
+  const frame=await page.evaluate(()=>{
+    const c=ContractFiles.camera.capture(4000,4000),g=c.getContext("2d");
+    return [c.width,c.height,...[8,640,1271].map(x=>g.getImageData(x,330,1,1).data[0]>180?"red":"green")];
+  });
+  assert.deepEqual(frame,[1280,720,"red","green","red"],"the scanner receives the whole camera frame without a central crop");
   await page.locator("#signedCapture").click();assert(await signed.locator("[data-captured]").count());
   await page.waitForFunction(()=>ContractFiles.shots.length===1&&!ContractFiles.capturing);
   assert.equal(await signed.locator(".scan-outline,#scanHint").count(),0);
@@ -61,7 +66,7 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
    const video=$("signedVideo").getBoundingClientRect(),im=new Image();im.src=ContractFiles.shots[0];await im.decode();
    const c=document.createElement("canvas");c.width=im.width;c.height=im.height;const g=c.getContext("2d");g.drawImage(im,0,0);
    return {frame:video.width/video.height,width:im.width,height:im.height,left:g.getImageData(2,8,1,1).data[1],right:g.getImageData(im.width-3,8,1,1).data[1]};
-  });assert.ok(Math.abs(info.frame-210/297)<0.003);assert.ok(Math.abs(info.width/info.height-210/297)<0.002);
+  });assert.ok(Math.abs(info.frame-1280/720)<0.003,JSON.stringify(info));assert.ok(Math.abs(info.width/info.height-210/297)<0.002);
   assert.ok(info.left>220 && info.right>220);
   const ink=await page.evaluate(async()=>{
    const c=document.createElement("canvas");c.width=600;c.height=849;
@@ -184,6 +189,51 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   }
   assert.deepEqual(quality.result[0],quality.result[2],"processing without a worker retains the same ink and dimensions");
   console.log("A4 fixture bytes before and after",quality.initial,quality.result.map(r=>r.size));
+  const grain=await page.evaluate(async()=>{
+    const sheet=document.createElement("canvas"),w=sheet.width=600,h=sheet.height=849;
+    const g=sheet.getContext("2d"),image=g.createImageData(w,h);
+    let seed=4507;
+    const noise=()=>((seed=seed*16807%2147483647)/2147483647-.5)*18;
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      const base=(.8+.2*x/w)*185,index=(y*w+x)*4;
+      const value=y===130?base*.86:base+noise()+noise()+noise();
+      for(let j=0;j<3;j++)image.data[index+j]=value+.55*noise();
+      image.data[index+3]=255;
+    }
+    g.putImageData(image,0,0);
+    g.fillStyle="#939e9b";g.fillRect(90,220,420,32);
+    const bitmap=await createImageBitmap(await ContractFiles.signedPage(sheet));
+    g.drawImage(bitmap,0,0,w,h);bitmap.close();
+    const paper=g.getImageData(30,350,520,380).data,rule=g.getImageData(30,130,520,1).data;
+    let dark=0,visible=0;
+    for(let i=0;i<paper.length;i+=4)if((paper[i]+2*paper[i+1]+paper[i+2])/4<222)dark++;
+    for(let i=0;i<rule.length;i+=4)if(rule[i]<232)visible++;
+    const [r,green]=g.getImageData(300,236,1,1).data;
+    return {speckles:dark/(520*380),thinLine:visible/520,tint:green-r};
+  });
+  assert.ok(grain.speckles<.005&&grain.thinLine>.85&&grain.tint>7,JSON.stringify(grain));
+  console.log("PASS shaded paper loses isolated speckles, preserves thin ruling after JPEG",grain);
+  const attachments=await page.evaluate(async()=>{
+    const shapes=[];
+    for(const [kind,ratio] of [["identity",1.586],["vin",3.6],["vin",1.414]]){
+      const c=document.createElement("canvas"),w=c.width=768,h=c.height=588;
+      const g=c.getContext("2d"),width=650,height=width/ratio;
+      g.fillStyle="#343434";g.fillRect(0,0,w,h);g.translate(w/2,h/2);g.rotate(-.06);
+      g.fillStyle="#eee";g.fillRect(-width/2,-height/2,width,height);
+      g.fillStyle="#1246bc";g.fillRect(-width/2+14,-9,32,18);
+      g.fillStyle="#bc2819";g.fillRect(width/2-46,-9,32,18);
+      const file=await new Promise(resolve=>c.toBlob(resolve,"image/png"));
+      for(const source of [c,file]){
+        const scan=await DocumentScan.process(source,null,kind),ctx=scan.getContext("2d");
+        const left=ctx.getImageData(30,scan.height/2,1,1).data;
+        const right=ctx.getImageData(scan.width-30,scan.height/2,1,1).data;
+        shapes.push({kind,ratio,actual:scan.width/scan.height,width:scan.width,ends:left[2]-left[0]>70&&right[0]-right[2]>70});
+      }
+    }
+    return shapes;
+  });
+  for(const s of attachments)assert.ok(s.ends&&s.width>630&&s.width<670&&Math.abs(s.actual-s.ratio)<.05,JSON.stringify(s));
+  console.log("PASS camera and gallery straighten card, long plate and A4 without cutting either end");
   const tinted=await page.evaluate(async()=>{
     // Simulate a shaded form photographed on a phone, including fine grey
     // ruling and a few pixels of red and blue varying from the main print.

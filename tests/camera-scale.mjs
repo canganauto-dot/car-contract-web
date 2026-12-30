@@ -6,6 +6,37 @@ import {signIn} from "../cloudflare/tests/browser-session.mjs";
 import {staging} from "../cloudflare/tests/db.mjs";
 const bcrypt=createRequire(new URL("../cloudflare/package.json",import.meta.url))("bcryptjs");
 
+test("ID, VIN and plate photos from disk round-trip through the worker without opening a camera",async t=>{
+  const db=staging(t),password=crypto.randomUUID();
+  db.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
+  db.db.exec("UPDATE app__company_memberships SET department='sales' WHERE employee_id='demo'");
+  const {page,errors}=await signIn(t,db,"demofixture",password);
+  await page.evaluate(async()=>{
+    window.cameraCalls=0;
+    navigator.mediaDevices.getUserMedia=async()=>{window.cameraCalls++;throw new DOMException("denied","NotAllowedError");};
+    await SalesForms.open("forms");SalesForms.newForm(undefined,Cloud.company.id,"cash","A");
+  });
+  const gallery=page.locator("#salesWorkspace .form-photo-gallery:visible"),dialog=page.locator("#formPhotoCamera[open]");
+  const buffer=await gallery.screenshot();
+  for(const [i,subject] of ["الهوية","الشاصي","اللوحة"].entries()){
+    const pick=gallery.getByRole("button",{name:"اختيار صورة "+subject+" من الجهاز",exact:true});
+    const [chooser]=await Promise.all([page.waitForEvent("filechooser"),pick.click()]);
+    await chooser.setFiles({name:"local.png",mimeType:"image/png",buffer});
+    await dialog.locator("canvas.capture-still").waitFor();
+    assert.equal(await gallery.locator(".form-photo-tile").count(),i);
+    await dialog.locator("[data-accept]").click();
+    await page.evaluate(()=>SalesForms.finishDraft());
+  }
+  const saved=await page.evaluate(async()=>{
+    const f=SalesForms.active,scope={id:f.id,company:f.data.companyId};
+    const {data}=await Cloud.request("form_read",scope);
+    const photos=await Promise.all(data.formPhotos.map(ref=>Cloud.request("form_photo",{...scope,photo:ref.id})));
+    return {kinds:data.formPhotos.map(ref=>ref.kind),valid:photos.every(jpeg=>jpeg.startsWith("/9j/")&&jpeg.length<=600000),cameraCalls};
+  });
+  assert.deepEqual(saved,{kinds:["identity","vin","vin"],valid:true,cameraCalls:0});
+  assert.deepEqual(errors,[]);
+});
+
 test("Only the customer portrait zooms, independently of app scale and previous captures",async t=>{
   const db=staging(t),password=crypto.randomUUID();
   db.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
@@ -31,11 +62,14 @@ test("Only the customer portrait zooms, independently of app scale and previous 
     let timer;
     window.zoomRequests=[];
     navigator.mediaDevices.getUserMedia=async({video})=>{
+      const deviceId=video.deviceId?.exact||"normal";
+      if(deviceId==="wide"&&window.rejectWide)throw new DOMException("missing lens","NotFoundError");
       clearInterval(timer);paint();timer=setInterval(paint,100);
       const stream=source.captureStream(10);
       const track=window.fixtureTrack=stream.getVideoTracks()[0];
       let zoom=window.fixtureZoom;
-      track.getSettings=()=>({zoom});
+      track.getSettings=()=>({zoom,deviceId,facingMode:"environment"});
+      track.getCapabilities=()=>window.zoomRange?{zoom:{min:.5,max:5}}:{};
       track.getConstraints=()=>video;
       track.applyConstraints=async constraints=>{
         zoomRequests.push(constraints);
@@ -46,7 +80,10 @@ test("Only the customer portrait zooms, independently of app scale and previous 
       window.showQR=id=>{clearInterval(timer);window.fixtureQRCode(id);track.requestFrame?.();};
       return stream;
     };
-    navigator.mediaDevices.enumerateDevices=async()=>[];
+    navigator.mediaDevices.enumerateDevices=async()=>window.pairedLenses?[
+      {kind:"videoinput",deviceId:"normal",label:"Back Wide Angle Camera"},
+      {kind:"videoinput",deviceId:"wide",label:"Back Ultra Wide Camera"}
+    ]:[];
   });
   const close=async dialog=>{
     await dialog.evaluate(el=>el.close());
@@ -87,9 +124,9 @@ test("Only the customer portrait zooms, independently of app scale and previous 
   assert.deepEqual(await edges(portrait.locator("canvas.capture-still")),["blue","blue"]);
   await close(portrait);
 
-  for(const [kind,label,ratio] of [["identity","تصوير الهوية",85.6/53.98],["vin","تصوير الشاصي",1],["vin","تصوير اللوحة",1]]){
+  for(const [kind,label] of [["identity","تصوير الهوية"],["vin","تصوير الشاصي"],["vin","تصوير اللوحة"]]){
     await page.evaluate(([kind,label])=>FormPhotos.capture(SalesForms.active={data:{}},kind,null,()=>{},label),[kind,label]);
-    await checkFrame(form,ratio);
+    await checkFrame(form,720/1280);
     await form.locator(".capture-shutter").click();
     assert.deepEqual(await edges(form.locator("canvas.capture-still")),["red","red"],label);
     assert.ok(await form.locator(".capture-rail").isHidden());
@@ -97,7 +134,7 @@ test("Only the customer portrait zooms, independently of app scale and previous 
   }
   await page.evaluate(()=>{SalesForms.active=null;window.fixtureZoom=2;return ContractFiles.open({data:{}});});
   const signed=page.locator("#signedDialog");
-  await checkFrame(signed,210/297);
+  await checkFrame(signed,720/1280);
   assert.deepEqual(await page.evaluate(()=>zoomRequests.map(c=>[c.resizeMode.ideal,c.advanced[0].zoom])),[["none",1]]);
   assert.equal(await page.evaluate(()=>fixtureTrack.getSettings().zoom),1);
   await signed.locator(".capture-shutter").click();
@@ -111,10 +148,12 @@ test("Only the customer portrait zooms, independently of app scale and previous 
       const [r,g,b]=ctx.getImageData(x,canvas.height/2,1,1).data;
       return r>g+80&&r>b+80;
     };
-    return [canvas.width,canvas.height,redEdge(12),redEdge(canvas.width-12)];
+    const margin=Math.floor((canvas.width-720*canvas.height/1280)/2);
+    return [canvas.width,canvas.height,redEdge(margin+12),redEdge(canvas.width-margin-12)];
   });
   // The A4 warp measures between the first and last pixel centres.
-  assert.deepEqual(shot,[719,1017,true,true],"saved A4 JPEG includes both edges at 1×");
+  assert.deepEqual(shot.slice(0,2),[904,1279],"an uncropped 720×1280 frame fits onto an A4 page");
+  assert.deepEqual(shot.slice(2),[true,true],"saved A4 JPEG includes both edges at 1×");
   await close(signed);
   await page.evaluate(()=>{window.fixtureZoom=1;return ContractFiles.open({data:{}});});
   await signed.locator(".capture-shutter:enabled").waitFor();
@@ -123,8 +162,43 @@ test("Only the customer portrait zooms, independently of app scale and previous 
   await page.evaluate(()=>{window.fixtureZoom=2;window.fixedLens=true;return ContractFiles.open({data:{}});});
   await signed.locator(".capture-shutter:enabled").waitFor();
   assert.equal(await page.evaluate(()=>ContractFiles.camera.zoom),1,"a fixed lens still uses no software zoom");
+  assert.ok(await signed.locator("[data-camera-wide]").isHidden());
   await close(signed);
-  await page.evaluate(()=>{delete window.fixtureZoom;delete window.fixedLens;});
+  await page.evaluate(()=>{
+    delete window.fixedLens;window.fixtureZoom=1;window.pairedLenses=true;
+    return ContractFiles.open({data:{}});
+  });
+  const lens=(dlg,label)=>dlg.getByRole("button",{name:"التبديل إلى العدسة "+label});
+  const active=()=>page.evaluate(()=>fixtureTrack.getSettings().deviceId);
+  await lens(signed,"الواسعة").waitFor();
+  assert.ok(await signed.locator("[data-camera-switch]").isHidden(),"no duplicate control for a single rear pair");
+  await page.evaluate(()=>{window.oldLens=fixtureTrack;});
+  await lens(signed,"الواسعة").click();
+  await lens(signed,"العادية").waitFor();
+  assert.equal(await active(),"wide");
+  assert.equal(await page.evaluate(()=>oldLens.readyState),"ended");
+  await lens(signed,"العادية").click();
+  await lens(signed,"الواسعة").waitFor();
+  assert.equal(await active(),"normal");
+  await page.evaluate(()=>{window.oldLens=fixtureTrack;window.rejectWide=true;});
+  await lens(signed,"الواسعة").click();
+  await page.waitForFunction(()=>oldLens!==fixtureTrack&&fixtureTrack.readyState==="live"&&!$("signedCapture").disabled);
+  assert.equal(await active(),"normal","unavailable wide lens restores normal camera");
+  await close(signed);
+  await page.evaluate(()=>{
+    delete window.pairedLenses;delete window.rejectWide;
+    window.zoomRange=true;window.fixtureZoom=2;
+    return FormPhotos.capture(SalesForms.active={data:{}},"identity",null,()=>{},"تصوير الهوية");
+  });
+  const currentZoom=()=>page.evaluate(()=>fixtureTrack.getSettings().zoom);
+  await lens(form,"الواسعة").waitFor();
+  assert.equal(await currentZoom(),1);
+  await lens(form,"الواسعة").click();
+  assert.equal(await currentZoom(),.5);
+  await lens(form,"العادية").click();
+  assert.equal(await currentZoom(),1);
+  await close(form);
+  await page.evaluate(()=>{SalesForms.active=null;delete window.zoomRange;delete window.fixtureZoom;});
   const code=crypto.randomUUID(),scans=[];
   await page.route("**/api/contract-access",route=>{
     const payload=route.request().postDataJSON();

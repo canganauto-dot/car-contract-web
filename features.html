@@ -191,7 +191,11 @@
 <dialog id="formPhotoCamera" class="capture-studio" dir="rtl" aria-labelledby="formPhotoTitle">
   <header class="capture-head"><h2 id="formPhotoTitle">التقاط صورة</h2><button type="button" data-close class="capture-tool" aria-label="إغلاق" data-archive-icon="close"></button></header>
   <div class="capture-stage"><div class="capture-frame"><video autoplay playsinline muted></video></div></div>
-  <footer class="capture-dock"><button type="button" class="capture-shutter" aria-label="التقاط صورة" disabled></button></footer>
+  <input type="file" accept="image/*" hidden>
+  <footer class="capture-dock">
+    <button type="button" class="capture-side" data-choose-photo><span data-archive-icon="gallery"></span>اختيار من الصور</button>
+    <button type="button" class="capture-shutter" aria-label="التقاط صورة" disabled></button>
+  </footer>
   <footer class="photo-review" hidden><button type="button" data-accept>اعتماد الصورة</button><button type="button" data-retake>إعادة الالتقاط</button></footer>
 </dialog>
 <input id="contractJSON" type="file" accept=".json,application/json" hidden>
@@ -209,7 +213,7 @@
     </div>
   </div>
   <p id="signedStatus" class="capture-notice" role="status"></p>
-  <input id="signedInput" type="file" accept="application/pdf,image/jpeg,image/png" multiple hidden>
+  <input id="signedInput" type="file" accept="application/pdf,image/*" multiple hidden>
   <div id="signedShots" aria-label="الصفحات الملتقطة"></div>
   <footer class="capture-dock">
     <button id="signedFinish" class="capture-side" disabled><span data-archive-icon="check"></span>حفظ الصفحات</button>

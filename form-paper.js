@@ -508,10 +508,8 @@ const FormPaper = {
     };
     const photos=kind=>{
       const album=FormPhotos.gallery(f,true,scope,{phone:true,only:kind});
-      const camera=title=>FormPhotos.captureButton(f,kind,album.refresh,title);
       const actions=el("div");actions.className="simple-cameras";
-      if(kind==="identity")actions.append(camera("تصوير الهوية"));
-      else actions.append(camera("تصوير الشاصي"),camera("تصوير اللوحة"));
+      actions.append(FormPhotos.controls(f,kind,album.refresh,true));
       group.append(actions,album);
     };
     section("customer",external?(buyerIsCustomer?"الزبون المشتري":"الزبون البائع"):"بيانات الزبون","staff");
@@ -583,7 +581,7 @@ const FormPaper = {
       for(const slot of sheet.filter(s=>s.kind==="capture"&&!simple)){
         const row=document.createElement("div");row.className="phone-photo-slot";
         Object.assign(row.style,{left:slot.x/width*100+"%",top:slot.y/height*100+"%",width:slot.w/width*100+"%",height:slot.h/height*100+"%"});
-        row.append(FormPhotos.captureButton(f,slot.photo,()=>gallery.refresh()));page.append(row);
+        row.append(FormPhotos.controls(f,slot.photo,()=>gallery.refresh()));page.append(row);
       }
       if(adapter&&!reuse&&index===0&&Cloud.formsReady&&f.data.formPhotos?.length){
         const button=FormPhotos.button("عرض المرفقات","attachment",()=>FormPhotos.contract(f.data));
@@ -916,7 +914,7 @@ customElements.define("form-paper-viewer",class extends HTMLElement{
       // Measure against the whole viewer, not a row whose height changes when
       // the tools move. This avoids oscillating between the two arrangements.
       const projected=manual??Math.min((w-8)/width,(this.clientHeight-8)/FormPaper.height);
-      const cornerSpace=208+8; // Photo controls and clearance on each side.
+      const cornerSpace=228+8; // Photo controls and clearance on each side.
       this.classList.toggle("inline-tools",this.clientWidth-width*projected<2*cornerSpace);
     }
     const h=this.area.clientHeight;
