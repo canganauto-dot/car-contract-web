@@ -89,6 +89,41 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   });
   assert(folded.colours.every(v=>v>100)&&Math.abs(folded.size[1]-534)<12,JSON.stringify(folded));
   console.log("PASS turned page at the staple preserves the visible edge marks and footer");
+  const framed=await page.evaluate(async()=>{
+    const c=document.createElement("canvas");c.width=544;c.height=768;
+    const ctx=c.getContext("2d");
+    // The phone sees a dark rim, a lighter desk, a skewed page and two ID cards.
+    // A crop to the rim leaves the page tilted. Cropping to a card loses the other.
+    ctx.fillStyle="#292b2b";ctx.fillRect(0,0,544,768);
+    ctx.fillStyle="#9a735b";ctx.fillRect(11,15,522,738);
+    ctx.fillStyle="#eee";ctx.beginPath();ctx.moveTo(141,97);ctx.lineTo(402,89);
+    ctx.lineTo(499,669);ctx.lineTo(44,692);ctx.closePath();ctx.fill();
+    for(const y of [159,397]){
+      ctx.fillStyle="#d8eaed";ctx.fillRect(160,y,225,142);
+      ctx.strokeStyle="#172528";ctx.lineWidth=5;ctx.strokeRect(160,y,225,142);
+      ctx.fillStyle="#1b397b";ctx.fillRect(180,y+20,48,65);
+    }
+    ctx.fillStyle="#ed0080";
+    for(const [x,y] of [[153,115],[414,645],[81,667]])ctx.fillRect(x-6,y-6,12,12);
+    const img=await createImageBitmap(await ContractFiles.signedPage(c));
+    const width=img.width,height=img.height;
+    c.width=width;c.height=height;ctx.drawImage(img,0,0);img.close();
+    const pixels=ctx.getImageData(0,0,width,height).data;
+    const marks=[0,0,0],cards=[0,0];
+    for(let y=0,k=0;y<height;y++)for(let x=0;x<width;x++,k+=4){
+      const r=pixels[k],g=pixels[k+1],b=pixels[k+2];
+      if(b>r+52)cards[y<height/2?0:1]++;
+      if(r>g+75&&b>g+25){
+        if(y<height*.10&&x<width*.12)marks[0]++;
+        if(y>height*.93&&x>width*.75)marks[1]++;
+        if(y>height*.93&&x<width*.15)marks[2]++;
+      }
+    }
+    return {width,height,marks,cards};
+  });
+  assert(framed.marks.every(n=>n>15)&&framed.cards.every(n=>n>400),JSON.stringify(framed));
+  assert(Math.abs(framed.width/framed.height-210/297)<.002,JSON.stringify(framed));
+  console.log("PASS skewed paper wins over desk rim and preserves both cards");
   const quality=await page.evaluate(async()=>{
    const sheet=document.createElement("canvas");sheet.width=1654;sheet.height=2340;
    const pen=sheet.getContext("2d");

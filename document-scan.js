@@ -1203,6 +1203,23 @@ const DocumentScan = (() => {
         }
         return hits/32;
       }
+      // A mat, dark border or padded camera frame around a desk can score
+      // higher than the tilted sheet on it. Check the actual paper and desk
+      // on both sides of every inner edge, beyond the width of printed rules.
+      function paperOnDesk(a,b){
+        const {nx,ny}=normal(a,b);
+        let hits=0;
+        for(let j=0;j<24;j++){
+          const t=(j+2)/27,x=a.x+t*(b.x-a.x),y=a.y+t*(b.y-a.y);
+          const sample=d=>ix(x+d*nx*scale,y+d*ny*scale);
+          const k=sample(.018),inside=gray[k];
+          const far=gray[sample(-.046)],near=gray[sample(-.023)];
+          if(inside<142 || Math.max(near,far)>inside*.82)continue;
+          const i=4*k;
+          if(Math.max(p[i],p[i+1],p[i+2])-Math.min(p[i],p[i+1],p[i+2])<inside*.18)hits++;
+        }
+        return hits>=16;
+      }
       // A white flap can hide text without breaking the outline. Look for
       // a continuous slanted seam that reaches both sides of a single corner.
       function diagonal(q,i){
@@ -1285,12 +1302,15 @@ const DocumentScan = (() => {
       if(best && best.rank>.67 && area(best.q)>.47*n && nested.length){
         const outer=best.q.map((a,i)=>normal(a,best.q[(i+1)%4]));
         const parent=area(best.q);
+        const rim=parent>.79*n && best.q.every(({x,y})=>
+          Math.min(x,w-1-x)<.07*w && Math.min(y,h-1-y)<.07*h);
         for(const {q,rank} of nested.sort((a,b)=>b.rank-a.rank)){
           const ratio=area(q)/parent;
           if(ratio<.50 || ratio>.94 || !q.every(p=>outer.every(s=>
             s.nx*p.x+s.ny*p.y-s.r>Math.max(5,.012*scale))))continue;
           const sides=q.map((a,i)=>shadowEdge(a,q[(i+1)%4]));
-          if(Math.min(...sides)<.31 || sides.reduce((s,v)=>s+v,0)<2.24)continue;
+          const shadow=Math.min(...sides)>=.31 && sides.reduce((s,v)=>s+v,0)>=2.24;
+          if(!shadow && !(rim && rank>.80 && q.every((a,i)=>paperOnDesk(a,q[(i+1)%4]))))continue;
           const front=snapToEdges({width:w,height:h,data:p},q);
           if(leavesPrintBehind(w,h,luma,front))continue;
           return {corners:front,found:true,method:'stack',confident:false,score:Math.round(rank*100)/100};
