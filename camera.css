@@ -92,6 +92,8 @@
   .portrait-review-actions {display:flex;flex-wrap:wrap;justify-content:center;gap:10px;padding:14px}
   #cameraDialog .portrait-review-actions button,.scan-review button {display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:7px 15px;min-height:42px;border:1px solid #46575e;border-radius:8px;color:#f4f7f8;background:#27353a;font:inherit;cursor:pointer}
   #cameraDialog .portrait-review-actions [data-accept] {background:#90e4ce;color:#102820;border-color:transparent;font-weight:bold}
+  #signedGuide {display:block;margin-inline-start:30px;font:600 14px/1.45 var(--bk-font);color:#f4f7f8}
+  #signedDialog:not([data-camera-state="loading"],[data-camera-state="live"]) #signedGuide {display:none}
   #signedDialog .capture-notice {margin:0;padding:16px 18px 4px;font:15px/1.45 var(--bk-font);color:#d1dee1}
   #signedDialog #signedFinish:disabled {opacity:.45;cursor:default}
   #signedDialog #signedFinish:not(:disabled) {color:var(--camera-accent)}

@@ -2,6 +2,50 @@
 (() => {
   const entry=document.currentScript, params=new URLSearchParams(location.search);
   const byId=id=>document.getElementById(id);
+  // The public marker is a small static Pages file. Never interrupt edits,
+  // signed scans, print jobs or transfers to apply an update.
+  function watchRelease(current){
+    if(!current)return;
+    const interval=5*60_000;
+    let last=0,checking=false,reloading=false;
+    function idle(){
+      if(document.hidden||!navigator.onLine||document.body.inert||Activity.pending||
+         document.querySelector("dialog[open],:focus:is(input,textarea,select,[contenteditable=true])"))return false;
+      const panel=byId("salesWorkspace");
+      if(!panel){
+        const login=byId("startupThread")?.querySelector(".staff-login");
+        return login&&!login.dataset.pending&&![...login.querySelectorAll("input:not([type=checkbox])")].some(i=>i.value);
+      }
+      return !panel.hidden&&byId("settingsDrawer")?.hidden&&!SalesForms.active&&
+        (SalesForms.listing||SalesForms.ownershipRefresh)&&!SalesForms.selected.size&&
+        !SalesForms.closeRowMenu&&!ContractFiles.uploading&&!Services.printCandidate;
+    }
+    async function check(resume=false){
+      if(checking||reloading||Date.now()-last<(resume?15_000:interval)||!idle())return;
+      checking=true;
+      try{
+        const response=await fetch("./release.txt",{cache:"no-store",credentials:"omit",signal:AbortSignal.timeout(12000)});
+        if(!response.ok)return;
+        const next=(await response.text()).trim();
+        if(!/^[a-f0-9]{16}$/.test(next))return;
+        if(next===current){last=Date.now();return;}
+        // A user may have opened the camera or a form during the request.
+        if(!idle())return;
+        const key="contract-update:"+location.pathname;
+        const prior=JSON.parse(sessionStorage.getItem(key)||"null");
+        if(prior?.version===next&&Date.now()-prior.at<interval){last=prior.at;return;}
+        sessionStorage.setItem(key,JSON.stringify({version:next,at:Date.now()}));
+        reloading=true;
+        location.reload();
+      }catch{last=Date.now()-interval+60_000;}
+      finally{checking=false;}
+    }
+    setInterval(check,15_000);
+    document.addEventListener("visibilitychange",()=>check(true));
+    window.addEventListener("online",()=>check(true));
+    window.addEventListener("pageshow",event=>{if(event.persisted)check(true);});
+    navigator.serviceWorker?.addEventListener("controllerchange",()=>check(true));
+  }
   function activateWorkspace(){
     const template=byId("hostedWorkspace");
     // The archive uses the UI font. Only the first form or document needs
@@ -80,5 +124,6 @@
     DeviceSetup.start();
   }
   if(params.has("verify")||params.has("offline-upload")){activateWorkspace();return;}
+  watchRelease(entry.dataset.release);
   Cloud.gate().then(()=>Cloud.agent&&!params.has("agent-archive")?scanner():activateWorkspace()).catch(retry);
 })();

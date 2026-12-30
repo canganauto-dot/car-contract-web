@@ -135,7 +135,16 @@ const ArchiveOutput = {
   },
   show(title, entry) {
     this.clearViewer();
-    for(const icon of $("archiveViewer").querySelectorAll("[data-archive-icon]:empty"))icon.innerHTML=Archive.icon(icon.dataset.archiveIcon);
+    // Agents open the read-only viewer without initializing the editor.
+    const dialog=$("archiveViewer");
+    $("viewClose").onclick=()=>Activity.dismiss(dialog);
+    dialog.onclose=()=>{
+      if(dialog.open)return;
+      const resetBranch=Cloud.agent&&dialog.dataset.ownershipId;
+      this.clearViewer();
+      if(resetBranch)SalesForms.resetAgentBranch?.();
+    };
+    for(const icon of dialog.querySelectorAll("[data-archive-icon]:empty"))icon.innerHTML=Archive.icon(icon.dataset.archiveIcon);
     $("archivePrintSides").value = PrintPlan.mode();
     $("archivePrintSides").onchange = (e) => {
       $("printSides").value = e.target.value;
@@ -151,7 +160,7 @@ const ArchiveOutput = {
     $("viewEdit").hidden = !entry || !Cloud.canEditDocument(entry)||Cloud.formsReady&&entry.kind==="printed";
     const edit=$("viewEdit"),label=entry?.kind==="draft"?"إكمال العقد":"إعادة كتابة المستند";
     edit.querySelector("span").textContent=edit.title=edit.ariaLabel=label;
-    if (!$("archiveViewer").open) $("archiveViewer").showModal();
+    if (!dialog.open) dialog.showModal();
   },
   async view(entry, parent=entry) {
     const title =

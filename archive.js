@@ -110,8 +110,6 @@ const Archive = {
       for (const b of document.querySelectorAll("[data-output]"))
         b.onclick = () => this.run(this.selectedRows(), b.dataset.output);
     }
-    $("viewClose").onclick = () => Activity.dismiss($("archiveViewer"));
-    $("archiveViewer").onclose = () => {if(!$("archiveViewer").open)ArchiveOutput.clearViewer();};
     $("viewEdit").onclick = () => {
       const entry = ArchiveOutput.entry;
       if (!Cloud.canEditDocument(entry)) return;

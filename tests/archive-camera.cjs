@@ -29,9 +29,17 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   });
   const signed=page.locator("#signedDialog"),portrait=page.locator("#cameraDialog");
   await page.waitForFunction(()=>$("signedDialog").dataset.cameraState==="live");
+  const guide=page.getByText("أظهر حواف الورقة",{exact:true});
+  assert.equal(await guide.count(),1);
+  assert.equal(await signed.getAttribute("aria-describedby"),await guide.getAttribute("id"));
   async function fits(dialog,button){
    for(const size of [{width:1280,height:800},{width:390,height:844},{width:844,height:390}]){
     await page.setViewportSize(size);
+    if(button==="#signedCapture"){
+      assert(await guide.isVisible());
+      const text=await guide.boundingBox(),video=await signed.locator("video").boundingBox();
+      assert(text.y>=0&&text.y+text.height<=video.y,"guidance stays above the camera frame");
+    }else assert(await guide.isHidden());
     assert(await dialog.evaluate((el,selector)=>{
      const box=el.getBoundingClientRect(),shutter=el.querySelector(selector).getBoundingClientRect();
      return box.left>=0&&box.top>=0&&box.right<=innerWidth+1&&box.bottom<=innerHeight+1&&

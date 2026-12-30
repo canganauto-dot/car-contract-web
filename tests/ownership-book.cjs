@@ -43,18 +43,24 @@ async function pinchAndPan(page,dialog,sheet){
   const attachment={id:100000001,sourcePage:0,addedFor:"book:12001",name:"كتاب نقل الملكية",nodes:[t("vehicle","{{vin}}"),{id:"code",name:"باركود",binding:"documentQR",type:"image",x:10,y:44,w:35,h:35}]};
   const fields=[{key:"buyer",label:"المشتري",value:name},{key:"vin",label:"الشاصي",value:"TEST-Q"}];
   const row={signed:true,id:qr,unit_id:unit,record,revision_id:revision,company,branch,issued_at:at,approved:true,revision:1,paper_only:false,standalone:true,page_id:12001,page_ids:[12001,100000001],sheet_key:"book:12001/100000001",title,fields};
+  const unsignedName="زبون بلا مرفق";
+  const unsigned={...row,id:"unsigned",unit_id:"unsigned",record:"unsigned",signed:false,fields:[{...fields[0],value:unsignedName},fields[1]]};
   for(const mobile of [false,true])for(const department of ["agent","contracts"]){
    const page=await browser.newPage(mobile?{...devices["Pixel 7"],viewport:{width:360,height:740}}:{}),errors=[],calls=[];page.on("pageerror",e=>errors.push(e.message));
-   let signed=false,config={};
+   let signed=false,config={},failScan=mobile&&department==="agent";
    const account={userId:"fixture-"+department,name:"موظف اختبار",formsWorkspace:true,companies:[{id:company,role:"employee",department,sharedBrand:true,branches:[{id:"b",name:branch}],branchRoles:{b:"employee"}}]};
    const data={buyer:name,vin:"TEST-Q",companyId:company,recordId:record,numberBranch:branch,number:"71",contractDate:at.slice(0,10),standaloneBook:"12001",bookTitle:title,contractType:"installment",pages:[12001],verificationCodes:{"100000001":{id:qr,signature:"issued"}}};
    const contract={...data,recordId:"mobile-contract",buyer:"زبون اختبار العقد",bookTitle:"",standaloneBook:"",contractType:"cash",pages:[1],verificationCodes:{}};
-   await page.route("**/functions/v1/contract-access",route=>{
+   await page.route(/\/(?:api|functions\/v1)\/contract-access(?:\?.*)?$/,route=>{
     const p=route.request().postDataJSON();calls.push(p.action);
     if(p.action==="ownership_open")assert.equal(p.currentTemplate,true);
+    if(p.action==="ownership_file"){
+      assert.deepEqual([p.company,p.id,p.revision],[company,unit,revision]);
+      if(failScan){failScan=false;return route.fulfill({status:503,body:""});}
+    }
     if(p.action==="ownership_file"||p.action==="file")return route.fulfill({status:200,contentType:"application/pdf",body:pdf});
     const fixtures={login:{access_token:"dummy",refresh_token:"dummy",expires_at:Date.now()/1000+3600,account},session:account,layouts:{revision:"0",layouts:{}},paper_fields:{},agent_directory:[],alerts:[],forms_list:[],form_sellers:[],layout_revision:"0",diagnostic_report:true,
-     list:[{record,printed:data,version:1,revision,issuedAt:at,signed},{record:contract.recordId,printed:contract,version:1,revision:"contract-revision",issuedAt:at,signed:false}],ownership_list:[row],read:{config,history:[],signed},
+     list:[{record,printed:data,version:1,revision,issuedAt:at,signed},{record:contract.recordId,printed:contract,version:1,revision:"contract-revision",issuedAt:at,signed:false}],ownership_list:[row,unsigned],read:{config,history:[],signed},
      ownership_open:{id:unit,revision,company,branch,date:data.contractDate,number:"71",signed,standalone:true,title,fields,pages:[{id:12001,model:root,values:{buyer:name}},{id:100000001,model:attachment,qr,values:{vin:"TEST-Q"}}]}};
     return Object.hasOwn(fixtures,p.action)?route.fulfill({json:fixtures[p.action]}):route.fulfill({status:404,json:{error:"unexpected "+p.action}});
    });
@@ -165,9 +171,10 @@ async function pinchAndPan(page,dialog,sheet){
    }
    const light=page.locator("dialog.ownership-verdict");
    const requests=calls.length;
-   if(mobile)await cell.tap();else await cell.click();
+   const unsignedOpen=page.locator("#salesWorkspace").getByRole("button",{name:unsignedName,exact:true});
+   if(mobile)await unsignedOpen.tap();else await unsignedOpen.click();
    await light.getByRole("heading",{name:"معتمد",exact:true}).waitFor();
-   assert.equal(await light.locator("[data-field=buyer] dd").innerText(),name);
+   assert.equal(await light.locator("[data-field=buyer] dd").innerText(),unsignedName);
    assert.equal(await light.locator("[data-field=vin] dd").innerText(),"TEST-Q");
    assert(!await dlg.isVisible());
    if(mobile)for(const width of [320,390]){
@@ -175,7 +182,7 @@ async function pinchAndPan(page,dialog,sheet){
      assert(await light.evaluate(d=>d.scrollWidth<=d.clientWidth+1 && d.getBoundingClientRect().width<=innerWidth));
    }
    await light.getByRole("button",{name:"إغلاق"}).click();
-   await open.press("Enter");await light.waitFor();
+   await unsignedOpen.press("Enter");await light.waitFor();
    assert(!calls.slice(requests).some(c=>["read","file","ownership_open","ownership_file","qr_read"].includes(c)));
    if(department==="agent"){
      assert.equal(await light.getByRole("button").count(),1);
@@ -209,6 +216,19 @@ async function pinchAndPan(page,dialog,sheet){
      }
      await dlg.locator("#viewClose").click();
    }else assert(!calls.includes("ownership_file")&&!calls.includes("list"));
+   for(const target of [open,cell]){
+     const before=calls.length,retry=failScan;
+     if(mobile)await target.tap();else await target.click();
+     if(retry)await dlg.getByRole("button",{name:"إعادة المحاولة"}).click();
+     await dlg.locator(".archive-scan").nth(1).waitFor({state:"attached"});
+     assert.equal(await dlg.locator(".archive-scan").count(),2);
+     assert.equal(await dlg.getAttribute("data-ownership-id"),qr);
+     assert.equal(await dlg.getAttribute("data-read-only"),"true");
+     assert.equal(await dlg.locator("#viewPrint").isVisible(),false);
+     assert(!await light.isVisible());
+     assert.deepEqual(calls.slice(before).filter(c=>["read","file","ownership_open","ownership_file","qr_read"].includes(c)),retry?["ownership_file","ownership_file"]:["ownership_file"]);
+     await dlg.locator("#viewClose").click();await dlg.waitFor({state:"hidden"});
+   }
    if(mobile&&department==="contracts"){
     await page.setViewportSize({width:320,height:740});signed=false;
     await serve.collection(page,"عقود");

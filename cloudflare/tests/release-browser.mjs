@@ -2606,6 +2606,42 @@ test("contract print archives immediately, export replaces and a new number crea
   assert.deepEqual(errors,[]);
 });
 
+test("mandatory site update waits for signed pages and keeps the session on return to the register",async t=>{
+  const {DB,password}=await printWorkspace(t);
+  const {page,ready,calls,errors}=await signIn(t,DB,"demofixture",password);
+  const marker=await readFile(resolve(root,"release.txt"),"utf8");
+  const next=marker==="a".repeat(16)?"b".repeat(16):"a".repeat(16);
+  let checks=0,release;
+  const held=new Promise(resolve=>{release=resolve;});
+  await page.route("**/release.txt",async route=>{
+    checks++;
+    assert.equal(route.request().headers().cookie,undefined);
+    await held;
+    return route.fulfill({body:next});
+  });
+  const resume=()=>page.evaluate(()=>window.dispatchEvent(new Event("online")));
+  await page.waitForFunction(()=>!Activity.pending&&!document.querySelector("dialog[open]"));
+  const started=page.waitForRequest("**/release.txt");
+  await resume();await started;
+  await page.evaluate(()=>$("signedDialog").showModal());
+  const response=page.waitForResponse("**/release.txt");
+  release();await response;
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  assert(await page.locator("#signedDialog").isVisible());
+  await page.locator("#signedClose").click();
+  await page.locator("#signedDialog").waitFor({state:"hidden"});
+  await page.route(origin+"/",async route=>{
+    const html=await readFile(resolve(root,"index.html"),"utf8");
+    return route.fulfill({contentType:"text/html",body:html.replace('data-release="'+marker+'"','data-release="'+next+'"')});
+  });
+  await Promise.all([page.waitForEvent("load"),resume()]);
+  await ready();
+  assert.equal(await page.locator("[data-release]").first().getAttribute("data-release"),next);
+  assert.equal(calls.filter(k=>k==="login").length,1);
+  assert.equal(checks,2);
+  assert.deepEqual(errors,[]);
+});
+
 test("editing archived transfer data preserves its printed code, while a separate number gets a new code", async t => {
   const {DB,password}=await printWorkspace(t);
   const {page,errors,calls,objects}=await signIn(t,DB,"demofixture",password);
@@ -2666,10 +2702,18 @@ test("editing archived transfer data preserves its printed code, while a separat
   const list=page.locator("#salesWorkspace");
   await list.getByRole("button",{name:/سجل مسح الباركود/}).waitFor();
   const row=list.getByRole("row").filter({hasText:"المشتري الأول"});
-  const openRow=async()=>{
+  const openRow=async(signed=false)=>{
     const before=calls.length;
     await row.locator("td").nth(2).click();
     const dlg=page.locator("dialog.ownership-verdict");
+    if(signed){
+      const viewer=page.locator("#archiveViewer[data-read-only]");
+      await viewer.locator(".archive-scan canvas").first().waitFor();
+      assert.equal(await dlg.isVisible(),false);
+      assert.deepEqual(calls.slice(before).filter(k=>["read","ownership_open","file","ownership_file","qr_read"].includes(k)),["ownership_file"]);
+      await viewer.locator("#viewClose").click();
+      return;
+    }
     await dlg.getByRole("heading",{name:"معتمد",exact:true}).waitFor();
     assert.equal(await dlg.locator("[data-field=vin] dd").innerText(),"TEST0001");
     assert.equal(await page.locator("#archiveViewer").isVisible(),false);
@@ -2692,10 +2736,11 @@ test("editing archived transfer data preserves its printed code, while a separat
     return (await PDFDocument.load([...objects.values()].at(-1))).getPages().map(p=>p.getWidth());
   };
   assert.deepEqual(await uploadPage("",402),[402]);
+  await openRow(true);
   assert.deepEqual(await uploadPage("إضافة صفحة",403),[402,403]);
   assert.deepEqual(await uploadPage("إعادة رفع",404),[404]);
   assert.deepEqual(calls.filter(k=>["upload","append"].includes(k)),["upload","append","upload"]);
-  await openRow();
+  await openRow(true);
   const beforePrint=calls.length;
   await page.evaluate(()=>{
     ArchiveOutput.printFile=function(){

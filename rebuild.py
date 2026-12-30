@@ -276,7 +276,10 @@ def build(output):
             manifest = prefix+'manifest.webmanifest'
             files[manifest] = files[manifest].replace(b'.png"', f'.png?v={mark}"'.encode())
         files['sw.js'] = files['sw.js'].replace(b'./icon-192.png', f'./icon-192.png?v={mark}'.encode())
-        release = hashlib.sha256(files['index.html']).hexdigest()[:16].encode()
+        release = hashlib.sha256(files['index.html'] + files['sw.js']).hexdigest()[:16].encode()
+        files['release.txt'] = release
+        files['index.html'] = files['index.html'].replace(b'data-hosted-entry data-auth=',
+            b'data-hosted-entry data-release="' + release + b'" data-auth=')
         files['sw.js'] = files['sw.js'].replace(b'__CONTRACT_SHELL_RELEASE__',release)
     for image in sorted((SOURCE / 'assets' / 'media').iterdir()):
         files['assets/media/' + image.name] = image.read_bytes()

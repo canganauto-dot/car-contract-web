@@ -53,10 +53,11 @@ const OwnershipOutput={
         numberBranch:row.branch,buyer:fields.buyer||summary.buyer||fields.externalBuyer||"",vin:fields.vin||summary.vin||"",
         standaloneBook:String(row.page_id??0),contractDate:row.issued_at?.slice(0,10)}};
   },
-  // The register already contains the authorized status and fields. Opening
-  // it should never download a PDF, run the renderer or count as a QR scan.
+  // Use the same signed flag as the archive checkmark. Only unsigned rows
+  // need the local verdict. Neither path counts as a barcode scan.
   view(row,source){
     if(document.querySelector("dialog[open][data-ownership-id]"))return;
+    if(SalesForms.registerSigned({ownership:row,entry:source}))return this.viewSigned(row);
     const dlg=document.createElement("dialog");
     dlg.className="ownership-verdict";dlg.dir="rtl";dlg.dataset.ownershipId=row.id;
     dlg.setAttribute("aria-labelledby","transferVerdict");
@@ -89,8 +90,10 @@ const OwnershipOutput={
   },
   async viewSigned(row){
     const dlg=$("archiveViewer"),body=$("archiveViewBody");
-    ArchiveOutput.show("النسخة الموقّعة · "+(row.title||"نقل ملكية"),null);
+    const buyer=row.fields?.find(field=>field.key==="buyer")?.value;
+    ArchiveOutput.show((buyer||row.title||"نقل ملكية")+" · النسخة الموقّعة",null);
     dlg.dataset.readOnly="true";
+    dlg.dataset.ownershipId=row.id;
     const request=ArchiveOutput.previewRequest=new AbortController(),{signal}=request;
     const busy=Activity.indicator("جارٍ فتح النسخة الموقّعة");body.replaceChildren(busy);
     ArchiveOutput.viewerActions(false);
@@ -100,7 +103,10 @@ const OwnershipOutput={
       busy.remove();
     }catch(e){
       if(signal.aborted)return;
-      const msg=document.createElement("p");msg.textContent=Diagnostics.failure(e,"read").message;body.replaceChildren(msg);
+      const msg=document.createElement("p"),retry=document.createElement("button");
+      msg.setAttribute("role","alert");msg.textContent=Diagnostics.failure(e,"read").message;
+      retry.type="button";retry.textContent="إعادة المحاولة";retry.onclick=()=>this.viewSigned(row);
+      body.replaceChildren(msg,retry);
     }
   }
 };

@@ -195,9 +195,12 @@
   <footer class="photo-review" hidden><button type="button" data-accept>اعتماد الصورة</button><button type="button" data-retake>إعادة الالتقاط</button></footer>
 </dialog>
 <input id="contractJSON" type="file" accept=".json,application/json" hidden>
-<dialog id="signedDialog" class="capture-studio" dir="rtl" aria-labelledby="signedCameraTitle">
+<dialog id="signedDialog" class="capture-studio" dir="rtl" aria-labelledby="signedCameraTitle" aria-describedby="signedGuide">
   <header class="capture-head">
-    <h2 id="signedCameraTitle"><span data-archive-icon="scan"></span><span id="signedMode">النسخة الموقّعة</span></h2>
+    <div>
+      <h2 id="signedCameraTitle"><span data-archive-icon="scan"></span><span id="signedMode">النسخة الموقّعة</span></h2>
+      <small id="signedGuide">أظهر حواف الورقة</small>
+    </div>
     <button id="signedClose" class="capture-tool" aria-label="إغلاق" title="إغلاق" data-archive-icon="close" ></button>
   </header>
   <div class="capture-stage" id="signedStage">

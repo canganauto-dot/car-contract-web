@@ -60,6 +60,10 @@ class WebBuildTests(unittest.TestCase):
                 self.assertEqual(icon['src'], ('' if folder == output else '../') + name + '?v=' + version)
                 self.assertEqual((output / name).read_bytes()[16:24], size.to_bytes(4, 'big') * 2)
         self.assertIn(f'./icon-192.png?v={version}', (output / 'sw.js').read_text(encoding='utf-8'))
+        release = (output / 'release.txt').read_text(encoding='utf-8')
+        self.assertRegex(release, r'^[0-9a-f]{16}$')
+        self.assertIn(f'data-release="{release}"', (output / 'index.html').read_text(encoding='utf-8'))
+        self.assertIn(release, (output / 'sw.js').read_text(encoding='utf-8'))
 
     def test_output_cannot_replace_unrelated_files(self):
         with tempfile.TemporaryDirectory(dir=SOURCE) as directory:
