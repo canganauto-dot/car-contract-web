@@ -2,7 +2,6 @@ const ContractFiles = {
   folder: null,
   entry: null,
   shots: [],
-  sources: new Map(),
   customer(data) {
     if(data.contractType!=="external")return data.buyer;
     const buyer=data.externalBuyer?.trim(),seller=data.externalSeller?.trim();
@@ -142,19 +141,19 @@ const ContractFiles = {
       else await this.attach([...this.shots,...files]);
     };
     this.camera=new CaptureView($("signedDialog"),{
-      facingMode:{ideal:"environment"},width:{ideal:2560},height:{ideal:2560}
+      facingMode:{ideal:"environment"},width:{ideal:3072},height:{ideal:3072}
     },210/297);
     const camera=this.camera;
     $("signedCapture").onclick = async () => {
       if(this.uploading||this.capturing||camera.shutter.disabled)return;
-      const session=camera.session;
-      const current=()=>camera.dialog.open&&camera.session===session;
-      // Capture the visible A4 frame once. Printed borders never affect the crop.
-      const canvas=camera.capture(2340,2340);
+      const canvas=camera.capture(DocumentScan.captureSide,DocumentScan.captureSide);
       if(!canvas)return;
-      const capture=this.capturing=Symbol();
-      const flash=camera.feedback("التُقطت الصفحة "+(this.shots.length+1));
-      this.showShots();
+      const capture=this.capturing=new AbortController();
+      const current=()=>this.capturing===capture&&camera.dialog.open;
+      const flash=camera.feedback("التُقطت الصفحة "+(this.shots.length+1)).then(done=>{
+        if(done&&current())camera.status.textContent="جارٍ تجهيز الصفحة…";
+      });
+      this.shotControls();
       try{
         await Activity.afterPaint();
         if(current())await this.addPage(canvas,current);
@@ -163,260 +162,56 @@ const ContractFiles = {
       }finally{
         canvas.width=canvas.height=0;
         await flash;
-        if(this.capturing===capture){this.capturing=null;if(camera.dialog.open)this.showShots();}
+        if(this.capturing===capture){
+          this.capturing=null;
+          if(camera.dialog.dataset.cameraState==="live")camera.status.textContent="";
+          this.shotControls();
+        }
       }
     };
     $("signedFinish").onclick = () => this.attach(this.shots);
     $("signedClose").onclick = () => $("signedDialog").close();
     $("signedDialog").addEventListener("close",()=>{
       if($("signedDialog").open)return;
-      if(this.cropDialog?.open)this.cropDialog.close();
-      if(this.shotReview?.open)this.shotReview.close();
-      this.sources.clear();
-      this.signedAttempt=null;
-      this.appendSigned=false;
-      this.capturing=null;
-      for(const src of this.shots)URL.revokeObjectURL(src);
-      this.shots=[];this.showShots();
+      this.resetShots();
     });
     $("layoutPrint").onclick = () => this.editLayout();
   },
-  async jpeg(canvas,quality=.84){
-    const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",quality));
-    if(!blob)throw Error("تعذّر تجهيز صورة الصفحة.");
-    return blob;
+  resetShots(){
+    this.capturing?.abort();
+    this.capturing=null;
+    if(this.shotReview?.open)this.shotReview.close();
+    this.signedAttempt=null;
+    this.appendSigned=false;
+    for(const src of this.shots)URL.revokeObjectURL(src);
+    this.shots=[];
+    this.showShots();
   },
-  async signedPage(source){
-    // 150 dpi on the long edge of A4. Keep the higher-resolution source
-    // available only for the crop editor. Never enlarge a smaller capture.
-    const {width,height}=source,limit=Math.round(297*150/25.4);
-    const scale=Math.min(1,limit/Math.max(width,height));
-    let page=source;
-    try{
-      if(scale<1){
-        page=document.createElement("canvas");
-        page.width=Math.max(2,Math.round(width*scale));
-        page.height=Math.max(2,Math.round(height*scale));
-        const ctx=page.getContext("2d",{willReadFrequently:true});
-        ctx.imageSmoothingQuality="high";
-        ctx.drawImage(source,0,0,page.width,page.height);
-      }
-      this.enhanceScan(page);
-      const jpeg=await this.jpeg(page,.76);
-      // Avoid excessive loss on noisy scans and keep signatures in colour.
-      if(jpeg.size<=500000)return jpeg;
-      const smaller=await this.jpeg(page,.66);
-      return smaller.size<jpeg.size?smaller:jpeg;
-    }finally{if(page!==source)page.width=page.height=0;}
+  signedPage(source){
+    return DocumentScan.process(source,this.capturing?.signal);
   },
-  photoCanvas(image){
-    const width=image.naturalWidth,height=image.naturalHeight;
-    const scale=Math.min(1,2340/Math.max(width,height)),canvas=document.createElement("canvas");
-    canvas.width=Math.max(2,Math.round(width*scale));canvas.height=Math.max(2,Math.round(height*scale));
-    const ctx=canvas.getContext("2d");
-    ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
-    ctx.drawImage(image,0,0,canvas.width,canvas.height);
-    return canvas;
-  },
-  pageBounds(w,h){
-    return [{x:0,y:0},{x:w-1,y:0},{x:w-1,y:h-1},{x:0,y:h-1}];
-  },
-  async renderPage(image,corners){
-    const corrected=DocumentScan.rectify(image,corners);
-    if(!corrected)throw Error("حرّك النقاط إلى زوايا الورقة الأربع.");
-    try{
-      return await this.signedPage(corrected);
-    }finally{corrected.width=corrected.height=0;}
-  },
-  async addPage(canvas,current){
-    const {width:w,height:h}=canvas;
-    // Retain only a compressed local source until the dialog closes. Never
-    // apply a second correction to an already corrected or enhanced image.
-    const blob=await this.jpeg(canvas,.94);
+  async addPage(source,current){
+    const result=await this.signedPage(source);
     if(!current())return;
-    const result=await this.signedPage(canvas);
-    if(!current())return;
-    const src=URL.createObjectURL(result);
-    this.sources.set(src,{blob,corners:this.pageBounds(w,h),width:w,height:h});
-    this.shots.push(src);
+    this.signedAttempt=null;
+    this.shots.push(URL.createObjectURL(result));
     this.showShots();
   },
   async importPages(files){
     if(this.uploading||this.capturing)return;
-    const task=this.capturing=Symbol(),current=()=>this.capturing===task&&$("signedDialog").open;
-    this.showShots();
+    const task=this.capturing=new AbortController(),current=()=>this.capturing===task&&$("signedDialog").open;
+    this.shotControls();
     try{
       for(const file of files){
         if(!current())return;
         if(file.size>50000000)throw Error("ملف السكان كبير جداً");
-        const image=new Image(),url=URL.createObjectURL(file);
-        let frame;
-        try{
-          image.src=url;await image.decode();
-          if(!current())return;
-          frame=this.photoCanvas(image);
-          await this.addPage(frame,current);
-        }finally{
-          URL.revokeObjectURL(url);image.removeAttribute("src");
-          if(frame)frame.width=frame.height=0;
-        }
+        await this.addPage(file,current);
       }
     }catch(error){if(current())await Feedback.error(error);}
-    finally{if(this.capturing===task){this.capturing=null;this.showShots();}}
-  },
-  editBounds(src){
-    const source=this.sources.get(src);
-    if(!source||this.cropDialog?.open)return;
-    const {width:w,height:h}=source;
-    const dialog=this.cropDialog=document.createElement("dialog");
-    dialog.className="scan-review capture-studio scan-adjust";dialog.dir="rtl";
-    dialog.setAttribute("aria-label","تعديل حدود الورقة");
-    dialog.innerHTML='<header><h2>اسحب النقاط إلى زوايا الورقة</h2><button data-cancel>رجوع</button></header>'+
-      '<div class="scan-stage" dir="ltr"><div class="scan-photo"><div class="scan-window"><img alt="الصورة الأصلية" draggable="false"></div>'+
-      '<svg aria-hidden="true" preserveAspectRatio="none"><polygon vector-effect="non-scaling-stroke"/></svg></div></div>'+
-      '<footer><button data-full>كامل الصورة</button><button data-turn>تدوير</button><button data-apply disabled>اعتماد القصّ</button></footer>';
-    const photo=dialog.querySelector(".scan-photo"),image=photo.querySelector("img"),polygon=photo.querySelector("polygon");
-    const apply=dialog.querySelector("[data-apply]"),url=URL.createObjectURL(source.blob);
-    let corners=source.corners.map(p=>({...p}));
-    // Reopen a manual selection with some surrounding space to move the handles.
-    let left,top,viewW,viewH;
-    const fit=full=>{
-      const extent=(key,max)=>{
-        if(full)return [0,max];
-        const values=corners.map(p=>p[key]),min=Math.min(...values),end=Math.max(...values);
-        const pad=(end-min)*.16;
-        const start=Math.max(0,min-pad);
-        return [start,Math.min(max,end+pad)-start];
-      };
-      [left,viewW]=extent("x",w);[top,viewH]=extent("y",h);
-      photo.style.setProperty("--aspect",viewW/viewH);
-      Object.assign(image.style,{width:w/viewW*100+"%",height:h/viewH*100+"%",left:-left/viewW*100+"%",top:-top/viewH*100+"%"});
-      polygon.parentElement.setAttribute("viewBox",[left,top,viewW,viewH].join(" "));
-    };
-    fit(false);
-    const lens=document.createElement("canvas");lens.className="scan-lens";
-    lens.width=lens.height=176;lens.hidden=true;lens.ariaHidden="true";photo.parentElement.append(lens);
-    const magnify=(point,rect)=>{
-      if(!image.naturalWidth)return;
-      const ctx=lens.getContext("2d"),span=32*viewW/rect.width;
-      lens.hidden=false;lens.style.left=point.x>left+viewW/2?"0":"auto";lens.style.right=point.x>left+viewW/2?"auto":"0";
-      ctx.fillStyle="#11191c";ctx.fillRect(0,0,176,176);
-      ctx.drawImage(image,point.x-span/2,point.y-span/2,span,span,0,0,176,176);
-      ctx.beginPath();
-      for(const [a,b] of [[58,82],[94,118]]){
-        ctx.moveTo(a,88);ctx.lineTo(b,88);ctx.moveTo(88,a);ctx.lineTo(88,b);
-      }
-      ctx.lineWidth=5;ctx.strokeStyle="#093e38";ctx.stroke();
-      ctx.lineWidth=2;ctx.strokeStyle="#90e4ce";ctx.stroke();
-    };
-    const handles=corners.map((_,i)=>{
-      const button=document.createElement("button");button.type="button";
-      button.ariaLabel="زاوية "+(i+1);button.className="scan-corner";photo.append(button);
-      const update=(x,y)=>{
-        const next=corners.slice();
-        next[i]={x:Math.max(left,Math.min(left+viewW-1,x)),y:Math.max(top,Math.min(top+viewH-1,y))};
-        if(next.every((p,j)=>DocumentScan.cross(p,next[(j+1)%4],next[(j+2)%4])>w*h*.008)){
-          corners=next;draw();
-        }
-      };
-      let drag;
-      button.onpointerdown=e=>{
-        if(!e.isPrimary||e.button!==0)return;
-        button.setPointerCapture(e.pointerId);
-        drag={x:e.clientX,y:e.clientY,rect:photo.getBoundingClientRect(),point:corners[i]};
-        magnify(corners[i],drag.rect);
-      };
-      button.onpointermove=e=>{
-        if(!drag||!button.hasPointerCapture(e.pointerId))return;
-        update(drag.point.x+(e.clientX-drag.x)*viewW/drag.rect.width,drag.point.y+(e.clientY-drag.y)*viewH/drag.rect.height);
-        magnify(corners[i],drag.rect);
-      };
-      button.onlostpointercapture=()=>{drag=null;lens.hidden=true;};
-      button.onkeydown=e=>{
-        const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
-        if(!delta)return;
-        e.preventDefault();const step=e.shiftKey?10:1;
-        update(corners[i].x+delta[0]*step,corners[i].y+delta[1]*step);
-      };
-      return button;
-    });
-    const draw=()=>{
-      polygon.setAttribute("points",corners.map(p=>p.x+","+p.y).join(" "));
-      handles.forEach((button,i)=>{
-        button.style.left=100*(corners[i].x-left)/viewW+"%";button.style.top=100*(corners[i].y-top)/viewH+"%";
-        button.textContent=i===0?"١":"";
-      });
-    };
-    dialog.querySelector("[data-full]").onclick=()=>{corners=this.pageBounds(w,h);fit(true);draw();};
-    dialog.querySelector("[data-turn]").onclick=()=>{corners.unshift(corners.pop());draw();};
-    dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();
-    apply.onclick=async()=>{
-      apply.disabled=true;
-      try{
-        await Activity.afterPaint();
-        if(!dialog.open)return;
-        const chosen=corners.slice(),blob=await this.renderPage(image,chosen);
-        const index=this.shots.indexOf(src);
-        if(!dialog.open||index<0)return;
-        const next=URL.createObjectURL(blob);
-        this.sources.delete(src);this.sources.set(next,{...source,corners:chosen});
-        this.shots[index]=next;this.showShots();
-        dialog.close();this.previewShot(next,index+1);
-        URL.revokeObjectURL(src);
-      }catch(error){if(dialog.open)await Feedback.error(error);}
-      finally{apply.disabled=false;}
-    };
-    dialog.onclose=()=>{
-      image.removeAttribute("src");URL.revokeObjectURL(url);dialog.remove();
-      if(this.cropDialog===dialog)this.cropDialog=null;
-    };
-    document.body.append(dialog);dialog.showModal();draw();
-    image.onload=()=>{apply.disabled=false;};
-    image.onerror=()=>{dialog.close();Feedback.error(Error("تعذّر فتح صورة الصفحة."));};
-    image.src=url;
-  },
-  enhanceScan(canvas) {
-    // Estimate the paper tone from bright pixels in each region. Interpolation
-    // evens out lighting across the sheet while retaining coloured stamps and ink.
-    const ctx=canvas.getContext("2d"),{width:w,height:h}=canvas;
-    const image=ctx.getImageData(0,0,w,h),p=image.data,tile=96;
-    const cols=Math.ceil(w/tile),rows=Math.ceil(h/tile),paper=new Float32Array(cols*rows);
-    for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
-      const hist=new Uint16Array(256);let count=0;
-      for(let j=y*tile;j<Math.min(h,(y+1)*tile);j+=4)for(let i=x*tile;i<Math.min(w,(x+1)*tile);i+=4){
-        const k=4*(j*w+i);hist[(p[k]*54+p[k+1]*183+p[k+2]*19)>>8]++;count++;
-      }
-      let level=255,bright=0;
-      while(level>0&&(bright+=hist[level])<count*0.15)level--;
-      paper[y*cols+x]=Math.max(145,level);
-    }
-    const columns=new Uint16Array(w),fractions=new Float32Array(w),tone=new Float32Array(cols);
-    for(let x=0;x<w;x++){
-      const gx=Math.max(0,x/tile-.5);
-      columns[x]=Math.floor(gx);fractions[x]=gx-columns[x];
-    }
-    for(let y=0,k=0;y<h;y++){
-      const gy=Math.max(0,y/tile-0.5),a=Math.floor(gy),b=Math.min(a+1,rows-1),fy=gy-a;
-      for(let i=0;i<cols;i++)tone[i]=paper[a*cols+i]*(1-fy)+paper[b*cols+i]*fy;
-      for(let x=0;x<w;x++,k+=4){
-        const i=columns[x],left=tone[i],right=tone[i+1]??left;
-        const gain=260/(left+(right-left)*fractions[x]);
-        p[k]=p[k]*gain-7;p[k+1]=p[k+1]*gain-7;p[k+2]=p[k+2]*gain-7;
-      }
-    }
-    ctx.putImageData(image,0,0);
+    finally{if(this.capturing===task){this.capturing=null;this.shotControls();}}
   },
   async imageBytes(file){
-    const url=URL.createObjectURL(file),image=new Image();
-    let canvas;
-    try{
-      image.src=url;await image.decode();
-      canvas=this.photoCanvas(image);
-      return (await this.signedPage(canvas)).arrayBuffer();
-    }finally{
-      if(canvas)canvas.width=canvas.height=0;
-      URL.revokeObjectURL(url);
-    }
+    return (await this.signedPage(file)).arrayBuffer();
   },
   showShots() {
     const list = $("signedShots");
@@ -431,15 +226,23 @@ const ContractFiles = {
       b.onclick=()=>this.previewShot(src,i+1);
       remove.type="button";remove.title=remove.ariaLabel="حذف الصفحة "+(i+1);
       remove.onclick = () => {
+        this.signedAttempt=null;
         URL.revokeObjectURL(src);
-        this.sources.delete(src);
         this.shots.splice(i, 1);
         this.showShots();
       };
       tile.append(b,remove);list.append(tile);
     });
-    $("signedFinish").disabled = this.capturing!=null||!this.shots.length;
-    $("signedDevice").disabled = this.capturing!=null;
+    this.shotControls();
+  },
+  shotControls(){
+    const busy=!!(this.capturing||this.uploading),camera=this.camera;
+    $("signedFinish").disabled=busy||!this.shots.length;
+    $("signedDevice").disabled=busy;
+    if(busy)camera.dialog.setAttribute("aria-busy","true");
+    else camera.dialog.removeAttribute("aria-busy");
+    camera.lens.disabled=camera.retry.disabled=busy;
+    camera.shutter.disabled=busy||camera.dialog.dataset.cameraState!=="live"||camera.frame.hasAttribute("data-captured");
   },
   previewShot(src,pageNumber) {
     if(!this.shotReview){
@@ -448,7 +251,7 @@ const ContractFiles = {
       dialog.setAttribute("aria-labelledby","scanReviewTitle");
       dialog.innerHTML='<header><h2 id="scanReviewTitle"></h2><button type="button" data-back>رجوع</button></header>'+
         '<div class="scan-review-area" dir="ltr"><img alt="الصفحة الملتقطة"></div>'+
-        '<footer><button type="button" data-bounds>تعديل الحدود</button><button type="button" data-plus aria-label="تكبير الصفحة">+</button><button type="button" data-fit>ملاءمة</button><button type="button" data-minus aria-label="تصغير الصفحة">−</button></footer>';
+        '<footer><button type="button" data-plus aria-label="تكبير الصفحة">+</button><button type="button" data-fit>ملاءمة</button><button type="button" data-minus aria-label="تصغير الصفحة">−</button></footer>';
       document.body.append(dialog);
       const area=dialog.querySelector(".scan-review-area"),image=area.firstChild;
       const zoom=(next)=>{
@@ -473,14 +276,13 @@ const ContractFiles = {
     const dialog=this.shotReview;
     dialog.querySelector("h2").textContent="معاينة الصفحة "+pageNumber;
     dialog.querySelector("img").src=src;
-    dialog.querySelector("[data-bounds]").onclick=()=>this.editBounds(src);
     if(!dialog.open)dialog.showModal();
     dialog.querySelector("[data-fit]").click();
   },
   async open(entry) {
     if(this.uploading||$("signedDialog").open||this.choosingSigned)return;
-    this.signedAttempt=null;
-    this.appendSigned=false;
+    // A new record can open before the previous dialog's queued close event.
+    this.resetShots();
     if(entry.cloudSigned||Archive.signed(entry)){
       this.choosingSigned=true;
       try{
@@ -494,8 +296,6 @@ const ContractFiles = {
     }
     $("signedMode").textContent=this.appendSigned?"إضافة صفحات إلى النسخة الموقّعة":entry.cloudSigned||Archive.signed(entry)?"استبدال النسخة الموقّعة":"النسخة الموقّعة";
     this.entry = entry;
-    this.shots = [];
-    this.showShots();
     $("signedFolder").hidden=Cloud.enabled||typeof showDirectoryPicker!=="function";
     $("signedStatus").hidden=Cloud.enabled||!this.folder;
     $("signedStatus").textContent=this.folder?"مجلد الحفظ: "+this.folder.name:"";
@@ -503,7 +303,7 @@ const ContractFiles = {
     this.camera.start();
   },
   async attach(files) {
-    if(this.uploading||!files.length)return;
+    if(this.uploading||this.capturing||!files.length)return;
     const dialog=$("signedDialog"),entry=this.entry;
     if(!entry)return;
     const release=Activity.lock("جارٍ حفظ النسخة الموقّعة");
@@ -538,10 +338,11 @@ const ContractFiles = {
         files=[await (await fetch(url)).blob(),...files];
       }
       const pdf = await PDFLib.PDFDocument.create();
-      for (const file of files) {
-        if (typeof file !== "string" && file.size > 50000000)
-          throw Error("ملف السكان كبير جداً");
-        const type = typeof file === "string" ? "image/jpeg" : file.type||(/\.pdf$/i.test(file.name)?"application/pdf":"");
+      for (const item of files) {
+        const prepared=typeof item==="string";
+        const file=prepared?await (await fetch(item)).blob():item;
+        if (file.size > 50000000)throw Error("ملف السكان كبير جداً");
+        const type=file.type||(/\.pdf$/i.test(file.name)?"application/pdf":"");
         if (type === "application/pdf") {
           if(files.length===1&&Cloud.enabled&&file.size>15000000)throw Error("حجم النسخة يتجاوز ١٥ ميغابايت.");
           const bytes=await file.arrayBuffer();
@@ -551,15 +352,8 @@ const ContractFiles = {
           for (const p of await pdf.copyPages(source, source.getPageIndices()))
             pdf.addPage(p);
         } else if (/^image\/(png|jpeg)$/.test(type)) {
-          const bytes=typeof file==="string"?await (await fetch(file)).arrayBuffer():await this.imageBytes(file);
-          const im=await pdf.embedJpg(bytes);
-          const p = pdf.addPage(PDFLib.PageSizes.A4),
-            size = im.scaleToFit(p.getWidth(), p.getHeight());
-          p.drawImage(im, {
-            x: (p.getWidth() - size.width) / 2,
-            y: (p.getHeight() - size.height) / 2,
-            ...size,
-          });
+          const bytes=prepared?await file.arrayBuffer():await this.imageBytes(file);
+          await DocumentScan.appendPage(pdf,bytes);
         } else throw Error("اختر PDF أو صورة JPG / PNG");
       }
       if (!original&&!pdf.getPageCount()) return;
@@ -602,7 +396,7 @@ const ContractFiles = {
       release();
       this.uploading=false;dialog.removeAttribute("aria-busy");dialog.oncancel=null;
       controls.forEach(b=>{b.disabled=false;});
-      this.camera.shutter.disabled=dialog.dataset.cameraState!=="live"||this.camera.frame.hasAttribute("data-captured");
+      this.shotControls();
     }
     if(error)await Feedback.error(error);else if(message)await Feedback.notice(message);
   },

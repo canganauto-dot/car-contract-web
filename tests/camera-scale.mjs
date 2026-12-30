@@ -42,7 +42,8 @@ test("Only the customer portrait zooms, independently of app scale and previous 
         if(window.fixedLens)throw new DOMException("fixed lens","NotSupportedError");
         zoom=constraints.advanced?.[0]?.zoom;
       };
-      window.showQR=id=>{clearInterval(timer);window.fixtureQRCode(id);};
+      // Send the last frame even when the timer stopped between two stream ticks.
+      window.showQR=id=>{clearInterval(timer);window.fixtureQRCode(id);track.requestFrame?.();};
       return stream;
     };
     navigator.mediaDevices.enumerateDevices=async()=>[];
@@ -112,7 +113,8 @@ test("Only the customer portrait zooms, independently of app scale and previous 
     };
     return [canvas.width,canvas.height,redEdge(12),redEdge(canvas.width-12)];
   });
-  assert.deepEqual(shot,[720,1018,true,true],"saved A4 JPEG includes both edges at 1×");
+  // The A4 warp measures between the first and last pixel centres.
+  assert.deepEqual(shot,[719,1017,true,true],"saved A4 JPEG includes both edges at 1×");
   await close(signed);
   await page.evaluate(()=>{window.fixtureZoom=1;return ContractFiles.open({data:{}});});
   await signed.locator(".capture-shutter:enabled").waitFor();

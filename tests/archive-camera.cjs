@@ -55,50 +55,130 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
    return {frame:video.width/video.height,width:im.width,height:im.height,left:g.getImageData(2,8,1,1).data[1],right:g.getImageData(im.width-3,8,1,1).data[1]};
   });assert.ok(Math.abs(info.frame-210/297)<0.003);assert.ok(Math.abs(info.width/info.height-210/297)<0.002);
   assert.ok(info.left>220 && info.right>220);
-  const ink=await page.evaluate(()=>{
+  const ink=await page.evaluate(async()=>{
    const c=document.createElement("canvas");c.width=600;c.height=849;
    const g=c.getContext("2d"),background=g.createLinearGradient(0,0,600,0);
    background.addColorStop(0,"#a0a0a0");background.addColorStop(1,"#eeeeee");
    g.fillStyle=background;g.fillRect(0,0,600,849);
    g.fillStyle="#191919";g.fillRect(30,50,30,4);g.fillStyle="#2843aa";g.fillRect(30,97,30,6);
-   ContractFiles.enhanceScan(c);
+   g.fillStyle="#8d8d8d";g.fillRect(30,150,30,1);
+   const blob=await ContractFiles.signedPage(c),img=await createImageBitmap(blob);
+   g.drawImage(img,0,0,c.width,c.height);img.close();
    const pixel=y=>[...g.getImageData(40,y,1,1).data];
-   return {paper:pixel(20),text:pixel(52),stamp:pixel(99),bytes:c.toDataURL("image/jpeg",.84).length*.75};
+   return {paper:pixel(20),text:pixel(52),stamp:pixel(99),rule:pixel(150),bytes:blob.size};
   });
   assert.ok(ink.paper[0]>235&&ink.text[0]<60&&ink.stamp[2]>ink.stamp[0]+80);
+  assert.ok(ink.paper[0]-ink.rule[0]>20,"fine grey ruling remains distinct from the paper");
   assert.ok(ink.bytes<70000);
-  const compact=await page.evaluate(async()=>{
+  const folded=await page.evaluate(async()=>{
+   const c=document.createElement("canvas");c.width=520;c.height=680;
+   const g=c.getContext("2d");
+   g.fillStyle="#303133";g.fillRect(0,0,c.width,c.height);
+   // Top right corner is hidden beneath a turned page. Keep marks beside
+   // both visible edges and at the foot, outside the inset document.
+   g.fillStyle="#eee";g.beginPath();g.moveTo(68,74);g.lineTo(359,74);
+   g.lineTo(447,148);g.lineTo(447,608);g.lineTo(68,608);g.closePath();g.fill();
+   g.strokeStyle="#15151a";g.lineWidth=5;g.strokeRect(109,166,293,338);
+   const marks=[[224,91],[430,270],[92,592]];
+   g.fillStyle="#183cb9";for(const [x,y] of marks)g.fillRect(x-6,y-6,12,12);
+   const image=await createImageBitmap(await ContractFiles.signedPage(c));
+   const size=[image.width,image.height];
+   g.drawImage(image,0,0,379,534);image.close();
+   const colours=marks.map(([x,y])=>{const [r,,b]=g.getImageData(x-68,y-74,1,1).data;return b-r;});
+   return {size,colours};
+  });
+  assert(folded.colours.every(v=>v>100)&&Math.abs(folded.size[1]-534)<12,JSON.stringify(folded));
+  console.log("PASS turned page at the staple preserves the visible edge marks and footer");
+  const quality=await page.evaluate(async()=>{
    const sheet=document.createElement("canvas");sheet.width=1654;sheet.height=2340;
    const pen=sheet.getContext("2d");
    pen.fillStyle="white";pen.fillRect(0,0,sheet.width,sheet.height);
    pen.fillStyle="black";pen.font="22px sans-serif";
    for(let y=70;y<2150;y+=42)pen.fillText("عقد تجريبي  •  رقم المركبة  10458  •  ABC123456789  •  12,550,000  •  تاريخ البيع  01/12/2026",84,y);
    pen.fillStyle="#1e48b8";pen.fillRect(200,2200,75,34);
-   const original=await ContractFiles.jpeg(sheet,.84);
-   const compact=await ContractFiles.signedPage(sheet);
+   const original=await new Promise(resolve=>sheet.toBlob(resolve,"image/jpeg",.84));
+   // Compare the JPEG quantization table to this browser's own 50% encoder.
+   // Checking file size alone cannot catch a change of quality or a second encode.
+   const jpegTable=async blob=>{
+     const bytes=new Uint8Array(await blob.arrayBuffer());
+     let i=2;
+     while(i+4<bytes.length&&bytes[i]===255){
+       const len=(bytes[i+2]<<8)+bytes[i+3];
+       if(bytes[i+1]===0xdb)return Array.from(bytes.slice(i+4,i+2+len));
+       if(len<2||bytes[i+1]===0xda)break;
+       i+=len+2;
+     }
+     throw Error("Missing JPEG quantization table");
+   };
+   const target=await jpegTable(await new Promise(resolve=>sheet.toBlob(resolve,"image/jpeg",.50)));
+   const direct=await ContractFiles.signedPage(sheet);
    const imported=await ContractFiles.imageBytes(original);
-   const cropped=await ContractFiles.renderPage(sheet,ContractFiles.pageBounds(sheet.width,sheet.height));
+   const Worker=window.Worker;
+   let local;
+   try{window.Worker=undefined;local=await ContractFiles.signedPage(sheet);}
+   finally{window.Worker=Worker;}
    const result=[];
-   for(const source of [compact,new Blob([imported],{type:"image/jpeg"}),cropped]){
+   for(const source of [direct,new Blob([imported]),local]){
     const im=await createImageBitmap(source);
     const c=document.createElement("canvas");c.width=im.width;c.height=im.height;
     const ctx=c.getContext("2d");ctx.drawImage(im,0,0);
-    const color=ctx.getImageData(177,1660,1,1).data;
+    const color=ctx.getImageData(im.width*.143,im.height*.947,1,1).data;
     const ink=ctx.getImageData(60,20,760,50).data;
-    result.push({width:im.width,height:im.height,size:source.size,blue:color[2]-color[0],
+    const signature=Array.from(new Uint8Array(await source.slice(0,2).arrayBuffer()));
+    result.push({width:im.width,height:im.height,size:source.size,signature,atFifty:JSON.stringify(await jpegTable(source))===JSON.stringify(target),blue:color[2]-color[0],
      dark:ink.filter((v,i)=>i%4===0&&v<85).length});
     im.close();
    }
    return {result,initial:original.size};
   });
-  for(const shot of compact.result){
-    assert.equal(shot.height,1754);assert.ok(Math.abs(shot.width-1240)<=1);
+  for(const shot of quality.result){
+    // The scanner uses the distance between the first and last pixel centres.
+    assert.ok(shot.height===2339&&shot.width===1654,JSON.stringify(shot));
     assert.ok(shot.blue>90&&shot.dark>200,"small text and the coloured stamp survive compression");
-    assert.ok(shot.size<compact.initial,"camera, imported image and manual crop all shrink");
+    assert.deepEqual(shot.signature,[0xff,0xd8],"full-colour JPEG for both capture and import");
+    assert.ok(shot.atFifty,"camera, imported photo and worker fallback must use the selected 50% quality");
+    assert.ok(shot.size<500000,"dense page remains compact at the selected quality");
   }
-  console.log("A4 fixture bytes before and after",compact.initial,compact.result.map(r=>r.size));
-  // Switch content inside the same frame. A skewed sheet, thick border and
-  // table lines must not change the selected region or straighten the image.
+  assert.deepEqual(quality.result[0],quality.result[2],"processing without a worker retains the same ink and dimensions");
+  console.log("A4 fixture bytes before and after",quality.initial,quality.result.map(r=>r.size));
+  const tinted=await page.evaluate(async()=>{
+    // Simulate a shaded form photographed on a phone, including fine grey
+    // ruling and a few pixels of red and blue varying from the main print.
+    const sheet=document.createElement("canvas");sheet.width=1060;sheet.height=1499;
+    const g=sheet.getContext("2d",{willReadFrequently:true});
+    g.fillStyle="white";g.fillRect(0,0,1060,1499);
+    g.font="21px sans-serif";
+    for(let y=60;y<1400;y+=94){
+      g.fillStyle="#d7e6eb";g.fillRect(50,y,960,28);
+      g.fillStyle="#3a5568";g.fillRect(870,y,140,64);
+      g.fillStyle="#182c40";g.fillText("TEST 123456789   1,500,000",160,y+54);
+      g.fillStyle="#cccccc";g.fillRect(50,y+64,960,1);
+    }
+    g.fillStyle="#bc1821";g.fillRect(65,1455,10,3);
+    g.fillStyle="#1938c1";g.fillRect(95,1455,10,3);
+    const pixels=g.getImageData(0,0,1060,1499);
+    let seed=33;
+    for(let i=0;i<pixels.data.length;i++){
+      if(i%4!==3)pixels.data[i]+=((seed=seed*16807%2147483647)%9)-4;
+    }
+    g.putImageData(pixels,0,0);
+    const blob=await ContractFiles.signedPage(sheet),im=await createImageBitmap(blob);
+    // Sample only the returned scan. Leftover source pixels outside a bad
+    // crop would make missing footer stamps look present.
+    sheet.width=im.width; sheet.height=im.height;
+    g.drawImage(im,0,0);im.close();
+    const px=(x,y)=>[...g.getImageData(x,y,1,1).data];
+    return {bytes:blob.size,width:sheet.width,height:sheet.height,red:px(70,1456),blue:px(100,1456),
+      line:px(90,124)[0],paper:px(90,130)[0]};
+  });
+  assert.ok(tinted.width>=1059&&tinted.height>=1498,"the inside table must not crop the A4 sheet");
+  assert.ok(tinted.bytes<350000&&tinted.paper-tinted.line>20,JSON.stringify(tinted));
+  // JPEG chroma subsampling softens these three-pixel strokes. Both must
+  // still be visibly coloured and on the correct side of the spectrum.
+  assert.ok(tinted.red[0]-Math.max(tinted.red[1],tinted.red[2])>50&&
+    tinted.blue[2]-Math.max(tinted.blue[0],tinted.blue[1])>50,JSON.stringify(tinted));
+  console.log("PASS noisy form retains thin lines and both pen colours",tinted.bytes);
+  // Correct the sheet after capture. Never follow an inner border at the expense of a margin mark.
   await page.evaluate(()=>{window.skewedPaper=true;});
   await page.waitForFunction(()=>{
     const c=document.createElement("canvas"),g=c.getContext("2d");
@@ -107,26 +187,21 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   });
   await page.locator("#signedCapture").press("Enter");
   await page.waitForFunction(()=>ContractFiles.shots.length===2&&!ContractFiles.capturing);
-  const saved=await page.evaluate(()=>ContractFiles.shots.map(src=>{
-    const {width,height,corners}=ContractFiles.sources.get(src);
-    return {width,height,corners};
-  }));
-  assert.deepEqual(saved[0],saved[1]);
-  assert.deepEqual(saved[1].corners,[{x:0,y:0},{x:508,y:0},{x:508,y:719},{x:0,y:719}]);
+  assert(await page.evaluate(()=>!("sources" in ContractFiles)),"only the processed page is retained");
   const scan=await page.evaluate(async()=>{
     const url=ContractFiles.shots[1],file=await (await fetch(url)).blob(),image=await createImageBitmap(file);
     const canvas=document.createElement("canvas");canvas.width=210;canvas.height=297;
     const ctx=canvas.getContext("2d");ctx.drawImage(image,0,0,210,297);
     const corners=[[6,6],[204,6],[204,291],[6,291]].map(([x,y])=>ctx.getImageData(x,y,1,1).data[0]);
-    const left=ctx.getImageData(23,0,18,297).data;let red=0;
+    const left=ctx.getImageData(0,0,42,297).data;let red=0;
     for(let i=0;i<left.length;i+=4)if(left[i]>left[i+1]+65&&left[i]>left[i+2]+65)red++;
     const result={ratio:image.width/image.height,size:file.size,type:file.type,corners,local:url.startsWith("blob:"),red};
     image.close();return result;
   });
   assert(scan.red>24,'a mark outside the interior frame must remain on the scanned sheet');
   assert(scan.local&&scan.type==="image/jpeg"&&scan.size<120000);
-  assert(Math.abs(scan.ratio-210/297)<.003&&scan.corners.every(v=>v<150),JSON.stringify(scan));
-  console.log("PASS live A4 frame keeps the margins around skewed paper and interior rules");
+  assert(Math.abs(scan.ratio-210/297)<.003&&scan.corners.every(v=>v>185),JSON.stringify(scan));
+  console.log("PASS one shot corrects skew and keeps marks outside the inner frame");
   await signed.getByRole("button",{name:"معاينة الصفحة 2",exact:true}).click();
   const review=page.getByRole("dialog",{name:"معاينة الصفحة 2"});
   const before=await review.locator("img").boundingBox();
@@ -134,26 +209,26 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   await review.getByRole("button",{name:"تكبير الصفحة"}).click();
   assert((await review.locator("img").boundingBox()).width>before.width*1.9);
   await page.setViewportSize({width:390,height:710});
-  const old=await page.evaluate(()=>ContractFiles.shots[1]);
-  await review.locator("[data-bounds]").click();
-  const adjust=page.locator(".scan-adjust"),knob=adjust.locator(".scan-corner").first();
-  await adjust.locator("[data-apply]:enabled").waitFor();
-  await page.waitForTimeout(320);
-  const bounds=await knob.boundingBox();
-  assert((await adjust.locator(".scan-photo").boundingBox()).height>320);
-  assert(bounds.width>36&&bounds.x>=0&&bounds.y>=0);
-  await page.mouse.move(bounds.x+22,bounds.y+22);
-  await page.mouse.down();await page.mouse.move(bounds.x+34,bounds.y+31);
-  assert(await adjust.locator(".scan-lens").isVisible());
-  if(process.env.TEST_SCREENSHOTS)await page.screenshot({path:'work/crop-qa.png'});
-  await page.mouse.up();assert(await adjust.locator(".scan-lens").isHidden());
-  assert((await knob.boundingBox()).x>bounds.x+9);
-  await adjust.locator("[data-apply]").click();await adjust.waitFor({state:"detached"});
-  assert(await page.evaluate(old=>!ContractFiles.sources.has(old)&&ContractFiles.sources.size===2&&ContractFiles.shots[1]!==old,old));
-  console.log("PASS drag corners and reprocess a local original at phone size");
+  assert.equal(await page.locator("[data-bounds],.scan-adjust").count(),0,"preview has no processing options");
   await review.getByRole("button",{name:"رجوع"}).click();assert.equal(await signed.locator(".capture-thumbnail").count(),2);
   await signed.getByRole("button",{name:"حذف الصفحة 1",exact:true}).click();assert.equal(await signed.locator(".capture-thumbnail").count(),1);
-  await page.locator("#signedClose").click();await page.waitForFunction(()=>window.fixtureTrack.readyState==="ended"&&!ContractFiles.shots.length&&!ContractFiles.sources.size);
+  // Hold a transferred frame until close. A stale scan must never attach to another record.
+  await page.evaluate(()=>{
+    window.realWorker=window.Worker;
+    window.Worker=class {
+      postMessage(){window.processing=true;}
+      terminate(){window.terminated=true;}
+    };
+  });
+  await signed.locator("#signedCapture").click();
+  await page.waitForFunction(()=>window.processing);
+  await page.waitForTimeout(380);
+  for(const id of ["signedCapture","signedFinish","signedDevice"])
+    assert(await signed.locator("#"+id).isDisabled(),"busy until the processed page is ready");
+  await page.locator("#signedClose").click();await page.waitForFunction(()=>window.fixtureTrack.readyState==="ended"&&!ContractFiles.shots.length);
+  assert(await page.evaluate(()=>window.terminated&&!ContractFiles.capturing));
+  await page.evaluate(()=>{window.Worker=realWorker;});
+  console.log("PASS close cancels processing and releases all pending shots");
   await page.evaluate(()=>Services.openCamera());await fits(portrait,"#takeCustomerPhoto");
   assert.equal(await portrait.locator("#cameraZoomValue").innerText(),"110%");
   await portrait.locator("#cameraFrame").hover();await page.mouse.wheel(0,-100);
@@ -201,22 +276,87 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   });
   await page.locator("#signedInput").setInputFiles({name:"paper.png",mimeType:"image/png",buffer:Buffer.from(bytes,"base64")});
   await page.waitForFunction(()=>ContractFiles.shots.length===1&&!ContractFiles.capturing);
-  const sizes=await page.evaluate(async()=>{
+  const sizes=await page.evaluate(async bytes=>{
     const src=ContractFiles.shots[0],photo=await (await fetch(src)).blob();
-    const original=ContractFiles.sources.get(src).blob;
+    const original=await (await fetch("data:image/png;base64,"+bytes)).blob();
     const mixed=await ContractFiles.imageBytes(original);
     const sizes=[];
-    for(const blob of [photo,new Blob([mixed],{type:"image/jpeg"})]){
+    for(const blob of [photo,new Blob([mixed])]){
       const bitmap=await createImageBitmap(blob);
       sizes.push([bitmap.width,bitmap.height]);bitmap.close();
     }
     return sizes;
-  });
-  assert.deepEqual(sizes,[[360,480],[360,480]]);
+  },bytes);
+  assert.deepEqual(sizes[0],sizes[1]);
+  assert(sizes[0][0]>=280&&sizes[0][1]>=400&&sizes[0][1]<=480,JSON.stringify(sizes));
   assert.equal(await signed.locator("#scanHint").count(),0);
   assert(await signed.locator("#signedFinish").isEnabled());
-  console.log("PASS gallery photos stay uncropped in single and mixed uploads without camera permission");
-  await signed.locator("#signedClose").click();
+  console.log("PASS gallery photos follow the same page geometry in single and mixed uploads without camera permission");
+  const saved=await page.evaluate(async()=>{
+    // Exercise the real PDF path with an in-memory upload destination.
+    const c=document.createElement("canvas");c.width=780;c.height=1103;
+    const g=c.getContext("2d");
+    g.fillStyle="white";g.fillRect(0,0,780,1103);
+    for(const y of [170,680]){
+      g.fillStyle="#ccdcee";g.fillRect(165,y,450,240);
+      g.strokeStyle="#121212";g.lineWidth=7;g.strokeRect(165,y,450,240);
+      g.fillStyle="#2244bb";g.fillRect(190,y+28,60,80);
+    }
+    const photo=await new Promise(r=>c.toBlob(r,"image/png"));
+    await ContractFiles.importPages([photo]);
+    const gradient=g.createLinearGradient(0,0,780,1103);
+    for(let i=0;i<=12;i++)gradient.addColorStop(i/12,"hsl("+(i*30)+" 78% 55%)");
+    g.fillStyle=gradient;g.fillRect(0,0,c.width,c.height);
+    const worker=window.Worker;
+    try{
+      window.Worker=undefined;
+      await ContractFiles.importPages([await new Promise(r=>c.toBlob(r,"image/png"))]);
+    }finally{window.Worker=worker;}
+    const pages=await Promise.all(ContractFiles.shots.map(src=>fetch(src).then(r=>r.blob())));
+    const card=await createImageBitmap(pages[1]),ctx=c.getContext("2d");
+    ctx.drawImage(card,0,0,780,1103);card.close();
+    const markers=[230,750].map(y=>{const [r,,b]=ctx.getImageData(220,y,1,1).data;return b-r;});
+    const uploads=[];
+    Object.defineProperty(Cloud,"enabled",{value:true});
+    Cloud.file=async(entry,purpose,blob)=>uploads.push({purpose,blob});
+    ContractFiles.refreshSigned=Feedback.notice=()=>{};
+    Feedback.error=error=>{throw error;};
+    await ContractFiles.attach(ContractFiles.shots);
+    const bytes=await uploads[0].blob.arrayBuffer();
+    const pdf=await PDFLib.PDFDocument.load(bytes);
+    const encoded=new TextDecoder("latin1").decode(bytes);
+    const same=await Promise.all(pages.map(async file=>{
+      const bytes=new Uint8Array(await file.arrayBuffer());
+      return encoded.includes(new TextDecoder("latin1").decode(bytes));
+    }));
+    const reader=await ArchiveOutput.reader(),doc=await reader.getDocument({data:new Uint8Array(bytes),isEvalSupported:false}).promise;
+    const differences=[];
+    for(const [n,src] of pages.entries()){
+      const sheet=await doc.getPage(n+1),viewport=sheet.getViewport({scale:1});
+      c.width=Math.ceil(viewport.width);c.height=Math.ceil(viewport.height);
+      await sheet.render({canvasContext:g,viewport}).promise;
+      const rendered=g.getImageData(0,0,c.width,c.height).data;
+      const im=await createImageBitmap(src),fit=Math.min(viewport.width/im.width,viewport.height/im.height);
+      g.fillStyle="white";g.fillRect(0,0,c.width,c.height);
+      g.drawImage(im,(viewport.width-fit*im.width)/2,(viewport.height-fit*im.height)/2,fit*im.width,fit*im.height);
+      im.close();
+      const expected=g.getImageData(0,0,c.width,c.height).data;
+      let diff=0;
+      for(let i=0;i<expected.length;i++)diff+=Math.abs(rendered[i]-expected[i]);
+      differences.push(diff/expected.length);
+    }
+    await doc.destroy();
+    const indexed=encoded.includes("/Indexed");
+    return {uploads:uploads.length,purpose:uploads[0].purpose,markers,same,differences,indexed,types:pages.map(s=>s.type),sizes:pdf.getPages().map(p=>p.getSize())};
+  });
+  assert.equal(saved.uploads,1);assert.equal(saved.purpose,"signed_pdf");
+  assert.ok(saved.markers.every(x=>x>90),"both cards remain at their positions on the white sheet");
+  assert.deepEqual(saved.types,Array(3).fill("image/jpeg"));
+  assert.equal(saved.indexed,false,"no indexed colour table in the saved PDF");
+  assert.deepEqual(saved.same,[true,true,true],"embed the compressed samples without re-encoding");
+  assert.ok(saved.differences.every(d=>d<3),JSON.stringify(saved));
+  assert.ok(saved.sizes.length===3&&saved.sizes.every(s=>Math.abs(s.width-595.28)<.1&&Math.abs(s.height-841.89)<.1));
+  console.log("PASS mixed three-page A4 PDF renders like the previews after one upload",saved.differences);
   console.log("PASS square and A4 captures, shutter feedback, keyboard, responsive controls, lens switch, permission recovery, reduced motion and stream release");
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

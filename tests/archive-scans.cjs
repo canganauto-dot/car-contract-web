@@ -26,7 +26,8 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     const timeline=[{...latest,kind:"qr_read"},{...prior,kind:"qr_read_rejected"},{kind:"issued",actor:"منظّم العقد",at:changed}];
     const history=()=>calls.filter(p=>p.action==="ownership_scans"),cursor="9007199254740997";
     let retryOlder=true;
-    await page.route("**/functions/v1/contract-access",async route=>{
+    // Keep the Cloudflare and legacy hosted builds on the same local fixture.
+    await page.route(/\/(?:api|functions\/v1)\/contract-access(?:\?.*)?$/,async route=>{
       const p=route.request().postDataJSON();calls.push(p);
       const fixtures={
         login:{account,access_token:"dummy",refresh_token:"dummy",expires_at:Date.now()/1000+3600},
