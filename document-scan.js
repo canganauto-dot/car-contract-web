@@ -713,6 +713,22 @@ const DocumentScan = (() => {
       }
     }
 
+    // A letterhead can be the strongest line in the photograph. Its dark
+    // strip ends in another light margin, unlike a sheet on a dark surface.
+    // Sample across the line, in units of the short side of the preview.
+    function inkBand(sample,step){
+      const paper=sample(step);
+      if(paper<94 || !(sample(-step)<paper*.63 && sample(-2*step)<paper*.68))return false;
+      let light=0;
+      for(let i=3;i<=16;i++){
+        const outer=sample(-i*step);
+        if(outer==null)return false;
+        light=outer>paper*.8 && outer>94 ? light+1 : 0;
+        if(light===3)return true;
+      }
+      return false;
+    }
+
     // A close shot can lose a corner while retaining most of each adjacent
     // edge. Fit four independent lines in the peripheral strips, including
     // chroma transitions on light desks. Do not guess an entirely absent side.
@@ -750,6 +766,10 @@ const DocumentScan = (() => {
             const far=diff(Math.max(0,t-2*space),t+2*space);
             const edge=Math.min(near,far*1.35);
             if(edge<=2.5)continue;
+            // Suppress the inner edge before voting. Rejecting the winning
+            // rectangle alone loses the weaker outline above the printed band.
+            if(t>=5*space && values[3*(t-space)+1]<values[3*(t+space)+1]*.63 &&
+               inkBand(d=>values[3*(t+d)+1],space))continue;
             const y=values[(t+space)*3+1],z=values[(t+2*space)*3+1];
             // Penalize ink terminating at a line in the middle of the page.
             const bright=clamp((Math.min(y,z)-70)/65,0,1);
@@ -889,6 +909,21 @@ const DocumentScan = (() => {
         const nx=(a.y-b.y)/len,ny=(b.x-a.x)/len;
         return {nx,ny,r:nx*a.x+ny*a.y-2};
       });
+      // White-on-dark lettering is invisible to the dark stroke counter
+      // below. Check all four candidate edges, including rotated pages.
+      const step=Math.max(2,Math.round(Math.min(w,h)/145));
+      for(let i=0;i<4;i++){
+        const a=q[i],b=q[(i+1)%4],{nx,ny}=edges[i];
+        let hits=0;
+        for(let j=0;j<32;j++){
+          const t=(j+.5)/32, x=a.x+(b.x-a.x)*t,y=a.y+(b.y-a.y)*t;
+          const sample=d=>{
+            const xx=Math.round(x+nx*d),yy=Math.round(y+ny*d);
+            if(xx>=0 && xx<w && yy>=0 && yy<h)return lum[yy*w+xx];
+          };
+          if(inkBand(sample,step) && ++hits>=11)return true;
+        }
+      }
       let outside=0,inside=0,rows=0;
       for(let y=Math.max(radius,Math.floor(h*.018));y<h*.982 && y<h-radius;y+=2){
         let skipped=0;

@@ -102,6 +102,49 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   });
   assert(folded.colours.every(v=>v>100)&&Math.abs(folded.size[1]-534)<12,JSON.stringify(folded));
   console.log("PASS turned page at the staple preserves the visible edge marks and footer");
+  const letterheads=await page.evaluate(async()=>{
+    // A dark company banner next to a folded corner on a low-contrast desk.
+    // Its reverse lettering produces few of the dark strokes used to protect print.
+    const samples=[];
+    for(const side of [1,-1]){
+      const c=document.createElement("canvas");c.width=576;c.height=768;
+      const ctx=c.getContext("2d");ctx.translate(288,384);ctx.scale(side,side);ctx.translate(-288,-384);
+      ctx.fillStyle="#c4c0b4";ctx.fillRect(0,0,576,768);
+      ctx.fillStyle="#746f69";ctx.fillRect(47,69,447,634);
+      ctx.fillStyle="#b3b1b6";ctx.fillRect(48,68,446,632);
+      ctx.fillStyle="#938584";ctx.beginPath();ctx.moveTo(410,68);ctx.lineTo(494,68);
+      ctx.lineTo(494,141);ctx.fill();
+      ctx.fillStyle="#aaa";ctx.fillRect(0,0,576,68);
+      ctx.fillStyle="#102b32";ctx.fillRect(78,106,389,34);
+      ctx.fillStyle="#ccc";ctx.font="9px sans-serif";ctx.fillText("COMPANY     TRADING   OFFICE",90,124);
+      ctx.fillStyle="#a32016";ctx.fillRect(70,98,12,34);
+      ctx.fillStyle="#171b21";
+      for(const y of [180,204,228,248])ctx.fillRect(140,y,300,3);
+      ctx.strokeStyle="#252a32";ctx.strokeRect(76,260,392,45);
+      ctx.fillStyle="#204599";ctx.fillRect(195,453,44,46);
+      ctx.fillStyle="#253037";ctx.fillRect(78,642,385,28);
+      const bitmap=await createImageBitmap(await ContractFiles.signedPage(c));
+      c.width=bitmap.width;c.height=bitmap.height;
+      ctx.drawImage(bitmap,0,0);bitmap.close();
+      const pixels=ctx.getImageData(0,0,c.width,c.height).data;
+      let banner=0,logo=0,footer=0,stamp=0;
+      for(let k=0;k<pixels.length;k+=4){
+        const r=pixels[k],g=pixels[k+1],b=pixels[k+2];
+        const row=Math.floor(k/4/c.width),y=(side>0?row:c.height-1-row)/c.height;
+        if(y<.15&&r+g+b<260)banner++;
+        if(y<.15&&r>g+65)logo++;
+        if(y>.86&&r+g+b<260)footer++;
+        if(y>.52&&y<.7&&b>r+70)stamp++;
+      }
+      samples.push({side,width:c.width,height:c.height,banner,logo,footer,stamp});
+    }
+    return samples;
+  });
+  for(const s of letterheads){
+    assert.ok(Math.abs(s.width-446)<9&&Math.abs(s.height-632)<9,JSON.stringify(s));
+    assert.ok(s.banner>9000&&s.logo>250&&s.footer>8500&&s.stamp>1500,JSON.stringify(s));
+  }
+  console.log("PASS a dark inset letterhead cannot replace the paper edge in either orientation");
   const framed=await page.evaluate(async()=>{
     const c=document.createElement("canvas");c.width=544;c.height=768;
     const ctx=c.getContext("2d");
