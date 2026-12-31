@@ -205,12 +205,19 @@
       <h2 id="signedCameraTitle"><span data-archive-icon="scan"></span><span id="signedMode">النسخة الموقّعة</span></h2>
       <small id="signedGuide">أظهر حواف الورقة</small>
     </div>
+    <output id="signedCount" aria-live="polite"></output>
     <button id="signedClose" class="capture-tool" aria-label="إغلاق" title="إغلاق" data-archive-icon="close" ></button>
   </header>
   <div class="capture-stage" id="signedStage">
     <div id="signedFrame" class="capture-frame">
       <video id="signedVideo" autoplay playsinline muted></video>
     </div>
+  </div>
+  <div id="signedZoomBar" class="capture-zoom" dir="ltr">
+    <button type="button" data-scale="1" aria-label="إعادة التكبير إلى 1×">1×</button>
+    <input type="range" id="signedZoom" aria-label="تكبير المستند" min="1" max="2" value="1" step=".05">
+    <button type="button" data-scale="2" aria-label="تكبير إلى 2×">2×</button>
+    <span id="signedZoomValue">1×</span>
   </div>
   <p id="signedStatus" class="capture-notice" role="status"></p>
   <input id="signedInput" type="file" accept="application/pdf,image/*" multiple hidden>

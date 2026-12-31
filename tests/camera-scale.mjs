@@ -37,7 +37,7 @@ test("ID, VIN and plate photos from disk round-trip through the worker without o
   assert.deepEqual(errors,[]);
 });
 
-test("Only the customer portrait zooms, independently of app scale and previous captures",async t=>{
+test("Portrait and signed camera zoom stay independent of app scale, ID framing and previous captures",async t=>{
   const db=staging(t),password=crypto.randomUUID();
   db.db.prepare("UPDATE auth__users SET encrypted_password=? WHERE id='demo'").run(bcrypt.hashSync(password,4));
   const {page,errors}=await signIn(t,db,"demofixture",password);
@@ -154,6 +154,46 @@ test("Only the customer portrait zooms, independently of app scale and previous 
   // The A4 warp measures between the first and last pixel centres.
   assert.deepEqual(shot.slice(0,2),[904,1279],"an uncropped 720×1280 frame fits onto an A4 page");
   assert.deepEqual(shot.slice(2),[true,true],"saved A4 JPEG includes both edges at 1×");
+  assert.equal(await signed.locator("#signedCount").textContent(),"الصفحات 1");
+  await signed.locator("#signedZoom").press("ArrowRight");
+  assert.equal(await signed.locator("#signedZoom").inputValue(),"1.05");
+  await signed.locator('[data-scale="2"]').click();
+  assert.equal(await page.evaluate(()=>ContractFiles.camera.zoom),2);
+  // Unsupported track zoom uses the same centre crop in the preview and scan.
+  const crop=await page.evaluate(()=>{
+    const c=ContractFiles.camera.capture(4000,4000);
+    return [c.width,c.height,c.getContext("2d").getImageData(5,200,1,1).data[1]];
+  });
+  assert.deepEqual(crop,[360,640,255]);
+  await signed.locator('[data-scale="1"]').click();
+  await page.evaluate(()=>{
+    window.previousCapture=window.ImageCapture;
+    window.ImageCapture=class {
+      async takePhoto(){
+        if(window.stillError)throw new Error("Unavailable");
+        const c=document.createElement("canvas"),g=c.getContext("2d");
+        c.width=1440;c.height=2560;g.fillStyle="white";g.fillRect(0,0,c.width,c.height);
+        g.fillStyle="#122052";g.fillRect(100,150,1100,55);
+        return new Promise(resolve=>c.toBlob(resolve));
+      }
+    };
+    const process=ContractFiles.signedPage;
+    window.framesSeen=[];
+    ContractFiles.signedPage=function(canvas){
+      framesSeen.push([canvas.width,canvas.height]);
+      return process.call(this,canvas);
+    };
+  });
+  for(const n of [2,3]){
+    await signed.locator("#signedCapture").click();
+    await page.waitForFunction(n=>ContractFiles.shots.length===n&&!ContractFiles.capturing,n);
+    if(n===2)await page.evaluate(()=>{window.stillError=true;});
+  }
+  assert.deepEqual(await page.evaluate(()=>framesSeen),[[1440,2560],[720,1280]]);
+  assert.equal(await signed.locator("#signedCount").textContent(),"الصفحات 3");
+  await signed.locator(".capture-remove").first().click();
+  assert.equal(await signed.locator("#signedCount").textContent(),"الصفحات 2");
+  await page.evaluate(()=>{window.ImageCapture=window.previousCapture;});
   await close(signed);
   await page.evaluate(()=>{window.fixtureZoom=1;return ContractFiles.open({data:{}});});
   await signed.locator(".capture-shutter:enabled").waitFor();
@@ -188,9 +228,27 @@ test("Only the customer portrait zooms, independently of app scale and previous 
   await page.evaluate(()=>{
     delete window.pairedLenses;delete window.rejectWide;
     window.zoomRange=true;window.fixtureZoom=2;
-    return FormPhotos.capture(SalesForms.active={data:{}},"identity",null,()=>{},"تصوير الهوية");
+    return ContractFiles.open({data:{}});
   });
   const currentZoom=()=>page.evaluate(()=>fixtureTrack.getSettings().zoom);
+  await signed.locator("#signedCapture:enabled").waitFor();
+  assert.equal(await signed.locator("#signedCount").textContent(),"");
+  await signed.locator('[data-scale="2"]').click();
+  await page.waitForFunction(()=>fixtureTrack.getSettings().zoom===2&&!$("signedCapture").disabled);
+  assert.equal(await page.evaluate(()=>ContractFiles.camera.zoom),1,"no double crop with camera zoom");
+  await lens(signed,"الواسعة").click();
+  assert.equal(await currentZoom(),.5);
+  assert.equal(await signed.locator("#signedZoomValue").textContent(),"0.5×");
+  await signed.locator('[data-scale="1"]').click();
+  await page.waitForFunction(()=>fixtureTrack.getSettings().zoom===1&&!$("signedCapture").disabled);
+  await page.evaluate(()=>{fixtureTrack.applyConstraints=async()=>{};});
+  await signed.locator('[data-scale="2"]').click();
+  assert.equal(await page.evaluate(()=>ContractFiles.camera.zoom),2,"ignored lens requests fall back to digital zoom");
+  await close(signed);
+  await page.evaluate(()=>{
+    window.fixtureZoom=2;
+    return FormPhotos.capture(SalesForms.active={data:{}},"identity",null,()=>{},"تصوير الهوية");
+  });
   await lens(form,"الواسعة").waitFor();
   assert.equal(await currentZoom(),1);
   await lens(form,"الواسعة").click();

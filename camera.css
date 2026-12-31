@@ -48,7 +48,21 @@
     aspect-ratio:var(--sensor-ratio,var(--capture-ratio));
     width:min(100%,440px,calc(max(110px,100dvh - var(--reserve,185px)) * var(--sensor-ratio,var(--capture-ratio))));
   }
-  #signedDialog {--reserve:275px}
+  #signedDialog.capture-studio {--reserve:328px;background:#151c20!important}
+  #signedFrame {touch-action:none}
+  #signedCount {margin-inline-start:auto;white-space:nowrap;font-size:14px;color:var(--camera-accent)}
+  #signedDialog:not([data-camera-state="live"]) #signedZoomBar {display:none}
+  #signedZoomBar {gap:7px;padding:4px 8px}
+  #signedZoomBar button {
+    min-width:40px;min-height:40px;padding:0 6px;border:1px solid var(--ui-border);
+    border-radius:50%;background:#10181d;color:#f4f7f8;font:600 14px var(--bk-font)
+  }
+  #signedZoomBar button.current {color:#102720;background:var(--camera-accent)}
+  #signedZoomBar #signedZoom {
+    flex:1;min-width:36px;max-width:225px;width:0;min-height:40px;padding:0;margin:0;
+    background:transparent;border:0;box-shadow:none;accent-color:var(--camera-accent)
+  }
+  #signedZoomValue {width:5ch;text-align:center;color:var(--camera-accent);font-variant-numeric:tabular-nums;font-size:14px}
   :is(#signedDialog,#formPhotoCamera) .capture-frame video {object-fit:contain}
   :is(#signedDialog,#cameraDialog,#formPhotoCamera) .capture-tool[aria-pressed="true"] {color:#102720;background-color:var(--camera-accent)}
   .capture-ratio {
@@ -139,6 +153,12 @@
     }
     .capture-studio .capture-head {grid-column:1/-1}
     .capture-studio .capture-stage:not([hidden]) {grid-column:1;grid-row:2/span 5}
+    #signedDialog #signedStage {align-self:start;padding:6px}
+    #signedDialog .capture-head {padding-block:6px}
+    #signedDialog .capture-side {padding-inline:2px;font-size:13px}
+    #signedDialog #signedShots:not(:empty) {padding-block:7px}
+    #signedDialog #signedShots .capture-thumbnail>button:first-child {width:36px;height:50px}
+    #signedZoomBar {gap:3px;padding-inline:3px}
     :is(#cameraDialog,#signedDialog,#formPhotoCamera) .capture-frame {width:min(100%,calc((100dvh - 108px) * var(--capture-ratio)))}
     :is(#signedDialog,#formPhotoCamera)[data-camera-state="live"] .capture-frame {
       width:min(100%,calc((100dvh - 108px) * var(--sensor-ratio,var(--capture-ratio))));

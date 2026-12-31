@@ -140,27 +140,31 @@ const ContractFiles = {
       if(files.every(file=>this.isPhoto(file)))await this.importPages(files);
       else await this.attach([...this.shots,...files]);
     };
-    this.camera=new CaptureView($("signedDialog"),{
+    this.camera=new SignedCamera($("signedDialog"),{
       facingMode:{ideal:"environment"},width:{ideal:3072},height:{ideal:3072}
-    },210/297);
+    });
     const camera=this.camera;
     $("signedCapture").onclick = async () => {
       if(this.uploading||this.capturing||camera.shutter.disabled)return;
-      const canvas=camera.capture(DocumentScan.captureSide,DocumentScan.captureSide);
-      if(!canvas)return;
+      const frame=camera.capture(DocumentScan.captureSide,DocumentScan.captureSide);
+      if(!frame)return;
       const capture=this.capturing=new AbortController();
       const current=()=>this.capturing===capture&&camera.dialog.open;
-      const flash=camera.feedback("التُقطت الصفحة "+(this.shots.length+1)).then(done=>{
+      const photo=camera.still(frame,capture.signal);
+      const flash=camera.feedback("جارٍ التقاط الصفحة "+(this.shots.length+1)).then(done=>{
         if(done&&current())camera.status.textContent="جارٍ تجهيز الصفحة…";
       });
       this.shotControls();
+      let canvas;
       try{
+        canvas=await photo;
+        if(canvas!==frame)frame.width=frame.height=0;
         await Activity.afterPaint();
         if(current())await this.addPage(canvas,current);
       }catch(error){
         if(current())await Feedback.error(error);
       }finally{
-        canvas.width=canvas.height=0;
+        if(canvas)canvas.width=canvas.height=0;
         await flash;
         if(this.capturing===capture){
           this.capturing=null;
@@ -218,6 +222,7 @@ const ContractFiles = {
   },
   showShots() {
     const list = $("signedShots");
+    $("signedCount").textContent=this.shots.length?"الصفحات "+this.shots.length:"";
     list.replaceChildren();
     this.shots.forEach((src, i) => {
       const tile=document.createElement("div"),b=document.createElement("button");
@@ -242,6 +247,8 @@ const ContractFiles = {
     const busy=!!(this.capturing||this.uploading),camera=this.camera;
     $("signedFinish").disabled=busy||!this.shots.length;
     $("signedDevice").disabled=busy;
+    camera.slider.disabled=busy;
+    for(const button of camera.presets)button.disabled=busy;
     if(busy)camera.dialog.setAttribute("aria-busy","true");
     else camera.dialog.removeAttribute("aria-busy");
     camera.wide.disabled=camera.lens.disabled=busy||!!camera.switching;

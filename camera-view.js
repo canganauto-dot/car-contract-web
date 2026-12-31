@@ -27,8 +27,7 @@ class CaptureView {
       this.wide=dialog.querySelector("[data-camera-wide]");
       this.wide.onclick=()=>this.switchField();
     }
-    // Only the customer camera owns a zoom control. Use the same scale for
-    // its live video and saved pixels, independent of the workspace scale.
+    // Portrait framing is independent of the signed-page lens controls.
     if(portrait){
       const slider=this.zoomControl=dialog.querySelector("#cameraZoom");
       slider.oninput=()=>this.setPortraitZoom(slider.valueAsNumber);
@@ -153,7 +152,7 @@ class CaptureView {
     this.dialog.dataset.cameraState = "loading";
     this.status.textContent = "جارٍ فتح الكاميرا…";
     try {
-      // Prefer the lens's native frame. Only the portrait has a manual crop.
+      // Prefer the lens's native frame before any user-selected zoom.
       const video = {resizeMode:{ideal:"none"},...this.constraints};
       if(deviceId){delete video.facingMode;video.deviceId={exact:deviceId};}
       const stream = await navigator.mediaDevices.getUserMedia({video,audio:false});
@@ -176,6 +175,10 @@ class CaptureView {
         try{
           await this.setLensZoom(track,1);
         }catch{/* A fixed lens can still capture the unscaled A4 frame. */}
+        if(!current())return;
+      }
+      if(this.configureLens){
+        await this.configureLens(track);
         if(!current())return;
       }
       this.fitSensor?.();
@@ -207,10 +210,9 @@ class CaptureView {
     if(this.dialog.dataset.cameraState!=="live" || this.shutter.disabled || this.switching || !this.hasFrame())return null;
     const {videoWidth:w,videoHeight:h}=this.video;
     const {ratio,zoom}=this;
-    // Feed the full visible sensor to the scanner. A centre crop before
-    // edge detection can remove both ends of a sheet or a long VIN.
+    // Keep the entire sensor at 1×. Never enlarge a digital crop to invent detail.
     const width=this.fullFrame?w:Math.min(w,h*ratio),height=this.fullFrame?h:width/ratio;
-    const scale=Math.min(1,maxWidth/width,maxHeight/height,Math.sqrt(10000000/(width*height)));
+    const scale=Math.min(this.fullFrame?1/zoom:1,maxWidth/width,maxHeight/height,Math.sqrt(10000000/(width*height)));
     const canvas=document.createElement("canvas");
     canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale));
     canvas.getContext("2d").drawImage(this.video,(w-width/zoom)/2,(h-height/zoom)/2,width/zoom,height/zoom,0,0,canvas.width,canvas.height);
@@ -227,5 +229,148 @@ class CaptureView {
     this.status.textContent="";
     this.shutter.disabled=this.dialog.dataset.cameraState!=="live" || this.dialog.getAttribute("aria-busy")==="true";
     return true;
+  }
+}
+
+// Only signed pages use these controls. IDs, VINs and portraits retain their
+// own framing rules. Hardware zoom already changes the pixels in the stream.
+class SignedCamera extends CaptureView {
+  constructor(dialog,constraints){
+    super(dialog,constraints,210/297);
+    this.slider=dialog.querySelector("#signedZoom");
+    this.presets=[...dialog.querySelectorAll("[data-scale]")];
+    this.readout=dialog.querySelector("#signedZoomValue");
+    this.slider.oninput=()=>this.changeZoom(this.slider.valueAsNumber);
+    for(const button of this.presets)button.onclick=()=>this.changeZoom(Number(button.dataset.scale));
+    const distance=touches=>Math.hypot(touches[1].clientX-touches[0].clientX,touches[1].clientY-touches[0].clientY);
+    this.frame.addEventListener("touchstart",e=>{
+      this.pinch=e.touches.length===2?{start:distance(e.touches),value:this.slider.valueAsNumber}:null;
+    },{passive:true});
+    this.frame.addEventListener("touchmove",e=>{
+      if(this.pinch?.start&&e.touches.length===2)
+        this.changeZoom(this.pinch.value*distance(e.touches)/this.pinch.start);
+    },{passive:true});
+  }
+  get zoom(){return this.crop||1;}
+  stop(){
+    super.stop();
+    this.pinch=this.pendingZoom=this.range=null;
+    this.crop=1;
+    this.video.style.transform="";
+  }
+  async configureLens(track){
+    this.slider.disabled=false;
+    let capabilities;
+    try{capabilities=track.getCapabilities?.();}catch{}
+    const range=capabilities?.zoom;
+    const adjustable=track.applyConstraints&&range?.min>0&&range.min<=1&&range.max>1&&typeof track.getSettings?.().zoom==="number";
+    this.setZoomRange(adjustable?range:null,track);
+    if(capabilities?.focusMode?.includes("continuous")&&track.applyConstraints){
+      try{
+        await track.applyConstraints({...track.getConstraints?.(),focusMode:{ideal:"continuous"}});
+      }catch{/* Leave the camera's automatic focus settings intact. */}
+    }
+  }
+  setZoomRange(range,track){
+    this.range=range;
+    this.slider.min=range?.min||1;
+    this.slider.max=Math.min(3,range?.max||2);
+    this.slider.step=range?.step||.05;
+    this.presets[1].hidden=Number(this.slider.max)<2;
+    this.showZoom(range?track.getSettings().zoom:1);
+  }
+  showZoom(value){
+    this.slider.value=value;
+    this.readout.textContent=Number(value.toFixed(2))+"×";
+    this.slider.setAttribute("aria-valuetext",this.readout.textContent);
+    for(const button of this.presets)button.classList.toggle("current",Math.abs(value-Number(button.dataset.scale))<.005);
+  }
+  async switchField(){
+    if(this.switching||this.shutter.disabled||!this.session)return;
+    const session=this.session;
+    if(this.field?.deviceId)return super.switchField();
+    this.slider.disabled=true;
+    try{
+      await super.switchField();
+      if(session!==this.session)return;
+      this.crop=1;
+      this.video.style.transform="";
+      this.showZoom(this.range?this.stream.getVideoTracks()[0].getSettings().zoom:1);
+    }finally{
+      if(session===this.session)this.slider.disabled=this.dialog.getAttribute("aria-busy")==="true";
+    }
+  }
+  async changeZoom(value){
+    if(this.slider.disabled||!this.session||this.dialog.dataset.cameraState!=="live")return;
+    value=Math.max(Number(this.slider.min),Math.min(Number(this.slider.max),value));
+    this.slider.value=value;
+    const target=this.slider.valueAsNumber;
+    this.showZoom(target);
+    if(!this.range){
+      this.crop=target;
+      this.video.style.transform="scale("+target+")";
+      return;
+    }
+    // Serialize camera requests and coalesce intermediate pinch positions.
+    this.pendingZoom=target;
+    if(this.switching)return;
+    const session=this.session,track=this.stream.getVideoTracks()[0];
+    this.switching=true;
+    this.shutter.disabled=this.wide.disabled=this.lens.disabled=true;
+    try{
+      while(this.pendingZoom!=null){
+        const next=this.pendingZoom;
+        this.pendingZoom=null;
+        try{await this.setLensZoom(track,next);}catch{/* Check the actual zoom below. */}
+        if(session!==this.session)return;
+        if(this.pendingZoom!==null)continue;
+        const actual=track.getSettings().zoom;
+        // A browser may silently ignore an advanced constraint. Only switch
+        // to a digital crop when the lens stayed at its normal 1× setting.
+        if(actual===1&&next>1.02){
+          this.setZoomRange(null,track);
+          return this.changeZoom(next);
+        }
+        this.showZoom(actual??1);
+      }
+      this.fieldOptions(track);
+    }catch{
+      if(session===this.session)this.showZoom(track.getSettings().zoom||1);
+    }finally{
+      if(session===this.session){
+        this.switching=false;
+        this.shutter.disabled=this.wide.disabled=this.lens.disabled=this.dialog.getAttribute("aria-busy")==="true";
+      }
+    }
+  }
+  async still(fallback,signal){
+    const track=this.stream?.getVideoTracks()[0],zoom=this.zoom;
+    if(!track||typeof ImageCapture!=="function")return fallback;
+    let photo,timer;
+    try{
+      // A stalled still-photo driver must not lock the shutter indefinitely.
+      const blob=await Promise.race([
+        new ImageCapture(track).takePhoto(),
+        new Promise(resolve=>{timer=setTimeout(resolve,3000);})
+      ]);
+      if(!blob||signal.aborted)return fallback;
+      photo=await DocumentScan.decode(blob);
+      const w=photo.naturalWidth,h=photo.naturalHeight;
+      // A rotated or lower-resolution still must not replace the shutter frame.
+      if(signal.aborted||(w>h)!==(fallback.width>fallback.height))return fallback;
+      const ratio=fallback.width/fallback.height;
+      const width=Math.min(w,h*ratio)/zoom,height=width/ratio;
+      if(Math.round(width)<fallback.width||Math.round(height)<fallback.height)return fallback;
+      const scale=Math.min(1,DocumentScan.captureSide/Math.max(width,height),Math.sqrt(10000000/(width*height)));
+      const canvas=document.createElement("canvas");
+      canvas.width=Math.round(width*scale);canvas.height=Math.round(height*scale);
+      const ctx=canvas.getContext("2d",{alpha:false});
+      ctx.imageSmoothingQuality="high";
+      ctx.drawImage(photo,(w-width)/2,(h-height)/2,width,height,0,0,canvas.width,canvas.height);
+      return canvas;
+    }catch{
+      // Some browsers expose ImageCapture but reject stills on a live track.
+      return fallback;
+    }finally{clearTimeout(timer);photo?.removeAttribute("src");}
   }
 }

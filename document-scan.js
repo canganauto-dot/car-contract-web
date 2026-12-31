@@ -1599,5 +1599,5 @@ const DocumentScan = (() => {
     const page=pdf.addPage(PDFLib.PageSizes.A4);
     page.drawImage(image,{x:0,y:0,width:page.getWidth(),height:page.getHeight()});
   }
-  return {process,appendPage,captureSide};
+  return {process,appendPage,captureSide,decode};
 })();
