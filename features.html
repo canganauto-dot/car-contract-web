@@ -213,10 +213,13 @@
     </div>
   </div>
   <p id="signedStatus" class="capture-notice" role="status"></p>
+  <button id="signedPhone" type="button" hidden><span data-archive-icon="camera"></span><span>كاميرا الهاتف</span></button>
+  <span id="signedProgress" role="status"></span>
   <input id="signedInput" type="file" accept="application/pdf,image/*" multiple hidden>
   <div id="signedShots" aria-label="الصفحات الملتقطة"></div>
   <footer class="capture-dock">
     <button id="signedFinish" class="capture-side" disabled><span data-archive-icon="check"></span>حفظ الصفحات</button>
+    <button id="signedScanner" type="button" class="capture-side" hidden><span data-archive-icon="scan"></span>الماسح الداخلي</button>
     <button id="signedCapture" class="capture-shutter" aria-label="التقاط صفحة" title="التقاط صفحة" disabled></button>
     <button id="signedDevice" class="capture-side"><span data-archive-icon="upload"></span>تحميل من الجهاز</button>
   </footer>
