@@ -2,6 +2,7 @@ const ContractFiles = {
   folder: null,
   entry: null,
   shots: [],
+  pendingShots: [],
   shotEdits: new Map(),
   customer(data) {
     if(data.contractType!=="external")return data.buyer;
@@ -146,25 +147,21 @@ const ContractFiles = {
     });
     const camera=this.camera;
     $("signedCapture").onclick = async () => {
-      if(this.uploading||this.capturing||camera.shutter.disabled)return;
+      if(this.uploading||this.capturing||this.pendingShots.length>=2||camera.shutter.disabled)return;
       const frame=camera.capture(DocumentScan.captureSide,DocumentScan.captureSide);
       if(!frame)return;
       const capture=this.capturing=new AbortController();
-      const current=()=>this.capturing===capture&&camera.dialog.open;
-      const photo=camera.still(frame,capture.signal);
-      const flash=camera.feedback("جارٍ التقاط الصفحة "+(this.shots.length+1)).then(done=>{
-        if(done&&current())camera.status.textContent="جارٍ تجهيز الصفحة…";
-      });
-      this.shotControls();
-      let canvas;
+      const job={capture,frame,zoom:camera.zoom,outline:camera.edges.take()};
+      this.pendingShots.push(job);
+      const photo=camera.still();
+      const flash=camera.feedback("جارٍ التقاط الصفحة "+(this.shots.length+this.pendingShots.length));
+      this.showShots();
       try{
-        canvas=await photo;
-        if(canvas!==frame)frame.width=frame.height=0;
-        if(current())await this.addPage(canvas,current);
-      }catch(error){
-        if(current())await Feedback.error(error);
+        job.photo=await photo;
+        if(capture.signal.aborted || !camera.dialog.open)return;
+        job.ready=true;
+        this.processShots();
       }finally{
-        if(canvas)canvas.width=canvas.height=0;
         await flash;
         if(this.capturing===capture){
           this.capturing=null;
@@ -184,6 +181,11 @@ const ContractFiles = {
   resetShots(){
     this.cropDialog?.close();
     this.capturing?.abort();
+    for(const job of this.pendingShots){
+      job.capture.abort();
+      job.frame.width=job.frame.height=0;
+    }
+    this.pendingShots=[];
     DocumentScan.release();
     this.capturing=null;
     if(this.shotReview?.open)this.shotReview.close();
@@ -194,29 +196,53 @@ const ContractFiles = {
     this.shots=[];
     this.showShots();
   },
-  signedPage(source,onCrop){
-    return DocumentScan.process(source,this.capturing?.signal,"signed",{onCrop});
+  // One active page and at most one waiting frame. Acquiring the next
+  // photograph can overlap correction, but conversion and insertion are FIFO.
+  async processShots(){
+    const queue=this.pendingShots;
+    while(queue===this.pendingShots && queue[0]?.ready){
+      const job=queue[0];
+      job.ready=false;
+      const current=()=>this.pendingShots[0]===job && !job.capture.signal.aborted && this.camera.dialog.open;
+      let error,canvas=job.frame;
+      try{
+        if(job.photo){
+          canvas=await this.camera.developStill(job.frame,job.photo,job.zoom,job.capture.signal);
+          if(canvas!==job.frame)job.frame.width=job.frame.height=0;
+          if(!current())return;
+        }
+        await this.addPage(canvas,current,job);
+      }catch(e){error=e;}
+      finally{canvas.width=canvas.height=0;}
+      if(!current())return;
+      queue.shift();
+      this.showShots();
+      if(error)await Feedback.error(error);
+    }
+  },
+  signedPage(source,onCrop,job){
+    return DocumentScan.process(source,(job?.capture||this.capturing)?.signal,"signed",{onCrop,outline:job?.outline});
   },
   isPhoto(file){
     return file.type.startsWith("image/")||(!file.type&&/\.(?:jpe?g|png|webp|avif|heic|heif)$/i.test(file.name));
   },
-  async addPage(source,current){
+  async addPage(source,current,job){
     // Keep a compressed full frame for editing, never a multi-megapixel
     // canvas per page. Encode alongside the worker's automatic scan.
-    const original=source instanceof Blob?source:new Promise(resolve=>{
+    const original=source instanceof Blob?source:source.scanPhoto||new Promise(resolve=>{
       try{source.toBlob(resolve,"image/jpeg",.95);}catch{resolve(null);}
     });
     let crop;
-    const [result,photo]=await Promise.all([this.signedPage(source,c=>{crop=c;}),original]);
+    const [result,photo]=await Promise.all([this.signedPage(source,c=>{crop=c;},job),original]);
     if(!current())return;
     this.signedAttempt=null;
     const src=URL.createObjectURL(result);
     if(photo && crop)this.shotEdits.set(src,{photo,crop,auto:result});
     this.shots.push(src);
-    this.showShots();
+    if(!job)this.showShots();
   },
   async importPages(files){
-    if(this.uploading||this.capturing)return;
+    if(this.uploading||this.capturing||this.pendingShots.length)return;
     const task=this.capturing=new AbortController(),current=()=>this.capturing===task&&$("signedDialog").open;
     this.shotControls();
     try{
@@ -233,9 +259,18 @@ const ContractFiles = {
   },
   showShots() {
     const list = $("signedShots");
-    $("signedCount").textContent=this.shots.length?"الصفحات "+this.shots.length:"";
-    list.replaceChildren();
-    this.shots.forEach((src, i) => {
+    const count=this.shots.length+this.pendingShots.length;
+    $("signedCount").textContent=count?"الصفحات "+count:"";
+    // Keep unchanged thumbnails mounted as a pending capture becomes a
+    // page, rather than decoding the preceding photographs all over again.
+    let kept=0;
+    while(kept<this.shots.length && list.children[kept]?.querySelector("img")?.src===this.shots[kept]){
+      list.children[kept].querySelector(".capture-remove").disabled=this.pendingShots.length>0;
+      kept++;
+    }
+    while(list.children.length>kept)list.lastElementChild.remove();
+    for(let i=kept;i<this.shots.length;i++){
+      const src=this.shots[i];
       const tile=document.createElement("div"),b=document.createElement("button");
       tile.className="capture-thumbnail";
       const preview=new Image();preview.src=src;preview.alt="";
@@ -244,6 +279,7 @@ const ContractFiles = {
       b.type="button";b.title=b.ariaLabel="معاينة الصفحة "+(i+1);b.append(preview,number);
       b.onclick=()=>this.previewShot(src,i+1);
       remove.type="button";remove.title=remove.ariaLabel="حذف الصفحة "+(i+1);
+      remove.disabled=this.pendingShots.length>0;
       remove.onclick = () => {
         this.signedAttempt=null;
         this.shotEdits.delete(src);
@@ -252,21 +288,30 @@ const ContractFiles = {
         this.showShots();
       };
       tile.append(b,remove);list.append(tile);
+    }
+    this.pendingShots.forEach((job,i)=>{
+      const tile=document.createElement("div"),number=this.shots.length+i+1;
+      tile.className="capture-thumbnail capture-pending";
+      tile.setAttribute("role","status");
+      tile.setAttribute("aria-label","جارٍ تجهيز الصفحة "+number);
+      tile.textContent=number;
+      list.append(tile);
     });
     this.shotControls();
   },
   shotControls(){
-    const busy=!!(this.capturing||this.uploading),camera=this.camera;
+    const blocked=!!(this.capturing||this.uploading||this.pendingShots.length>=2),camera=this.camera;
+    const busy=blocked||this.pendingShots.length>0;
     if(this.shotReview)this.shotReview.querySelector("[data-crop]").disabled=busy;
     $("signedFinish").disabled=busy||!this.shots.length;
     $("signedDevice").disabled=busy;
-    camera.slider.disabled=busy;
-    for(const button of camera.presets)button.disabled=busy;
-    if(busy)camera.dialog.setAttribute("aria-busy","true");
+    camera.slider.disabled=blocked;
+    for(const button of camera.presets)button.disabled=blocked;
+    if(blocked)camera.dialog.setAttribute("aria-busy","true");
     else camera.dialog.removeAttribute("aria-busy");
-    camera.wide.disabled=camera.lens.disabled=busy||!!camera.switching;
-    camera.retry.disabled=busy;
-    camera.shutter.disabled=busy||camera.switching||camera.dialog.dataset.cameraState!=="live"||camera.frame.hasAttribute("data-captured");
+    camera.wide.disabled=camera.lens.disabled=blocked||!!camera.switching;
+    camera.retry.disabled=blocked;
+    camera.shutter.disabled=blocked||camera.switching||camera.dialog.dataset.cameraState!=="live"||camera.frame.hasAttribute("data-captured");
   },
   previewShot(src,pageNumber) {
     if(!this.shotReview){
@@ -303,18 +348,20 @@ const ContractFiles = {
       });
     }
     const dialog=this.shotReview;
+    this.camera.edges.review=dialog;
+    this.camera.edges.clear();
     dialog.querySelector("h2").textContent="معاينة الصفحة "+pageNumber;
     dialog.querySelector("img").src=src;
     const crop=dialog.querySelector("[data-crop]");
     crop.hidden=!this.shotEdits.has(src);
-    crop.disabled=!!(this.capturing||this.uploading);
+    crop.disabled=!!(this.capturing||this.uploading||this.pendingShots.length);
     crop.onclick=()=>this.editCrop(src);
     if(!dialog.open)dialog.showModal();
     dialog.querySelector("[data-fit]").click();
   },
   editCrop(src){
     const edit=this.shotEdits.get(src);
-    if(!edit || this.capturing || this.uploading || this.cropDialog?.open)return;
+    if(!edit || this.capturing || this.uploading || this.pendingShots.length || this.cropDialog?.open)return;
     const {width:w,height:h,points}=edit.crop;
     const full=[{x:0,y:0},{x:w-1,y:0},{x:w-1,y:h-1},{x:0,y:h-1}];
     const automatic=DocumentScan.validCrop(points,w,h)?points:full.slice();
@@ -470,7 +517,7 @@ const ContractFiles = {
     this.camera.start();
   },
   async attach(files) {
-    if(this.uploading||this.capturing||!files.length)return;
+    if(this.uploading||this.capturing||this.pendingShots.length||!files.length)return;
     const dialog=$("signedDialog"),entry=this.entry;
     if(!entry)return;
     const release=Activity.lock("جارٍ حفظ النسخة الموقّعة");

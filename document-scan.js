@@ -756,6 +756,10 @@ const DocumentScan = (() => {
     function inkBand(sample,step){
       const paper=sample(step);
       if(paper<94 || !(sample(-step)<paper*.63 && sample(-2*step)<paper*.68))return false;
+      // A page shadow recovers gradually towards the desk. A solid border
+      // stays dark until the second abrupt transition back to paper.
+      const rim=sample(-step),fade=sample(-2*step),outer=sample(-3*step);
+      if(fade-rim>paper*.045 && outer-fade>paper*.035 && sample(-4*step)-outer>paper*.018)return false;
       let light=0;
       for(let i=3;i<=16;i++){
         const outer=sample(-i*step);
@@ -1052,6 +1056,11 @@ const DocumentScan = (() => {
     }
 
 
+    function fullFrame(w,h,method='whole'){
+      return {found:false,method,confident:false,score:0,
+        corners:[point(0,0),point(w-1,0),point(w-1,h-1),point(0,h-1)]};
+    }
+
     // Last resort for a pale desk. Measure paper and backing independently,
     // then segment on their colour difference or a small brightness step.
     // Only signed sheets with four complete, independently verified edges qualify.
@@ -1064,9 +1073,12 @@ const DocumentScan = (() => {
           Math.abs(x-w/2)<w*.19 && Math.abs(y-h/2)<h*.19?center:null;
         if(!sample)continue;
         const i=(y*w+x)*4,r=p[i],g=p[i+1],b=p[i+2];
-        sample[0].push((77*r+150*g+29*b)>>8);
+        const luma=(77*r+150*g+29*b)>>8;
+        if(sample===center && luma<135)continue; // Ink is not the paper colour.
+        sample[0].push(luma);
         sample[1].push(r-g);sample[2].push(b-g);
       }
+      if(center[0].length<12)return;
       const median=a=>a.sort((a,b)=>a-b)[a.length>>1];
       const inside=center.map(median),outside=rim.map(median);
       if(Math.min(inside[0],outside[0])<145)return;
@@ -1088,8 +1100,13 @@ const DocumentScan = (() => {
       }
       const candidates=[];
       components(mask,w,h,null,q=>candidates.push(q));
-      if(candidates.length!==1)return;
+      if(!candidates.length)return;
+      // A closed printed table divides the paper mask into an outer margin
+      // and an inner island. Never merge separate sheets.
+      candidates.sort((a,b)=>area(b)-area(a));
       const q=candidates[0],ratio=aspect(q,w,h);
+      if(candidates.slice(1).some(inner=>inner.some(p=>
+        q.some((a,i)=>cross(a,q[(i+1)%4],p)<=0))))return;
       if(area(q)<w*h*.32 || ratio<.59 || ratio>.84 ||
          q.some(({x,y})=>Math.min(x,y,w-1-x,h-1-y)<short*.035))return;
       const edges=[];
@@ -1100,11 +1117,15 @@ const DocumentScan = (() => {
         let hits=0;
         for(let j=0;j<40;j++){
           const t=(j+1)/41,x=a.x+t*(b.x-a.x),y=a.y+t*(b.y-a.y);
-          const at=d=>values[Math.round(y+ny*d)*w+Math.round(x+nx*d)];
+          const at=d=>{
+            const k=Math.round(y+ny*d)*w+Math.round(x+nx*d);
+            const s=Math.abs(nx)>Math.abs(ny)?w:1;
+            return (values[k-s]+values[k]+values[k+s])/3;
+          };
           const inner=at(3)+at(4)+at(5),outer=at(-3)+at(-4)+at(-5);
           if((inner-outer)/(3*gap)>.48 && (inner/3-threshold)/gap>0 && (outer/3-threshold)/gap<0)hits++;
         }
-        if(hits<30)return;
+        if(hits<27)return; // At least two thirds of each side must agree.
       }
       // This weak outline could also be a shaded box printed on a page.
       // Even a small signature or stamp in the outer margin vetoes it.
@@ -1113,10 +1134,105 @@ const DocumentScan = (() => {
         const k=j*4;
         if(lum[j]>outside[0]-46 && Math.abs(p[k]-p[k+1]-outside[1])<32 &&
            Math.abs(p[k+2]-p[k+1]-outside[2])<32)continue;
-        if(edges.some(e=>x*e.nx+y*e.ny<e.r) && ++marks>=12)return;
+        // A cast shadow can darken the same coloured desk close to the
+        // paper. Keep the stricter margin for coloured ink and dark strokes.
+        const shadow=channel && lum[j]>outside[0]*.30 && Math.abs(p[k]-p[k+1]-outside[1])<24 &&
+          Math.abs(p[k+2]-p[k+1]-outside[2])<24 ? short*.025 : 0;
+        if(edges.some(e=>x*e.nx+y*e.ny<e.r-shadow) && ++marks>=12)return fullFrame(w,h);
       }
-      if(leavesPrintBehind(w,h,lum,q))return;
+      if(leavesPrintBehind(w,h,lum,q))return fullFrame(w,h);
       return {corners:q,method:'pale',found:true,confident:false};
+    }
+
+    // Cheap path shared by live video and the shutter frame. Find the outer
+    // paper runs without searching all possible combinations of printed lines.
+    function liveSheet(img,hint){
+      const {width:w,height:h,data:p}=img,short=Math.min(w,h),n=w*h;
+      if(short<96)return null;
+      const lum=new Uint8Array(n),hist=new Uint32Array(256);
+      for(let i=0,k=0;i<n;i++,k+=4){
+        const y=(p[k]*77+p[k+1]*150+p[k+2]*29)>>8;
+        lum[i]=y;hist[y]++;
+      }
+      const quantile=part=>{
+        let count=0;
+        for(let v=0;v<256;v++)if((count+=hist[v])>=part*n)return v;
+      };
+      const light=quantile(.88),dark=quantile(.10);
+      if(light<45)return null;
+      const step=Math.max(2,Math.round(short*.009));
+      const at=(x,y)=>lum[clamp(Math.round(y),0,h-1)*w+clamp(Math.round(x),0,w-1)];
+      const center=point(w/2,h/2),others=[];
+      let best=null,rank=-1;
+      function check(q){
+        if(!valid(q,w,h)||area(q)<n*.05)return;
+        if(q.some((a,i)=>cross(a,q[(i+1)%4],center)<=0)){
+          others.push(q);
+          return;
+        }
+        if(area(q)<n*.12 || best && q.every((p,i)=>dist(p,best[i])<2))return;
+        const shape=aspect(q,w,h);
+        if(shape<.48||shape>.97)return;
+        const edge=snapToEdges(img,q);
+        if(edge.some(({x,y})=>Math.min(x,w-1-x,y,h-1-y)<step))return;
+        let support=0;
+        for(let i=0;i<4;i++){
+          const a=edge[i],b=edge[(i+1)%4],len=dist(a,b);
+          const nx=(a.y-b.y)/len,ny=(b.x-a.x)/len;
+          let hits=0;
+          for(let j=0;j<32;j++){
+            const u=(j+1)/33,x=a.x+(b.x-a.x)*u,y=a.y+(b.y-a.y)*u;
+            const sample=d=>at(x+nx*d*step,y+ny*d*step);
+            const inside=sample(1),near=sample(-1),far=sample(-3);
+            // A table rule returns to the same paper on the far side.
+            // Leave low-contrast boundaries to paleSheet's margin checks.
+            if(inside>=light*.53 && inside-near>Math.max(7,inside*.05) &&
+               inside-far>Math.max(7,inside*.10))hits++;
+          }
+          if(hits<19)return;
+          support+=hits;
+        }
+        const score=support/128+.28*area(edge)/n;
+        if(score<=rank||leavesPrintBehind(w,h,lum,edge))return;
+        best=edge;rank=score;
+      }
+      // An outline from the viewfinder is only a proposal. Re-fit and check
+      // the actual captured pixels, since the sheet or lens may have moved.
+      if(hint)check(hint);
+      if(light-dark>=12){
+        const mask=new Uint8Array(n);
+        for(const threshold of [dark+(light-dark)*.31,(dark+light)*.5]){
+          // Bridge narrow printed rules that run the full width of the
+          // sheet. Boundary checks below always use the original pixels.
+          for(let y=0;y<h;y++)for(let x=0,i=y*w;x<w;x++,i++)
+            mask[i]=lum[i]>threshold ||
+              (y>=2 && y<h-2 && lum[i-2*w]>threshold && lum[i+2*w]>threshold) ||
+              (x>=2 && x<w-2 && lum[i-2]>threshold && lum[i+2]>threshold)?1:0;
+          components(mask,w,h,check,check);
+          if(best)break;
+        }
+      }
+      if(!best)return light>=145?paleSheet(img):null;
+      // A second, disjoint document is not a margin. Keep both originals
+      // visible even if one of them is centred or matched the previous hint.
+      for(let i=0;i<4 && others.length;i++){
+        const a=best[i],b=best[(i+1)%4],gap=dist(a,b)*short*.012;
+        if(others.some(q=>q.every(p=>cross(a,b,p)<-gap)))return fullFrame(w,h,'multiple');
+      }
+      return {corners:best,found:true,confident:true};
+    }
+
+    function cameraSheet(img,hint){
+      // Only a missing proposal can fall back to the more expensive pass.
+      // A veto (outside ink, multiple originals) must survive into the PDF.
+      const page=liveSheet(img,hint);
+      if(page)return page;
+      const fallback=detect(img);
+      if(!fallback.found)return fallback;
+      // Keep folded pages and letterheads, but never stretch a clipped
+      // fragment, a narrow column or a pair of sheets into a portrait page.
+      const {width:w,height:h}=img,ratio=aspect(fallback.corners,w,h);
+      return fallback.clipped || ratio<.56 || ratio>.88 ? fullFrame(w,h) : fallback;
     }
 
     function detect(img) {
@@ -1159,8 +1275,7 @@ const DocumentScan = (() => {
             if(Math.min(p[k],p[k+1],p[k+2])>=245)white++;
           }
         }
-        if(white>=392)return {corners:[point(0,0),point(w-1,0),point(w-1,h-1),point(0,h-1)],
-          method:'whole',found:false,score:0,confident:false};
+        if(white>=392)return fullFrame(w,h);
       }
       const level=(k)=>(77*p[k]+150*p[k+1]+29*p[k+2])/256;
       const chroma=k=>Math.max(p[k],p[k+1],p[k+2])-Math.min(p[k],p[k+1],p[k+2]);
@@ -1203,8 +1318,7 @@ const DocumentScan = (() => {
       // tinted next to printed ink. Four brighter sides are stronger evidence.
       if((pale>=3 && brighter>=2) || (brighter===4 && pale>0) ||
          (missing && result.method!=='form')){
-        return {corners:[point(0,0),point(w-1,0),point(w-1,h-1),point(0,h-1)],
-          method:'whole',score:0,found:false,confident:false};
+        return fullFrame(w,h);
       }
       return result;
     }
@@ -1344,8 +1458,7 @@ const DocumentScan = (() => {
       for(const q of separate)for(let j=0;j<4;j++){
         const s=normal(q[j],q[(j+1)%4]);
         if(separate.some(r=>r.every(p=>p.x*s.nx+p.y*s.ny<s.r-scale*.012))){
-          return {method:'multiple',found:false,confident:false,score:0,
-            corners:[point(0,0),point(w-1,0),point(w-1,h-1),point(0,h-1)]};
+          return fullFrame(w,h,'multiple');
         }
       }
       // A staple can sit on a second, equally bright sheet under uneven
@@ -1524,7 +1637,7 @@ const DocumentScan = (() => {
       const confident=found && best.rank>0.70 && best.weakest>0.5 && best.contrast>0.12;
       return {corners,found,confident,score:found?Math.round(best.rank*100)/100:0};
     }
-    return {detect, paleSheet, valid, size, aspect, homography, project, warp, enhance, snapToEdges, closeUp};
+    return {detect, liveSheet, cameraSheet, paleSheet, valid, size, aspect, homography, project, warp, enhance, snapToEdges, closeUp};
   }
 
   function canvas(w,h){
@@ -1583,9 +1696,16 @@ const DocumentScan = (() => {
     const cv=createVision();
     // Manual corners are in the original scan's coordinate system. They
     // bypass detection, printed-rule fitting and automatic edge snapping.
-    let selection=manual?{found:true,corners:manual.points}:cv.detect(preview);
-    if(kind==='signed' && !selection.found && selection.method!=='multiple')
-      selection=cv.paleSheet(preview) || selection;
+    let selection;
+    if(manual)selection={found:true,corners:manual.points};
+    else if(kind==='signed' && preview.outline!==undefined){
+      const hint=preview.outline;
+      selection=cv.cameraSheet(preview,hint && resizeCorners(hint.points,hint,preview));
+    }else{
+      selection=cv.detect(preview);
+      if(kind==='signed' && !selection.found && selection.method!=='multiple')
+        selection=cv.paleSheet(preview) || selection;
+    }
     const corners=resizeCorners(selection.corners,manual||preview,source);
     if(kind==='identity'||kind==='vin'){
       // Do not stretch an ID to A4 or crop the ends of a chassis number to
@@ -1626,6 +1746,20 @@ const DocumentScan = (() => {
     }catch{
       self.postMessage(null);
     }
+  }
+
+  // The low-resolution viewfinder never queues work on the page processor.
+  // Return just four coordinates, never the image, to the UI.
+  function edgeWorker(){
+    const url=URL.createObjectURL(new Blob([createVision.toString(),`
+      const vision=createVision();
+      self.onmessage=({data})=>{
+        const page=vision.liveSheet(data);
+        self.postMessage(page?.found?page.corners:null);
+      };
+    `],{type:'text/javascript'}));
+    try{return new Worker(url);}
+    finally{URL.revokeObjectURL(url);}
   }
 
   // Keep one warm worker between pages of the open scanner. Only idle
@@ -1691,7 +1825,7 @@ const DocumentScan = (() => {
     if(signal?.aborted)throw new DOMException('Scan cancelled','AbortError');
   }
 
-  async function process(input,signal,kind='signed',{manual,onCrop}={}){
+  async function process(input,signal,kind='signed',{manual,onCrop,outline}={}){
     checkCancelled(signal);
     const attachment=kind==='identity'||kind==='vin';
     const photo=input instanceof Blob;
@@ -1700,7 +1834,8 @@ const DocumentScan = (() => {
     let page;
     try{
       checkCancelled(signal);
-      const preview=manual?null:pixels(drawSource(image,0,768),true);
+      const makePreview=()=>({...pixels(drawSource(image,0,768),true),outline});
+      const preview=manual?null:makePreview();
       // A camera still is already oriented, opaque and within the scan budget.
       // Read it directly instead of allocating another full-resolution canvas.
       const direct=!photo && !attachment && image instanceof HTMLCanvasElement &&
@@ -1717,7 +1852,7 @@ const DocumentScan = (() => {
       if(!result){
         try{
           result=processSheet(source.data.byteLength?source:pixels(drawSource(image,0,limit),true),
-            manual||preview.data.byteLength?preview:pixels(drawSource(image,0,768),true),maxSide,kind,manual);
+            manual||preview.data.byteLength?preview:makePreview(),maxSide,kind,manual);
         }catch{throw Error('تعذّرت معالجة الورقة. أعد تصويرها أو اختر صورة أوضح.');}
       }
       // Form attachments are encoded once, only when the preview is accepted.
@@ -1738,5 +1873,5 @@ const DocumentScan = (() => {
     const page=pdf.addPage(PDFLib.PageSizes.A4);
     page.drawImage(image,{x:0,y:0,width:page.getWidth(),height:page.getHeight()});
   }
-  return {process,appendPage,captureSide,decode,release,validCrop:createVision().valid};
+  return {process,appendPage,captureSide,decode,release,edgeWorker,validCrop:createVision().valid};
 })();

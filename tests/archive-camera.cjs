@@ -88,7 +88,7 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   await page.locator("#signedCapture").click();
   assert(await page.evaluate(()=>window.shutterFlash));
   await page.waitForFunction(()=>ContractFiles.shots.length===1&&!ContractFiles.capturing);
-  assert.equal(await signed.locator(".scan-outline,#scanHint").count(),0);
+  assert(await signed.locator(".scan-outline").isHidden(),"colour bars must not look like a sheet");
   const info=await page.evaluate(async()=>{
    const video=$("signedVideo").getBoundingClientRect(),im=new Image();im.src=ContractFiles.shots[0];await im.decode();
    const c=document.createElement("canvas");c.width=im.width;c.height=im.height;const g=c.getContext("2d");g.drawImage(im,0,0);
@@ -348,10 +348,20 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
     g.drawImage($("signedVideo"),400,12,8,8,0,0,1,1);
     return g.getImageData(0,0,1,1).data[1]<140;
   });
+  await signed.locator("#signedFrame[data-page-edges]").waitFor();
+  assert(await signed.locator(".scan-outline polygon").isVisible());
+  const detectedPage=await page.evaluate(()=>ContractFiles.camera.edges.outline);
   await page.locator("#signedCapture").press("Enter");
   await page.waitForFunction(()=>ContractFiles.shots.length===2&&!ContractFiles.capturing);
   assert(await page.evaluate(()=>ContractFiles.shotEdits.size===2&&
     [...ContractFiles.shotEdits.values()].every(edit=>edit.photo instanceof Blob)),"keep compressed frames for pending edits");
+  const capturedPage=await page.evaluate(()=>ContractFiles.shotEdits.get(ContractFiles.shots[1]).crop);
+  for(const [i,p] of detectedPage.points.entries()){
+    const q=capturedPage.points[i];
+    assert(Math.abs(p.x/(detectedPage.width-1)-q.x/(capturedPage.width-1))<.012);
+    assert(Math.abs(p.y/(detectedPage.height-1)-q.y/(capturedPage.height-1))<.012);
+  }
+  console.log("PASS live corners follow the outer sheet and match the saved crop");
   const scan=await page.evaluate(async()=>{
     const url=ContractFiles.shots[1],file=await (await fetch(url)).blob(),image=await createImageBitmap(file);
     const canvas=document.createElement("canvas");canvas.width=210;canvas.height=297;
@@ -430,11 +440,17 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   });
   await signed.locator("#signedCapture").click();
   await page.waitForFunction(()=>window.processing);
-  await page.waitForTimeout(380);
-  for(const id of ["signedCapture","signedFinish","signedDevice"])
-    assert(await signed.locator("#"+id).isDisabled(),"busy until the processed page is ready");
+  await signed.locator("#signedCapture:enabled").waitFor();
+  assert.equal(await signed.locator(".capture-pending").count(),1);
+  for(const id of ["signedFinish","signedDevice"])
+    assert(await signed.locator("#"+id).isDisabled(),"no save or import until the page is ready");
+  await signed.locator("#signedCapture").click();
+  await page.waitForFunction(()=>!ContractFiles.capturing&&ContractFiles.pendingShots.length===2);
+  assert(await signed.locator("#signedCapture").isDisabled(),"cap the queue at two frames");
+  assert.equal(await signed.locator(".capture-pending").count(),2);
   await page.locator("#signedClose").click();await page.waitForFunction(()=>window.fixtureTrack.readyState==="ended"&&!ContractFiles.shots.length);
-  assert(await page.evaluate(()=>window.terminated&&!ContractFiles.capturing&&!ContractFiles.shotEdits.size));
+  assert(await page.evaluate(()=>window.terminated&&!ContractFiles.capturing&&!ContractFiles.shotEdits.size &&
+    !ContractFiles.pendingShots.length&&!ContractFiles.camera.edges.worker));
   await page.evaluate(()=>{window.Worker=realWorker;});
   console.log("PASS close cancels processing and releases all pending shots");
   await page.evaluate(()=>Services.openCamera());await fits(portrait,"#takeCustomerPhoto");

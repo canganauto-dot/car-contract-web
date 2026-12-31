@@ -186,6 +186,7 @@ class CaptureView {
       this.status.textContent = "";
       this.shutter.disabled = this.dialog.getAttribute("aria-busy")==="true";
       this.shutter.focus({preventScroll:true});
+      this.edges?.start();
       const devices = await navigator.mediaDevices.enumerateDevices?.().catch(()=>[]) || [];
       if(!current())return;
       this.devices = devices.filter(item => item.kind==="videoinput" && item.deviceId);
@@ -232,11 +233,147 @@ class CaptureView {
   }
 }
 
+// Only the visible video crop is sampled. Never hold more than one small
+// detector frame, and never wait for detection in the shutter handler.
+class SignedOutline {
+  constructor(camera){
+    this.camera=camera;
+    const {frame,dialog,video}=camera;
+    this.caption=dialog.querySelector("#signedGuide");
+    this.prompt=this.caption.textContent;
+    frame.insertAdjacentHTML("beforeend",`
+      <svg class="scan-outline" aria-hidden="true" preserveAspectRatio="none">
+        <path class="scan-shade" fill-rule="evenodd"></path>
+        <polygon vector-effect="non-scaling-stroke"></polygon>
+        <path class="scan-corners" vector-effect="non-scaling-stroke"></path>
+        <path class="scan-thirds" vector-effect="non-scaling-stroke"></path>
+      </svg>`);
+    this.svg=frame.querySelector(".scan-outline");
+    this.buffer=document.createElement("canvas");
+    this.context=this.buffer.getContext("2d",{alpha:false,willReadFrequently:true});
+    this.generation=0;
+    this.tick=now=>this.sample(now);
+    for(const event of ["resize","pause","waiting","emptied"])
+      video.addEventListener(event,()=>this.clear());
+    document.addEventListener("visibilitychange",()=>this.clear());
+  }
+  start(){
+    this.stop();
+    if(!this.context || typeof Worker==="undefined")return;
+    try{
+      const worker=this.worker=DocumentScan.edgeWorker();
+      worker.onerror=worker.onmessageerror=e=>{
+        e.preventDefault();
+        if(this.worker===worker)this.stop();
+      };
+      worker.onmessage=({data})=>{
+        if(this.worker!==worker)return;
+        const frame=this.pending;
+        this.pending=null;
+        if(!frame || frame.generation!==this.generation || !this.visible())return;
+        if(!data || performance.now()-frame.at>400){this.clear();return;}
+        this.draw(data,frame.at);
+      };
+      this.schedule();
+    }catch{this.stop();} // Static A4 guides and manual capture remain available.
+  }
+  clear(){
+    this.generation++;
+    this.candidate=this.outline=null;
+    if(this.camera.frame.hasAttribute("data-page-edges")){
+      delete this.camera.frame.dataset.pageEdges;
+      this.caption.textContent=this.prompt;
+    }
+  }
+  stop(){
+    this.worker?.terminate();
+    this.worker=this.pending=null;
+    if(this.request!=null){
+      const video=this.camera.video;
+      if(video.cancelVideoFrameCallback)video.cancelVideoFrameCallback(this.request);
+      else cancelAnimationFrame(this.request);
+      this.request=null;
+    }
+    this.clear();
+  }
+  visible(){
+    const c=this.camera;
+    return c.dialog.open && !document.hidden && !c.video.paused && c.dialog.dataset.cameraState==="live" &&
+      !c.switching && !c.shutter.disabled && !this.review?.open;
+  }
+  schedule(){
+    const video=this.camera.video;
+    this.request=video.requestVideoFrameCallback?video.requestVideoFrameCallback(this.tick):requestAnimationFrame(this.tick);
+  }
+  sample(now){
+    if(!this.worker)return;
+    this.schedule();
+    if(!this.visible()){
+      if(this.outline||this.candidate)this.clear();
+      return;
+    }
+    if(this.outline && now-this.outline.at>420)this.clear();
+    if(this.pending || now<this.next || !this.camera.hasFrame())return;
+    const {video,zoom}=this.camera,w=video.videoWidth,h=video.videoHeight;
+    const scale=Math.min(1,384/Math.max(w,h));
+    const width=Math.round(w*scale),height=Math.round(h*scale);
+    if(this.buffer.width!==width||this.buffer.height!==height){
+      this.buffer.width=width;this.buffer.height=height;
+      this.svg.setAttribute("viewBox","0 0 "+(width-1)+" "+(height-1));
+      this.clear();
+    }
+    try{
+      this.context.drawImage(video,(w-w/zoom)/2,(h-h/zoom)/2,w/zoom,h/zoom,0,0,width,height);
+      const sample=this.context.getImageData(0,0,width,height);
+      this.pending={at:now,generation:this.generation};
+      this.next=now+115;
+      this.worker.postMessage(sample,[sample.data.buffer]);
+    }catch{this.stop();}
+  }
+  draw(points,at){
+    const {width,height}=this.buffer,w=width-1,h=height-1;
+    const previous=this.candidate;
+    // Two agreeing frames reject one-frame flashes. Never interpolate between
+    // two different sheets when turning a page.
+    const drift=previous?Math.max(...points.map(({x,y},i)=>Math.hypot(x-previous[i].x,y-previous[i].y))):Infinity;
+    if(drift>Math.min(w,h)*.065){
+      this.clear();
+      this.candidate=points;
+      return;
+    }
+    this.candidate=points;
+    if(this.outline && drift<3)points=points.map(({x,y},i)=>{
+      const old=this.outline.points[i];
+      return {x:old.x*.55+x*.45,y:old.y*.55+y*.45};
+    });
+    this.outline={width,height,points,at};
+    const list=points.map(({x,y})=>x+","+y).join(" ");
+    this.svg.querySelector("polygon").setAttribute("points",list);
+    this.svg.querySelector(".scan-shade").setAttribute("d","M0 0H"+w+"V"+h+"H0Z M"+list+"Z");
+    const mix=(a,b,t)=>(a.x+(b.x-a.x)*t)+","+(a.y+(b.y-a.y)*t);
+    this.svg.querySelector(".scan-corners").setAttribute("d",points.map((p,i)=>
+      "M"+mix(p,points[(i+3)%4],.055)+"L"+p.x+","+p.y+"L"+mix(p,points[(i+1)%4],.055)).join(" "));
+    const [a,b,c,d]=points;
+    this.svg.querySelector(".scan-thirds").setAttribute("d",[1/3,2/3].map(t=>
+      "M"+mix(a,b,t)+"L"+mix(d,c,t)+"M"+mix(a,d,t)+"L"+mix(b,c,t)).join(" "));
+    if(!this.camera.frame.hasAttribute("data-page-edges")){
+      this.camera.frame.dataset.pageEdges="";
+      this.caption.textContent="تم تحديد الحواف";
+    }
+  }
+  take(){
+    const result=this.outline;
+    this.clear();
+    return result && performance.now()-result.at<400?result:null;
+  }
+}
+
 // Only signed pages use these controls. IDs, VINs and portraits retain their
 // own framing rules. Hardware zoom already changes the pixels in the stream.
 class SignedCamera extends CaptureView {
   constructor(dialog,constraints){
     super(dialog,constraints,210/297);
+    this.edges=new SignedOutline(this);
     this.slider=dialog.querySelector("#signedZoom");
     this.presets=[...dialog.querySelectorAll("[data-scale]")];
     this.readout=dialog.querySelector("#signedZoomValue");
@@ -253,6 +390,7 @@ class SignedCamera extends CaptureView {
   }
   get zoom(){return this.crop||1;}
   stop(){
+    this.edges.stop();
     super.stop();
     this.pinch=this.pendingZoom=this.range=null;
     this.crop=1;
@@ -287,6 +425,7 @@ class SignedCamera extends CaptureView {
   }
   async switchField(){
     if(this.switching||this.shutter.disabled||!this.session)return;
+    this.edges.clear();
     const session=this.session;
     if(this.field?.deviceId)return super.switchField();
     this.slider.disabled=true;
@@ -302,6 +441,7 @@ class SignedCamera extends CaptureView {
   }
   async changeZoom(value){
     if(this.slider.disabled||!this.session||this.dialog.dataset.cameraState!=="live")return;
+    this.edges.clear();
     value=Math.max(Number(this.slider.min),Math.min(Number(this.slider.max),value));
     this.slider.value=value;
     const target=this.slider.valueAsNumber;
@@ -343,17 +483,26 @@ class SignedCamera extends CaptureView {
       }
     }
   }
-  async still(fallback,signal){
-    const track=this.stream?.getVideoTracks()[0],zoom=this.zoom;
-    if(!track||typeof ImageCapture!=="function")return fallback;
-    let photo,timer;
+  // Only the camera exposure should block another shot. Decode and resize
+  // the resulting file later, using the zoom that was active at the tap.
+  async still(){
+    const track=this.stream?.getVideoTracks()[0];
+    if(!track||typeof ImageCapture!=="function")return null;
+    let timer;
     try{
       // A stalled still-photo driver must not lock the shutter indefinitely.
-      const blob=await Promise.race([
+      return await Promise.race([
         new ImageCapture(track).takePhoto(),
         new Promise(resolve=>{timer=setTimeout(resolve,3000);})
       ]);
-      if(!blob||signal.aborted)return fallback;
+    }catch{
+      // Some browsers expose ImageCapture but reject stills on a live track.
+      return null;
+    }finally{clearTimeout(timer);}
+  }
+  async developStill(fallback,blob,zoom,signal){
+    let photo;
+    try{
       photo=await DocumentScan.decode(blob);
       const w=photo.naturalWidth,h=photo.naturalHeight;
       // A rotated or lower-resolution still must not replace the shutter frame.
@@ -367,10 +516,12 @@ class SignedCamera extends CaptureView {
       const ctx=canvas.getContext("2d",{alpha:false});
       ctx.imageSmoothingQuality="high";
       ctx.drawImage(photo,(w-width)/2,(h-height)/2,width,height,0,0,canvas.width,canvas.height);
+      // The original still is also the manual editor's source if it shows
+      // precisely the same field of view. Avoid a second large JPEG encode.
+      if(Math.abs(w-width)<.5 && Math.abs(h-height)<.5)canvas.scanPhoto=blob;
       return canvas;
     }catch{
-      // Some browsers expose ImageCapture but reject stills on a live track.
       return fallback;
-    }finally{clearTimeout(timer);photo?.removeAttribute("src");}
+    }finally{photo?.removeAttribute("src");}
   }
 }

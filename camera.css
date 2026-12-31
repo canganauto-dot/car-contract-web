@@ -94,6 +94,22 @@
     color:var(--camera-accent);filter:none;
     box-shadow:0 0 0 500px #03090e8c,inset 0 0 0 1px #ffffff6b;
   }
+  #signedFrame svg.scan-outline {
+    display:none;position:absolute;inset:0;width:100%;height:100%;pointer-events:none;
+  }
+  #signedFrame[data-page-edges] svg.scan-outline {display:block}
+  #signedFrame[data-page-edges] :is(.capture-guides,.capture-grid) {visibility:hidden}
+  #signedFrame .scan-shade {fill:#03090e91;stroke:none}
+  #signedFrame .scan-outline polygon {
+    fill:#60f7bb10;stroke:var(--camera-accent);stroke-width:2.5px;stroke-linejoin:round;
+    filter:drop-shadow(0 1px 1px #000b)
+  }
+  #signedFrame .scan-corners {
+    fill:none;stroke:var(--camera-accent);stroke-width:5px;stroke-linecap:round;stroke-linejoin:round
+  }
+  #signedFrame .scan-thirds {display:none;fill:none;stroke:#ffffff85;stroke-width:1px}
+  #signedFrame.with-grid .scan-thirds {display:block}
+  #signedDialog:has([data-page-edges]) #signedGuide {color:var(--camera-accent)}
   .capture-studio .capture-grid {display:none;inset:0;background:
     linear-gradient(90deg,transparent calc(33.333% - 1px),#ffffff5c 33.333%,transparent calc(33.333% + 1px),transparent calc(66.666% - 1px),#ffffff5c 66.666%,transparent calc(66.666% + 1px)),
     linear-gradient(0deg,transparent calc(33.333% - 1px),#ffffff5c 33.333%,transparent calc(33.333% + 1px),transparent calc(66.666% - 1px),#ffffff5c 66.666%,transparent calc(66.666% + 1px))}
@@ -140,6 +156,19 @@
   #signedDialog .capture-folder {display:block;margin:0 auto 8px;padding:4px 10px;background:transparent;color:#bfcbd0;border:0}
   #signedShots:not(:empty) {display:flex;align-items:center;gap:12px;padding:10px 14px;overflow-x:auto;scrollbar-width:thin}
   .capture-thumbnail {position:relative;flex:none}
+  #signedShots .capture-pending {
+    display:grid;place-items:center;box-sizing:border-box;width:46px;height:64px;
+    border:1px solid #54646b;border-radius:4px;color:var(--camera-accent);
+    background:#1d282d;overflow:hidden;font-variant-numeric:tabular-nums
+  }
+  #signedShots .capture-pending::after {
+    content:"";position:absolute;bottom:5px;width:50%;height:2px;
+    background:var(--camera-accent);border-radius:2px
+  }
+  @media (prefers-reduced-motion:no-preference) {
+    #signedShots .capture-pending::after {animation:scan-working .8s ease-in-out infinite alternate}
+    @keyframes scan-working {from{transform:translateX(-36%)}to{transform:translateX(36%)}}
+  }
   #signedShots .capture-thumbnail>button:first-child {display:block;position:relative;width:46px;height:64px;margin:0;padding:0;border:1px solid #54646b;border-radius:4px;background:#12191d;color:white;cursor:zoom-in}
   #signedShots img {display:block;width:100%;height:100%;object-fit:cover;border-radius:3px}
   .capture-page-number,.capture-remove {position:absolute;display:grid;place-items:center;color:white;background:#111b20e6}
@@ -200,7 +229,7 @@
     #signedDialog .capture-head {padding-block:6px}
     #signedDialog .capture-side {padding-inline:2px;font-size:13px}
     #signedDialog #signedShots:not(:empty) {padding-block:7px}
-    #signedDialog #signedShots .capture-thumbnail>button:first-child {width:36px;height:50px}
+    #signedDialog #signedShots :is(.capture-thumbnail>button:first-child,.capture-pending) {width:36px;height:50px}
     #signedZoomBar {gap:3px;padding-inline:3px}
     :is(#cameraDialog,#signedDialog,#formPhotoCamera) .capture-frame {width:min(100%,calc((100dvh - 108px) * var(--capture-ratio)))}
     :is(#signedDialog,#formPhotoCamera)[data-camera-state="live"] .capture-frame {

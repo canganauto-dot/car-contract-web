@@ -179,9 +179,9 @@ test("Portrait and signed camera zoom stay independent of app scale, ID framing 
     };
     const process=ContractFiles.signedPage;
     window.framesSeen=[];
-    ContractFiles.signedPage=function(canvas){
+    ContractFiles.signedPage=function(canvas,...args){
       framesSeen.push([canvas.width,canvas.height]);
-      return process.call(this,canvas);
+      return process.call(this,canvas,...args);
     };
   });
   for(const n of [2,3]){
