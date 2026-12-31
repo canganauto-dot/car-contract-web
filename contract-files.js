@@ -144,26 +144,6 @@ const ContractFiles = {
       facingMode:{ideal:"environment"},width:{ideal:3072},height:{ideal:3072}
     },210/297);
     const camera=this.camera;
-    $("signedScanner").onclick=()=>this.setPhoneMode(false);
-    $("signedPhone").onclick=()=>{
-      if(this.uploading||this.capturing)return;
-      // Release the live lens before the OS tries to open it. Keep the picker
-      // invocation in the original tap, even when returning from the scanner.
-      this.setPhoneMode(true);
-      const picker=document.createElement("input");
-      picker.type="file";picker.accept="image/*";picker.hidden=true;
-      picker.setAttribute("capture","environment");
-      this.phonePicker=picker;
-      camera.dialog.append(picker);
-      picker.oncancel=()=>{if(this.phonePicker===picker)this.clearPhonePicker();};
-      picker.onchange=async()=>{
-        if(this.phonePicker!==picker||!camera.dialog.open)return;
-        const photo=picker.files[0];
-        this.clearPhonePicker();
-        if(photo)await this.importPages([photo]);
-      };
-      picker.click();
-    };
     $("signedCapture").onclick = async () => {
       if(this.uploading||this.capturing||camera.shutter.disabled)return;
       const canvas=camera.capture(DocumentScan.captureSide,DocumentScan.captureSide);
@@ -197,22 +177,7 @@ const ContractFiles = {
     });
     $("layoutPrint").onclick = () => this.editLayout();
   },
-  clearPhonePicker(){
-    this.phonePicker?.remove();
-    this.phonePicker=null;
-  },
-  setPhoneMode(phone){
-    this.clearPhonePicker();
-    $("signedStage").hidden=$("signedCapture").hidden=phone;
-    $("signedScanner").hidden=!phone;
-    if(phone){
-      this.camera.stop();
-      this.camera.dialog.dataset.cameraState="phone";
-      $("signedPhone").focus();
-    }else this.camera.start();
-  },
   resetShots(){
-    this.clearPhonePicker();
     this.capturing?.abort();
     this.capturing=null;
     if(this.shotReview?.open)this.shotReview.close();
@@ -277,8 +242,6 @@ const ContractFiles = {
     const busy=!!(this.capturing||this.uploading),camera=this.camera;
     $("signedFinish").disabled=busy||!this.shots.length;
     $("signedDevice").disabled=busy;
-    $("signedPhone").disabled=$("signedScanner").disabled=busy;
-    $("signedProgress").textContent=this.capturing&&$("signedStage").hidden?"جارٍ تجهيز الصفحة…":"";
     if(busy)camera.dialog.setAttribute("aria-busy","true");
     else camera.dialog.removeAttribute("aria-busy");
     camera.wide.disabled=camera.lens.disabled=busy||!!camera.switching;
@@ -340,10 +303,8 @@ const ContractFiles = {
     $("signedFolder").hidden=Cloud.enabled||typeof showDirectoryPicker!=="function";
     $("signedStatus").hidden=Cloud.enabled||!this.folder;
     $("signedStatus").textContent=this.folder?"مجلد الحفظ: "+this.folder.name:"";
-    const mobile=FormPaper.isPhone()||FormPaper.isIPad()||/Android/i.test(navigator.userAgent);
-    $("signedPhone").hidden=!mobile;
     $("signedDialog").showModal();
-    this.setPhoneMode(mobile);
+    this.camera.start();
   },
   async attach(files) {
     if(this.uploading||this.capturing||!files.length)return;
