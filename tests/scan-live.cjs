@@ -36,6 +36,9 @@ const {chromium,firefox}=require("playwright");
        g.fillStyle='#154db8';g.fillRect(w*.52,h*.71,16,4);
      }
      g.restore();
+     if(style==='thin-margin'){
+       g.strokeStyle='#111';g.lineWidth=1.5;g.strokeRect(24,71,168,242);
+     }
      if(style==='outside'){g.fillStyle='#1328cd';g.fillRect(10,h-22,22,13);}
      if(style==='inset'){
        g.fillStyle='#edeee7';g.fillRect(60,65,155,231);g.strokeStyle="#282828";g.lineWidth=4;g.strokeRect(60,65,155,231);
@@ -81,6 +84,7 @@ const {chromium,firefox}=require("playwright");
    await scene('grey noise',278,384,q,'#cdcdcd','#eee','noisy');
    await scene('cream with side lighting',278,384,q,'#edd7bd','#eee','cream');
    await scene('paper holding a card',278,384,q,'#404040','#eee','inset');
+   await scene('printed border on grey desk',216,384,[[16,62],[200,62],[200,322],[16,322]],'#d7d7d7','#eeeeec','thin-margin');
    const positives=result.length;
    await scene('content only',278,384,q,'#fcfcfc','#fcfcfc');
    await scene('signature outside',278,384,q,'#dedede','#d7d7d7','outside');

@@ -259,23 +259,35 @@ class SignedOutline {
   }
   start(){
     this.stop();
-    if(!this.context || typeof Worker==="undefined")return;
+    if(!this.context){this.unavailable();return;}
+    this.next=0;
+    this.request=requestAnimationFrame(this.tick);
+    if(typeof Worker==="undefined")return;
     try{
       const worker=this.worker=DocumentScan.edgeWorker();
       worker.onerror=worker.onmessageerror=e=>{
         e.preventDefault();
-        if(this.worker===worker)this.stop();
+        if(this.worker===worker)this.useLocal();
       };
       worker.onmessage=({data})=>{
         if(this.worker!==worker)return;
         const frame=this.pending;
         this.pending=null;
         if(!frame || frame.generation!==this.generation || !this.visible())return;
-        if(!data || performance.now()-frame.at>400){this.clear();return;}
+        if(performance.now()-frame.at>400){this.useLocal();return;}
+        if(!data){this.clear();return;}
         this.draw(data,frame.at);
       };
-      this.schedule();
-    }catch{this.stop();} // Static A4 guides and manual capture remain available.
+    }catch{this.useLocal();}
+  }
+  useLocal(){
+    this.worker?.terminate();
+    this.worker=this.pending=null;
+    this.clear();
+  }
+  unavailable(){
+    this.stop();
+    this.caption.textContent="التحديد المباشر غير متاح · يمكنك التصوير";
   }
   clear(){
     this.generation++;
@@ -286,36 +298,31 @@ class SignedOutline {
     }
   }
   stop(){
-    this.worker?.terminate();
-    this.worker=this.pending=null;
-    if(this.request!=null){
-      const video=this.camera.video;
-      if(video.cancelVideoFrameCallback)video.cancelVideoFrameCallback(this.request);
-      else cancelAnimationFrame(this.request);
-      this.request=null;
-    }
-    this.clear();
+    if(this.request!=null)cancelAnimationFrame(this.request);
+    this.request=null;
+    this.useLocal();
+    this.caption.textContent=this.prompt;
   }
   visible(){
     const c=this.camera;
     return c.dialog.open && !document.hidden && !c.video.paused && c.dialog.dataset.cameraState==="live" &&
       !c.switching && !c.shutter.disabled && !this.review?.open;
   }
-  schedule(){
-    const video=this.camera.video;
-    this.request=video.requestVideoFrameCallback?video.requestVideoFrameCallback(this.tick):requestAnimationFrame(this.tick);
-  }
   sample(now){
-    if(!this.worker)return;
-    this.schedule();
+    // Some inline streams keep playing without sending video frame callbacks.
+    // Poll on the display clock but do the actual readback at most 9 times/s.
+    this.request=requestAnimationFrame(this.tick);
+    if(now<this.next)return;
     if(!this.visible()){
       if(this.outline||this.candidate)this.clear();
       return;
     }
     if(this.outline && now-this.outline.at>420)this.clear();
-    if(this.pending || now<this.next || !this.camera.hasFrame())return;
+    if(this.pending && now-this.pending.at>1000)this.useLocal();
+    if(this.pending || !this.camera.hasFrame())return;
+    this.next=now+(this.worker?115:240);
     const {video,zoom}=this.camera,w=video.videoWidth,h=video.videoHeight;
-    const scale=Math.min(1,384/Math.max(w,h));
+    const scale=Math.min(1,(this.worker?384:320)/Math.max(w,h));
     const width=Math.round(w*scale),height=Math.round(h*scale);
     if(this.buffer.width!==width||this.buffer.height!==height){
       this.buffer.width=width;this.buffer.height=height;
@@ -324,11 +331,20 @@ class SignedOutline {
     }
     try{
       this.context.drawImage(video,(w-w/zoom)/2,(h-h/zoom)/2,w/zoom,h/zoom,0,0,width,height);
-      const sample=this.context.getImageData(0,0,width,height);
-      this.pending={at:now,generation:this.generation};
-      this.next=now+115;
-      this.worker.postMessage(sample,[sample.data.buffer]);
-    }catch{this.stop();}
+      const {data}=this.context.getImageData(0,0,width,height);
+      const sample={width,height,data};
+      if(this.worker){
+        this.pending={at:now,generation:this.generation};
+        this.worker.postMessage(sample,[data.buffer]);
+      }else{
+        const points=DocumentScan.localEdges(sample);
+        if(points)this.draw(points,now);
+        else this.clear();
+      }
+    }catch{
+      if(this.worker)this.useLocal();
+      else this.unavailable();
+    }
   }
   draw(points,at){
     const {width,height}=this.buffer,w=width-1,h=height-1;

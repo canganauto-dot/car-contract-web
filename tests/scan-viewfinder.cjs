@@ -118,11 +118,29 @@ const {chromium,firefox}=require("playwright"),serve=require("./server.cjs");
     console.log("PASS a high-resolution still with different edges supersedes stale preview coordinates");
 
     await page.evaluate(()=>{
+      // Playback can continue even if the browser never notifies us of a
+      // new video frame or a background worker accepts a frame but stalls.
+      $("signedVideo").requestVideoFrameCallback=()=>42;
+      window.Worker=class {
+        postMessage(){}
+        terminate(){window.detectorStopped=true;}
+      };
+      return ContractFiles.open({data:{}});
+    });
+    await ready();
+    await awaitLeft(178/720);
+    assert(await page.evaluate(()=>window.detectorStopped&&!ContractFiles.camera.edges.worker));
+    assert(await frame.locator(".scan-outline").isVisible());
+    await close();
+    console.log("PASS live outline recovers when frame notifications and worker replies stall");
+
+    await page.evaluate(()=>{
       window.Worker=undefined;window.ImageCapture=undefined;
       return ContractFiles.open({data:{}});
     });
     await ready();
-    assert(await frame.locator(".scan-outline").isHidden());
+    await awaitLeft(178/720);
+    assert(await frame.locator(".scan-outline").isVisible());
     await shutter.tap();
     await page.waitForFunction(()=>ContractFiles.shots.length===1&&!ContractFiles.capturing);
     assert(await page.evaluate(()=>ContractFiles.shotEdits.size===1));

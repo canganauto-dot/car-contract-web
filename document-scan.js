@@ -586,7 +586,7 @@ const DocumentScan = (() => {
 
     // Flood fill bright regions and regions enclosed by edges. Row extrema
     // preserve the convex hull without retaining all the ink contours.
-    function components(mask,w,h,emit,measure) {
+    function components(mask,w,h,emit,measure,minBody=.10) {
       const n=w*h, queue=new Int32Array(n);
       const low=new Int32Array(h), high=new Int32Array(h);
       for(let pos=0;pos<n;pos++) {
@@ -603,7 +603,7 @@ const DocumentScan = (() => {
         low.fill(w); high.fill(-1);
         // Dense ink and rules split the interior, so test the final outline
         // for size rather than requiring a high fraction of blank paper.
-        const large=measure && end>n*.10;
+        const large=measure && end>n*minBody;
         const top=large?new Int32Array(w).fill(h):null;
         const bottom=large?new Int32Array(w).fill(-1):null;
         for(let i=0;i<end;i++) {
@@ -1088,6 +1088,9 @@ const DocumentScan = (() => {
       const gap=diff[channel];
       if(Math.abs(gap)<3 || (!channel && Math.abs(gap)>24))return;
       const threshold=(inside[channel]+outside[channel])/2;
+      // When the paper is distinctly brighter than a grey desk, dark
+      // printing can drag a neighbourhood mean below the desk brightness.
+      const brightPaper=!channel && gap>12;
       const lum=new Uint8Array(w*h),values=new Int16Array(w*h),mask=new Uint8Array(w*h);
       for(let i=0,k=0;i<lum.length;i++,k+=4){
         lum[i]=(77*p[k]+150*p[k+1]+29*p[k+2])>>8;
@@ -1096,10 +1099,12 @@ const DocumentScan = (() => {
       for(let y=1;y<h-1;y++)for(let x=1,i=y*w+1;x<w-1;x++,i++){
         const mean=(values[i-w-1]+values[i-w]+values[i-w+1]+values[i-1]+values[i]+
           values[i+1]+values[i+w-1]+values[i+w]+values[i+w+1])/9;
-        if(lum[i]>100 && (mean-threshold)*gap>0)mask[i]=1;
+        if(lum[i]>100 && ((mean-threshold)*gap>0 || brightPaper && values[i]>threshold))mask[i]=1;
       }
       const candidates=[];
-      components(mask,w,h,null,q=>candidates.push(q));
+      // A printed border can separate the outer paper margin into a thin
+      // ring. Measure its full footprint even if the ring has few pixels.
+      components(mask,w,h,null,q=>candidates.push(q),.042);
       if(!candidates.length)return;
       // A closed printed table divides the paper mask into an outer margin
       // and an inner island. Never merge separate sheets.
@@ -1122,7 +1127,11 @@ const DocumentScan = (() => {
             const s=Math.abs(nx)>Math.abs(ny)?w:1;
             return (values[k-s]+values[k]+values[k+s])/3;
           };
-          const inner=at(3)+at(4)+at(5),outer=at(-3)+at(-4)+at(-5);
+          // Keep the three lightest samples when thin rules or letters
+          // cross the margin. Still require the same contrast on all sides.
+          const strip=brightPaper?[at(1),at(2),at(3),at(4),at(5),at(6)].sort((a,b)=>b-a):null;
+          const inner=strip?strip[0]+strip[1]+strip[2]:at(3)+at(4)+at(5);
+          const outer=at(-3)+at(-4)+at(-5);
           if((inner-outer)/(3*gap)>.48 && (inner/3-threshold)/gap>0 && (outer/3-threshold)/gap<0)hits++;
         }
         if(hits<27)return; // At least two thirds of each side must agree.
@@ -1873,5 +1882,10 @@ const DocumentScan = (() => {
     const page=pdf.addPage(PDFLib.PageSizes.A4);
     page.drawImage(image,{x:0,y:0,width:page.getWidth(),height:page.getHeight()});
   }
-  return {process,appendPage,captureSide,decode,release,edgeWorker,validCrop:createVision().valid};
+  const vision=createVision();
+  function localEdges(frame){
+    const page=vision.liveSheet(frame);
+    return page?.found?page.corners:null;
+  }
+  return {process,appendPage,captureSide,decode,release,edgeWorker,localEdges,validCrop:vision.valid};
 })();
