@@ -54,12 +54,39 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   await page.waitForFunction(()=>requestedLens==="front"&&firstTrack.readyState==="ended"&&fixtureTrack.readyState==="live"&&!$("signedCapture").disabled);
   await signed.getByRole("button",{name:"شبكة المحاذاة"}).click();
   assert(await signed.locator(".capture-grid").isVisible());
+  for(const viewport of [{width:390,height:844},{width:844,height:390},{width:1280,height:800}]){
+    await page.setViewportSize(viewport);
+    const checks=await signed.locator("#signedFrame").evaluate(frame=>{
+      const initial=frame.style.getPropertyValue("--sensor-ratio");
+      const samples=[1,4/3,3/4,16/9,9/16].map(ratio=>{
+        frame.style.setProperty("--sensor-ratio",ratio);
+        const box=frame.getBoundingClientRect(),guide=frame.querySelector(".capture-guides").getBoundingClientRect();
+        const grid=frame.querySelector(".capture-grid").getBoundingClientRect();
+        return {ratio:guide.width/guide.height,clear:document.querySelector("#signedStage .capture-rail").getBoundingClientRect().bottom<=guide.top,
+          aligned:grid.width===guide.width&&grid.height===guide.height&&
+          grid.top===guide.top&&grid.left===guide.left,inside:guide.left>box.left&&guide.top>box.top&&
+          guide.right<box.right&&guide.bottom<box.bottom,centered:Math.abs(guide.left+guide.right-box.left-box.right)<1&&
+          Math.abs(guide.top+guide.bottom-box.top-box.bottom)<1};
+      });
+      frame.style.setProperty("--sensor-ratio",initial);
+      return samples;
+    });
+    for(const c of checks)assert(c.clear&&c.aligned&&c.inside&&c.centered&&Math.abs(c.ratio-210/297)<.002,JSON.stringify(c));
+  }
+  console.log("PASS portrait A4 guides and grid on square, landscape and portrait sensors");
+  await page.setViewportSize({width:390,height:844});
   const frame=await page.evaluate(()=>{
     const c=ContractFiles.camera.capture(4000,4000),g=c.getContext("2d");
     return [c.width,c.height,...[8,640,1271].map(x=>g.getImageData(x,330,1,1).data[0]>180?"red":"green")];
   });
   assert.deepEqual(frame,[1280,720,"red","green","red"],"the scanner receives the whole camera frame without a central crop");
-  await page.locator("#signedCapture").click();assert(await signed.locator("[data-captured]").count());
+  // Observe the flash in the click event, before a busy browser can finish
+  // the animation while Playwright is waiting for its next round trip.
+  await signed.evaluate(el=>el.addEventListener("click",()=>{
+    window.shutterFlash=el.querySelector("#signedFrame").hasAttribute("data-captured");
+  },{once:true}));
+  await page.locator("#signedCapture").click();
+  assert(await page.evaluate(()=>window.shutterFlash));
   await page.waitForFunction(()=>ContractFiles.shots.length===1&&!ContractFiles.capturing);
   assert.equal(await signed.locator(".scan-outline,#scanHint").count(),0);
   const info=await page.evaluate(async()=>{
@@ -323,7 +350,8 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   });
   await page.locator("#signedCapture").press("Enter");
   await page.waitForFunction(()=>ContractFiles.shots.length===2&&!ContractFiles.capturing);
-  assert(await page.evaluate(()=>!("sources" in ContractFiles)),"only the processed page is retained");
+  assert(await page.evaluate(()=>ContractFiles.shotEdits.size===2&&
+    [...ContractFiles.shotEdits.values()].every(edit=>edit.photo instanceof Blob)),"keep compressed frames for pending edits");
   const scan=await page.evaluate(async()=>{
     const url=ContractFiles.shots[1],file=await (await fetch(url)).blob(),image=await createImageBitmap(file);
     const canvas=document.createElement("canvas");canvas.width=210;canvas.height=297;
@@ -345,11 +373,55 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   await review.getByRole("button",{name:"تكبير الصفحة"}).click();
   assert((await review.locator("img").boundingBox()).width>before.width*1.9);
   await page.setViewportSize({width:390,height:710});
-  assert.equal(await page.locator("[data-bounds],.scan-adjust").count(),0,"preview has no processing options");
+  const crop=page.locator("dialog.scan-crop"),edit=review.locator("[data-crop]");
+  const prior=await page.evaluate(()=>ContractFiles.shots.slice());
+  await edit.click();
+  const corner=crop.locator(".crop-corner").first();
+  const handles=()=>crop.locator(".crop-corner").evaluateAll(nodes=>nodes.map(b=>[b.style.left,b.style.top]));
+  const detected=await handles();
+  assert.equal(detected.length,4);
+  assert(parseFloat(detected[0][0])>30,"editor opens on the detected sheet in the full landscape frame");
+  for(const size of [{width:320,height:568},{width:844,height:390},{width:390,height:710}]){
+    await page.setViewportSize(size);
+    await crop.locator("[data-full]").click();
+    assert(await crop.evaluate(d=>Array.from(d.querySelectorAll("button")).every(b=>{
+      const r=b.getBoundingClientRect();return r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight;
+    })),"crop controls fit "+size.width);
+  }
+  await crop.locator("[data-cancel]").click();
+  assert.deepEqual(await page.evaluate(()=>ContractFiles.shots.slice()),prior);
+  await edit.click();
+  const box=await corner.boundingBox();
+  await page.mouse.move(box.x+22,box.y+22);
+  await page.mouse.down();await page.mouse.move(box.x+36,box.y+36,{steps:5});await page.mouse.up();
+  assert(parseFloat((await handles())[0][0])>parseFloat(detected[0][0])+2);
+  const moved=await handles();
+  await corner.press("Shift+ArrowRight");
+  const adjusted=await handles();
+  assert(parseFloat(adjusted[0][0])>parseFloat(moved[0][0]));
+  await crop.locator("[data-apply]").click();
+  await crop.waitFor({state:"detached"});
+  const changed=await page.evaluate(()=>ContractFiles.shots.slice());
+  assert.equal(changed[0],prior[0]);assert.notEqual(changed[1],prior[1]);
+  assert(await page.evaluate(()=>ContractFiles.shotEdits.get(ContractFiles.shots[1]).manual.length===4));
+  await edit.click();
+  assert.deepEqual(await handles(),adjusted,"editing again uses original-frame coordinates");
+  await crop.locator("[data-auto]").click();
+  assert.deepEqual(await handles(),detected);
+  await crop.locator("[data-apply]").click();
+  await crop.waitFor({state:"detached"});
+  assert(await page.evaluate(async()=>{
+    const src=ContractFiles.shots[1],auto=ContractFiles.shotEdits.get(src).auto;
+    const a=new Uint8Array(await (await fetch(src)).arrayBuffer()),b=new Uint8Array(await auto.arrayBuffer());
+    return a.length===b.length&&a.every((v,i)=>v===b[i]);
+  }),"restore exact automatic JPEG");
+  console.log("PASS manual crop drag, keyboard, cancel, re-edit, page isolation and restore");
   await review.getByRole("button",{name:"رجوع"}).click();assert.equal(await signed.locator(".capture-thumbnail").count(),2);
   await signed.getByRole("button",{name:"حذف الصفحة 1",exact:true}).click();assert.equal(await signed.locator(".capture-thumbnail").count(),1);
+  assert.equal(await page.evaluate(()=>ContractFiles.shotEdits.size),1);
   // Hold a transferred frame until close. A stale scan must never attach to another record.
   await page.evaluate(()=>{
+    DocumentScan.release();
     window.realWorker=window.Worker;
     window.Worker=class {
       postMessage(){window.processing=true;}
@@ -362,7 +434,7 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   for(const id of ["signedCapture","signedFinish","signedDevice"])
     assert(await signed.locator("#"+id).isDisabled(),"busy until the processed page is ready");
   await page.locator("#signedClose").click();await page.waitForFunction(()=>window.fixtureTrack.readyState==="ended"&&!ContractFiles.shots.length);
-  assert(await page.evaluate(()=>window.terminated&&!ContractFiles.capturing));
+  assert(await page.evaluate(()=>window.terminated&&!ContractFiles.capturing&&!ContractFiles.shotEdits.size));
   await page.evaluate(()=>{window.Worker=realWorker;});
   console.log("PASS close cancels processing and releases all pending shots");
   await page.evaluate(()=>Services.openCamera());await fits(portrait,"#takeCustomerPhoto");
@@ -428,6 +500,17 @@ const {chromium}=require("playwright"),serve=require("./server.cjs");
   assert.equal(await signed.locator("#scanHint").count(),0);
   assert(await signed.locator("#signedFinish").isEnabled());
   console.log("PASS gallery photos follow the same page geometry in single and mixed uploads without camera permission");
+  await signed.getByRole("button",{name:"معاينة الصفحة 1",exact:true}).click();
+  const galleryReview=page.locator("dialog.scan-review:not(.scan-crop)");
+  await galleryReview.locator("[data-crop]").click();
+  await crop.locator("[data-full]").click();
+  await corner.press("Shift+ArrowDown");
+  await page.evaluate(()=>{window.Worker=undefined;});
+  await crop.locator("[data-apply]").click();
+  await crop.waitFor({state:"detached"});
+  await page.evaluate(()=>{window.Worker=realWorker;});
+  assert.equal(await page.evaluate(()=>ContractFiles.shotEdits.get(ContractFiles.shots[0]).manual[0].y),10);
+  await galleryReview.locator("[data-back]").click();
   const saved=await page.evaluate(async()=>{
     // Exercise the real PDF path with an in-memory upload destination.
     const c=document.createElement("canvas");c.width=780;c.height=1103;

@@ -8,9 +8,15 @@ const {chromium,firefox}=require("playwright");
     await page.addScriptTag({path:path.join(__dirname,"../document-scan.js")});
     const result=await page.evaluate(async()=>{
       const sheet=document.createElement("canvas"),w=sheet.width=1240,h=sheet.height=1754;
-      const ctx=sheet.getContext("2d",{willReadFrequently:true});
+      const ctx=sheet.getContext("2d",{alpha:false,willReadFrequently:true});
+      let starts=0,stops=0;
+      const NativeWorker=window.Worker;
+      window.Worker=class extends NativeWorker {
+        constructor(...args){super(...args);starts++;}
+        terminate(){stops++;super.terminate();}
+      };
       async function scan(){
-        const blob=await DocumentScan.process(sheet),im=await createImageBitmap(blob);
+        const blob=await DocumentScan.process(sheet,new AbortController().signal),im=await createImageBitmap(blob);
         const c=document.createElement("canvas");c.width=im.width;c.height=im.height;
         const g=c.getContext("2d");g.drawImage(im,0,0);im.close();
         return {bytes:blob.size,width:c.width,height:c.height,p:g.getImageData(0,0,c.width,c.height).data};
@@ -85,9 +91,13 @@ const {chromium,firefox}=require("playwright");
         for(let y=1550;y<1710;y++)for(let x=120;x<1120;x++)if(p[(y*width+x)*4]<230)specks++;
         quality.push({noise,bytes,width,height,contrast:contrast/(920*8),visible,specks});
       }
-      return {pages,quality,blue};
+      DocumentScan.release();
+      window.Worker=NativeWorker;
+      return {pages,quality,blue,starts,stops};
     });
     console.log(JSON.stringify(result));
+    assert.equal(result.starts,1,"reuse one scan worker for successive pages");
+    assert.equal(result.stops,1,"release the idle worker on close");
     for(const {desk,width,height,marks} of result.pages){
       assert(Math.abs(width-950)<=4 && Math.abs(height-1344)<=5,desk+" incorrect outline");
       assert(marks.every(n=>n>160),desk+" clipped corner");

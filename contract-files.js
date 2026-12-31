@@ -2,6 +2,7 @@ const ContractFiles = {
   folder: null,
   entry: null,
   shots: [],
+  shotEdits: new Map(),
   customer(data) {
     if(data.contractType!=="external")return data.buyer;
     const buyer=data.externalBuyer?.trim(),seller=data.externalSeller?.trim();
@@ -159,7 +160,6 @@ const ContractFiles = {
       try{
         canvas=await photo;
         if(canvas!==frame)frame.width=frame.height=0;
-        await Activity.afterPaint();
         if(current())await this.addPage(canvas,current);
       }catch(error){
         if(current())await Feedback.error(error);
@@ -182,26 +182,37 @@ const ContractFiles = {
     $("layoutPrint").onclick = () => this.editLayout();
   },
   resetShots(){
+    this.cropDialog?.close();
     this.capturing?.abort();
+    DocumentScan.release();
     this.capturing=null;
     if(this.shotReview?.open)this.shotReview.close();
     this.signedAttempt=null;
     this.appendSigned=false;
     for(const src of this.shots)URL.revokeObjectURL(src);
+    this.shotEdits.clear();
     this.shots=[];
     this.showShots();
   },
-  signedPage(source){
-    return DocumentScan.process(source,this.capturing?.signal);
+  signedPage(source,onCrop){
+    return DocumentScan.process(source,this.capturing?.signal,"signed",{onCrop});
   },
   isPhoto(file){
     return file.type.startsWith("image/")||(!file.type&&/\.(?:jpe?g|png|webp|avif|heic|heif)$/i.test(file.name));
   },
   async addPage(source,current){
-    const result=await this.signedPage(source);
+    // Keep a compressed full frame for editing, never a multi-megapixel
+    // canvas per page. Encode alongside the worker's automatic scan.
+    const original=source instanceof Blob?source:new Promise(resolve=>{
+      try{source.toBlob(resolve,"image/jpeg",.95);}catch{resolve(null);}
+    });
+    let crop;
+    const [result,photo]=await Promise.all([this.signedPage(source,c=>{crop=c;}),original]);
     if(!current())return;
     this.signedAttempt=null;
-    this.shots.push(URL.createObjectURL(result));
+    const src=URL.createObjectURL(result);
+    if(photo && crop)this.shotEdits.set(src,{photo,crop,auto:result});
+    this.shots.push(src);
     this.showShots();
   },
   async importPages(files){
@@ -235,6 +246,7 @@ const ContractFiles = {
       remove.type="button";remove.title=remove.ariaLabel="حذف الصفحة "+(i+1);
       remove.onclick = () => {
         this.signedAttempt=null;
+        this.shotEdits.delete(src);
         URL.revokeObjectURL(src);
         this.shots.splice(i, 1);
         this.showShots();
@@ -245,6 +257,7 @@ const ContractFiles = {
   },
   shotControls(){
     const busy=!!(this.capturing||this.uploading),camera=this.camera;
+    if(this.shotReview)this.shotReview.querySelector("[data-crop]").disabled=busy;
     $("signedFinish").disabled=busy||!this.shots.length;
     $("signedDevice").disabled=busy;
     camera.slider.disabled=busy;
@@ -262,7 +275,7 @@ const ContractFiles = {
       dialog.setAttribute("aria-labelledby","scanReviewTitle");
       dialog.innerHTML='<header><h2 id="scanReviewTitle"></h2><button type="button" data-back>رجوع</button></header>'+
         '<div class="scan-review-area" dir="ltr"><img alt="الصفحة الملتقطة"></div>'+
-        '<footer><button type="button" data-plus aria-label="تكبير الصفحة">+</button><button type="button" data-fit>ملاءمة</button><button type="button" data-minus aria-label="تصغير الصفحة">−</button></footer>';
+        '<footer><button type="button" data-crop>قص يدوي</button><button type="button" data-plus aria-label="تكبير الصفحة">+</button><button type="button" data-fit>ملاءمة</button><button type="button" data-minus aria-label="تصغير الصفحة">−</button></footer>';
       document.body.append(dialog);
       const area=dialog.querySelector(".scan-review-area"),image=area.firstChild;
       const zoom=(next)=>{
@@ -282,13 +295,156 @@ const ContractFiles = {
       dialog.querySelector("[data-minus]").onclick=()=>zoom(level()-1);
       dialog.querySelector("[data-back]").onclick=()=>dialog.close();
       image.ondblclick=()=>zoom(level()===1?2:1);
-      dialog.addEventListener("close",()=>{if(!dialog.open)image.removeAttribute("src");});
+      dialog.addEventListener("close",()=>{
+        if(!dialog.open){
+          this.cropDialog?.close();
+          image.removeAttribute("src");
+        }
+      });
     }
     const dialog=this.shotReview;
     dialog.querySelector("h2").textContent="معاينة الصفحة "+pageNumber;
     dialog.querySelector("img").src=src;
+    const crop=dialog.querySelector("[data-crop]");
+    crop.hidden=!this.shotEdits.has(src);
+    crop.disabled=!!(this.capturing||this.uploading);
+    crop.onclick=()=>this.editCrop(src);
     if(!dialog.open)dialog.showModal();
     dialog.querySelector("[data-fit]").click();
+  },
+  editCrop(src){
+    const edit=this.shotEdits.get(src);
+    if(!edit || this.capturing || this.uploading || this.cropDialog?.open)return;
+    const {width:w,height:h,points}=edit.crop;
+    const full=[{x:0,y:0},{x:w-1,y:0},{x:w-1,y:h-1},{x:0,y:h-1}];
+    const automatic=DocumentScan.validCrop(points,w,h)?points:full.slice();
+    let corners=edit.manual||automatic,active=0,drag=null,busy=false;
+    const dialog=this.cropDialog=document.createElement("dialog");
+    dialog.className="scan-review scan-crop capture-studio";dialog.dir="rtl";
+    dialog.setAttribute("aria-labelledby","cropTitle");
+    dialog.setAttribute("aria-describedby","cropHint");
+    dialog.innerHTML=`
+      <header><div><h2 id="cropTitle">قص يدوي</h2>
+        <small id="cropHint">اسحب الزوايا لتحديد حواف الورقة</small></div>
+        <button type="button" data-cancel>إلغاء</button></header>
+      <div class="crop-area" dir="ltr">
+        <div class="crop-photo">
+          <img alt="الصورة قبل القص" draggable="false">
+          <svg aria-hidden="true" preserveAspectRatio="none"><path fill-rule="evenodd"></path>
+            <polygon vector-effect="non-scaling-stroke"></polygon></svg>
+        </div>
+      </div>
+      <footer><button type="button" data-apply>تطبيق القص</button>
+        <button type="button" data-auto>تلقائي</button>
+        <button type="button" data-full>كامل الصورة</button></footer>`;
+    const get=selector=>dialog.querySelector(selector);
+    const area=get(".crop-photo"),image=get("img"),apply=get("[data-apply]"),hint=get("#cropHint");
+    const original=URL.createObjectURL(edit.photo),task=new AbortController();
+    const current=()=>dialog.open && this.cropDialog===dialog && this.shotReview.open &&
+      this.shotEdits.get(src)===edit && !task.signal.aborted;
+    const labels=["أعلى اليسار","أعلى اليمين","أسفل اليمين","أسفل اليسار"];
+    const handles=labels.map((_,i)=>{
+      const button=document.createElement("button");
+      button.type="button";button.className="crop-corner";
+      button.onfocus=()=>{active=i;render();};
+      button.onclick=()=>{active=i;render();};
+      button.onpointerdown=e=>{
+        if(busy || !e.isPrimary || e.button!==0)return;
+        e.preventDefault();
+        button.focus({preventScroll:true});
+        active=i;
+        drag={id:e.pointerId,x:e.clientX,y:e.clientY,start:corners[i]};
+        button.setPointerCapture(e.pointerId);
+        render();
+      };
+      button.onpointermove=e=>{
+        if(!drag || e.pointerId!==drag.id || busy)return;
+        const box=area.getBoundingClientRect();
+        move(i,drag.start.x+(e.clientX-drag.x)*(w-1)/box.width,
+          drag.start.y+(e.clientY-drag.y)*(h-1)/box.height);
+      };
+      button.onlostpointercapture=()=>{drag=null;};
+      button.onkeydown=e=>{
+        const step=e.shiftKey?10:1;
+        const offset={ArrowLeft:[-step,0],ArrowRight:[step,0],ArrowUp:[0,-step],ArrowDown:[0,step]}[e.key];
+        if(!offset || busy)return;
+        e.preventDefault();
+        move(i,corners[i].x+offset[0],corners[i].y+offset[1]);
+      };
+      area.append(button);
+      return button;
+    });
+    function move(i,x,y){
+      const next=corners.slice();
+      next[i]={x:Math.min(w-1,Math.max(0,x)),y:Math.min(h-1,Math.max(0,y))};
+      if(!DocumentScan.validCrop(next,w,h))return;
+      corners=next;render();
+    }
+    function render(){
+      const list=corners.map(({x,y},i)=>{
+        const button=handles[i];
+        button.style.left=100*x/(w-1)+"%";button.style.top=100*y/(h-1)+"%";
+        button.setAttribute("aria-pressed",String(active===i));
+        button.setAttribute("aria-label","زاوية "+labels[i]+"، "+Math.round(100*x/(w-1))+"٪، "+Math.round(100*y/(h-1))+"٪");
+        return x+","+y;
+      }).join(" ");
+      get("polygon").setAttribute("points",list);
+      get("path").setAttribute("d","M0 0H"+(w-1)+"V"+(h-1)+"H0Z M"+list+"Z");
+    }
+    area.style.setProperty("--photo-ratio",w/h);
+    get("svg").setAttribute("viewBox","0 0 "+(w-1)+" "+(h-1));
+    // Stop a corner drag from becoming a scroll that consumes the next tap.
+    area.addEventListener("touchmove",e=>{
+      if(e.cancelable)e.preventDefault();
+    },{passive:false});
+    // A second tap positions the selected corner without dragging.
+    area.onclick=e=>{
+      if(busy || e.target.closest("button"))return;
+      const box=area.getBoundingClientRect();
+      move(active,(e.clientX-box.left)*(w-1)/box.width,(e.clientY-box.top)*(h-1)/box.height);
+    };
+    get("[data-auto]").onclick=()=>{corners=automatic;render();};
+    get("[data-full]").onclick=()=>{corners=full;render();};
+    get("[data-cancel]").onclick=()=>dialog.close();
+    dialog.addEventListener("close",()=>{
+      task.abort();
+      URL.revokeObjectURL(original);
+      if(this.cropDialog===dialog)this.cropDialog=null;
+      dialog.remove();
+    },{once:true});
+    apply.onclick=async()=>{
+      if(!current()||busy)return;
+      busy=true;drag=null;
+      const controls=dialog.querySelectorAll("footer button,.crop-corner");
+      controls.forEach(b=>b.disabled=true);
+      apply.textContent="جارٍ القص…";
+      try{
+        const manual=corners===automatic?null:corners;
+        const blob=manual?await DocumentScan.process(edit.photo,task.signal,"signed",
+          {manual:{width:w,height:h,points:manual}}):edit.auto;
+        if(!current())return;
+        const index=this.shots.indexOf(src);
+        if(index<0)return;
+        const next=URL.createObjectURL(blob);
+        this.shots[index]=next;
+        this.shotEdits.delete(src);
+        this.shotEdits.set(next,{...edit,manual});
+        this.signedAttempt=null;
+        this.showShots();
+        this.previewShot(next,index+1);
+        URL.revokeObjectURL(src);
+        dialog.close();
+      }catch(error){
+        if(!current())return;
+        hint.textContent="تعذّر القص. عدّل الزوايا وأعد المحاولة.";
+        controls.forEach(b=>b.disabled=false);
+        busy=false;apply.textContent="تطبيق القص";
+      }
+    };
+    document.body.append(dialog);
+    render();
+    image.src=original;
+    dialog.showModal();
   },
   async open(entry) {
     if(this.uploading||$("signedDialog").open||this.choosingSigned)return;

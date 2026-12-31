@@ -215,7 +215,7 @@ class CaptureView {
     const scale=Math.min(this.fullFrame?1/zoom:1,maxWidth/width,maxHeight/height,Math.sqrt(10000000/(width*height)));
     const canvas=document.createElement("canvas");
     canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale));
-    canvas.getContext("2d").drawImage(this.video,(w-width/zoom)/2,(h-height/zoom)/2,width/zoom,height/zoom,0,0,canvas.width,canvas.height);
+    canvas.getContext("2d",{alpha:false}).drawImage(this.video,(w-width/zoom)/2,(h-height/zoom)/2,width/zoom,height/zoom,0,0,canvas.width,canvas.height);
     return canvas;
   }
   async feedback(message) {

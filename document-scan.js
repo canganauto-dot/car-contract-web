@@ -136,7 +136,7 @@ const DocumentScan = (() => {
         }
         if(x0){data.fill(255,pos,pos+4*x0);pos+=4*x0;}
       }
-      return {data,width,height,ratio,spans};
+      return {data,width,height,ratio,spans,corners:q};
     }
 
     // Estimate paper exposure on the source, excluding off-camera padding.
@@ -326,7 +326,9 @@ const DocumentScan = (() => {
         for(let x=0,k=y*w;x<w;x++,k++){
           if(spans && (x<spans[2*y] || x>=spans[2*y+1])){gray[k]=255;continue;}
           const j=ix[x],next=Math.min(j+3,row.length-3),d=fx[x],i=4*k;
-          for(let c=0;c<3;c++)p[i+c]*=row[j+c]*(1-d)+row[next+c]*d;
+          p[i]*=row[j]*(1-d)+row[next]*d;
+          p[i+1]*=row[j+1]*(1-d)+row[next+1]*d;
+          p[i+2]*=row[j+2]*(1-d)+row[next+2]*d;
           gray[k]=(77*p[i]+150*p[i+1]+29*p[i+2]+128)>>8;
         }
       }
@@ -339,6 +341,12 @@ const DocumentScan = (() => {
         const left=spans?spans[y*2]:0,right=spans?spans[y*2+1]:w;
         for(let x=left;x<right;x++){
           const k=mid+x,t=k*4,Y=gray[k];
+          // Near-white neutral paper always clips to white at this cutoff.
+          // Keep gray intact: adjacent ink still needs its original neighbours.
+          if(Y>=250 && floor>=11 && Math.max(p[t],p[t+1],p[t+2])-Math.min(p[t],p[t+1],p[t+2])<=5){
+            p[t]=p[t+1]=p[t+2]=255;
+            continue;
+          }
           const a=Math.max(left,x-radius),b=Math.min(right-1,x+radius);
           const blur=(4*Y+2*(gray[mid+a]+gray[mid+b]+gray[up+x]+gray[down+x])+
             gray[up+a]+gray[up+b]+gray[down+a]+gray[down+b])/16;
@@ -1210,7 +1218,6 @@ const DocumentScan = (() => {
         const v=(p[k]*77+p[k+1]*150+p[k+2]*29)>>8;
         luma[i]=v;hist[v]++;sum+=v;
       }
-      const form=ruledPage(w,h,luma);
       gray.set(luma);
       for(let y=1;y<h-1;y++) for(let x=1,i=y*w+1;x<w-1;x++,i++)
         gray[i]=(4*luma[i]+2*(luma[i-1]+luma[i+1]+luma[i-w]+luma[i+w])+
@@ -1495,7 +1502,10 @@ const DocumentScan = (() => {
         && (best.contrast>0.10 || best.contrast< -0.20) && !leavesPrintBehind(w,h,luma,best.q);
       // Ruled margins are extrapolations. Prefer four strong physical edges
       // over table or header rules when the paper itself is clearly visible.
-      if(form && (!found || best.weakest<.60 || best.separation<.31 || best.support<.78))return form;
+      if(!found || best.weakest<.60 || best.separation<.31 || best.support<.78){
+        const form=ruledPage(w,h,luma);
+        if(form)return form;
+      }
       if(!found || best.rank<0.75 || (area(best.q)<0.46*n && best.contrast<0.5)){
         const alt=closeUp({width:w,height:h,data:p});
         if(alt && (!found || area(alt.corners)>area(best.q)*1.15) && !leavesPrintBehind(w,h,luma,alt.corners)){
@@ -1569,12 +1579,14 @@ const DocumentScan = (() => {
 
   // A single worker owns both passes. Use independent draws of the original:
   // detecting on a previously resized scan changes the selected edges.
-  function processSheet(source,preview,limit,kind){
+  function processSheet(source,preview,limit,kind,manual){
     const cv=createVision();
-    let selection=cv.detect(preview);
+    // Manual corners are in the original scan's coordinate system. They
+    // bypass detection, printed-rule fitting and automatic edge snapping.
+    let selection=manual?{found:true,corners:manual.points}:cv.detect(preview);
     if(kind==='signed' && !selection.found && selection.method!=='multiple')
       selection=cv.paleSheet(preview) || selection;
-    const corners=resizeCorners(selection.corners,preview,source);
+    const corners=resizeCorners(selection.corners,manual||preview,source);
     if(kind==='identity'||kind==='vin'){
       // Do not stretch an ID to A4 or crop the ends of a chassis number to
       // fit a square. Only rectify a convincing, complete document outline.
@@ -1603,39 +1615,61 @@ const DocumentScan = (() => {
       maxSide:form?Math.floor(limit/1.028):limit
     };
     const result=cv.enhance(cv.warp(source,corners,options),'scan',options);
-    return {width:result.width,height:result.height,data:result.data,form};
+    return {width:result.width,height:result.height,data:result.data,form,
+      crop:{width:source.width,height:source.height,points:result.corners}};
   }
 
   function receivePage({data}){
     try{
-      const img=processSheet(data.source,data.preview,data.limit,data.kind);
+      const img=processSheet(data.source,data.preview,data.limit,data.kind,data.manual);
       self.postMessage(img,[img.data.buffer]);
     }catch{
       self.postMessage(null);
     }
   }
 
-  function background(source,preview,signal,kind){
+  // Keep one warm worker between pages of the open scanner. Only idle
+  // workers can be reused. Abort, failure and close discard the worker.
+  let idleWorker;
+  function release(){
+    idleWorker?.terminate();
+    idleWorker=null;
+  }
+  function background(source,preview,signal,kind,manual){
     return new Promise((resolve,reject)=>{
-      let url,worker,timer;
+      const reusable=kind==='signed' && !!signal;
+      let url,worker,timer,finished=false;
       const finish=(error,value)=>{
+        if(finished)return;
+        finished=true;
         clearTimeout(timer);
-        worker?.terminate();
+        if(value && reusable && !idleWorker && !signal.aborted){
+          worker.onmessage=worker.onerror=worker.onmessageerror=null;
+          idleWorker=worker;
+        }else worker?.terminate();
         if(url)URL.revokeObjectURL(url);
         signal?.removeEventListener('abort',stop);
         if(error)reject(error);else resolve(value);
       };
       const stop=()=>finish(new DOMException('Scan cancelled','AbortError'));
       try{
-        const body=[createVision,resizeCorners,processSheet].map(fn=>fn.toString()+'\n');
-        body.push('self.onmessage=',receivePage.toString(),';');
-        url=URL.createObjectURL(new Blob(body,{type:'text/javascript'}));
-        worker=new Worker(url);
+        if(reusable){
+          worker=idleWorker;
+          idleWorker=null;
+        }
+        if(!worker){
+          const body=[createVision,resizeCorners,processSheet].map(fn=>fn.toString()+'\n');
+          body.push('self.onmessage=',receivePage.toString(),';');
+          url=URL.createObjectURL(new Blob(body,{type:'text/javascript'}));
+          worker=new Worker(url);
+        }
         signal?.addEventListener('abort',stop,{once:true});
         worker.onmessage=e=>finish(null,e.data);
         worker.onerror=worker.onmessageerror=e=>{e.preventDefault();finish(Error('Scan worker unavailable'));};
         timer=setTimeout(()=>finish(null,null),30000);
-        worker.postMessage({source,preview,limit:maxSide,kind},[source.data.buffer,preview.data.buffer]);
+        const buffers=[source.data.buffer];
+        if(preview)buffers.push(preview.data.buffer);
+        worker.postMessage({source,preview,limit:maxSide,kind,manual},buffers);
       }catch(error){finish(error);}
     });
   }
@@ -1657,7 +1691,7 @@ const DocumentScan = (() => {
     if(signal?.aborted)throw new DOMException('Scan cancelled','AbortError');
   }
 
-  async function process(input,signal,kind='signed'){
+  async function process(input,signal,kind='signed',{manual,onCrop}={}){
     checkCancelled(signal);
     const attachment=kind==='identity'||kind==='vin';
     const photo=input instanceof Blob;
@@ -1666,11 +1700,16 @@ const DocumentScan = (() => {
     let page;
     try{
       checkCancelled(signal);
-      const preview=pixels(drawSource(image,0,768),true);
-      const source=pixels(drawSource(image,0,limit),true);
+      const preview=manual?null:pixels(drawSource(image,0,768),true);
+      // A camera still is already oriented, opaque and within the scan budget.
+      // Read it directly instead of allocating another full-resolution canvas.
+      const direct=!photo && !attachment && image instanceof HTMLCanvasElement &&
+        Math.max(image.width,image.height)<=limit && image.width*image.height<=10000000 &&
+        image.getContext('2d')?.getContextAttributes?.().alpha===false;
+      const source=direct?pixels(image):pixels(drawSource(image,0,limit),true);
       let result;
       if(typeof Worker!=='undefined'){
-        try{result=await background(source,preview,signal,kind);}
+        try{result=await background(source,preview,signal,kind,manual);}
         catch(e){if(e.name==='AbortError')throw e;}
       }
       checkCancelled(signal);
@@ -1678,7 +1717,7 @@ const DocumentScan = (() => {
       if(!result){
         try{
           result=processSheet(source.data.byteLength?source:pixels(drawSource(image,0,limit),true),
-            preview.data.byteLength?preview:pixels(drawSource(image,0,768),true),maxSide,kind);
+            manual||preview.data.byteLength?preview:pixels(drawSource(image,0,768),true),maxSide,kind,manual);
         }catch{throw Error('تعذّرت معالجة الورقة. أعد تصويرها أو اختر صورة أوضح.');}
       }
       // Form attachments are encoded once, only when the preview is accepted.
@@ -1686,6 +1725,7 @@ const DocumentScan = (() => {
       page=outputCanvas(result);
       const jpeg=await encode(page);
       checkCancelled(signal);
+      onCrop?.(result.crop);
       return jpeg;
     }finally{
       if(page)page.width=page.height=1;
@@ -1698,5 +1738,5 @@ const DocumentScan = (() => {
     const page=pdf.addPage(PDFLib.PageSizes.A4);
     page.drawImage(image,{x:0,y:0,width:page.getWidth(),height:page.getHeight()});
   }
-  return {process,appendPage,captureSide,decode};
+  return {process,appendPage,captureSide,decode,release,validCrop:createVision().valid};
 })();
