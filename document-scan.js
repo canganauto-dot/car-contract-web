@@ -76,7 +76,13 @@ const DocumentScan = (() => {
     }
     function warp(img,q,opt={}) {
       const {width:w,height:h,data:src}=img;
-      if(opt.refine && valid(q,w,h))q=snapToEdges(img,q);
+      if(opt.refine && valid(q,w,h)){
+        // Only correct preview rounding and slight edge drift. A much
+        // stronger stroke further in can be the printed frame.
+        const fitted=snapToEdges(img,q);
+        const tolerance=Math.max(2,Math.max(w,h)/384);
+        if(fitted.every((v,i)=>dist(v,q[i])<=tolerance))q=fitted;
+      }
       const {width,height,ratio}=size(q,w,h,opt);
       const m=homography(q), data=new Uint8ClampedArray(width*height*4);
       const guides=opt.guides;
@@ -191,7 +197,7 @@ const DocumentScan = (() => {
       const nx=Math.ceil(w/pitch),ny=Math.ceil(h/pitch),n=nx*ny;
       const ref=new Float32Array(n), red=new Float32Array(n),blue=new Float32Array(n);
       const hist=new Uint32Array(256);
-      const dense=new Float32Array(n);
+      const dense=new Float32Array(n),quietPaper=new Float32Array(n);
       for(let ty=0,k=0;ty<ny;ty++)for(let tx=0;tx<nx;tx++,k++){
         const left=Math.floor(tx*w/nx),right=Math.floor((tx+1)*w/nx);
         const top=Math.floor(ty*h/ny),bottom=Math.floor((ty+1)*h/ny);
@@ -210,6 +216,11 @@ const DocumentScan = (() => {
         let level=255,above=0;
         while(level && (above+=hist[level])<count*(form?0.15:0.22))level--;
         if(level<(dim?12:32))continue;
+        // The existing tile histogram also tells us how noisy the paper
+        // is. Only boost delicate strokes where the paper has a narrow peak.
+        let peak=0;
+        for(let i=Math.max(0,level-4);i<=Math.min(255,level+4);i++)peak+=hist[i];
+        quietPaper[k]=clamp((peak/count-.38)/.32,0,1);
         let dark=0,transitions=0;
         for(let i=0;i<level*.60;i++)dark+=hist[i];
         if(dark>count*.13){
@@ -351,12 +362,29 @@ const DocumentScan = (() => {
           // A lone sensor speck on light paper also has a strong high-pass
           // response. Suppress it before JPEG encoding, but keep connected
           // strokes (including diagonal pencil lines) and coloured stamps.
-          let paper=0;
+          let paper=0,stroke=0;
           if(Y>155 && Y<255 && chroma<50 && whiten>0 && x>left && x+1<right && y>0 && y+1<h){
             const l=gray[k-1],r=gray[k+1],u=gray[k-w],v=gray[k+w];
             const ul=gray[k-w-1],ur=gray[k-w+1],dl=gray[k+w-1],dr=gray[k+w+1];
             const along=Math.min(Math.max(l,r),Math.max(u,v),Math.max(ul,dr),Math.max(ur,dl));
             const around=(l+r+u+v+ul+ur+dl+dr)/8;
+            // JPEG tends to lose pale lines. Look for a run with brighter
+            // paper on both sides, rather than boosting every noisy pixel.
+            if(Y>191 && Y<250 && edge>1 && chroma<24 && !dim &&
+               x>left+1 && x+2<right && y>1 && y+2<h){
+              const confidence=(quietPaper[r0+j]*(1-d)+quietPaper[r0+next]*d)*(1-dy)
+                +(quietPaper[r1+j]*(1-d)+quietPaper[r1+next]*d)*dy;
+              const ridge=Math.max(
+                Math.min(gray[k-2*w],gray[k+2*w])-Math.max(l,r,Y,gray[k-2],gray[k+2]),
+                Math.min(gray[k-2],gray[k+2])-Math.max(u,v,Y,gray[k-2*w],gray[k+2*w]),
+                Math.min(ur,dl)-Math.max(ul,dr,Y,gray[k-2*w-2],gray[k+2*w+2]),
+                Math.min(ul,dr)-Math.max(ur,dl,Y,gray[k-2*w+2],gray[k+2*w-2]));
+              // Short strokes and Arabic dots can be smaller than a run.
+              // Require connected ink and lighter paper around the stroke.
+              const shortRun=Math.min(255-Y,255-Math.min(l,r,u,v,ul,ur,dl,dr),edge*3);
+              stroke=clamp((Math.max(ridge,shortRun)-6)/8,0,1)*clamp((Y-191)/24,0,1)*
+                (1-colour)*strength*confidence*(1-fill);
+            }
             paper=clamp((around-217)/21,0,1)*clamp((along-204)/23,0,1)*
               clamp((Y-155)/55,0,1)*clamp((50-chroma)/24,0,1)*Math.min(1,whiten/70);
             // A pale printed cell has consistent colour across adjacent pixels.
@@ -378,8 +406,9 @@ const DocumentScan = (() => {
               paper*=1-clamp((around-run-2)/6,0,1);
             }
           }
+          paper*=1-stroke;
           const saturation=colour*(1+strength*0.09)*(1-paper);
-          const clean=target+(255-target)*paper;
+          const clean=target+(255-target)*paper-stroke*Math.min(46,2*(255-Y));
           for(let c=t;c<t+3;c++)p[c]=clean+(p[c]-Y)*saturation;
         }
       }
@@ -1015,6 +1044,73 @@ const DocumentScan = (() => {
     }
 
 
+    // Last resort for a pale desk. Measure paper and backing independently,
+    // then segment on their colour difference or a small brightness step.
+    // Only signed sheets with four complete, independently verified edges qualify.
+    function paleSheet({width:w,height:h,data:p}){
+      const short=Math.min(w,h);
+      if(short<160)return;
+      const center=[[],[],[]],rim=[[],[],[]];
+      for(let y=2;y<h-2;y+=5)for(let x=2;x<w-2;x+=5){
+        const sample=Math.min(x,w-1-x,y,h-1-y)<short*.035?rim:
+          Math.abs(x-w/2)<w*.19 && Math.abs(y-h/2)<h*.19?center:null;
+        if(!sample)continue;
+        const i=(y*w+x)*4,r=p[i],g=p[i+1],b=p[i+2];
+        sample[0].push((77*r+150*g+29*b)>>8);
+        sample[1].push(r-g);sample[2].push(b-g);
+      }
+      const median=a=>a.sort((a,b)=>a-b)[a.length>>1];
+      const inside=center.map(median),outside=rim.map(median);
+      if(Math.min(inside[0],outside[0])<145)return;
+      const diff=inside.map((v,i)=>v-outside[i]);
+      const axis=Math.abs(diff[1])>Math.abs(diff[2])?1:2;
+      const channel=Math.abs(diff[axis])>=10?axis:0;
+      const gap=diff[channel];
+      if(Math.abs(gap)<3 || (!channel && Math.abs(gap)>24))return;
+      const threshold=(inside[channel]+outside[channel])/2;
+      const lum=new Uint8Array(w*h),values=new Int16Array(w*h),mask=new Uint8Array(w*h);
+      for(let i=0,k=0;i<lum.length;i++,k+=4){
+        lum[i]=(77*p[k]+150*p[k+1]+29*p[k+2])>>8;
+        values[i]=channel?p[k+(channel===1?0:2)]-p[k+1]:lum[i];
+      }
+      for(let y=1;y<h-1;y++)for(let x=1,i=y*w+1;x<w-1;x++,i++){
+        const mean=(values[i-w-1]+values[i-w]+values[i-w+1]+values[i-1]+values[i]+
+          values[i+1]+values[i+w-1]+values[i+w]+values[i+w+1])/9;
+        if(lum[i]>100 && (mean-threshold)*gap>0)mask[i]=1;
+      }
+      const candidates=[];
+      components(mask,w,h,null,q=>candidates.push(q));
+      if(candidates.length!==1)return;
+      const q=candidates[0],ratio=aspect(q,w,h);
+      if(area(q)<w*h*.32 || ratio<.59 || ratio>.84 ||
+         q.some(({x,y})=>Math.min(x,y,w-1-x,h-1-y)<short*.035))return;
+      const edges=[];
+      for(let i=0;i<4;i++){
+        const a=q[i],b=q[(i+1)%4],len=dist(a,b);
+        const nx=(a.y-b.y)/len,ny=(b.x-a.x)/len;
+        edges.push({nx,ny,r:a.x*nx+a.y*ny-2});
+        let hits=0;
+        for(let j=0;j<40;j++){
+          const t=(j+1)/41,x=a.x+t*(b.x-a.x),y=a.y+t*(b.y-a.y);
+          const at=d=>values[Math.round(y+ny*d)*w+Math.round(x+nx*d)];
+          const inner=at(3)+at(4)+at(5),outer=at(-3)+at(-4)+at(-5);
+          if((inner-outer)/(3*gap)>.48 && (inner/3-threshold)/gap>0 && (outer/3-threshold)/gap<0)hits++;
+        }
+        if(hits<30)return;
+      }
+      // This weak outline could also be a shaded box printed on a page.
+      // Even a small signature or stamp in the outer margin vetoes it.
+      let marks=0;
+      for(let y=0;y<h;y++)for(let x=0,j=y*w;x<w;x++,j++){
+        const k=j*4;
+        if(lum[j]>outside[0]-46 && Math.abs(p[k]-p[k+1]-outside[1])<32 &&
+           Math.abs(p[k+2]-p[k+1]-outside[2])<32)continue;
+        if(edges.some(e=>x*e.nx+y*e.ny<e.r) && ++marks>=12)return;
+      }
+      if(leavesPrintBehind(w,h,lum,q))return;
+      return {corners:q,method:'pale',found:true,confident:false};
+    }
+
     function detect(img) {
       const {width:w,height:h,data:p}=img;
       if(!Number.isInteger(w) || !Number.isInteger(h) || Math.min(w,h)<32 ||
@@ -1418,7 +1514,7 @@ const DocumentScan = (() => {
       const confident=found && best.rank>0.70 && best.weakest>0.5 && best.contrast>0.12;
       return {corners,found,confident,score:found?Math.round(best.rank*100)/100:0};
     }
-    return {detect, valid, size, aspect, homography, project, warp, enhance, snapToEdges, closeUp};
+    return {detect, paleSheet, valid, size, aspect, homography, project, warp, enhance, snapToEdges, closeUp};
   }
 
   function canvas(w,h){
@@ -1475,7 +1571,9 @@ const DocumentScan = (() => {
   // detecting on a previously resized scan changes the selected edges.
   function processSheet(source,preview,limit,kind){
     const cv=createVision();
-    const selection=cv.detect(preview);
+    let selection=cv.detect(preview);
+    if(kind==='signed' && !selection.found && selection.method!=='multiple')
+      selection=cv.paleSheet(preview) || selection;
     const corners=resizeCorners(selection.corners,preview,source);
     if(kind==='identity'||kind==='vin'){
       // Do not stretch an ID to A4 or crop the ends of a chassis number to
@@ -1499,6 +1597,7 @@ const DocumentScan = (() => {
     const form=selection.found && selection.method==='form';
     const options={
       paper:'a4',whiten:78,clarity:68,
+      refine:selection.confident && !selection.clipped && !form,
       guides:selection.found?selection.guides:undefined,
       allowOutside:!!selection.clipped,inset:0,
       maxSide:form?Math.floor(limit/1.028):limit
