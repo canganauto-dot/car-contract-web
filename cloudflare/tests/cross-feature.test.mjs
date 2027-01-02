@@ -10,6 +10,7 @@ import { repeat } from "../worker/repeat.mjs";
 import { review, saveBrand } from "../worker/review.mjs";
 import { layouts, templateCatalog, layoutInfo } from "../worker/layouts.mjs";
 import { issue } from "../worker/issue.mjs";
+import { reserve } from "../worker/numbers.mjs";
 import { formFields } from "../worker/form-fields.mjs";
 import { changeForm, convertForm } from "../worker/form-changes.mjs";
 import { move } from "../worker/move.mjs";
@@ -165,13 +166,15 @@ test("first print corrects the original sales form once, keeping its seller, pho
   await changeForm(db, manager, { company, id, action: "form_approve", version: 2, approval_note: "موافق" });
   const { record } = await convertForm(db, author, { company, id, version: 3 });
   const draft = JSON.parse(db.db.prepare("SELECT draft FROM contract_private__workspace_records WHERE client_key=?").get(record).draft);
+  assert.equal(draft.number,"");
+  const {number}=await reserve(db,author,{company,branch:draft.numberBranch,record,mode:"print_number"});
   const read = () => db.db.prepare("SELECT * FROM contract_private__sales_forms WHERE id=?").get(id);
   const before = read();
   assert.ok(before.approved);
   const print = {
     company, record, action: "issue", version: 1, config: { design: {} },
     confirmedPrint: true, printRequest: crypto.randomUUID(),
-    data: { ...draft, buyer: "الاسم المصحح", total: "600", deposit: "600", vin: "CORRECT",
+    data: { ...draft, number, buyer: "الاسم المصحح", total: "600", deposit: "600", vin: "CORRECT",
       notes: "ملاحظة مصححة\nذمة المركبة القديمة: 200", formFees: "525", formPhotos: [] },
   };
   const result = await issue(db, author, print);
@@ -375,7 +378,7 @@ test("repeat from an approved form after the Baghdad New Year keeps the source y
     .get(key);
   const data = JSON.parse(current.draft);
   assert.equal(current.number_year, 2026);
-  assert.equal(data.number, "1");
+  assert.equal(data.number, "");
   assert.equal(data.numberYear, current.number_year);
   assert.equal(
     db.db

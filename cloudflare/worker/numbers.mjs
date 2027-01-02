@@ -59,7 +59,7 @@ const existing = `
 export const numberRange = 1_000_000_000;
 const available = `
  WITH used AS MATERIALIZED (
-  SELECT ordinal % ${numberRange} AS ordinal FROM contract_private__reservations WHERE branch_name=? AND offline=? AND number_year=?
+  SELECT ordinal % ${numberRange} AS ordinal FROM contract_private__reservations WHERE branch_name=? AND offline=? AND number_year=? AND ordinal>0
  ), start AS (
   SELECT coalesce((SELECT following FROM contract_private__branch_serials WHERE branch_name=? AND offline=? AND number_year=?),1) AS n
  ), possible AS (
@@ -72,12 +72,14 @@ export async function reserve(db, actor, p) {
     typeof p.record !== "string" ||
     !p.record ||
     p.record.length > 100 ||
-    !["claim", "edit", "verify", "print_number"].includes(p.mode)
+    !["draft", "claim", "edit", "verify", "print_number"].includes(p.mode)
   )
     throw new NumberError(400);
   const offline = p.offline === true ? 1 : 0;
   const mode = p.mode;
+  if (offline && mode === "draft") throw new NumberError(400);
   const wanted = p.label ?? "";
+  const expected = p.expected ?? "";
   const manualEdit = !!wanted && (mode === "edit" ||
     (mode === "print_number" && p.editRequested === true));
   let automatic = !wanted;
@@ -124,16 +126,22 @@ export async function reserve(db, actor, p) {
           { client_key: p.record },
           p.deal,
         );
-      if (mode === "claim" || wanted === row.label) return result(row);
+      if (mode === "draft" || (row.label && (mode === "claim" || wanted === row.label)) ||
+          (mode === "verify" && wanted === row.label)) return result(row);
       if (
         mode === "print_number" &&
-        (!p.editRequested || row.issued || row.label !== p.expected)
+        row.label && (!p.editRequested || row.issued || row.label !== expected)
       )
         return result(row);
-      if (mode === "verify" || row.issued || row.label !== p.expected)
+      if (mode === "verify" || row.issued || row.label !== expected)
         throw new NumberError();
     } else if (mode === "verify") throw new NumberError();
-    const year = row?.number_year ?? yearAt(new Date());
+    if (mode === "draft") {
+      await draftTicket(db, actor, scope, p.record).run();
+      // Resolve the winner through the same ownership checks on a retry.
+      continue;
+    }
+    const year = row?.label ? row.number_year : yearAt(new Date());
     let ordinal = automatic
       ? (
           await db
@@ -147,7 +155,7 @@ export async function reserve(db, actor, p) {
       // even when several staff choose the same number at the same time.
       const { last } = await db.prepare(
         `SELECT max(ordinal) AS last FROM contract_private__reservations
-         WHERE branch_name=? AND offline=? AND number_year=? AND ordinal % ${numberRange}=?`,
+         WHERE branch_name=? AND offline=? AND number_year=? AND ordinal>0 AND ordinal % ${numberRange}=?`,
       ).bind(scope.name,offline,year,ordinal).first();
       if (last != null) ordinal = last + numberRange;
       if (!Number.isSafeInteger(ordinal)) throw new NumberError();
@@ -156,16 +164,17 @@ export async function reserve(db, actor, p) {
     const update = row
       ? db
           .prepare(
-            "UPDATE OR IGNORE contract_private__reservations SET ordinal=?,label=? WHERE client_key=? AND company_id=? AND branch_id=? AND assigned_by=? AND number_year=? AND offline=? AND issued=0 AND label=? RETURNING label,number_year",
+            "UPDATE OR IGNORE contract_private__reservations SET ordinal=?,label=?,number_year=? WHERE client_key=? AND company_id=? AND branch_id=? AND assigned_by=? AND number_year=? AND offline=? AND issued=0 AND label=? RETURNING label,number_year",
           )
           .bind(
             ordinal,
             label,
+            year,
             p.record,
             scope.company,
             scope.branch,
             actor,
-            year,
+            row.number_year,
             offline,
             row.label,
           )
@@ -202,41 +211,22 @@ export async function reserve(db, actor, p) {
   throw new NumberError();
 }
 
-// Include this plan in the caller's transaction so a failed conversion can
-// never leave a reservation or advance the branch counter by itself.
-export async function planClaim(db, id, scope, record, prefix = "") {
+// Drafts use the same ownership record as issued documents. Negative slots
+// are internal and never take a place in the branch's printed sequence.
+function draftTicket(db,id,scope,record,year=yearAt(new Date()),ignore=true) {
   if (!scope?.contracts || !scope.writing) throw new AuthError(403);
-  const year = yearAt(new Date());
-  const { candidate: n } = await db
-    .prepare(available)
-    .bind(scope.name, 0, year, scope.name, 0, year)
-    .first();
-  const number = format(prefix, n, 0);
+  return db.prepare(
+    `INSERT ${ignore ? "OR IGNORE " : ""}INTO contract_private__reservations
+      (client_key,company_id,branch_id,assigned_by,branch_name,ordinal,offline,label,issued,number_year)
+      SELECT ?,?,?,?,?,coalesce(min(ordinal),0)-1,0,'',0,?
+      FROM contract_private__reservations WHERE branch_name=? AND offline=0 AND number_year=? AND ordinal<0`,
+  ).bind(record,scope.company,scope.branch,id,scope.name,year,scope.name,year);
+}
+export function planDraft(db, id, scope, record) {
+  const year=yearAt(new Date());
   return {
-    number,
+    number:"",
     numberYear: year,
-    statements: [
-      db
-        .prepare(
-          `INSERT INTO contract_private__reservations(client_key,company_id,branch_id,assigned_by,branch_name,ordinal,offline,label,issued,number_year)
-     VALUES(?,?,?,?,?,?,0,?,0,?)`,
-        )
-        .bind(
-          record,
-          scope.company,
-          scope.branch,
-          id,
-          scope.name,
-          n,
-          number,
-          year,
-        ),
-      db
-        .prepare(
-          `INSERT INTO contract_private__branch_serials(branch_name,offline,number_year,following) VALUES(?,0,?,?)
-    ON CONFLICT(branch_name,offline,number_year) DO UPDATE SET following=max(following,excluded.following)`,
-        )
-        .bind(scope.name, year, n + 1),
-    ],
+    statements: [draftTicket(db,id,scope,record,year,false)],
   };
 }

@@ -1,7 +1,7 @@
 import test from "node:test";
 import { fixture } from "./db.mjs";
 import assert from "node:assert/strict";
-import { planClaim, reserve, yearAt } from "../worker/numbers.mjs";
+import { planDraft, reserve, yearAt } from "../worker/numbers.mjs";
 function setup(t) {
   const db = fixture();
   t.after(() => db.db.close());
@@ -44,6 +44,28 @@ test("Baghdad new year and preservation of existing numbers", async (t) => {
   assert.equal((await number("second", { branch: "B" })).number, "1");
   assert.equal((await number("new")).number, "1");
 });
+test("drafts leave printing sequences independent for Najaf and Dora", async t => {
+  const {db, number}=setup(t);
+  const najaf="النجف", dora="الدورة";
+  const rename=db.db.prepare("UPDATE app__branches SET name=? WHERE id=?");
+  rename.run(najaf,"a");
+  rename.run(dora,"b");
+  const issue=(record,branch)=>number(record,{branch,mode:"print_number"});
+  assert.equal((await issue("najaf-one",najaf)).number,"1");
+  assert.equal((await number("dora-open",{branch:dora,mode:"draft"})).number,"");
+  db.db.exec("UPDATE contract_private__reservations SET number_year=2020 WHERE client_key='dora-open'");
+  assert.equal((await issue("dora-first-print",dora)).number,"1");
+  assert.equal((await issue("dora-second-print",dora)).number,"2");
+  assert.equal((await issue("najaf-two",najaf)).number,"2");
+
+  const jobs=Array.from({length:8},(_,i)=>issue("concurrent-"+i,i%2?najaf:dora));
+  const labels=(await Promise.all(jobs)).map(row=>row.number);
+  for(const index of [0,1]){
+    assert.deepEqual(labels.filter((_,i)=>i%2===index).sort(),["3","4","5","6"]);
+  }
+  assert.equal((await issue("dora-open",dora)).number,"7");
+  assert.equal((await issue("dora-open",dora)).number,"7");
+});
 test("conflicting requests, correct edit and refused stale edit", async (t) => {
   const { number } = setup(t);
   const results = await Promise.all([1, 2, 3, 4].map((n) => number("rec" + n)));
@@ -72,9 +94,10 @@ test("manual numbers repeat independently while both automatic paths skip reserv
   assert.deepEqual(results.map(r=>r.number),["5","5","5"]);
   assert.equal((await edit("one","5","7")).number,"7");
   assert.equal((await number("four")).number,"4");
-  const plan=await planClaim(db,"user",{name:"A",branch:"a",company:"co",writing:true,contracts:true},"form");
-  assert.equal(plan.number,"6");
+  const plan=planDraft(db,"user",{name:"A",branch:"a",company:"co",writing:true,contracts:true},"form");
+  assert.equal(plan.number,"");
   await db.batch(plan.statements);
+  assert.equal((await number("form",{mode:"print_number"})).number,"6");
   assert.equal((await number("next")).number,"8");
   assert.equal((await number("two",{mode:"verify",label:"5"})).number,"5");
   assert.equal((await number("three",{mode:"print_number",expected:"5",label:"7",editRequested:true})).number,"7");

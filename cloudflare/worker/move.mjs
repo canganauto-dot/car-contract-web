@@ -3,7 +3,7 @@ import { AuthError } from "./auth.mjs";
 import { Conflict } from "./management.mjs";
 import { expect, atomic } from "./transaction.mjs";
 import { sha256, jsonObject } from "./data.mjs";
-import { planClaim } from "./numbers.mjs";
+import { planDraft } from "./numbers.mjs";
 import { timestampUTC, same } from "./workspace.mjs";
 import { revisionData } from "./archive.mjs";
 const stmt = (db, q, ...args) => db.prepare(q).bind(...args);
@@ -113,7 +113,7 @@ export async function move(db, id, p) {
   let number = r?.label,
     numberYear = r?.number_year;
   if (!r) {
-    const claim = await planClaim(db, id, to, record);
+    const claim = planDraft(db, id, to, record);
     number = claim.number;
     numberYear = claim.numberYear;
     jobs.push(...claim.statements);

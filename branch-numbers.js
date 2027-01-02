@@ -1,5 +1,6 @@
 const BranchNumbers = {
   queue:Promise.resolve(), keys:new Map(),
+  get atPrint(){return Cloud.enabled&&!!Cloud.endpoint?.endsWith("/api/contract-access");},
   async send(data,mode,label="",prompt=true) {
     const branch=data.numberBranch || cfg.fixed.branch;
     if(!branch)throw Error("اختَر الفرع أولاً لحجز العدد.");
@@ -53,6 +54,7 @@ const BranchNumbers = {
   },
   async begin(data) {
     data.numberBranch ||= Cloud.enabled?Cloud.documentBranch(data.companyId):cfg.fixed.branch;
+    if(this.atPrint)return;
     if(seed.offline){data.offlineNumber=true;data.numberYear=this.year();data.number=(await allocateNumber(data))+"-F";return;}
     try {data.number=await this.send(data,"claim");}
     catch(error){
@@ -64,6 +66,15 @@ const BranchNumbers = {
     this.queue=this.queue.catch(()=>{}).then(async()=>{
       let label=normalizeDigits(value.trim());
       if((data.offlineNumber || seed.offline) && label && !label.endsWith("-F"))label+="-F";
+      if(this.atPrint&&!data.number&&!data.offlineNumber){
+        if(label&&!/^(?:[^/\\]{1,40}-)?[0-9]{1,9}$/.test(label))throw Error("راجع صيغة العدد.");
+        if(data.numberRequest===value){
+          data.numberRequest=label;
+          data.numberUnconfirmed=!!label;
+        }
+        if(d===data){this.sync();saveDraft();}
+        return;
+      }
       if(seed.offline){
         data.numberYear=this.year(data);
         if(!label)label=(await allocateNumber(data))+"-F";
@@ -78,12 +89,16 @@ const BranchNumbers = {
   async verify(data,forPrint=false) {
     await this.queue.catch(()=>{});
     if(data.repeatFormId&&!Cloud.enabled)throw Error("افتح مسودة العقد المرتبط في الموقع للتحقق من اعتمادها قبل الإصدار.");
-    if(forPrint && Cloud.enabled && !PrintPlan.isBook(data)){
+    if(forPrint && Cloud.enabled && (this.atPrint||!PrintPlan.isBook(data))){
       let label=normalizeDigits(String(data.numberUnconfirmed?data.numberRequest:(data.numberRequest||data.number||"")).trim());
       if(data.offlineNumber && label && !label.endsWith("-F"))label+="-F";
       data.number=await this.send(data,"print_number",label);
       data.numberRequest="";data.numberUnconfirmed=false;
       if(d===data){$("contractNumber").value=data.number;$("contractNumber").removeAttribute("aria-invalid");render();saveDraft();}
+      return;
+    }
+    if(this.atPrint&&!data.number){
+      if(data.repeatFormId)await this.send(data,"verify");
       return;
     }
     if(data.numberUnconfirmed || data.numberRequest)throw Error("صحّح العدد المدخل أو امسحه لحجز العدد التالي.");
@@ -127,6 +142,7 @@ const BranchNumbers = {
       // before it can be printed. Keep the repeat link and the print guard.
       reserveNumber(data.number,data);return;
     }
+    if(this.atPrint&&!data.number&&!data.offlineNumber)return;
     try{data.number=await this.send(data,"claim",String(data.number || ""));}
     catch(error){
       if(!data.offlineNumber || error.status!==409)throw error;
@@ -140,6 +156,7 @@ const BranchNumbers = {
     const value=d.numberUnconfirmed?d.numberRequest:d.number;
     for(const field of input?[input]:document.querySelectorAll("[data-document-number]")){
       if(field.readOnly!==locked)field.readOnly=locked;
+      if(this.atPrint)field.placeholder=d.number?"":"عند الطباعة";
       if(field!==document.activeElement&&field.value!==value)field.value=value||"";
       if(!d.numberUnconfirmed)field.removeAttribute("aria-invalid");
     }

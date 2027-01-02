@@ -485,6 +485,7 @@ async function perform(db, id, p) {
     kind = book ? "letter" : data.contractType;
   if (r.kind && r.kind !== kind) conflict();
   if (
+    !r.label ||
     data.recordId !== p.record ||
     data.companyId !== p.company ||
     data.numberBranch !== r.branch_name ||

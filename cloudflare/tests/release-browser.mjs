@@ -2300,13 +2300,15 @@ test("bank handovers print the receipt and attachments per nomination and keep b
   assert.deepEqual(errors,[]);
 });
 
-test("staff can edit the reserved number on a new contract and its saved draft",async t=>{
+test("staff can choose a number in a draft without reserving it until printing",async t=>{
   const {DB,password}=await printWorkspace(t);
   const {page,errors}=await signIn(t,DB,"demofixture",password);
   await page.evaluate(()=>SalesForms.directContract("cash","A"));
   const header=page.locator("#contractNumber");
   const paper=page.locator('#contractPaper [data-key="number"]');
   const record=await page.evaluate(()=>d.recordId);
+  const reservation=()=>DB.db.prepare("SELECT label FROM contract_private__reservations WHERE client_key=?").get(record);
+  assert.equal(reservation(),undefined);
   const edit=async (input,value,expected)=>{
     assert.ok(await input.isEditable());
     await input.click();
@@ -2318,8 +2320,8 @@ test("staff can edit the reserved number on a new contract and its saved draft",
     await page.evaluate(()=>Services.flush());
     assert.equal(await header.inputValue(),expected);
     assert.equal(await paper.inputValue(),expected);
-    assert.equal(await page.evaluate(()=>d.number),expected);
-    assert.equal(DB.db.prepare("SELECT label FROM contract_private__reservations WHERE client_key=?").get(record).label,expected);
+    assert.equal(await page.evaluate(()=>d.number),"");
+    assert.equal(reservation().label,"");
   };
   await edit(paper,"7741","7741");
   await page.evaluate(async()=>Services.openEntry(await Cloud.getDocument(d.recordId,"draft")));
@@ -2328,20 +2330,19 @@ test("staff can edit the reserved number on a new contract and its saved draft",
   await paper.fill("");
   await paper.press("Enter");
   await page.evaluate(()=>Services.flush());
-  const automatic=await page.evaluate(()=>d.number);
-  assert.ok(automatic&&Number(automatic)<7741);
-  assert.equal(await header.inputValue(),automatic);
-  assert.equal(await paper.inputValue(),automatic);
-  await page.route("**/api/contract-access",async route=>{
-    const body=route.request().postDataJSON();
-    if(body.action==="number"&&body.mode==="edit")await new Promise(resolve=>setTimeout(resolve,250));
-    await route.fallback();
-  });
+  assert.equal(await header.inputValue(),"");
+  assert.equal(await paper.inputValue(),"");
+  assert.equal(reservation().label,"");
   await paper.fill("8812");
   await page.locator("#workspaceHeader .shell-back").click();
   await page.locator("#salesWorkspace").waitFor({state:"visible"});
-  const saved=await page.evaluate(async id=>(await Cloud.getDocument(id,"draft")).data.number,record);
-  assert.equal(saved,"8812");
+  const saved=await page.evaluate(async id=>{
+    const entry=await Cloud.getDocument(id,"draft");await Services.openEntry(entry);
+    return [d.number,d.numberRequest];
+  },record);
+  assert.deepEqual(saved,["","8812"]);
+  await page.evaluate(()=>BranchNumbers.verify(d,true));
+  assert.equal(reservation().label,"8812");
   assert.deepEqual(errors,[]);
 });
 
@@ -2650,7 +2651,7 @@ test("editing archived transfer data preserves its printed code, while a separat
   const number=page.locator("#bookInput-number");
   await number.fill("8065");
   await number.press("Enter");
-  await page.waitForFunction(()=>d.number==="8065"&&!d.numberUnconfirmed);
+  await page.waitForFunction(()=>!d.number&&d.numberRequest==="8065");
   assert.equal(await page.locator("#contractNumber").inputValue(),"8065");
   const fill=async (buyer,vin)=>{
     for(const [key,value] of [["buyer",buyer],["vin",vin]]){
@@ -2814,7 +2815,7 @@ test("editing archived transfer data preserves its printed code, while a separat
   await page.locator(".bk-rail").getByRole("button",{name:"إضافة كتاب نقل ملكية",exact:true}).click();
   await number.fill(initial.number);
   await number.press("Enter");
-  await page.waitForFunction(n=>d.number===n&&!d.numberUnconfirmed,initial.number);
+  await page.waitForFunction(n=>!d.number&&d.numberRequest===n,initial.number);
   await fill("مستند بعدد مكرر","TEST0006");
   await print.click();
   const repeated=await finish();

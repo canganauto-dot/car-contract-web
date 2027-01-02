@@ -385,6 +385,9 @@ test("repeat sale is idempotent, price changes require a fresh approval", async 
     action: "repeat_approve",
     terms: pending,
   });
+  Object.assign(deal,await reserve(db,"demo",{
+    company:p.company,branch:"A",record:next,mode:"print_number",deal,
+  }));
   assert.ok((await issue(db, "demo", payload)).revision);
   const source = db.db.prepare("SELECT approved,data FROM contract_private__sales_forms WHERE id=?").get(form.id);
   assert.ok(source.approved);

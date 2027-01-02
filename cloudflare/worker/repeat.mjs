@@ -1,7 +1,7 @@
 import { canWriteBrand, branchPolicy, canIssue } from "./access.mjs";
 import { AuthError } from "./auth.mjs";
 import { Conflict } from "./management.mjs";
-import { numberRange, planClaim } from "./numbers.mjs";
+import { numberRange, planDraft } from "./numbers.mjs";
 import { atomic, expect } from "./transaction.mjs";
 import { revisionData } from "./archive.mjs";
 import { jsonObject, sha256 } from "./data.mjs";
@@ -256,7 +256,7 @@ export async function repeat(db, id, p) {
       ).first()
     )
       return record;
-    const claim = await planClaim(db, id, g, record);
+    const claim = planDraft(db, id, g, record);
     Object.assign(data, {
       recordId: record,
       repeatFormId: form.id,

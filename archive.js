@@ -169,14 +169,14 @@ const Archive = {
           numberBranch:reserved.data.numberBranch,printCompanyId:reserved.data.printCompanyId});
         version=reserved.cloudVersion;
       }else{
-        data.recordId="contract-"+edit.request;data.number="";
-        data.number=await BranchNumbers.send(data,"claim");
+        data.recordId="contract-"+edit.request;data.number="";data.numberYear="";
+        if(!BranchNumbers.atPrint)data.number=await BranchNumbers.send(data,"claim");
       }
     }else{
       data.recordId="contract-"+edit.request;data.number="";
       await BranchNumbers.begin(data);
     }
-    if(!data.number||d!==original)return;
+    if((!BranchNumbers.atPrint&&!data.number)||d!==original)return;
     await Services.openEntry({kind:"draft",id:"draft:"+data.recordId,data,cloudVersion:version});
     await prepareDocumentOutput(false);
   },

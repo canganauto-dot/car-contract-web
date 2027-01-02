@@ -172,14 +172,14 @@ const WorkspacePosition={
       if(ticket!==SalesForms.listTicket||ticket?.aborted)return;
       return Archive.rewrite(issued,saved?.recordId===ref.id&&saved.rewriteRevision===ref.revision?saved:null);
     }
-    // An untouched document has a reservation but deliberately has no draft row.
+    // An untouched document can resume from its template and selected branch.
     const r=ref.reservation;
-    if(!r?.number||Cloud.enabled&&!Cloud.brands.some(c=>c.id===ref.company&&Cloud.writingBranches(c).some(b=>b.name===r.numberBranch))){
+    if(!r?.numberBranch||Cloud.enabled&&!Cloud.brands.some(c=>c.id===ref.company&&Cloud.writingBranches(c).some(b=>b.name===r.numberBranch))){
       if(Cloud.formsReady)SalesForms.status.textContent="المستند السابق لم يعد متاحاً في سجلك.";
       return;
     }
     const data=Object.assign(fresh(),r,{companyId:ref.company,initialCompanyId:ref.company,recordId:ref.id});
-    if(Cloud.enabled){
+    if(Cloud.enabled&&r.number){
       try{await BranchNumbers.send(data,"verify",r.number);}
       catch(error){
         if(![403,409].includes(error.status))throw error;

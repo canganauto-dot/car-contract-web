@@ -527,7 +527,12 @@ class ContractServices {
       if(Cloud.enabled && (!matchesPrint || at>=0) &&
           (at<0 || this.fingerprint(this.library.entries[at].data)!==fingerprint)){
         try{
-          if(!data.number){data.number=await BranchNumbers.send(data,"claim");if(d.recordId===data.recordId){d.number=data.number;d.numberBranch=data.numberBranch;}}
+          if(!data.number&&(at<0||!BranchNumbers.atPrint)){
+            data.number=await BranchNumbers.send(data,BranchNumbers.atPrint&&!data.offlineNumber?"draft":"claim");
+            if(d.recordId===data.recordId){
+              d.number=data.number;d.numberBranch=data.numberBranch;d.numberYear=data.numberYear;
+            }
+          }
           await Cloud.write("draft",data);
           if (clean) clean.signature = fingerprint;
           at=this.library.entries.findIndex(e=>e.id===id);

@@ -263,7 +263,8 @@ const Workbench = {
       b.onclick=()=>run().catch(error=>Feedback.error(error));menu.append(b);return b;
     };
     item("copyDocument","إنشاء نسخة من المستند",()=>Services.createContract(undefined,true));
-    if(Cloud.enabled)item("issueDocument","إصدار المستند وأرشفته",()=>prepareDocumentOutput(true));
+    if(Cloud.enabled)item("issueDocument",BranchNumbers.atPrint?"طباعة المستند وأرشفته":"إصدار المستند وأرشفته",
+      ()=>prepareDocumentOutput(!BranchNumbers.atPrint));
     item("issueTransferQr","إصدار باركود الصفحات المحددة",async()=>{
       commitDocumentInput();
       const source=d,signature=BranchNumbers.signature(source);

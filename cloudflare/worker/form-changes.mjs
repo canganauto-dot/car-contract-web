@@ -6,7 +6,7 @@ import { formFields } from "./form-fields.mjs";
 import { northernCompany } from "./agency-access.mjs";
 import { canWithdrawForm, editorLink, formEditDeadline, hrReviewScope } from "./forms.mjs";
 import { stillAdmin } from "./accounts.mjs";
-import { planClaim } from "./numbers.mjs";
+import { planDraft } from "./numbers.mjs";
 import { canWriteBrand, branchPolicy, canIssue } from "./access.mjs";
 import { AuthError } from "./auth.mjs";
 import { Conflict, sellers } from "./management.mjs";
@@ -867,7 +867,7 @@ export async function convertForm(db, id, p) {
     if (!canWriteBrand(scope, data)) deny();
     if (p.version !== row.version) throw new Conflict();
     const key = "contract-" + crypto.randomUUID();
-    const plan = await planClaim(db, id, scope, key, p.prefix ?? "");
+    const plan = planDraft(db, id, scope, key);
     const seller = data.formSellerId;
     const person = await db
       .prepare(

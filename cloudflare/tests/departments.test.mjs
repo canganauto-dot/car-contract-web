@@ -9,6 +9,7 @@ import { branchPolicy, canIssue } from "../worker/access.mjs";
 import { formsList, formDetail, alerts } from "../worker/forms.mjs";
 import { changeForm, convertForm } from "../worker/form-changes.mjs";
 import { issue } from "../worker/issue.mjs";
+import { reserve } from "../worker/numbers.mjs";
 import { sellers } from "../worker/management.mjs";
 import { transfers } from "../worker/ownership.mjs";
 import { saveBrand } from "../worker/review.mjs";
@@ -186,12 +187,12 @@ for (const variant of ["demo","other","legacy"]) test("contracts and sales conve
   const expectedSeller={id:seller,name:seller==="demo"?"موظف الفرع":"بائع آخر"};
   const draft=await documents(db,"demo",{company,mode:"entry",kind:"draft",record});
   assert.deepEqual(draft.rows[0].linkedSeller,expectedSeller);
-  const ticket=db.db.prepare("SELECT label FROM contract_private__reservations WHERE client_key=?").get(record);
+  const {number}=await reserve(db,"demo",{company,record,branch:"A",mode:"print_number"});
   // Older clients allow the writer to select themselves on somebody else's form.
   const result=await issue(db,"demo",{action:"issue",company,record,version:1,confirmedPrint:true,
     printRequest:crypto.randomUUID(),config:{design:{},fixed:{organizer:"موظف الفرع"}},
     data:{...data,companyId:company,recordId:record,formSellerId:"demo",formSellerName:"موظف الفرع",
-      contractDate:new Date().toISOString().slice(0,10),number:ticket.label,numberBranch:"A"}});
+      contractDate:new Date().toISOString().slice(0,10),number,numberBranch:"A"}});
   assert.ok(result.revision);
   assert.deepEqual(result.linkedSeller,expectedSeller);
   const fields=await revisionData(db,db.db.prepare("SELECT * FROM app__revisions WHERE id=?").get(result.revision));

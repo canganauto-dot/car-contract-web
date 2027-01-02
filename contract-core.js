@@ -1198,6 +1198,13 @@ async function prepareDocumentOutput(issueOnly,printOnly=false){
     try{
       if(!current())throw Error("تغيّر المستند أو الشركة. اختر الطباعة من المستند المطلوب.");
       if(Cloud.enabled)Cloud.designVersion(cfg);
+      let printLogos;
+      if(!issueOnly) {
+        printLogos=await WebResources.loadPrintLogos(selectedPapers);
+        if(!current())return;
+      }
+      if(BranchNumbers.atPrint&&!selected.rewriteRevision)await Services.flush();
+      if(!current())return;
       if(selected.rewriteRevision){
         const concurrentPrint=!issueOnly&&!PrintPlan.isBook(selected);
         if(!concurrentPrint&&!printOnly)await Services.flush();
@@ -1217,11 +1224,6 @@ async function prepareDocumentOutput(issueOnly,printOnly=false){
           throw Error("تغيّرت بيانات الصفقة المرتبطة. افتح العقد المحفوظ لطباعة نسخة منه.");
       }else await BranchNumbers.verify(d,!issueOnly);
       if(!current()||deal!==BranchNumbers.repeatSignature(d))throw Error("تغيّرت بيانات المستند. راجعها وأعد المحاولة.");
-      let printLogos;
-      if(!issueOnly){
-        printLogos=await WebResources.loadPrintLogos(selectedPapers);
-        if(!current()||deal!==BranchNumbers.repeatSignature(d))throw Error("تغيّرت بيانات المستند. راجعها وأعد المحاولة.");
-      }
       if(printOnly){
         if(DocumentQR.needsIssue()||DocumentQR.selected().some(el=>d.verificationCodes?.[el.dataset.qrPage]?.change))
           throw Error("تغيّرت بيانات الباركود. للطباعة فقط، افتح النسخة المحفوظة من الأرشيف.");

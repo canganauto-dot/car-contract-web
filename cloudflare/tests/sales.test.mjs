@@ -250,7 +250,7 @@ test("only one concurrent approval wins and a rejected form cannot be converted 
 });
 
 import { convertForm, assignSeller } from "../worker/form-changes.mjs";
-test("double conversion can reserve only one number and a colleague cannot read a private draft", async (t) => {
+test("double conversion creates one unnumbered draft that a colleague cannot read", async (t) => {
   const { q, db, call, id, data } = setup(t);
   const form = { ...data, contractType: "exchange", exchangeOldDebt: "123" };
   await call("sales", "save", 0, { data: form });
@@ -269,7 +269,8 @@ test("double conversion can reserve only one number and a colleague cannot read 
     q.prepare("SELECT draft FROM contract_private__workspace_records").get()
       .draft,
   );
-  assert.equal(draft.number, "1");
+  assert.equal(draft.number, "");
+  assert.equal(db.db.prepare("SELECT count(*) AS n FROM contract_private__branch_serials").get().n,0);
   assert.equal(draft.notes, "ذمة المركبة القديمة: 123");
   assert.equal(draft.formSellerId, "sales");
   assert.deepEqual(await convertForm(db, "manager", p), { state: "private" });
