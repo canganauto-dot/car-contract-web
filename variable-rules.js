@@ -11,8 +11,8 @@ const VariableRules = {
     return this.scheduleKey(key)||Object.hasOwn(BankNominations.titles,key)||VariableWording.isPart(key)||VariableWording.options(key).length>0||
       Object.hasOwn(this.clauses,key)||Object.hasOwn(BookModels.settlementFields,key)||/^(?:cash(?:PaymentDeadline|Status|(?:Value|Date|Words)\d+)|external(?:WaiverPerson|(?:Buyer|Seller)Name))$/.test(key);
   },
-  outputs:{remaining:"total - deposit - extras",last:"IF(count, IF(POS(remaining) * (1 - POS(balancingLast)), IF(payment, payment, phaseAmount), balancingLast), 0)",
-    balancingLast:"remaining - phaseCount * phaseAmount - phaseSecondCount * payment",
+  outputs:{remaining:"total - deposit",last:"IF(count, IF(POS(remaining) * (1 - POS(balancingLast)), IF(payment, payment, phaseAmount), balancingLast), 0)",
+    balancingLast:"remaining - extras - phaseCount * phaseAmount - phaseSecondCount * payment",
     totalWords:"total",depositWords:"deposit",paymentWords:"payment",remainingWords:"remaining",lastWords:"last"},
   // Display dependencies in topological order. Never write these values back to the ledger.
   affected(rules,scope){
@@ -250,7 +250,7 @@ const VariableRules = {
     const chosen=rules[previewKey]?.scope;
     const scope=chosen?(chosen.includes(":")?chosen:"contract:"+chosen):ContractTemplates.scopeKey();
     const changed=this.affected(rules,scope),differences=new Map();
-    const number={total:balance.total,deposit:balance.deposit,payment:balance.payment,count:balance.count,remaining:balance.remaining,last:balance.last,
+    const number={total:balance.total,deposit:balance.deposit,payment:balance.payment,count:balance.count,remaining:printedBalance(d,balance),last:balance.last,
       extras:balance.extras,intervalMonths:balance.interval,phaseCount:balance.earlyCount,phaseSecondCount:balance.secondCount,phaseAmount:balance.earlyPayment};
     const scalar=text=>[{text:String(text??"")}];
     const target=key=>{
@@ -286,7 +286,11 @@ const VariableRules = {
           raw=spec.values?.[context().vehicle]??"";
         }
         const linked=changed.has(key)&&Object.hasOwn(this.outputs,key);
-        const expression=spec?.expression||(linked?this.outputs[key]:null);
+        const legacy=linked&&!balanceFirst(d);
+        const expression=spec?.expression||(linked?(
+          legacy&&key==="remaining"?"total - deposit - extras":
+          legacy&&key==="balancingLast"?"remaining - phaseCount * phaseAmount - phaseSecondCount * payment":
+          this.outputs[key]):null);
         const dash=balance.omitFinalAmount && (key==="last" || key==="lastWords");
         if(expression && !dash){
           n=arithmetic(expression,id=>{
@@ -301,6 +305,11 @@ const VariableRules = {
         const phrase=(id,params={})=>{
           const rule=FieldStudio.applies(rules[id],scope)?rules[id]:null,template=this.defaultText(id);
           const lookup=name=>{
+            // The amount due specifically at transfer excludes other dated payments.
+            if(id==="transferDueText"&&balance.extras>0){
+              if(name==="remaining")return scalar(money(balance.remaining));
+              if(name==="remainingWords")return scalar(words(balance.remaining));
+            }
             if(id==="swapPlan"&&name==="count"&&balance.count===0&&!rules.count)return scalar(0);
             if(!VariableWording.isLocal(id,name))return read(name).runs;
             const local=params[name];

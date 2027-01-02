@@ -81,6 +81,7 @@ const ArchiveOutput = {
       if(captureDraft){
         const pages=this.capturePages(d,displayPages,papers.children);
         const data=External.freezeWaiverDate(activeContractData(SmartTables.snapshot(d)));
+        if(!PrintPlan.isBook(d))data.balanceFirst=true;
         captureDraft({data:TransferLetter.forIssue(data,pages.ownershipPages),settings:clone(cfg),version:entry.cloudVersion,...pages});
       }
       if (printing)

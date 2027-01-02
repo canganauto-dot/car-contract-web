@@ -77,6 +77,7 @@ const FormPaper = {
     const field=(key,label,x,y,w,h=rowHeight,type="text",band=defaultBand(label,w))=>{
       if(type==="region")band=0;
       const spec=style[key];if(spec?.label&&spec.label!==key)label=String(spec.label).slice(0,60);else if(label===key)label=FieldStudio.label(key);
+      if(key==="bookValues.CITY"&&["المحافظة","محافظة"].includes(label))label="ملاحظة عامة";
       if(spec&&Number.isFinite(spec.band))band=w*Math.max(0,Math.min(60,spec.band))/100;
       if(key==="total")totalBand=band;
       if((key==="deposit"||key==="cashReceived")&&totalBand!=null&&!Number.isFinite(spec?.band))band=Math.min(w*.6,totalBand);
@@ -248,6 +249,10 @@ const FormPaper = {
         terms.push(["bookValues."+key,spec.label,spec.source==="toggle"?"checkbox":"text"]);
       }
     }
+    // Retain the original variable binding for existing drafts and templates.
+    const noteIndex=terms.findIndex(([key,label])=>key==="bookValues.CITY"&&
+      ["المحافظة","محافظة","ملاحظة عامة"].includes(style[key]?.label||label));
+    const generalNote=noteIndex<0?null:terms.splice(noteIndex,1)[0];
     if(terms.length){lane("تفاصيل إضافية",left,y,wide);y+=headingHeight;}
     const columns=phone?2:3;
     for(let i=0;i<terms.length;i+=columns){if(!phone&&y+rowHeight>980)newPage();grid(terms.slice(i,i+columns),left,y,wide);y+=rowHeight;}
@@ -270,10 +275,16 @@ const FormPaper = {
       text(signerLeft,y+stampSize,signerWidth,21,f.approved_by||"",17,"center",true);
       if(f.approval_note)sheet.push({kind:"text",x:right+6,y:y+23,w:half-signerWidth-14,h:73,value:f.approval_note,size:16,align:"right",color:this.ink,multi:true});
     }
+    let bottom=sellerY+headingHeight+88;
+    if(generalNote){
+      const [key,,type]=generalNote;
+      field(key,"ملاحظة عامة",left,bottom+sectionGap,wide,rowHeight,type);
+      bottom+=sectionGap+rowHeight;
+    }
     // Use the available writing area on shorter forms. Signatures stay with
     // their content, and custom multi-page forms retain their page breaks.
     if(!phone&&sheets.length===1){
-      const start=98,edge=y+106,scale=Math.min(1.26,(this.height-42-start)/(edge-start));
+      const start=98,scale=Math.min(1.26,(this.height-42-start)/(bottom-start));
       for(const item of sheet)if(item.y>=start){
         item.y=start+(item.y-start)*scale;item.h*=scale;
       }

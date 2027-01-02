@@ -29,7 +29,7 @@ const serve=require("./server.cjs");
       await page.evaluate(issue=>{void prepareDocumentOutput(issue);},issueOnly);
       await page.locator("#feedbackDialog[open]").waitFor({timeout:6500});
       const message=await page.locator("#feedbackMessage").textContent();
-      assert.match(message,/710,000/,message);
+      assert.match(message,/810,000/,message);
       assert.match(message,issueOnly?/إصدار المستند/:/طباعة المستند/);
       await page.locator("#feedbackCancel").click();
       assert.equal(await page.evaluate(()=>Services.printCandidate==null),true);

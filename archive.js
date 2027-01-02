@@ -207,9 +207,8 @@ const Archive = {
     );
   },
   balances(data) {
-    const { total, deposit, extras, remaining: unscheduled, outstanding } = calculate(data);
-    const paid = outstanding === undefined ? deposit + extras : deposit;
-    const remaining = outstanding ?? unscheduled;
+    const { total, deposit: paid, remaining: unscheduled } = calculate(data);
+    const remaining = total - paid;
     const valid = total > 0 && Number.isFinite(paid) && remaining >= 0 && unscheduled >= 0;
     return {
       total,

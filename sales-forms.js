@@ -2213,7 +2213,7 @@ const SalesForms = {
         }
         if(ownership&&state.transferApproval&&(r.approved?"yes":"no")!==state.transferApproval)return false;
         if(!forms&&state.signed&&this.registerSigned(r)!==(state.signed==="yes"))return false;
-        if(!forms&&state.balance){if(r.kind==="letter")return false;const n=calculate(r.entry.data).remaining;if((n>0)!==(state.balance==="due"))return false;}
+        if(!forms&&state.balance){if(r.kind==="letter")return false;const n=Archive.balances(r.entry.data).remaining;if((n>0)!==(state.balance==="due"))return false;}
         if(state.period==="range"||period){
           const timestamp=new Date(r.when).getTime();
           if(!Number.isFinite(timestamp))return false;

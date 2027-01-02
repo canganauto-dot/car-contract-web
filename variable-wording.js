@@ -183,6 +183,7 @@ const VariableWording = {
       payeeTitle:part(second?"swapFirstParty":"swapSecondParty")})];
     if(show){
       if(amount(data.deposit)>0)lines.push(part("swapPaid"));
+      if(balanceFirst(data))lines.push(plain("المتبقي: "+money(printedBalance(data,r))+" د.ع."));
       const payments=extraRows().map(row=>part("swapPayment",row));
       if(payments.length)lines.push(part(manual?"swapCashExtras":"swapExtras",{paymentList:this.join(payments,"، ")}));
       if(key==="exchangePaymentText"&&r.count>0&&(r.payment>0||r.last>0))lines.push(part(r.phase?"swapPhases":"swapRegular"));
@@ -212,7 +213,8 @@ const VariableWording = {
       const terms=r.cashRows.map((row,i)=>part("purchasePayment",{itemNumber:i+1,itemAmount:money(row.value),itemDate:dateLabel(row.date)}));
       if(r.remaining>0&&d.cashDueDate&&(!archivedCalculations.has(d)||d.paymentPlanVersion===2))
         terms.push(part("purchaseBalance",{dueOn:dateLabel(d.cashDueDate)}));
-      return this.join([plain(raw),terms.length?part("purchaseTerms",{externalTerms:this.join(terms,"، ")}):null]," · ");
+      const payments=terms.length?part("purchaseTerms",{externalTerms:this.join(terms,"، ")}):null;
+      return this.join(balanceFirst(d)?[payments,plain(raw)]:[plain(raw),payments]," · ");
     }
     if(key==="cashTransferNote")return plain(raw); // The generated line belongs only on the transfer sheet.
     if(key==="day"){

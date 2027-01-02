@@ -124,6 +124,7 @@ const Plate={
   }
 };
 function variableBase(r = calculate(d),compact=false,inputs=FieldStudio.inputValues()) {
+  const unpaid=printedBalance(d,r);
   const c = co(),
     f = {...cfg.fixed,...contractAgent()};
   const result = {
@@ -156,8 +157,8 @@ function variableBase(r = calculate(d),compact=false,inputs=FieldStudio.inputVal
     paymentWords: words(r.payment),
     last: r.omitFinalAmount ? "—" : r.last < 0 ? "-" : money(r.last),
     lastWords: r.omitFinalAmount ? "—" : r.last < 0 ? "-" : words(r.last),
-    remaining: money(r.remaining),
-    remainingWords: words(r.remaining),
+    remaining: money(unpaid),
+    remainingWords: words(unpaid),
     duration: r.duration,
     count: r.count || "",
   };
@@ -609,6 +610,14 @@ function normalizeConfig(c) {
   if (c.design?.version === 6) arrangeBillPages(c.design);
   return c;
 }
+function balanceFirst(data) {
+  return !archivedCalculations.has(data)||data.balanceFirst===true;
+}
+// Scheduled payments are still unpaid. Keep the net amount for scheduling
+// and for reproducing the wording on previously issued contracts.
+function printedBalance(data,plan) {
+  return balanceFirst(data)?plan.total-plan.deposit:plan.remaining;
+}
 function normalizeData(raw, { archived = false } = {}) {
   if(raw) {raw={...raw};delete raw.guarantorJob;}
   const result = fresh();
@@ -625,6 +634,7 @@ function normalizeData(raw, { archived = false } = {}) {
   if(typeof result.standaloneBook==="number")result.standaloneBook=String(result.standaloneBook);
   if (archived) {
     archivedCalculations.add(result);
+    if(raw.balanceFirst===true)result.balanceFirst=true;
     if(raw.omitFinalAmount===true)result.omitFinalAmount=true;
     if(raw.depositDate)result.depositDate=raw.depositDate;
     if (raw.paymentPlanVersion === 2) result.paymentPlanVersion = 2;

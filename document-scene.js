@@ -1,5 +1,34 @@
 // Shared A4 output for the editor, preview, archive, offline edition and printing.
 class DocumentSceneRenderer {
+  // Reflow only the built-in payment rows. Never mutate a saved layout.
+  paymentRows(nodes, data, balance) {
+    const cash=data.contractType==="cash";
+    if(!cash&&data.contractType!=="installment")return nodes;
+    const prefix=cash?"cash-":"";
+    const byId=new Map(nodes.map(n=>[n.id,n]));
+    const summary=cash?"cash-balance":"installment-balance";
+    const row=byId.get(summary),first=byId.get(prefix+"extra-money-0");
+    const second=byId.get(prefix+"extra-money-1");
+    if(!row||!first||!second||row.y<=first.y||second.y<=first.y)return nodes;
+    const step=second.y-first.y;
+    const slots=cash?(balance.cashRows||[]).map((r,i)=>r.slot??i)
+      :(data.extras||[]).flatMap((r,i)=>amount(r.amount)>0?[i]:[]);
+    const shift=(4-slots.length)*step;
+    return nodes.map(n=>{
+      if(n.id===summary||n.id.startsWith(summary+"-"))
+        return {...n,y:first.y+(n.y-row.y)};
+      const match=/^(?:cash-)?extra-(?:money|label|date|words)-(\d)$/.exec(n.id);
+      if(match){
+        const slot=Number(match[1]),index=slots.indexOf(slot);
+        const anchor=byId.get(prefix+"extra-money-"+slot);
+        if(index>=0&&anchor)return {...n,y:first.y+step*(index+1)+(n.y-anchor.y)};
+      }
+      if(cash&&n.id==="cash-status")return {...n,y:first.y+step*(slots.length+1)};
+      if(!cash&&/^(installmentIntro|installment-phase-(one|two)|payment(-label|Words)?|last(-label|Words|-date)?)$/.test(n.id))
+        return {...n,y:n.y-shift};
+      return n;
+    });
+  }
   documentPages(scene, design, include = () => true, archived = false, balance = calculate(d), frozenCodes = false, letterValues = null) {
     if(scene.documentLayouts)scene=ContractTemplates.scoped(scene);
     const cash = d.contractType === "cash";
@@ -144,7 +173,9 @@ class DocumentSceneRenderer {
           .map(key=>[key,String(ctx[key]).slice(0,10000)]));
       }
       if (page.id < 0) paper.classList.add("schedule-page");
-      for (const original of [...page.nodes].sort(
+      const nodes=page.id===1&&!design&&balanceFirst(d)&&!PrintPlan.isBook(d)
+        ?this.paymentRows(page.nodes,d,balance):page.nodes;
+      for (const original of [...nodes].sort(
         (a, b) => (a.z || 0) - (b.z || 0),
       )) {
         const n = original;

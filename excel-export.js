@@ -80,7 +80,7 @@ const ExcelExport = {
         e.data.contractDate,
         Archive.config(e)?.companies?.find((c) => c.id === e.data.companyId)?.name || "",
         amount(e.data.total),
-        calculate(e.data).remaining,
+        Archive.balances(e.data).remaining,
         e.signedFile || e.data.signedFile ? "نعم" : "لا",
         e.kind === "printed" ? "مطبوع" : "معلق",
       ]),
